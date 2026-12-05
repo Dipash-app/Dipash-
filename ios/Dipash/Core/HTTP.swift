@@ -1,0 +1,73 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// One shared session with a large cache, so artwork and catalogs come back instantly the second time.
+enum HTTP {
+    static let userAgent = "Dipash/1.0 (iOS)"
+
+    static let config: URLSessionConfiguration = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 20
+        c.httpMaximumConnectionsPerHost = 8
+        c.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 256 * 1024 * 1024, diskPath: "dipash-http")
+        c.requestCachePolicy = .useProtocolCachePolicy
+        return c
+    }()
+    static let shared = URLSession(configuration: config)
+
+    struct Response { let code: Int; let data: Data }
+
+    static func send(_ url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval = 20) async throws -> Response {
+        var r = URLRequest(url: url, timeoutInterval: timeout)
+        r.httpMethod = method
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        headers.forEach { r.setValue($0.value, forHTTPHeaderField: $0.key) }
+        r.httpBody = body
+        return try await withCheckedThrowingContinuation { cont in
+            shared.dataTask(with: r) { data, resp, err in
+                if let err = err { cont.resume(throwing: DipashError.message(friendly(err))); return }
+                cont.resume(returning: Response(code: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data ?? Data()))
+            }.resume()
+        }
+    }
+
+    static func json(_ url: URL, headers: [String: String] = [:], timeout: TimeInterval = 20) async throws -> Any {
+        let r = try await send(url, headers: headers, timeout: timeout)
+        guard (200...299).contains(r.code) else { throw DipashError.http(r.code, "The server answered \(r.code)") }
+        return try JSONSerialization.jsonObject(with: r.data, options: [.fragmentsAllowed])
+    }
+
+    static func object(_ url: URL, headers: [String: String] = [:], timeout: TimeInterval = 20) async throws -> JSONObject {
+        guard let o = try await json(url, headers: headers, timeout: timeout) as? JSONObject else { throw DipashError.message("Unexpected answer from the server") }
+        return o
+    }
+
+    /// Path segment encoding that keeps ":" (Stremio ids like tt123:1:2 must stay readable).
+    static func enc(_ s: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#&=+")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    static func form(_ fields: [(String, String)]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return fields.map { "\($0.0)=\($0.1.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0.1)" }
+            .joined(separator: "&").data(using: .utf8) ?? Data()
+    }
+
+    private static func friendly(_ e: Error) -> String {
+        let ns = e as NSError
+        if ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorNotConnectedToInternet: return "You're offline"
+            case NSURLErrorTimedOut: return "The server took too long to answer"
+            case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Couldn't find the server"
+            default: break
+            }
+        }
+        return ns.localizedDescription
+    }
+}

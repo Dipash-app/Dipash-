@@ -1,0 +1,54 @@
+# Dipash iPhone and iPad builds. The Android app is built separately.
+# Nothing secret lives in this file: the App Store Connect key comes from the
+# Codemagic integration, and the certificate key from the "dipash_signing"
+# environment group (marked Secure in Codemagic).
+workflows:
+  ios-testflight:
+    name: Dipash iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Dipash ASC
+    environment:
+      groups:
+        - dipash_signing
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: com.dipash.app
+        XCODE_WORKSPACE: Dipash.xcworkspace
+        XCODE_SCHEME: Dipash
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate the Xcode project
+        working_directory: ios
+        script: xcodegen generate
+      - name: Set the build number
+        working_directory: ios
+        script: |
+          echo "Build number ${BUILD_NUMBER:-1}"
+          agvtool new-version -all "${BUILD_NUMBER:-1}"
+      - name: Install MobileVLCKit
+        working_directory: ios
+        script: pod install --repo-update
+      - name: Set up signing
+        working_directory: ios
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build the app
+        working_directory: ios
+        script: |
+          xcode-project build-ipa \
+            --workspace "$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - ios/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

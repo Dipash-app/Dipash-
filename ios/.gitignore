@@ -1,0 +1,7 @@
+Dipash.xcodeproj/
+Dipash.xcworkspace/
+Pods/
+Podfile.lock
+build/
+DerivedData/
+*.ipa

@@ -1,0 +1,62 @@
+import Foundation
+
+/// Where the user stopped in one video. `key` is the IMDb id, or "tt…:season:episode" for episodes.
+struct Progress: Codable, Hashable, Identifiable {
+    var key: String
+    var title: Title
+    var episodeLine: String?
+    var positionMs: Int64
+    var durationMs: Int64
+    var finished: Bool
+    var updatedAt: Date
+    var id: String { key }
+    var fraction: Double { durationMs > 0 ? min(1, max(0, Double(positionMs) / Double(durationMs))) : 0 }
+}
+
+/// Watchlist and watch progress, kept as one small JSON file on the phone.
+final class LibraryData: Codable {
+    var watchlist: [Title] = []
+    var progress: [String: Progress] = [:]
+
+    static func load(_ file: URL) -> LibraryData {
+        guard let d = try? Data(contentsOf: file), let lib = try? JSONDecoder().decode(LibraryData.self, from: d) else { return LibraryData() }
+        return lib
+    }
+
+    func save(_ file: URL) {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let d = try? JSONEncoder().encode(self) { try? d.write(to: file, options: .atomic) }
+    }
+
+    func inWatchlist(_ id: String) -> Bool { watchlist.contains { $0.id == id } }
+
+    func toggleWatchlist(_ t: Title) {
+        if let i = watchlist.firstIndex(where: { $0.id == t.id }) { watchlist.remove(at: i) } else { watchlist.insert(t, at: 0) }
+    }
+
+    /// Finished when less than 5 % (and under 10 minutes) is left, or the credits started.
+    static func isFinished(position: Int64, duration: Int64) -> Bool {
+        guard duration > 0 else { return false }
+        let left = duration - position
+        return left < min(Int64(Double(duration) * 0.05), 600_000) || Double(position) / Double(duration) > 0.95
+    }
+
+    func record(key: String, title: Title, episodeLine: String?, position: Int64, duration: Int64, now: Date = Date()) {
+        progress[key] = Progress(key: key, title: title, episodeLine: episodeLine, positionMs: position, durationMs: duration,
+                                 finished: LibraryData.isFinished(position: position, duration: duration), updatedAt: now)
+    }
+
+    /// Unfinished items with more than 30 seconds watched, newest first.
+    var continueWatching: [Progress] {
+        progress.values.filter { !$0.finished && $0.positionMs > 30_000 }.sorted { $0.updatedAt > $1.updatedAt }.prefix(20).map { $0 }
+    }
+
+    func resumeMs(_ key: String) -> Int64? {
+        guard let p = progress[key], !p.finished, p.positionMs > 30_000 else { return nil }
+        return max(0, p.positionMs - 3_000)
+    }
+
+    func watchedEpisodes(_ imdbId: String) -> Set<String> {
+        Set(progress.values.filter { $0.finished && $0.key.hasPrefix(imdbId + ":") }.map { $0.key })
+    }
+}
