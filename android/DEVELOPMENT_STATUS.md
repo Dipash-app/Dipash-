@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: v2.0.0 (Companion: Moments, after-credits alert, Who's in this, Safe Story Mode, Cinema passport)._
+_Last updated: v2.0.1 (colour adjustment no longer stops HEVC playback)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 264, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 267, all passing (`recordRoborazziDebug`)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -28,6 +28,15 @@ _Last updated: v2.0.0 (Companion: Moments, after-credits alert, Who's in this, S
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## v2.0.1: colour adjustment fix
+- Reported on a phone: turning on Cinema Tools → Colour during a 720p HEVC BluRay showed "This phone can't decode it".
+  Colour sends the decoder's output into Media3's GPU effect pipeline, which needs a restart; on some phones that
+  path fails (most likely HEVC 10-bit). Now, if a decoder or frame-processing error happens while colour is running,
+  Dipash turns colour off for that video, restarts at the same position and says so. The Colour row reads
+  "Off for this video" and the Colour page explains it. Colour stays on for other videos.
+- The exact cause on that phone isn't confirmed (no device here); the recovery covers any failure in that path.
+- Tests: `Release201Test`.
 
 ## v2.0.0: Companion
 - **Player**: the file line (quality · source · size · service) no longer flashes in the middle at the start; only

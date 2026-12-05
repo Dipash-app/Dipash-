@@ -241,6 +241,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** True while the GPU colour pipeline runs (set up before prepare, so switching it needs a quick restart). */
     private var effectsRunning = false
     private var colorBlocked = false
+    /** Colour was switched off for this video because the phone failed to play it through the GPU pipeline. */
+    private var colorFailed = false
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
     private var bandwidth = 0L
@@ -1047,7 +1049,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         section("Picture and sound")
         row("Speed", Speed.label(speed), R.drawable.ic_speed) { panel.push(speedPage()) }
         row("Picture", picture.label, R.drawable.ic_fit) { panel.push(picturePage()) }
-        row("Colour", if (colorBlocked) "Off for HDR" else color.summary(), R.drawable.ic_palette) { panel.push(colorPage()) }
+        row("Colour", if (colorFailed) "Off for this video" else if (colorBlocked) "Off for HDR" else color.summary(), R.drawable.ic_palette) { panel.push(colorPage()) }
         row("Sound", soundSummary(), R.drawable.ic_equalizer) { panel.push(soundPage()) }
         row("Subtitle style", subtitleStyle.let { "${it.size.longLabel} · ${it.color.label}" }, R.drawable.ic_style) { panel.push(subtitleStylePage()) }
         section("Find your place")
@@ -1459,7 +1461,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun colorPage() = CinemaPanel.Page("Colour") {
         val supported = !colorBlocked && ColorAdjust.supported(player?.videoFormat)
-        if (!supported) note("Colour adjustment isn't offered for HDR and Dolby Vision video: it would flatten the picture to SDR.")
+        if (colorFailed) note("This phone couldn't play this video with colour adjustment, so it's off for this video. It stays on for others.")
+        else if (!supported) note("Colour adjustment isn't offered for HDR and Dolby Vision video: it would flatten the picture to SDR.")
         else {
             toggle("Adjust colour", "Uses the graphics chip while on: a little more battery", color.on) { on -> changeColor(color.copy(on = on)); panel.refresh() }
             if (color.on) {
@@ -2538,6 +2541,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
      */
     private fun handleError(error: PlaybackException) {
         if (isFinishing) return
+        // Colour runs the decoder into the GPU pipeline; some phones fail there (often with HEVC). Turn colour off
+        // for this video and carry on from the same spot instead of blaming the file.
+        if (effectsRunning && PlayerErrors.mayBeColourPipeline(error)) {
+            colorBlocked = true
+            colorFailed = true
+            panel.close()
+            restartPlayer()
+            flashNote("Colour doesn't work with this video on this phone, so it's off for this video")
+            return
+        }
         val problem = PlayerErrors.describe(error)
         if (problem.transient) {
             val wait = PlayerErrors.retryDelayMs(retries)

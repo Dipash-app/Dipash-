@@ -119,6 +119,19 @@ object PlayerErrors {
         }
     }
 
+    /**
+     * True when an error may come from the colour pipeline rather than the file: decoder errors (the decoder now
+     * writes into the GPU pipeline, which some phones refuse for HEVC) and frame-processing errors.
+     */
+    fun mayBeColourPipeline(e: PlaybackException): Boolean = when (e.errorCode) {
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> true
+        else -> e.errorCode in 7000..7999
+    }
+
     fun forHttp(code: Int): PlaybackProblem = when (code) {
         401 -> PlaybackProblem("Sign-in needed", "The server asks for a sign-in. Sign in again under Watch → Your sources.")
         403, 404, 410 -> PlaybackProblem("The link has expired", "The service no longer serves this link ($code). A fresh one can be fetched.", relink = true)
