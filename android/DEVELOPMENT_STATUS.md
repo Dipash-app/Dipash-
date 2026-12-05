@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: v1.8.2 (hold-to-seek, sync by ear, subtitle weight, box colour and line spacing)._
+_Last updated: v1.9.0 (renamed from Cinemora to Dipash, moved to Dipash-app/dipash-)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 228, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 230, all passing (`recordRoborazziDebug`)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -20,6 +20,13 @@ _Last updated: v1.8.2 (hold-to-seek, sync by ear, subtitle weight, box colour an
 
 ## Product rules (from the user)
 - **Fast**: instant app, instant Play. **Beautiful UI**. **Good on battery.** Every change is checked against these three.
+
+## v1.9.0: Cinemora becomes Dipash
+- **New name**: the app, its home-screen wordmark, the launcher icon (a gold "D" lens with a play mark, also on the TV banner), Dipash Connect and all text say Dipash. The earlier history below still describes Cinemora versions; only the name changed in those notes.
+- **New package `com.dipash.app`**: Android treats it as a new app, so it installs **beside** Cinemora, not over it. To bring your library, history and settings across: in Cinemora, Settings → Sync & backup → Back up to a file; in Dipash, the same place → Restore from a file (Dipash accepts Cinemora backups). Then uninstall Cinemora. Logins and keys (TorBox, Real-Debrid, TMDB…) are never in a backup file: sign in again in Dipash.
+- **Not compatible with Cinemora** on purpose: Dipash Connect looks for `_dipash._tcp.` on the Wi-Fi, so it won't see Cinemora devices, and the sync file is now `dipash-sync.bin` with a new header. Pair Dipash devices again.
+- **New repository**: [Dipash-app/dipash-](https://github.com/Dipash-app/dipash-), with the app's full history. The Android app lives in `android/`, leaving room for `ios/`. GitHub Actions (`.github/workflows/android.yml`) builds `Dipash.apk` on every push to `android/` and publishes it to the "Dipash for Android (latest build)" release on the default branch. A stable signing key can be added as repository or organization secrets (names in the workflow).
+- No feature changes from 1.8.2.
 
 ## v1.8.2: player items 1–3 from the player spec review
 - **Hold to seek**: hold the back or forward button and the target runs, faster the longer it's held (2, then 6, then 18 seek steps a second; `HoldSeek`). The indicator shows the jump and where you'll land, the controls stay up, and the player seeks **once, on release** (one network request), and the jump goes into the Time Machine. A quick press still seeks one step. Holding the screen is still 2× speed.
@@ -47,12 +54,12 @@ Details and limits per device are in DEVICE_COMPATIBILITY.md.
   - Not done: a separate 10-foot design. TVs use the tablet layout (side rail).
 - **Phase 17, Chromecast:**
   - Media3 CastPlayer with Google's Default Media Receiver; no receiver app and no account.
-  - Player → Tools → Cast picks a device (searches only while open). The player then closes, and Cinemora shows a mini bar above the tabs and full controls (seek, skip, play/pause, stop).
+  - Player → Tools → Cast picks a device (searches only while open). The player then closes, and Dipash shows a mini bar above the tabs and full controls (seek, skip, play/pause, stop).
   - Progress is saved every 15 s, so Continue Watching is right afterwards.
   - Only links that need no login header can be cast, and the player explains why when one can't. Subtitles aren't sent.
-- **Phase 18, Cinemora Connect (phone as remote, Screen Handoff):**
+- **Phase 18, Dipash Connect (phone as remote, Screen Handoff):**
   - Pairing with a 6-digit code over a P-256 key exchange with commitment. AES-256-GCM sessions, local network only, listening only while the app is open with Connect on. Pairing keys are Keystore-encrypted.
-  - Devices are found with Android's network service discovery (`_cinemora._tcp`), only while a Connect page is open.
+  - Devices are found with Android's network service discovery (`_dipash._tcp`), only while a Connect page is open.
   - Remote: title, position, play/pause, skip, ±10 min, stop.
   - Handoff: the receiving device saves the position as its own, finds its own stream through one-tap Play, and resumes there. A 4-second card lets you say "Not now". Links and logins never travel.
 - **Phase 19, Continuity sync:**
@@ -69,7 +76,7 @@ From the user's screenshot feedback.
 - **Title pages, centred:** on phones, the logo, meta, age rating, score badges and buttons are centred. Tablets keep the side-by-side split from 1.7.0.
   - Score badges stay on one row, as asked in 0.11.1. When they don't fit, the row scrolls with faded edges instead of clipping.
   - The Watch button's padding is a little smaller, so "Watch now" fits next to four round buttons.
-- **Settings, collapsible:** each section is a card with a title, a one-line summary and a chevron. All start closed, and Cinemora remembers which ones you opened. About is now a footer.
+- **Settings, collapsible:** each section is a card with a title, a one-line summary and a chevron. All start closed, and Dipash remembers which ones you opened. About is now a footer.
 - **TorBox / WebDAV, hiding audiobook and ebook folders:** after a folder list loads, each sub-folder is checked in the background, 4 at a time:
   - a folder is hidden only when it holds no video, looking one level in, plus one more level in up to 3 sub-folders (so a series with season folders stays);
   - folders with more than 3 sub-folders, and any folder that can't be checked, are kept rather than guessed;
@@ -129,7 +136,7 @@ First phase of the device plan (see DEVICE_COMPATIBILITY.md).
 - **Quicker first frame:** playback starts after 1 s is buffered (Media3's default; was 2 s). After a stall it still waits for 4 s. The resume position is read from the database alongside the settings instead of after them.
 
 **Phase 13: network folders and servers**
-- **Resume from your server:** for Jellyfin, Emby and Plex videos, the player asks the server where you stopped (Jellyfin and Emby `UserData`, Plex `viewOffset`), at the same time as its own database read. It waits 0.8 s at most, then uses whichever place is more recent, so a film started on the TV continues on the phone. The opening note says "(from Jellyfin)" and so on. This also works when resuming from Cinemora's own history.
+- **Resume from your server:** for Jellyfin, Emby and Plex videos, the player asks the server where you stopped (Jellyfin and Emby `UserData`, Plex `viewOffset`), at the same time as its own database read. It waits 0.8 s at most, then uses whichever place is more recent, so a film started on the TV continues on the phone. The opening note says "(from Jellyfin)" and so on. This also works when resuming from Dipash's own history.
 - **SMB share list:** "Find shared folders" lists the computer's ordinary shares with the login entered (hidden, admin and printer shares are left out). Tap one to choose it, or still type the name. This uses rapid7 `dcerpc` (SRVSVC). That library uses `java.rmi`, which Android lacks, for malformed replies, so listing catches that and shows a friendly message.
 - **Several SMB shares and WebDAV folders:**
   - **Adding and removing:** "Add another folder" adds a location; "Remove …" removes one.
@@ -145,7 +152,7 @@ First phase of the device plan (see DEVICE_COMPATIBILITY.md).
 - **Expert mode** (Settings → Player, or Tools → Controls): Power mode's buttons plus **Info**.
 - **Playback info** (Tools → Expert, or Info in Expert mode). Updates every second while open:
   - video: resolution, codec, HDR type, frame rate, bitrate, decoder name with hardware or software, and dropped frames;
-  - audio: format, channels, sample rate, whether Cinemora mixes it to stereo, and the decoder;
+  - audio: format, channels, sample rate, whether Dipash mixes it to stereo, and the decoder;
   - stream: where it comes from (only the server's name, never the link's path or query, which can hold keys), how many seconds are buffered, and the network estimate.
 - **Stats on screen**: a small live box in the top corner, switched on from Playback info. It updates once a second, and only while it's on.
 - **Colour** (Tools → Colour): brightness, contrast and saturation (−50 to +50).
@@ -156,7 +163,7 @@ First phase of the device plan (see DEVICE_COMPATIBILITY.md).
 - **Frame Explorer** (replaces Frame by frame):
   - exact time with milliseconds, frame number, and steps of −10, −1, +1 and +10 frames;
   - a strip of five server timeline pictures (Jellyfin/Plex) around the moment, which you can tap to jump;
-  - **Save frame** to Pictures/Cinemora (Android 10 and newer, through MediaStore, no storage permission) and **Share frame** (through the app's own FileProvider, cache folder only).
+  - **Save frame** to Pictures/Dipash (Android 10 and newer, through MediaStore, no storage permission) and **Share frame** (through the app's own FileProvider, cache folder only).
 - **Playback Time Machine** (replaces Seek history):
   - "30 s / 1 min / 5 min / 15 min ago" counted in watching time rather than timeline position, so it still works after jumps (about an hour is kept);
   - bookmarks saved per video, labelled with their chapter;
@@ -213,7 +220,7 @@ First phase of the device plan (see DEVICE_COMPATIBILITY.md).
 - Online results: subtitles made for the same release as the playing file (group, source, resolution) come first and are marked "same release".
 
 **Phase 10: sound** (Settings → Sound, and Sound in the player)
-- Dialogue Focus, Night mode, surround-to-stereo with the centre channel kept at full level, and a soft limiter: Cinemora's own audio processor, in software, the same on every phone.
+- Dialogue Focus, Night mode, surround-to-stereo with the centre channel kept at full level, and a soft limiter: Dipash's own audio processor, in software, the same on every phone.
 - Equaliser presets (Flat, Movie, Music, Voice), Bass and Loudness boost (up to +10 dB) through Android's audio effects. A phone that doesn't offer an equaliser says so in the Sound page.
 - Skip silence.
 - Remember tracks: each series keeps its audio language and subtitle choice (on by default).
@@ -275,7 +282,7 @@ First phase of the device plan (see DEVICE_COMPATIBILITY.md).
 
 **Phase 8**
 - **Trakt** (Settings → Sync & backup → Trakt):
-  - You use your own free Trakt app (Client ID and Secret, stored Keystore-encrypted) and sign in with a code on trakt.tv/activate. No password is typed into Cinemora.
+  - You use your own free Trakt app (Client ID and Secret, stored Keystore-encrypted) and sign in with a code on trakt.tv/activate. No password is typed into Dipash.
   - The player scrobbles start, pause and stop. Trakt marks a title watched at 80% or more.
   - Marking an episode watched or unwatched, and adding or removing a title from the watchlist, updates Trakt.
   - Trakt's watched history and watchlist are imported at sign-in, with "Import now", and when the app opens (at most every six hours).
@@ -339,7 +346,7 @@ These are left out on purpose for battery and network reasons: audio while scrub
 - **Phase 4: Emby** (Watch → Your sources): same as Jellyfin, through Emby's own API.
 - **Phase 4: Jellyfin Quick Connect**: enter the server address, tap Quick Connect, and approve the code from a device that's already signed in. No password typed on the phone.
 - **Phase 4: progress back to your server**: Jellyfin, Emby and Plex are told when playback starts, pauses, every 30 s while playing, and when it stops, so their own "continue watching" and watched state stay right. Best effort: if the server can't be reached, playback isn't affected.
-- **Phase 4: Plex**: "Sign in with Plex" opens Plex's own page; you approve Cinemora there (Cinemora never sees the password). Your servers appear (with one server, its libraries open directly); films, shows, seasons and episodes play in the Cinemora player. Cinemora tries the server's local address first, then remote, then Plex's relay. Tokens are stored encrypted and sent only as headers, never in addresses (also for artwork).
+- **Phase 4: Plex**: "Sign in with Plex" opens Plex's own page; you approve Dipash there (Dipash never sees the password). Your servers appear (with one server, its libraries open directly); films, shows, seasons and episodes play in the Dipash player. Dipash tries the server's local address first, then remote, then Plex's relay. Tokens are stored encrypted and sent only as headers, never in addresses (also for artwork).
 - **Phase 4: WebDAV**: a NAS, Nextcloud or other WebDAV folder, with optional login (stored encrypted, sent only to that server). Folders and video files are listed; other files are hidden.
 - **Phase 4: network folders (SMB)**: Windows, Mac, NAS or Samba shares on your home network (SMB 2/3), with login or as guest. Videos stream straight from the share, read ahead in 1 MB blocks so Wi-Fi round trips don't stall playback. The share name has to be typed in (listing a computer's shares needs an extra protocol, not added). Adds the smbj library: the APK grows from 11.5 to 14.7 MB until minification (Phase 7).
 - **Phase 4: TV guide for playlists**: when a playlist names a guide (url-tvg in its header), "Show what's on now" loads it on request (guides can be large downloads) and shows "Now" and "Next" under each channel. Plain and gzipped XMLTV; only the next six hours of the playlist's own channels are kept, cached for an hour.
@@ -348,7 +355,7 @@ These are left out on purpose for battery and network reasons: audio while scrub
 - **Settings → Streaming** lists all four services; with two or more connected, "Use for torrents" picks which one.
 - Tests: 106, all passing (new: instant pick rules, Emby, Quick Connect, progress reports, Plex sign-in and browsing, WebDAV listing and login, TV guide, AllDebrid and Premiumize against mock servers; screenshots of the Watch tab, a folder, Plex and SMB sign-in).
 - **Not tested on a device or real service yet**: Plex, Emby, WebDAV and SMB against real servers; AllDebrid and Premiumize with real accounts; the battery change (measured by design, not on a phone).
-- **Not done**: listing an SMB computer's shares; several WebDAV/SMB locations at once (one of each for now); resuming from the server's own position (Cinemora resumes from its own history).
+- **Not done**: listing an SMB computer's shares; several WebDAV/SMB locations at once (one of each for now); resuming from the server's own position (Dipash resumes from its own history).
 
 ## v0.10.0: from device feedback, and Phase 4 started
 - **One-tap Play**: Play on the title page, Continue Watching and Up Next now chooses a stream and starts it. It waits up to 12 seconds for add-ons, then picks: instantly playable (cached) first, then your language (English, then English with Hindi audio, then Hindi), then 1080p, then 4K, then 720p. It skips CAM/TS copies, uncached torrents, YouTube or external links, and "DV only" files on phones without Dolby Vision. A banner reads "Choosing the best stream…" with a "Choose myself" button, and the player opens with a note naming the file picked. If nothing qualifies, the full source list opens instead.
@@ -360,11 +367,11 @@ These are left out on purpose for battery and network reasons: audio while scrub
 - **Crew boxes**: director, writers and cast are shown as outlined boxes, two to four per row depending on screen width. Tapping one opens that person's filmography (needs a TMDB key; without one the boxes are not tappable).
 - **Covers**: posters are requested at the size they're shown (400 px wide instead of full-size originals, which were several MB each), the next page's posters are fetched ahead while you scroll Discover, and a failed cover retries twice before showing the title text.
 - **Background trailer, second attempt**: the embedded player page now has a proper https origin (YouTube refused the old blank one, which is likely why it never played) and the trailer is drawn above the artwork fade, not under it. Settings → Diagnostics shows the last trailer state or YouTube error code, to help if it still doesn't play.
-- **Phase 4: M3U playlists** (Watch tab → Playlists): add a playlist by address (http or https), browse it by group, search it, and play an entry in the Cinemora player. The playlist list is stored encrypted, since addresses often carry personal tokens. Shows at most 2,000 entries per playlist at a time (search reaches all of them). No EPG/TV guide yet.
-- **Phase 4: Jellyfin** (Watch tab → Jellyfin): sign in with server address, user name and password through Jellyfin's own API. Only the access token is kept (encrypted); the password is not stored. Browse libraries, folders, series, seasons and episodes, and play in the Cinemora player. The token is sent as a header, never in the stream address. If the server rejects the token you are signed out.
+- **Phase 4: M3U playlists** (Watch tab → Playlists): add a playlist by address (http or https), browse it by group, search it, and play an entry in the Dipash player. The playlist list is stored encrypted, since addresses often carry personal tokens. Shows at most 2,000 entries per playlist at a time (search reaches all of them). No EPG/TV guide yet.
+- **Phase 4: Jellyfin** (Watch tab → Jellyfin): sign in with server address, user name and password through Jellyfin's own API. Only the access token is kept (encrypted); the password is not stored. Browse libraries, folders, series, seasons and episodes, and play in the Dipash player. The token is sent as a header, never in the stream address. If the server rejects the token you are signed out.
 - Tests: 96, all passing (new: M3U parsing, Jellyfin sign-in and browsing against a mock server, MDBList parsing, image sizing, one-tap stream choice, language detection).
 - **Not tested on a device yet**: background trailer, MDBList (its servers can't be reached from the build sandbox, so score scales are based on its documentation), streaming-service catalogs, Jellyfin against a real server.
-- **Not done yet**: Jellyfin watch progress isn't reported back to the server (it's kept in Cinemora's own Continue Watching); Jellyfin Quick Connect; Emby, Plex, SMB and WebDAV (rest of Phase 4).
+- **Not done yet**: Jellyfin watch progress isn't reported back to the server (it's kept in Dipash's own Continue Watching); Jellyfin Quick Connect; Emby, Plex, SMB and WebDAV (rest of Phase 4).
 
 ## v0.9.0: redesign, part B
 - **Continue Watching covers**: posters now come from each title's metadata (the same source as other rows) instead of a guessed image address, which wasn't loading on the device.
@@ -414,7 +421,7 @@ These are left out on purpose for battery and network reasons: audio while scrub
 
 ## v0.6.0: stream page and Dolby Vision
 - **Full stream page** replaces the bottom sheet. It has the episode or movie artwork as a header (S/E, title, show name), a refresh chip, **All** plus one filter chip per add-on with its stream count, and one card per stream.
-- **Stream cards:** a bold heading (e.g. "2160p · TorBox ⚡ Instant" or "· not cached"), the add-on's own text, and Cinemora's own text badges.
+- **Stream cards:** a bold heading (e.g. "2160p · TorBox ⚡ Instant" or "· not cached"), the add-on's own text, and Dipash's own text badges.
   - Badges cover service, resolution, source, Dolby Vision / DV P7, HDR10/HDR10+/HLG, codec, audio, channels and size. All are read from the stream's name, description and file name (`StreamInfo.parse`).
   - Warnings: "Plays as HDR10" for DV profile 7; "DV only · colours may be off" on phones without a DV decoder; "Low quality" for CAM/TS.
   - Detection is heuristic, from free-text names. A file can be mislabelled.

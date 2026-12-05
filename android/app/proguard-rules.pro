@@ -1,4 +1,4 @@
-# Cinemora release rules. R8 removes unused code; names are kept (-dontobfuscate) so crash reports stay
+# Dipash release rules. R8 removes unused code; names are kept (-dontobfuscate) so crash reports stay
 # readable and nothing found by reflection is renamed.
 -dontobfuscate
 
@@ -36,4 +36,4 @@
 -dontwarn java.rmi.**
 
 # Google Cast finds its options class by name (manifest meta-data).
--keep class com.cinemora.app.core.cast.CastOptionsProvider { <init>(); }
+-keep class com.dipash.app.core.cast.CastOptionsProvider { <init>(); }

@@ -1,28 +1,21 @@
-# Cinemora — Your Personal Cinema
+# Dipash — Your Personal Cinema
 
 A premium movie and TV app for Android: Apple TV-style elegance, a powerful Media3 player, and pluggable, user-controlled sources (local, network, media servers, direct links and debrid accounts).
 
-Cinemora is a separate product from the ByteWatch addon in this repository and shares no code with it. It does not scrape streaming sites: it plays only what users connect themselves.
+It does not scrape streaming sites: it plays only what users connect themselves.
 
-## Repository review (what exists today)
-
-| Area | Finding | Reuse in Cinemora |
-|---|---|---|
-| `index.js`, `unified-extractor.js` | Node Stremio addon that scrapes embed sites with Puppeteer | **Not reused**: unauthorised scraping is out of scope |
-| `app/` | Plain-JS web player for Stremio addons | Ideas only (resume rules, subtitle handling) |
-| `android/` | WebView + ExoPlayer wrapper for `app/` | Media3 setup knowledge (data sources, subtitles, PiP) reused in Phase 2 |
-| Build | AGP 8.9, Kotlin 2.1, JDK 17, GitHub Actions APK workflow | Same toolchain and CI pattern |
+Dipash was called Cinemora until 1.9.0, when it moved to this repository with its full history.
 
 ## Architecture
 
-- **Kotlin + Jetpack Compose + Material 3**, fully restyled through Cinemora's own design system (Obsidian, Midnight and Lumière themes; Manrope and DM Serif Display, bundled under the SIL Open Font License, texts in `app/src/main/assets/licenses/`)
+- **Kotlin + Jetpack Compose + Material 3**, fully restyled through Dipash's own design system (Obsidian, Midnight and Lumière themes; Manrope and DM Serif Display, bundled under the SIL Open Font License, texts in `app/src/main/assets/licenses/`)
 - **Single `app` module with feature packages** for now (`core/*`, `feature/*`). The suggested 16-module split would slow builds and add boilerplate before there is enough code to need it. Packages mirror the planned modules, so each can move to its own Gradle module once it grows (likely first: `core-player`, `feature-debrid`).
 - **Manual dependency injection** (`AppContainer`): about five singletons don't justify Hilt yet. Hilt can come with modularisation.
 - **Data**: Room (library, later watch history), DataStore (preferences), OkHttp with an HTTP cache, Coil 3 for images
 - **State**: ViewModel + StateFlow; screens are stateless `XxxContent(state, callbacks)` functions, so they can be screenshot-tested on the JVM
 
 ```
-core/design      tokens (colour, type, spacing, shape), CinemoraTheme, components
+core/design      tokens (colour, type, spacing, shape), DipashTheme, components
 core/model       Title, TitleDetails, Episode
 core/network     OkHttp client
 core/data        metadata (MetadataProvider + Cinemeta), library (Room), settings (DataStore)
@@ -66,7 +59,7 @@ The player only ever sees a `Playable`, so it never depends on a particular prov
 | 15 | Android foundation: media session (notification, lock screen, Bluetooth, Wear OS controls), headphone resume, USB-C/HDMI second screen, tablet side rail and title-page split, This device profile, playback session model | Done (1.7.0) |
 | 16 | Android TV, Google TV, Fire TV: TV launcher and banner, D-pad focus, remote keys in the player | **Built** (v1.8.0), not tried on a TV |
 | 17 | Google Cast (Chromecast) with mini and full controllers | **Built** (v1.8.0), not tried on a Chromecast |
-| 18 | Phone as remote and Screen Handoff between Cinemora devices (pairing code, encrypted, local network only) | **Built** (v1.8.0), tested over a local socket, not between two devices |
+| 18 | Phone as remote and Screen Handoff between Dipash devices (pairing code, encrypted, local network only) | **Built** (v1.8.0), tested over a local socket, not between two devices |
 | 19 | Continuity sync between paired devices; optional encrypted sync file in your own WebDAV folder | **Built** (v1.8.0), tested against a test server |
 
 ## Technical risks

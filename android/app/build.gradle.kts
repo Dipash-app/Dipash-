@@ -9,15 +9,15 @@ plugins {
 fun setting(name: String): String? = (project.findProperty(name) as String?) ?: System.getenv(name)
 
 android {
-    namespace = "com.cinemora.app"
+    namespace = "com.dipash.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.cinemora.app"
+        applicationId = "com.dipash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (setting("VERSION_CODE") ?: "28").toInt()
-        versionName = setting("VERSION_NAME") ?: "1.8.2"
+        versionCode = (setting("VERSION_CODE") ?: "29").toInt()
+        versionName = setting("VERSION_NAME") ?: "1.9.0"
     }
 
     val releaseStore = setting("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
