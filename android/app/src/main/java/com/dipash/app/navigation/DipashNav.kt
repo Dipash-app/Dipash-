@@ -269,6 +269,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             }
             screen(Tab.Settings.route) {
                 var dnsChoice by remember { mutableStateOf(container.dns.choice) }
+                var learned by remember { mutableStateOf(container.assistant.summary()) }
                 val vm = viewModel { SettingsViewModel(container.settings, container.library, container.playback, container.http, container.backup, container.dns) }
                 val traktUser by container.trakt.user.collectAsStateWithLifecycle()
                 val backupMessage by vm.backupMessage.collectAsStateWithLifecycle()
@@ -308,6 +309,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     dns = dnsChoice,
                     onDns = { vm.setDns(it); dnsChoice = it },
                     onSafeStory = vm::setSafeStory,
+                    learned = learned,
+                    onForgetLearned = { container.assistant.forget(); learned = emptyList() },
                     addonCount = addons.size,
                     onDebrid = { nav.navigate("debrid") },
                     onAddons = { nav.navigate("addons") },

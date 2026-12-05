@@ -1,5 +1,6 @@
 package com.dipash.app
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
@@ -278,6 +279,19 @@ class ScreenshotTest {
         com.dipash.app.feature.passport.PassportContent(
             com.dipash.app.feature.passport.PassportState(loading = false, summary = com.dipash.app.core.data.passport.PassportMath.summarize(w, facts)), pad,
         ) {}
+    }
+
+    @Test fun universe() = shot("universe") {
+        val col = com.dipash.app.core.data.metadata.TitleCollection(1, "The Dark Knight Collection", null, listOf(
+            com.dipash.app.core.model.Title("tmdb:movie:1", TitleType.Movie, "Batman Begins", year = "2005"),
+            com.dipash.app.core.model.Title("tmdb:movie:2", TitleType.Movie, "The Dark Knight", year = "2008"),
+            com.dipash.app.core.model.Title("tmdb:movie:3", TitleType.Movie, "The Dark Knight Rises", year = "2012"),
+            com.dipash.app.core.model.Title("tmdb:movie:4", TitleType.Movie, "The Next Chapter", year = "2099"),
+        ))
+        val ids = mapOf("tmdb:movie:1" to "tt1", "tmdb:movie:2" to "tt2", "tmdb:movie:3" to "tt3")
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(pad)) {
+            com.dipash.app.feature.universe.UniverseRow(com.dipash.app.feature.universe.Universe.build(col, ids, setOf("tt1"), setOf("tmdb:movie:3"), 2026)) {}
+        }
     }
 
     @Test fun settings() = shot("settings") { SettingsContent(AppSettings(), "Cinemeta", "0.1.0", pad, {}, {}, {}, openSections = emptySet()) }

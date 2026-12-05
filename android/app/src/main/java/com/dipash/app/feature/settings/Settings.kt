@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.dipash.app.core.design.components.TextButton
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -197,6 +198,9 @@ fun SettingsContent(
     dns: com.dipash.app.core.network.DnsChoice = com.dipash.app.core.network.DnsChoice.DEFAULT,
     onDns: (com.dipash.app.core.network.DnsChoice) -> Unit = {},
     onSafeStory: (Boolean) -> Unit = {},
+    /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
+    learned: List<String> = emptyList(),
+    onForgetLearned: () -> Unit = {},
     /** Sections to show open (screenshots and tests); null uses what the user opened last time. */
     openSections: Set<String>? = null,
 ) {
@@ -221,7 +225,7 @@ fun SettingsContent(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onRestore(uri) }
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("settingsList"),
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -372,6 +376,45 @@ fun SettingsContent(
                 ToggleRow("Pinch to zoom", "Pinch and drag with two fingers to frame the picture", pp.pinchZoom) { onPlayer(pp.copy(pinchZoom = it)) }
                 ToggleRow("Two-finger tap to pause", null, pp.twoFingerPause) { onPlayer(pp.copy(twoFingerPause = it)) }
                 ToggleRow("Three-finger tap for subtitles", "Turns subtitles on or off", pp.threeFingerSubtitles) { onPlayer(pp.copy(threeFingerSubtitles = it)) }
+                Label("Swipe down in the middle")
+                val swipe = com.dipash.app.core.player.SwipeDownAction.parse(pp.swipeDown)
+                Segmented(
+                    com.dipash.app.core.player.SwipeDownAction.entries, swipe, { it.short },
+                    { onPlayer(pp.copy(swipeDown = it.name)) },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                Text(
+                    swipe.label + ": " + swipe.line.replaceFirstChar { it.lowercase() } + if (swipe != com.dipash.app.core.player.SwipeDownAction.Off) ". Brightness and volume keep the left and right thirds" else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                Divider()
+                Label("Buffer")
+                val buffer = com.dipash.app.core.player.BufferSize.parse(pp.buffer)
+                Segmented(
+                    com.dipash.app.core.player.BufferSize.entries, buffer, { it.label }, { onPlayer(pp.copy(buffer = it.name)) },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                Text(
+                    buffer.line.replaceFirstChar { it.uppercase() } + ". Applies from the next video",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                Divider()
+                ToggleRow(
+                    "Invisible Assistant",
+                    "Learns your audio language, speed and intro skipping, on this phone only. It always says on screen when it acts",
+                    pp.assistant,
+                ) { onPlayer(pp.copy(assistant = it)) }
+                if (pp.assistant) {
+                    Text(
+                        if (learned.isEmpty()) "Nothing learned yet. It starts after the same audio language or speed in three titles in a row, or skipping a show's intro twice in a row."
+                        else "What it does now:\n" + learned.joinToString("\n") { "• $it" },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("learned"),
+                    )
+                    if (learned.isNotEmpty()) TextButton(onClick = onForgetLearned, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Forget what it learned") }
+                }
                 Divider()
                 ToggleRow("Remember speed", "Each series or film keeps its speed; off starts every episode at 1×", pp.rememberSpeed) { onPlayer(pp.copy(rememberSpeed = it)) }
                 ToggleRow("Software decoder", "Slower and uses more battery; for files the phone's hardware decoder shows wrongly", pp.softwareDecoder) { onPlayer(pp.copy(softwareDecoder = it)) }

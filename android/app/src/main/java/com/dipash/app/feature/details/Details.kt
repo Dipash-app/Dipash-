@@ -137,6 +137,8 @@ data class DetailsState(
     val nextUp: NextUp.Pick? = null,
     /** Scores from rating sites via MDBList (only with a key). */
     val ratings: List<ExternalRating> = emptyList(),
+    /** The film's franchise in release order with what's been watched (TMDB collection). */
+    val universe: com.dipash.app.feature.universe.Universe? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -220,6 +222,13 @@ class DetailsViewModel(
         val tmdbId = Tmdb.parseTitleId(id)?.second ?: (if (rid.startsWith("tt")) runCatching { api.findByImdb(type, rid) }.getOrNull() else null) ?: return
         val extras = runCatching { api.extras(type, tmdbId) }.getOrNull() ?: return
         loaded.value = loaded.value.copy(extras = extras)
+        extras.collection?.takeIf { it.parts.size > 1 && type == TitleType.Movie }?.let { col ->
+            // Shown at once in release order; watched ticks follow once each film's IMDb id is known.
+            val current = setOf(Tmdb.tmdbTitleId(TitleType.Movie, tmdbId), rid)
+            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            loaded.value = loaded.value.copy(universe = com.dipash.app.feature.universe.Universe.build(col, emptyMap(), emptySet(), current, year))
+            viewModelScope.launch { loadUniverse(api, col, current, year) }
+        }
         if (type != TitleType.Series || details.episodes.isEmpty()) return
         val seasons = details.episodes.map { it.season }.distinct().filter { it > 0 }.take(40)
         val fromTmdb = coroutineScope { seasons.map { n -> async { runCatching { api.season(tmdbId, n) }.getOrDefault(emptyList()) } }.awaitAll() }
@@ -235,6 +244,20 @@ class DetailsViewModel(
             )
         }
         loaded.value = loaded.value.copy(details = loaded.value.details?.copy(episodes = merged))
+    }
+
+    private suspend fun loadUniverse(api: Tmdb, col: com.dipash.app.core.data.metadata.TitleCollection, current: Set<String>, year: Int) {
+        val imdbOf = coroutineScope {
+            col.parts.take(30).map { t ->
+                async {
+                    val imdb = if (t.id.startsWith("tt")) t.id
+                    else Tmdb.parseTitleId(t.id)?.let { (tt, n) -> runCatching { api.imdbId(tt, n) }.getOrNull() }
+                    imdb?.let { t.id to it }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        val watched = imdbOf.values.filter { playback?.get(it)?.finished == true }.toSet()
+        loaded.value = loaded.value.copy(universe = com.dipash.app.feature.universe.Universe.build(col, imdbOf, watched, current, year))
     }
 
     fun toggleWatchlist() {
@@ -432,7 +455,9 @@ fun DetailsContent(
                             onFiles = { onSources(StreamTarget.forEpisode(t, it, d.episodes).copy(rating = ex?.certification)) },
                         )
                     }
-                    ex?.collection?.takeIf { it.parts.size > 1 }?.let { col ->
+                    val universe = state.universe
+                    if (universe != null) item("collection") { com.dipash.app.feature.universe.UniverseRow(universe, onOpen) }
+                    else ex?.collection?.takeIf { it.parts.size > 1 }?.let { col ->
                         item("collection") { TitleRow(col.name, col.parts, onOpen, "${col.parts.size} films") }
                     }
                     if (ex != null && ex.recommendations.isNotEmpty()) item("recs") { TitleRow("Recommendations", ex.recommendations, onOpen) }

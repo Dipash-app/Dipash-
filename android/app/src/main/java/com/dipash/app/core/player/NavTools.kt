@@ -55,10 +55,14 @@ class DreamTimer {
         endsAtElapsed = if (minutes != null && minutes > 0) nowElapsed + minutes * 60_000L else 0L
     }
 
-    /** Milliseconds left, taking the video's own end into account for [END_OF_VIDEO]. */
-    fun remaining(nowElapsed: Long, videoLeftMs: Long, speed: Float = 1f): Long? = when (val c = choice) {
+    /**
+     * Milliseconds left, taking the video's own end into account for [END_OF_VIDEO] and the start of the credits
+     * for [AT_CREDITS] ([creditsLeftMs]: time until the credits start, null when unknown).
+     */
+    fun remaining(nowElapsed: Long, videoLeftMs: Long, speed: Float = 1f, creditsLeftMs: Long? = null): Long? = when (val c = choice) {
         null -> null
         END_OF_VIDEO -> if (videoLeftMs >= 0) (videoLeftMs / speed.coerceAtLeast(0.1f)).toLong() else null
+        AT_CREDITS -> creditsLeftMs?.let { (it.coerceAtLeast(0) / speed.coerceAtLeast(0.1f)).toLong() }
         else -> (endsAtElapsed - nowElapsed).coerceAtLeast(0)
     }
 
@@ -73,9 +77,11 @@ class DreamTimer {
 
     companion object {
         const val END_OF_VIDEO = -1
+        /** Pauses when the credits start: the server's credits marker, a "credits" chapter, or an estimate near the end. */
+        const val AT_CREDITS = -2
         const val FADE_MS = 30_000L
-        val choices = listOf(null, 15, 30, 45, 60, 90, END_OF_VIDEO)
-        fun label(c: Int?) = when (c) { null -> "Off"; END_OF_VIDEO -> "End of video"; else -> "$c min" }
+        val choices = listOf(null, 15, 30, 45, 60, 90, AT_CREDITS, END_OF_VIDEO)
+        fun label(c: Int?) = when (c) { null -> "Off"; END_OF_VIDEO -> "End of video"; AT_CREDITS -> "At the credits"; else -> "$c min" }
         fun clock(ms: Long): String { val s = (ms + 999) / 1000; return "%d:%02d".format(s / 60, s % 60) }
     }
 }

@@ -141,6 +141,14 @@ data class PlayerPrefs(
     val resumeOnHeadphones: Boolean = true,
     /** Offer to play on a USB-C / HDMI screen when one is connected. */
     val secondScreen: Boolean = true,
+    /** Up to three speeds of the user's own, see SpeedPresets ("1.25,1.5"). */
+    val speedPresets: String = "",
+    /** SwipeDownAction name; Off by default. */
+    val swipeDown: String = "Off",
+    /** BufferSize name: Normal or Large. */
+    val buffer: String = "Normal",
+    /** Invisible Assistant: learns audio language, speed and intro skipping on this phone. */
+    val assistant: Boolean = true,
 ) {
     companion object { val SEEK_STEPS = listOf(5, 10, 15, 30) }
 }
@@ -193,6 +201,10 @@ class SettingsRepository(private val context: Context) {
     private val secondScreenKey = bool("player_second_screen")
     private val statsKey = bool("player_stats")
     private val colorKey = stringPreferencesKey("player_color")
+    private val speedPresetsKey = stringPreferencesKey("player_speed_presets")
+    private val swipeDownKey = stringPreferencesKey("player_swipe_down")
+    private val bufferKey = stringPreferencesKey("player_buffer")
+    private val assistantKey = bool("player_assistant")
     private fun bookmarksKey(file: String) = stringPreferencesKey("bookmarks_" + file.hashCode())
     private fun speedKey(show: String) = androidx.datastore.preferences.core.floatPreferencesKey("speed_" + show.trim().lowercase().hashCode())
     private fun delayKey(show: String) = androidx.datastore.preferences.core.longPreferencesKey("sub_delay_" + show.trim().lowercase().hashCode())
@@ -246,6 +258,10 @@ class SettingsRepository(private val context: Context) {
                 secondScreen = p[secondScreenKey] ?: true,
                 statsOverlay = p[statsKey] ?: false,
                 color = p[colorKey] ?: "",
+                speedPresets = p[speedPresetsKey] ?: "",
+                swipeDown = p[swipeDownKey] ?: "Off",
+                buffer = p[bufferKey] ?: "Normal",
+                assistant = p[assistantKey] ?: true,
             ),
         )
     }
@@ -257,6 +273,7 @@ class SettingsRepository(private val context: Context) {
             it[rememberSpeedKey] = pp.rememberSpeed; it[softwareKey] = pp.softwareDecoder; it[pictureKey] = pp.pictureMode
             it[controlsKey] = pp.controls; it[autoNextKey] = pp.autoNext
             it[immersiveKey] = pp.immersive; it[pipLeaveKey] = pp.pipOnLeave; it[headphoneKey] = pp.resumeOnHeadphones; it[secondScreenKey] = pp.secondScreen; it[statsKey] = pp.statsOverlay; it[colorKey] = pp.color
+            it[speedPresetsKey] = pp.speedPresets; it[swipeDownKey] = pp.swipeDown; it[bufferKey] = pp.buffer; it[assistantKey] = pp.assistant
         }
     }
 
@@ -279,6 +296,8 @@ class SettingsRepository(private val context: Context) {
 
     /** Playback speed remembered per show (or film); 1× when none. */
     suspend fun speed(show: String): Float = context.dataStore.data.first()[speedKey(show)] ?: 1f
+    /** This show's own speed, or null when it has none (1× is stored as none). */
+    suspend fun storedSpeed(show: String): Float? = context.dataStore.data.first()[speedKey(show)]
     suspend fun setSpeed(show: String, speed: Float) {
         context.dataStore.edit { if (speed == 1f) it.remove(speedKey(show)) else it[speedKey(show)] = speed }
     }

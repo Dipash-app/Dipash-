@@ -81,6 +81,7 @@ class AppContainer(context: Context) {
     val passport by lazy { com.dipash.app.core.data.passport.PassportRepository(context.filesDir.resolve("passport")) { t, id -> tmdb.factsFor(t, id) } }
     /** Saved moments (scene bookmarks), kept on this device. */
     val moments by lazy { com.dipash.app.core.data.moments.MomentsRepository(context.filesDir.resolve("moments")) }
+    val assistant by lazy { com.dipash.app.core.player.AssistantStore(context.filesDir.resolve("assistant/habits.json")) }
     val settings = SettingsRepository(context)
     /** Chromecast; started on first use (main thread). Progress while casting is saved like local playback. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

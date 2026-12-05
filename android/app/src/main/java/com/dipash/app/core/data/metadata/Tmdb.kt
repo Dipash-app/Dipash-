@@ -168,8 +168,13 @@ class Tmdb(
     private fun JsonObject.ratingOrNull(): Double? = dbl("vote_average")?.takeIf { it > 0 && (int("vote_count") ?: 0) >= 10 }
 
     /** The IMDb id for a TMDB title, or null when TMDB has none. */
-    suspend fun imdbId(type: TitleType, tmdbId: Int): String? =
-        get("${path(type)}/$tmdbId/external_ids").str("imdb_id")?.takeIf { it.startsWith("tt") }
+    suspend fun imdbId(type: TitleType, tmdbId: Int): String? {
+        val k = "${path(type)}/$tmdbId"
+        externalIds[k]?.let { return it }
+        return get("$k/external_ids").str("imdb_id")?.takeIf { it.startsWith("tt") }?.also { if (externalIds.size < 2_000) externalIds[k] = it }
+    }
+    /** IMDb ids never change, so lookups are kept for the session (franchise rows ask for several at once). */
+    private val externalIds = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     suspend fun extras(type: TitleType, tmdbId: Int): TmdbExtras {
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"

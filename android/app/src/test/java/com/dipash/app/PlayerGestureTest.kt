@@ -45,6 +45,7 @@ class PlayerGestureTest {
             override fun onPinchEnd() { events += "pinchEnd" }
             override fun onTwoFingerTap() { events += "two" }
             override fun onThreeFingerTap() { events += "three" }
+            override fun onSwipeDown() { events += "down" }
         })
         layer.addView(object : View(ctx) {
             override fun onTouchEvent(event: MotionEvent): Boolean { childTouches++; return true }

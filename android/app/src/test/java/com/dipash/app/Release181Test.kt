@@ -70,6 +70,7 @@ class Release181Test {
             override fun onPinchEnd() {}
             override fun onTwoFingerTap() {}
             override fun onThreeFingerTap() {}
+            override fun onSwipeDown() {}
         })
         val button = Button(activity).apply { setOnClickListener { clicks++ } }
         layer.addView(button, FrameLayout.LayoutParams(100, 100))

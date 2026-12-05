@@ -130,6 +130,20 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** Intro, recap, credits, chapters and timeline pictures from the user's own server, when it has them. */
     private var markers = com.dipash.app.core.data.sources.PlaybackMarkers()
     private var skipTarget: com.dipash.app.core.data.sources.Segment? = null
+
+    // ---------- Invisible Assistant (see Assistant.kt) ----------
+    private val habits: AssistantStore? get() = if (prefs.assistant) container.assistant else null
+    /** The audio language the assistant asked for at the start, to announce once the track is chosen. */
+    private var assistantAudio: String? = null
+    private var assistantSpeed = false
+    private var autoSkipped: com.dipash.app.core.data.sources.Segment? = null
+    private var autoSkippedAt = 0L
+    /** The skip pill on screen, to notice an intro that was watched through rather than skipped. */
+    private var offeredSkip: com.dipash.app.core.data.sources.Segment? = null
+    private var offeredSkippedByHand = false
+    private val recordSpeedSoon = Runnable { habits?.let { h -> val k = delayKey; val sp = speed; container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { h.recordSpeed(k, sp) } } }
+    private fun learns(kind: com.dipash.app.core.data.sources.SegmentKind) =
+        kind == com.dipash.app.core.data.sources.SegmentKind.Intro || kind == com.dipash.app.core.data.sources.SegmentKind.Recap
     /** Shows and episodes share a delay: "Show · S1 E2" → "Show". */
     private val delayKey by lazy { playable.title.substringBefore(" · ").trim() }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -375,7 +389,28 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 val d = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
                 val pos = p.currentPosition
                 val hidden = isLocked || isInPictureInPictureMode || (::panel.isInitialized && panel.isOpen)
-                when (val action = if (hidden) null else CornerLogic.at(markers, pos, d, playable.nextLabel != null)) {
+                val offered = offeredSkip
+                val nowAction = CornerLogic.at(markers, pos, d, playable.nextLabel != null)
+                if (offered != null && (nowAction as? CornerAction.Skip)?.segment != offered) {
+                    // The pill went away: if the intro simply played to its end, the user watched it.
+                    if (!offeredSkippedByHand && pos in (offered.endMs - 2_000)..(offered.endMs + 8_000)) {
+                        habits?.let { h -> val k = delayKey; container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { h.resetSkip(k, offered.kind.name) } }
+                    }
+                    offeredSkip = null
+                }
+                val autoSeg = (nowAction as? CornerAction.Skip)?.segment
+                if (autoSeg != null && autoSeg != autoSkipped && learns(autoSeg.kind) && habits?.autoSkip(delayKey, autoSeg.kind.name) == true && !isLocked) {
+                    autoSkipped = autoSeg
+                    autoSkippedAt = android.os.SystemClock.elapsedRealtime()
+                    seekHistory.record(pos, autoSeg.endMs)
+                    p.seekTo(autoSeg.endMs)
+                    flashNote("Skipped the ${autoSeg.kind.name.lowercase()}, as you usually do for this show · go back to watch it")
+                    handler.removeCallbacks(this)
+                    handler.postDelayed(this, 500)
+                    return
+                }
+                if (nowAction is CornerAction.Skip && offeredSkip == null) { offeredSkip = nowAction.segment; offeredSkippedByHand = false }
+                when (val action = if (hidden) null else nowAction) {
                     is CornerAction.Skip -> {
                         skipTarget = action.segment
                         skipButton.text = action.segment.kind.skipLabel + "  ›"
@@ -465,10 +500,17 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             softwareDecoder = prefs.player.softwareDecoder
             // Custom framing belongs to one video; a new one starts from Fit.
             picture = PictureMode.parse(prefs.player.pictureMode).takeIf { it != PictureMode.Custom } ?: PictureMode.Fit
-            speed = if (prefs.player.rememberSpeed) container.settings.speed(delayKey) else 1f
+            speed = if (prefs.player.rememberSpeed) container.settings.storedSpeed(delayKey)
+                ?: (if (prefs.player.assistant) container.assistant.learnedSpeed() else null)?.also { assistantSpeed = true }
+                ?: 1f
+            else 1f
             audioPrefs = prefs.audio
             sound.apply(prefs.audio)
             if (prefs.audio.rememberTracks) savedTracks = container.settings.tracks(delayKey)
+            // A language the user keeps choosing by hand comes first for titles with no choice of their own.
+            if (prefs.player.assistant && savedTracks?.audio == null) {
+                assistantAudio = container.assistant.learnedAudio()?.takeIf { l -> audioLanguages.firstOrNull()?.let { it.substringBefore('-').equals(l, true) } != true }
+            }
             val fileDelay = container.settings.fileSubtitleDelay(playable.key)
             delayForFile = fileDelay != null
             subtitleDelay.us = (fileDelay ?: container.settings.subtitleDelay(delayKey)) * 1000
@@ -616,7 +658,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xFFE6C27A.toInt()) }
             visibility = View.GONE
             setOnClickListener {
-                skipTarget?.let { seg -> player?.let { p -> seekHistory.record(p.currentPosition, seg.endMs); p.seekTo(seg.endMs) } }
+                skipTarget?.let { seg ->
+                    player?.let { p -> seekHistory.record(p.currentPosition, seg.endMs); p.seekTo(seg.endMs) }
+                    if (learns(seg.kind)) { offeredSkippedByHand = true; habits?.let { h -> val k = delayKey; container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { h.recordSkip(k, seg.kind.name) } } }
+                }
                 visibility = View.GONE
             }
         }
@@ -836,7 +881,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             // 1 s is buffered (Media3's default; was 2 s) for a quicker first frame; after a stall it waits for 4 s.
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(30_000, 90_000, 1_000, 4_000)
+                    .apply {
+                        // Settings → Player → Buffer: Normal (30–90 s) or Large (1–4 min, with more memory allowed).
+                        val b = BufferSize.parse(prefs.buffer)
+                        setBufferDurationsMs(b.minMs, b.maxMs, 1_000, 4_000)
+                        if (b.targetBytes > 0) setTargetBufferBytes(b.targetBytes)
+                    }
                     .build()
             )
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -856,6 +906,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
+        assistantAudio?.let { l -> exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*(listOf(l) + audioLanguages).distinct().toTypedArray()).build() }
         // This series' own choice (e.g. English audio, subtitles off) wins over the general preference.
         savedTracks?.let { t ->
             val b = exo.trackSelectionParameters.buildUpon()
@@ -892,7 +943,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (state == Player.STATE_READY && !reportedStart) { reportedStart = true; report(com.dipash.app.core.data.sources.PlaybackEvent.Start) }
                 if (state == Player.STATE_ENDED) {
                     // The opt-in countdown carries on to the next episode; the Dream Timer's "end of video" stops here.
-                    if (prefs.autoNext && !countdownDismissed && playable.nextLabel != null && dream.choice != DreamTimer.END_OF_VIDEO) playNext()
+                    if (prefs.autoNext && !countdownDismissed && playable.nextLabel != null && dream.choice != DreamTimer.END_OF_VIDEO && dream.choice != DreamTimer.AT_CREDITS) playNext()
                     else { ended = true; save(); finish() }
                 }
             }
@@ -917,11 +968,27 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) { handler.removeCallbacks(nextTick); handler.post(nextTick) }
+                // Going back into an intro the assistant just skipped: the user wants it, so stop skipping it for this show.
+                val seg = autoSkipped
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && seg != null && newPosition.positionMs < seg.endMs - 1_000 && newPosition.positionMs >= seg.startMs - 10_000 &&
+                    android.os.SystemClock.elapsedRealtime() - autoSkippedAt < 60_000) {
+                    habits?.let { h -> val k = delayKey; container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { h.resetSkip(k, seg.kind.name) } }
+                    offeredSkip = seg; offeredSkippedByHand = true
+                    flashNote("Got it: the ${seg.kind.name.lowercase()} won't be skipped for this show")
+                }
             }
 
             // A video track that no decoder can handle would otherwise play as sound only.
             override fun onTracksChanged(tracks: Tracks) {
                 showPlaying(tracks)
+                assistantAudio?.let { l ->
+                    val sel = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }.firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
+                    if (sel != null) {
+                        assistantAudio = null
+                        if (sel.substringBefore('-').equals(l, true)) flashNote("${AssistantStore.languageName(l)} audio, as you usually choose")
+                    }
+                }
+                if (assistantSpeed && tracks.groups.isNotEmpty()) { assistantSpeed = false; flashNote("Speed ${Speed.label(speed)}, as you usually watch") }
                 // The colour pipeline would flatten HDR to SDR: drop it for HDR and Dolby Vision video.
                 val vf = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
                 if (effectsRunning && !ColorAdjust.supported(vf)) { colorBlocked = true; handler.post { restartPlayer(); flashNote("Colour is off for HDR video") } }
@@ -1103,12 +1170,25 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun dreamRemaining(): Long? {
         val p = player ?: return null
         val left = p.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { it - p.currentPosition } ?: -1L
-        return dream.remaining(android.os.SystemClock.elapsedRealtime(), left, speed)
+        val credits = creditsStartMs()?.let { it - p.currentPosition }
+        return dream.remaining(android.os.SystemClock.elapsedRealtime(), left, speed, credits)
     }
+
+    /** Where the credits start: the server's marker, else a "credits" chapter, else an estimate near the end. */
+    private fun creditsStartMs(): Long? {
+        val p = player ?: return null
+        markers.segments.firstOrNull { it.kind == com.dipash.app.core.data.sources.SegmentKind.Credits }?.let { return it.startMs }
+        val d = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return null
+        return CreditsCue.start(d, markers.chapters)
+    }
+
+    private fun creditsMarked() = markers.segments.any { it.kind == com.dipash.app.core.data.sources.SegmentKind.Credits } ||
+        markers.chapters.any { Regex("(?i)\\bcredits?\\b").containsMatchIn(it.title) }
 
     private fun timerSummary(): String = when (dream.choice) {
         null -> "Off"
         DreamTimer.END_OF_VIDEO -> "End of video"
+        DreamTimer.AT_CREDITS -> "At the credits" + (dreamRemaining()?.let { " · " + DreamTimer.clock(it) + " left" } ?: "")
         else -> dreamRemaining()?.let { DreamTimer.clock(it) + " left" } ?: "On"
     }
 
@@ -1117,14 +1197,22 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         label.text = when (dream.choice) {
             null -> "Sleep"
             DreamTimer.END_OF_VIDEO -> "End"
+            DreamTimer.AT_CREDITS -> "Credits"
             else -> dreamRemaining()?.let { DreamTimer.clock(it) } ?: "Sleep"
         }
     }
 
     private fun timerPage() = CinemaPanel.Page("Sleep timer") {
         if (dream.choice != null) big(timerSummary())
-        DreamTimer.choices.forEach { c ->
-            choice(DreamTimer.label(c), if (c == DreamTimer.END_OF_VIDEO) "Stops when this video ends" else null, selected = dream.choice == c) { setDreamTimer(c) }
+        val pos = player?.currentPosition ?: 0L
+        val creditsAhead = creditsStartMs()?.let { it > pos + 60_000 } == true
+        DreamTimer.choices.filter { it != DreamTimer.AT_CREDITS || creditsAhead || dream.choice == it }.forEach { c ->
+            val line = when (c) {
+                DreamTimer.END_OF_VIDEO -> "Stops when this video ends"
+                DreamTimer.AT_CREDITS -> creditsStartMs()?.let { "At ${formatTime(it)}" + if (creditsMarked()) "" else ", estimated: this file doesn't mark its credits" }
+                else -> null
+            }
+            choice(DreamTimer.label(c), line, selected = dream.choice == c) { setDreamTimer(c) }
         }
         note("Dream Timer lowers the sound over the last 30 seconds, then pauses and saves your place.")
     }
@@ -1573,7 +1661,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** Opt-in only (Settings → Player): 10 s at the credits, or as the episode ends; "Stay" cancels it. */
     private fun updateCountdown(p: Player, d: Long, pos: Long) {
         val inCredits = markers.segments.any { it.kind == com.dipash.app.core.data.sources.SegmentKind.Credits && pos >= it.startMs }
-        val eligible = prefs.autoNext && !countdownDismissed && dream.choice != DreamTimer.END_OF_VIDEO && p.isPlaying && (inCredits || d - pos <= 12_000)
+        val eligible = prefs.autoNext && !countdownDismissed && dream.choice != DreamTimer.END_OF_VIDEO && dream.choice != DreamTimer.AT_CREDITS && p.isPlaying && (inCredits || d - pos <= 12_000)
         if (!eligible) { resetCountdown(); return }
         countdown = if (countdown < 0) 10 else countdown - 1
         if (countdown <= 0) { playNext(); return }
@@ -1617,8 +1705,20 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun hidePreview() { preview.visibility = View.INVISIBLE; previewWanted = -1 }
 
+    private fun speedPresets() = SpeedPresets.decode(prefs.speedPresets)
+
+    private fun saveSpeedPresets(list: List<Float>) = savePlayerPrefs(prefs.copy(speedPresets = SpeedPresets.encode(list)))
+
     private fun speedPage() = CinemaPanel.Page("Speed") {
         big(Speed.label(speed))
+        val mine = speedPresets()
+        if (mine.isNotEmpty()) {
+            section("Your speeds")
+            chips(listOf("1×") + mine.map { Speed.label(it) }, (listOf(1f) + mine).indexOfFirst { kotlin.math.abs(it - speed) < 0.001f }) { i -> setSpeed((listOf(1f) + mine)[i]) }
+            if (SpeedPresets.has(mine, speed)) row("Remove ${Speed.label(speed)} from your speeds", null, chevron = false) { saveSpeedPresets(SpeedPresets.remove(mine, speed)); panel.refresh() }
+            section("All speeds")
+        }
+        SpeedPresets.add(mine, speed)?.let { added -> row("Save ${Speed.label(speed)} as one of your speeds", "Up to ${SpeedPresets.MAX}; hold the Speed button to step through them", chevron = false) { saveSpeedPresets(added); panel.refresh() } }
         chips(Speed.presets.map { Speed.label(it).removeSuffix("×") }, Speed.presets.indexOfFirst { kotlin.math.abs(it - speed) < 0.001f }) { setSpeed(Speed.presets[it]) }
         slider("Fine", speed, Speed.MIN, Speed.MAX, Speed.STEP, { Speed.label(it) }) { setSpeedQuietly(it) }
         chips(listOf("− 0.05", "Normal", "+ 0.05"), -1) { i -> setSpeed(when (i) { 0 -> speed - Speed.STEP; 2 -> speed + Speed.STEP; else -> 1f }) }
@@ -1633,6 +1733,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         speedLabel.text = Speed.label(speed)
         if (::panel.isInitialized) panel.refresh()
         if (prefs.rememberSpeed) { val k = delayKey; val sp = speed; container.appScope.launch { container.settings.setSpeed(k, sp) } }
+        handler.removeCallbacks(recordSpeedSoon); handler.postDelayed(recordSpeedSoon, 2_000)
     }
 
     private fun picturePage() = CinemaPanel.Page("Picture") {
@@ -1662,6 +1763,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 val p = player ?: return@choice
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, t)).build()
                 rememberTracks(audio = g.getTrackFormat(t).language)
+                habits?.let { h -> val k = delayKey; val l = g.getTrackFormat(t).language; container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { h.recordAudio(k, l) } }
                 refreshPanelSoon()
             }
         }
@@ -2071,6 +2173,21 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (exo.isPlaying) { exo.pause(); showIndicator("Paused") } else { exo.play(); showIndicator("Playing") }
     }
 
+    private var rotationLocked = false
+
+    override fun onSwipeDown() {
+        when (SwipeDownAction.parse(prefs.swipeDown)) {
+            SwipeDownAction.Off -> Unit
+            SwipeDownAction.Hide -> if (::panel.isInitialized && panel.isOpen) panel.close() else playerView.hideController()
+            SwipeDownAction.Rotation -> {
+                rotationLocked = !rotationLocked
+                requestedOrientation = if (rotationLocked) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                showIndicator(if (rotationLocked) "Rotation locked" else "Rotation unlocked")
+            }
+            SwipeDownAction.Pip -> if (packageManager.hasSystemFeature("android.software.picture_in_picture")) runCatching { enterPictureInPictureMode(pipParams()) } else showIndicator("Picture-in-picture isn't available")
+        }
+    }
+
     override fun onThreeFingerTap() {
         val exo = player ?: return
         val texts = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
@@ -2095,6 +2212,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (::gestures.isInitialized) gestures.config = GestureLayer.Config(
             swipeSeek = pp.swipeSeek, holdBoost = pp.holdBoost, pinchZoom = pp.pinchZoom,
             twoFingerTap = pp.twoFingerPause, threeFingerTap = pp.threeFingerSubtitles, brightnessVolume = pp.brightnessVolume,
+            swipeDown = SwipeDownAction.parse(pp.swipeDown) != SwipeDownAction.Off,
         )
         if (stepChanged) updateStepDescriptions()
         applyControlMode()
@@ -2170,6 +2288,14 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         holdToSeek(v.findViewById(R.id.cin_rew), forward = false)
         holdToSeek(v.findViewById(R.id.cin_ffwd), forward = true)
         action(R.id.cin_speed) { openPanel(speedPage()) }
+        // Hold Speed: step through 1× and your own speeds.
+        v.findViewById<View>(R.id.cin_speed).setOnLongClickListener {
+            val mine = speedPresets()
+            if (mine.isEmpty()) { showIndicator("Save speeds on the Speed page first"); return@setOnLongClickListener true }
+            setSpeed(SpeedPresets.next(mine, speed))
+            showIndicator("Speed ${Speed.label(speed)}")
+            true
+        }
         action(R.id.cin_subs) { openPanel(subtitlesPage()) }
         v.findViewById<View>(R.id.cin_subs).setOnLongClickListener { repeatLine(); true }
         action(R.id.cin_audio) { openPanel(audioPage()) }
@@ -2219,6 +2345,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         player?.setPlaybackSpeed(speed)
         speedLabel.text = Speed.label(speed)
         if (prefs.rememberSpeed) { val k = delayKey; val sp = speed; container.appScope.launch { container.settings.setSpeed(k, sp) } }
+        handler.removeCallbacks(recordSpeedSoon); handler.postDelayed(recordSpeedSoon, 2_000)
     }
 
     private fun updateFitLabel() { if (::fitLabel.isInitialized) fitLabel.text = picture.label.substringBefore(" size") }

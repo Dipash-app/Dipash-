@@ -37,6 +37,8 @@ class GestureLayer(context: Context, private val cb: Callbacks) : FrameLayout(co
         fun onPinchEnd()
         fun onTwoFingerTap()
         fun onThreeFingerTap()
+        /** A downward swipe that started in the middle third of the picture (only when [Config.swipeDown] is on). */
+        fun onSwipeDown()
     }
 
     /** Which gestures are on (from Settings → Player). Tap and double-tap are always on. */
@@ -47,12 +49,15 @@ class GestureLayer(context: Context, private val cb: Callbacks) : FrameLayout(co
         val twoFingerTap: Boolean = true,
         val threeFingerTap: Boolean = true,
         val brightnessVolume: Boolean = true,
+        /** A downward swipe in the middle third does the action chosen in Settings; brightness and volume keep the outer thirds. */
+        val swipeDown: Boolean = false,
     )
 
     var config = Config()
         set(value) { field = value; detector.setIsLongpressEnabled(value.holdBoost) }
 
-    private enum class Mode { None, Brightness, Volume, Seek, Ignored }
+    private enum class Mode { None, Brightness, Volume, Seek, SwipeDown, Ignored }
+    private var swipeDy = 0f
     private var mode = Mode.None
     private var intercepting = false
     private var holding = false
@@ -101,6 +106,7 @@ class GestureLayer(context: Context, private val cb: Callbacks) : FrameLayout(co
                 mode = when {
                     edgeY || edgeX -> Mode.Ignored
                     totalX > totalY -> if (config.swipeSeek) Mode.Seek else Mode.Ignored
+                    config.swipeDown && e1.x > width / 3f && e1.x < width * 2f / 3f -> if (e2.y > e1.y) Mode.SwipeDown else Mode.Ignored
                     !config.brightnessVolume -> Mode.Ignored
                     e1.x < width / 2f -> Mode.Brightness
                     else -> Mode.Volume
@@ -110,6 +116,7 @@ class GestureLayer(context: Context, private val cb: Callbacks) : FrameLayout(co
                 Mode.Brightness -> cb.onBrightness(dy / height * 1.4f)
                 Mode.Volume -> cb.onVolume(dy / height * 1.4f)
                 Mode.Seek -> cb.onSeekDrag((e2.x - e1.x) / width)
+                Mode.SwipeDown -> swipeDy = e2.y - e1.y
                 else -> Unit
             }
             return true
@@ -201,9 +208,17 @@ class GestureLayer(context: Context, private val cb: Callbacks) : FrameLayout(co
         when (mode) {
             Mode.Brightness, Mode.Volume -> cb.onGestureEnd()
             Mode.Seek -> if (commit) cb.onSeekCommit() else cb.onSeekDrag(0f).also { cb.onSeekCommit() }
+            Mode.SwipeDown -> if (commit && SwipeDownGesture.counts(swipeDy, height.toFloat())) cb.onSwipeDown()
             else -> Unit
         }
+        swipeDy = 0f
         if (holding) { holding = false; cb.onHold(false) }
         mode = Mode.None
     }
+}
+
+/** A downward swipe counts once it has travelled 15 % of the screen height. */
+object SwipeDownGesture {
+    const val FRACTION = 0.15f
+    fun counts(dy: Float, height: Float) = height > 0 && dy >= height * FRACTION
 }

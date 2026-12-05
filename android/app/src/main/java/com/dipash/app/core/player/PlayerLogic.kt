@@ -202,3 +202,41 @@ object CreditsCue {
         return positionMs >= s && positionMs < durationMs - 15_000
     }
 }
+
+/** Up to three speeds of the user's own, shown first on the Speed page; a long press on Speed steps through them. */
+object SpeedPresets {
+    const val MAX = 3
+    fun decode(s: String?): List<Float> = s.orEmpty().split(',').mapNotNull { it.trim().toFloatOrNull() }
+        .map { Speed.clamp(it) }.filter { kotlin.math.abs(it - 1f) > 0.001f }.distinct().sorted().take(MAX)
+    fun encode(list: List<Float>): String = list.joinToString(",") { "%.2f".format(java.util.Locale.US, it) }
+    fun has(list: List<Float>, v: Float) = list.any { kotlin.math.abs(it - v) < 0.001f }
+    /** Adds [v] (never 1×, which is always there); null when it's already saved, is 1× or the list is full. */
+    fun add(list: List<Float>, v: Float): List<Float>? {
+        val c = Speed.clamp(v)
+        if (kotlin.math.abs(c - 1f) < 0.001f || has(list, c) || list.size >= MAX) return null
+        return (list + c).sorted()
+    }
+    fun remove(list: List<Float>, v: Float) = list.filterNot { kotlin.math.abs(it - v) < 0.001f }
+    /** The long-press cycle: 1×, then each saved speed, then back to 1×. */
+    fun next(list: List<Float>, current: Float): Float {
+        val cycle = listOf(1f) + list
+        val i = cycle.indexOfFirst { kotlin.math.abs(it - current) < 0.001f }
+        return if (i < 0) 1f else cycle[(i + 1) % cycle.size]
+    }
+}
+
+/** What a downward swipe in the middle of the picture does (Settings → Player). Off by default. */
+enum class SwipeDownAction(val label: String, val short: String, val line: String) {
+    Off("Off", "Off", "Nothing happens"),
+    Hide("Hide controls", "Hide", "Hides the controls, or closes an open panel"),
+    Rotation("Lock rotation", "Rotation", "Keeps the picture the way it is now; swipe again to let it turn"),
+    Pip("Picture-in-picture", "PiP", "Shrinks the video into a small window");
+    companion object { fun parse(s: String?) = entries.firstOrNull { it.name == s } ?: Off }
+}
+
+/** How far ahead the player reads. Large rides out slow connections at the cost of memory and some battery. */
+enum class BufferSize(val label: String, val line: String, val minMs: Int, val maxMs: Int, val targetBytes: Int) {
+    Normal("Normal", "30 to 90 seconds ahead", 30_000, 90_000, -1),
+    Large("Large", "1 to 4 minutes ahead, for slow connections; uses more memory", 60_000, 240_000, 192 * 1024 * 1024);
+    companion object { fun parse(s: String?) = entries.firstOrNull { it.name == s } ?: Normal }
+}

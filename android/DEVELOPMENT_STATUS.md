@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: v2.0.1 (colour adjustment no longer stops HEVC playback)._
+_Last updated: v2.1.0 (your speeds, sleep at the credits, swipe-down, buffer, Invisible Assistant, Universe Navigator)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 267, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 277, all passing (`recordRoborazziDebug`)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -28,6 +28,33 @@ _Last updated: v2.0.1 (colour adjustment no longer stops HEVC playback)._
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## v2.1.0: player items, Invisible Assistant, Universe Navigator
+- **Your speeds**: Speed page → "Save 1.25× as one of your speeds" (up to 3, never 1×). They show first on the Speed
+  page; holding the Speed button steps 1× → your speeds → 1×. Stored in Settings (`player_speed_presets`).
+- **Sleep timer "At the credits"**: pauses (with the usual 30 s fade) where the credits start: the server's credits
+  marker, else a "credits" chapter, else an estimate (6 % of the running time, 3–9 min before the end), and the page
+  says when it is an estimate. Offered only while the credits are more than a minute away. The next-episode
+  countdown stays off while it is set.
+- **Swipe down in the middle** (Settings → Player): Off (default), Hide controls (or close a panel), Lock rotation
+  (toggles; shown on screen), Picture-in-picture. Counts after 15 % of the screen height, only from the middle third;
+  brightness and volume keep the outer thirds while it is on.
+- **Buffer** (Settings → Player): Normal 30–90 s, or Large 1–4 min with up to 192 MB. From the next video.
+- **Invisible Assistant** (Settings → Player, on by default, `core/player/Assistant.kt`, `files/assistant/habits.json`):
+  - Audio: the same language chosen by hand in the last 3 different titles goes first for titles without a choice
+    of their own. Speed: the same speed (not 1×) in the last 3 titles becomes the start speed for new titles (only
+    with Remember speed on). Intro and recap: skipped by hand in 2 episodes of a show in a row, then skipped
+    automatically for that show (only where the user's server marks them). Watching one through, or going back into
+    one within a minute of an automatic skip, stops it.
+  - Every action is announced on screen ("Hindi audio, as you usually choose"). Settings lists what it does now,
+    with "Forget what it learned". Nothing leaves the phone; not part of backup or sync.
+- **Universe Navigator**: a film's TMDB collection on its page, in release order (TMDB publishes no story order),
+  numbered, with ✓ for finished films, "Next to watch" (first released, unfinished), "This film" and "Coming YYYY"
+  for unreleased ones. Each film's IMDb id is looked up once (kept for the session) so ticks match history and tap
+  opens the right page. Needs a TMDB key; ticks refresh when the page is opened again.
+- Night mode and Dialogue Focus were already in the Audio studio (since 1.3); nothing new there.
+- Tests: `Release210Test` (10) and the `universe` screen render.
+- Not tested on a device: swipe feel, rotation lock, the Large buffer's memory use and the assistant over real use.
 
 ## v2.0.1: colour adjustment fix
 - Reported on a phone: turning on Cinema Tools → Colour during a 720p HEVC BluRay showed "This phone can't decode it".
