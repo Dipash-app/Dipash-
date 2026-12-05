@@ -35,7 +35,7 @@ the Android app, AllDebrid, Premiumize, Jellyfin/Plex/WebDAV and the rest of the
 ### Building
 1. Codemagic installs XcodeGen, runs `xcodegen generate` in `ios/`, then `pod install`.
 2. Signing: `app-store-connect fetch-signing-files com.dipash.app --type IOS_APP_STORE --create`
-   using the App Store Connect integration "Codemagic" and the secure variable
+   using the App Store Connect integration "CODEMAGIC" and the secure variable
    `CERTIFICATE_PRIVATE_KEY` in the environment group `dipash_signing`.
 3. `xcode-project build-ipa`, then the build goes to TestFlight.
 
