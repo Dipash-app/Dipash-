@@ -75,6 +75,12 @@ class AppContainer(context: Context) {
     val subtitleFinder by lazy { com.dipash.app.core.data.subtitles.SubtitleFinder(addons, openSubtitles) }
     /** For work that must finish even if the screen that started it closes (e.g. saving playback position). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** A screen the player asks the app to open (e.g. an actor's page from "Who's in this"). */
+    val pendingRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Where your watched titles come from, for the Passport (looked up once with the user's TMDB key). */
+    val passport by lazy { com.dipash.app.core.data.passport.PassportRepository(context.filesDir.resolve("passport")) { t, id -> tmdb.factsFor(t, id) } }
+    /** Saved moments (scene bookmarks), kept on this device. */
+    val moments by lazy { com.dipash.app.core.data.moments.MomentsRepository(context.filesDir.resolve("moments")) }
     val settings = SettingsRepository(context)
     /** Chromecast; started on first use (main thread). Progress while casting is saved like local playback. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

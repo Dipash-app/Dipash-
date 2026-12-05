@@ -1,5 +1,7 @@
 package com.dipash.app.navigation
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.focusGroup
@@ -151,6 +153,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     LaunchedEffect(route) { onRouteChange(route) }
     val showBar = Tab.entries.any { it.route == route }
     val container = LocalContext.current.container
+    // Screens the player asks for ("Who's in this" → an actor's page).
+    LaunchedEffect(container) {
+        container.pendingRoute.collect { r -> if (r != null) { container.pendingRoute.value = null; runCatching { nav.navigate(r) } } }
+    }
     val uri = LocalUriHandler.current
     val open: (Title) -> Unit = { nav.navigate(detailsRoute(it)) }
     val browse: (BrowseSpec) -> Unit = { nav.navigate(browseRoute(it)) }
@@ -181,7 +187,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     ) { scaffoldPadding ->
         val padding = if (showBar) scaffoldPadding else WindowInsets.navigationBars.asPaddingValues()
         SharedTransitionLayout {
-        CompositionLocalProvider(LocalSharedScope provides this) {
+        CompositionLocalProvider(LocalSharedScope provides this, com.dipash.app.core.design.components.LocalSafeStory provides appSettings.safeStory) {
         NavHost(
             nav, startDestination = Tab.Home.route,
             enterTransition = { fadeIn(tween(320, easing = FastOutSlowInEasing)) }, exitTransition = { fadeOut(tween(200)) },
@@ -232,7 +238,34 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             screen(Tab.Library.route) {
                 val vm = viewModel { LibraryViewModel(container.library) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                LibraryContent(state, padding, vm::setShelf, vm::setFilter, open) { switchTab(nav, Tab.Discover) }
+                // Moments play through one-tap Play (a fresh link) at their exact place; files and server videos directly.
+                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch) }
+                StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
+                val moments by container.moments.moments.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) { container.moments.load() }
+                val scope = rememberCoroutineScope()
+                LibraryContent(
+                    state, padding, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
+                    moments = moments,
+                    momentPicture = { container.moments.picture(it) },
+                    onMoment = { m ->
+                        if (m.imdbId != null) streamsVm.autoPlay(
+                            com.dipash.app.feature.streams.StreamTarget(
+                                if (m.episode != null) com.dipash.app.core.model.TitleType.Series else com.dipash.app.core.model.TitleType.Movie,
+                                m.key, m.title, m.episode, showName = m.displayName, episodeName = m.episodeLine, backdrop = m.backdrop,
+                            ),
+                            startMs = m.positionMs,
+                        ) else play(Playable(m.uri, m.title, m.key, m.origin, startMs = m.positionMs))
+                    },
+                    onMomentNote = { id, note -> scope.launch { container.moments.setNote(id, note) } },
+                    onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
+                    onPassport = { nav.navigate("passport") },
+                )
+            }
+            screen("passport") {
+                val vm = viewModel { com.dipash.app.feature.passport.PassportViewModel(container.playback, container.passport, container.tmdb.isConnected) }
+                val state by vm.state.collectAsStateWithLifecycle()
+                com.dipash.app.feature.passport.PassportContent(state, padding) { nav.popBackStack() }
             }
             screen(Tab.Settings.route) {
                 var dnsChoice by remember { mutableStateOf(container.dns.choice) }
@@ -274,6 +307,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onPreferredDebrid = vm::setPreferredDebrid,
                     dns = dnsChoice,
                     onDns = { vm.setDns(it); dnsChoice = it },
+                    onSafeStory = vm::setSafeStory,
                     addonCount = addons.size,
                     onDebrid = { nav.navigate("debrid") },
                     onAddons = { nav.navigate("addons") },

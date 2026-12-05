@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
-enum class Shelf(val label: String) { Watchlist("Watchlist"), Favourites("Favourites") }
+enum class Shelf(val label: String) { Watchlist("Watchlist"), Favourites("Favourites"), Moments("Moments") }
 
 data class LibraryState(
     val shelf: Shelf = Shelf.Watchlist,
@@ -45,7 +45,11 @@ data class LibraryState(
     val favourites: List<Title> = emptyList(),
 ) {
     val visible: List<Title>
-        get() = (if (shelf == Shelf.Watchlist) watchlist else favourites).filter { filter == null || it.type == filter }
+        get() = when (shelf) {
+            Shelf.Watchlist -> watchlist
+            Shelf.Favourites -> favourites
+            Shelf.Moments -> emptyList()
+        }.filter { filter == null || it.type == filter }
 }
 
 class LibraryViewModel(library: LibraryRepository) : ViewModel() {
@@ -65,6 +69,14 @@ fun LibraryContent(
     onFilter: (TitleType?) -> Unit,
     onOpen: (Title) -> Unit,
     onDiscover: () -> Unit,
+    /** Saved moments (scene bookmarks), newest first. */
+    moments: List<com.dipash.app.core.data.moments.Moment> = emptyList(),
+    /** The moment's frame picture, when one was saved. */
+    momentPicture: (String) -> java.io.File? = { null },
+    onMoment: (com.dipash.app.core.data.moments.Moment) -> Unit = {},
+    onMomentNote: (String, String) -> Unit = { _, _ -> },
+    onMomentDelete: (String) -> Unit = {},
+    onPassport: (() -> Unit)? = null,
 ) {
     val s = Dipash.spacing
     LazyVerticalGrid(
@@ -77,12 +89,22 @@ fun LibraryContent(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 ScreenTitle("Library", inset = false)
+                if (onPassport != null) PassportEntry(onPassport, Modifier.padding(bottom = s.md))
                 Segmented(Shelf.entries, state.shelf, { it.label }, onShelf, Modifier.fillMaxWidth())
-                Row(Modifier.padding(top = s.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.shelf != Shelf.Moments) Row(Modifier.padding(top = s.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("All", state.filter == null, { onFilter(null) })
                     TitleType.entries.forEach { t -> Pill(t.label, state.filter == t, { onFilter(t) }) }
                 }
             }
+        }
+        if (state.shelf == Shelf.Moments) {
+            if (moments.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(Icons.Filled.Favorite, "No moments yet", "While watching, tap the bookmark at the top of the player to save a moment: a line you love, a beautiful shot, something to show someone.")
+            }
+            items(moments, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { m ->
+                MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) })
+            }
+            return@LazyVerticalGrid
         }
         if (state.visible.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {

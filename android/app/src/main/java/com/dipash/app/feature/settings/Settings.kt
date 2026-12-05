@@ -136,6 +136,7 @@ class SettingsViewModel(
     fun setDns(choice: com.dipash.app.core.network.DnsChoice) { dns?.select(choice) }
     fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a) } }
     fun setAutoSubtitles(on: Boolean) { viewModelScope.launch { settings.setAutoSubtitles(on) } }
+    fun setSafeStory(on: Boolean) { viewModelScope.launch { settings.setSafeStory(on) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
     fun setSubtitles(st: SubtitleStyle) { viewModelScope.launch { settings.setSubtitleStyle(st) } }
@@ -195,6 +196,7 @@ fun SettingsContent(
     /** Who answers address lookups (Settings → Network). */
     dns: com.dipash.app.core.network.DnsChoice = com.dipash.app.core.network.DnsChoice.DEFAULT,
     onDns: (com.dipash.app.core.network.DnsChoice) -> Unit = {},
+    onSafeStory: (Boolean) -> Unit = {},
     /** Sections to show open (screenshots and tests); null uses what the user opened last time. */
     openSections: Set<String>? = null,
 ) {
@@ -225,7 +227,7 @@ fun SettingsContent(
     ) {
         item { ScreenTitle("Settings") }
         item {
-            Section("Appearance", "Theme and accent colour") {
+            Section("Appearance", "Theme, accent colour and spoilers") {
                 Label("Theme")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { m -> ThemeTile(m, m == state.themeMode, Modifier.weight(1f)) { onTheme(m) } }
@@ -235,6 +237,8 @@ fun SettingsContent(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Accent.entries.forEach { a -> Swatch(a, a == state.accent) { onAccent(a) } }
                 }
+                Divider()
+                ToggleRow("Safe Story Mode", "Hides the names, descriptions and pictures of episodes past where you are", state.safeStory, onSafeStory)
             }
         }
         item {

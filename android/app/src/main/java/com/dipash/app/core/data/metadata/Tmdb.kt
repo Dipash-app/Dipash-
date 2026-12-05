@@ -47,7 +47,32 @@ data class TmdbExtras(
     val rating: Double? = null,
     /** The official age rating (India first, then the US, then the UK), with the board's reasons where given. */
     val certification: ContentRating? = null,
+    /** Films only, and only when TMDB marks it: scenes during and/or after the credits. */
+    val creditScenes: CreditScenes? = null,
 )
+
+/** TMDB's "during credits stinger" / "after credits stinger" keywords. Absence means unknown, not "none". */
+data class CreditScenes(val during: Boolean, val after: Boolean) {
+    val line: String get() = when {
+        during && after -> "Scenes during and after the credits"
+        after -> "Scene after the credits"
+        else -> "Scene during the credits"
+    }
+    fun encode() = listOfNotNull("during".takeIf { during }, "after".takeIf { after }).joinToString(",")
+    companion object {
+        const val DURING_ID = 179431
+        const val AFTER_ID = 179430
+        fun fromKeywordIds(ids: Collection<Int>): CreditScenes? {
+            val d = DURING_ID in ids; val a = AFTER_ID in ids
+            return if (d || a) CreditScenes(d, a) else null
+        }
+        fun decode(s: String?): CreditScenes? = s?.split(',')?.map { it.trim() }?.let { fromFlags("during" in it, "after" in it) }
+        private fun fromFlags(d: Boolean, a: Boolean) = if (d || a) CreditScenes(d, a) else null
+    }
+}
+
+/** Where a title comes from, for the Passport: countries (ISO codes), original language, year. */
+data class TitleFacts(val countries: List<String>, val language: String?, val year: Int?)
 
 /** An official age rating: "UA 16+" (IN), "R" (US), "TV-MA", "15" (GB)… with reasons such as "Violence". */
 data class ContentRating(val code: String, val country: String, val reasons: List<String> = emptyList()) {
@@ -148,7 +173,8 @@ class Tmdb(
 
     suspend fun extras(type: TitleType, tmdbId: Int): TmdbExtras {
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"
-        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,$ratings")
+        val keywords = if (type == TitleType.Movie) ",keywords" else ""
+        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,$ratings$keywords")
         val credits = root.obj("credits")
         val cast = credits?.arr("cast").orEmpty().mapNotNull { (it as? JsonObject)?.toPerson("character") }.take(20)
         val creators = root.arr("created_by").mapNotNull { (it as? JsonObject)?.toPerson(null)?.copy(role = "Creator") }
@@ -166,6 +192,7 @@ class Tmdb(
             collection = collection,
             rating = root.ratingOrNull(),
             certification = contentRating(root),
+            creditScenes = if (type == TitleType.Movie) creditScenesOf(root) else null,
             seasons = root.arr("seasons").mapNotNull { it as? JsonObject }.map { s ->
                 SeasonInfo(
                     number = s.int("season_number") ?: 0, name = s.str("name") ?: "Season", poster = img(s.str("poster_path"), "w342"),
@@ -185,6 +212,41 @@ class Tmdb(
         val id = findByImdb(type, imdbId) ?: return null
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"
         return contentRating(get("${path(type)}/$id", "append_to_response" to ratings))
+    }
+
+    /** After-credits scenes for a film started without its title page (Continue watching, moments). */
+    suspend fun creditScenesFor(imdbId: String): CreditScenes? {
+        if (!isConnected) return null
+        val id = findByImdb(TitleType.Movie, imdbId) ?: return null
+        return creditScenesOf(get("movie/$id", "append_to_response" to "keywords"))
+    }
+
+    private fun creditScenesOf(root: JsonObject): CreditScenes? =
+        CreditScenes.fromKeywordIds(root.obj("keywords")?.arr("keywords").orEmpty().mapNotNull { (it as? JsonObject)?.int("id") })
+
+    /**
+     * Who's in this: the film's cast, or for an episode its regular cast plus that episode's guests,
+     * with character names and photos.
+     */
+    suspend fun castFor(type: TitleType, imdbId: String, episode: Pair<Int, Int>? = null): List<Person> {
+        if (!isConnected) return emptyList()
+        val id = findByImdb(type, imdbId) ?: return emptyList()
+        val root = if (type == TitleType.Movie || episode == null) get("${path(type)}/$id/credits")
+        else get("tv/$id/season/${episode.first}/episode/${episode.second}/credits")
+        val people = (root.arr("cast") + root.arr("guest_stars")).mapNotNull { (it as? JsonObject)?.toPerson("character") }
+        return people.distinctBy { it.id }.take(40)
+    }
+
+    /** Countries, original language and year of a title, for the Passport. */
+    suspend fun factsFor(type: TitleType, imdbId: String): TitleFacts? {
+        if (!isConnected) return null
+        val id = findByImdb(type, imdbId) ?: return null
+        val root = get("${path(type)}/$id")
+        val countries = if (type == TitleType.Movie)
+            root.arr("production_countries").mapNotNull { (it as? JsonObject)?.str("iso_3166_1") }
+        else root.arr("origin_country").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val date = root.str(if (type == TitleType.Movie) "release_date" else "first_air_date")
+        return TitleFacts(countries.distinct(), root.str("original_language"), date?.take(4)?.toIntOrNull())
     }
 
     suspend fun collection(id: Int): TitleCollection {

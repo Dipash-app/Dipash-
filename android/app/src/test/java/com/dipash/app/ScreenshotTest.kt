@@ -258,6 +258,28 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun libraryMoments() = shot("library_moments") {
+        val ms = listOf(
+            com.dipash.app.core.data.moments.Moment(key = "tt0816692", title = "Interstellar", uri = "", origin = "", positionMs = 6_845_000, note = "Docking scene. Every time."),
+            com.dipash.app.core.data.moments.Moment(key = "tt0903747:3:7", title = "Breaking Bad · S3 E7 · One Minute", uri = "", origin = "", positionMs = 2_510_000, note = "Show Dad this"),
+            com.dipash.app.core.data.moments.Moment(key = "tt1375666", title = "Inception", uri = "", origin = "", positionMs = 4_402_000),
+        )
+        com.dipash.app.feature.library.LibraryContent(
+            com.dipash.app.feature.library.LibraryState(shelf = com.dipash.app.feature.library.Shelf.Moments), pad, {}, {}, {}, {},
+            moments = ms, onPassport = {},
+        )
+    }
+
+    @Test fun passport() = shot("passport") {
+        val w = (1..14).map { com.dipash.app.core.data.passport.Watched("tt$it", if (it % 4 == 0) TitleType.Series else TitleType.Movie, "T$it") }
+        val c = listOf("US", "IN", "KR", "FR", "JP", "GB", "ES")
+        val l = listOf("en", "hi", "ko", "fr", "ja", "en", "es")
+        val facts = w.mapIndexed { i, t -> t.imdbId to com.dipash.app.core.data.metadata.TitleFacts(listOf(c[i % 7]), l[i % 7], 1958 + i * 5) }.toMap()
+        com.dipash.app.feature.passport.PassportContent(
+            com.dipash.app.feature.passport.PassportState(loading = false, summary = com.dipash.app.core.data.passport.PassportMath.summarize(w, facts)), pad,
+        ) {}
+    }
+
     @Test fun settings() = shot("settings") { SettingsContent(AppSettings(), "Cinemeta", "0.1.0", pad, {}, {}, {}, openSections = emptySet()) }
 
     private fun addon(n: Int, name: String, enabled: Boolean = true) = Addon(

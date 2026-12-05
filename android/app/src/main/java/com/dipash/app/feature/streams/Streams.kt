@@ -92,6 +92,8 @@ data class StreamTarget(
     val series: SeriesContext? = null,
     /** The official age rating, shown at the start of the video. */
     val rating: com.dipash.app.core.data.metadata.ContentRating? = null,
+    /** Films: scenes during or after the credits, when TMDB marks them. */
+    val creditScenes: com.dipash.app.core.data.metadata.CreditScenes? = null,
 ) {
     /** The following episode in viewing order, or null for films and season finales of the last season. */
     fun next(): StreamTarget? {
@@ -188,10 +190,12 @@ class StreamsViewModel(
      * instant, 1080p and English plays the moment it arrives. After a short wait, the best instant stream
      * that has arrived plays instead. Only if nothing playable turns up does the source list open.
      */
-    fun autoPlay(target: StreamTarget) {
+    fun autoPlay(target: StreamTarget, startMs: Long? = null) {
         autoJob?.cancel()
         resolveJob?.cancel()
         attach(target)
+        // A saved moment starts at its exact place instead of the saved progress.
+        resumeAt = startMs?.let { target.videoId to it }
         _state.value = _state.value.copy(starting = target.videoId)
         autoJob = viewModelScope.launch {
             val flow = prefetch.get(target.type, target.videoId)
@@ -398,6 +402,7 @@ class StreamsViewModel(
                         startMs = start,
                         release = stream.filename ?: stream.description?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim(),
                         ageRating = target.rating?.let { com.dipash.app.core.player.AgeRating.encode(it.code, it.reasons) },
+                        creditScenes = target.creditScenes?.encode(),
                     )
                 )
             )

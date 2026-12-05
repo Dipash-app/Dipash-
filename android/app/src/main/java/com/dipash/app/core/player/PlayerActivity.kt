@@ -92,6 +92,8 @@ data class Playable(
     val release: String? = null,
     /** The official age rating, "UA 16+|Violence|Language" (see [AgeRating]); shown briefly when the video starts. */
     val ageRating: String? = null,
+    /** Films: "during", "after" or "during,after" when TMDB marks scenes in or after the credits. */
+    val creditScenes: String? = null,
 )
 
 /**
@@ -171,6 +173,23 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var screen = SecondScreen()
     private var presentation: ScreenPresentation? = null
     private lateinit var screenPill: TextView
+    private lateinit var creditsPill: TextView
+    private var creditScenes: com.dipash.app.core.data.metadata.CreditScenes? = null
+    private var creditsShown = false
+    private val creditsTick = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            val cs = creditScenes ?: return
+            if (!creditsShown && CreditsCue.due(p.currentPosition, p.duration, markers.chapters)) {
+                creditsShown = true
+                creditsPill.text = "★  Stay · ${cs.line.replaceFirstChar { it.lowercase() }}"
+                if (!isInPictureInPictureMode) creditsPill.visibility = View.VISIBLE
+                handler.postDelayed({ creditsPill.visibility = View.GONE }, 10_000)
+                return
+            }
+            if (!creditsShown) handler.postDelayed(this, 5_000)
+        }
+    }
     private lateinit var screenCover: TextView
     private val displays by lazy { getSystemService(android.hardware.display.DisplayManager::class.java) }
     private val hideScreenPill = Runnable { if (::screenPill.isInitialized) screenPill.visibility = View.GONE }
@@ -540,6 +559,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             setPadding(dp(8), dp(10), dp(16), dp(28))
             addView(back, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+            // Who's in this, and save this moment: one tap each, without opening a menu.
+            if (castAvailable()) addView(iconButton(R.drawable.ic_people, "Who's in this") { openPanel(peoplePage()) }, roundSlot(this))
+            addView(iconButton(R.drawable.ic_bookmark, "Save this moment") { saveMoment() }, roundSlot(this))
         }
         // Keep the top bar clear of the camera cutout and status bar area.
         ViewCompat.setOnApplyWindowInsetsListener(topBar) { v, insets ->
@@ -668,6 +690,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             visibility = View.GONE
             setOnClickListener { visibility = View.GONE; showOnScreen(true) }
         }
+        creditsPill = TextView(this).apply {
+            setTextColor(0xFF101116.toInt())
+            textSize = 14f
+            typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFFE6C27A.toInt()) }
+            visibility = View.GONE
+            contentDescription = "After-credits scene"
+            setOnClickListener { visibility = View.GONE }
+        }
         agePlate = AgePlate.build(this, uiFont)
         screenCover = TextView(this).apply {
             setTextColor(0xCCF1EEE7.toInt())
@@ -686,6 +718,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             addView(abPill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(18) })
             addView(agePlate, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(28); marginStart = dp(36) })
             addView(screenPill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(76); marginEnd = dp(24) })
+            addView(creditsPill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(84) })
             addView(nextRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = dp(32); bottomMargin = dp(96)
             })
@@ -912,10 +945,11 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         playerView.requestFocus()
         val resumeLine = if (startMs > 0) "Resuming at ${formatTime(startMs)}" + (resumeFrom?.let { " (from $it)" } ?: "") else null
         resumeFrom = null
-        val opening = listOfNotNull(playable.note, resumeLine).joinToString("  ·  ")
-        if (opening.isNotEmpty() && !prefs.immersive) flashNote(opening)
+        // The file (quality, size, service) is already under the title at the top; only a resume note shows here.
+        if (resumeLine != null && !prefs.immersive) flashNote(resumeLine)
         handler.post(statsTick)
         handler.postDelayed(saveTick, 5000)
+        startCreditsWatch()
         handler.post(nextTick)
         if (ab.active) handler.post(abTick)
         if (dream.choice != null) handler.post(dreamTick)
@@ -1017,6 +1051,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         row("Sound", soundSummary(), R.drawable.ic_equalizer) { panel.push(soundPage()) }
         row("Subtitle style", subtitleStyle.let { "${it.size.longLabel} · ${it.color.label}" }, R.drawable.ic_style) { panel.push(subtitleStylePage()) }
         section("Find your place")
+        if (castAvailable()) row("Who's in this", null, R.drawable.ic_people) { panel.push(peoplePage()) }
         row("Time Machine", if (bookmarks.isEmpty()) null else "${bookmarks.size} bookmark" + if (bookmarks.size == 1) "" else "s", R.drawable.ic_history) { panel.push(timeMachinePage()) }
         row("Repeat last line", null, R.drawable.ic_repeat_line, chevron = false) { panel.close(); repeatLine() }
         if (markers.chapters.isNotEmpty()) row("Chapters", markers.chapterAt(player?.currentPosition ?: 0)?.title ?: "${markers.chapters.size}", R.drawable.ic_chapters) { panel.push(chaptersPage()) }
@@ -1249,10 +1284,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (steps.isEmpty()) note("After half a minute of watching, you can go back to where you were, however much you've jumped since.")
         steps.forEach { (label, at) -> row(label, formatTime(at), R.drawable.ic_history, chevron = false) { jumpTo(at) } }
         section("Bookmarks")
-        row("Bookmark this moment", formatTime(pos), R.drawable.ic_bookmark, chevron = false) {
-            bookmarks = Bookmarks.add(bookmarks, player?.currentPosition ?: 0L)
-            saveBookmarks(); flashNote("Bookmarked"); panel.refresh()
-        }
+        row("Save this moment", formatTime(pos), R.drawable.ic_bookmark, chevron = false) { saveMoment(); panel.refresh() }
         bookmarks.forEach { b -> row(formatTime(b), markers.chapterAt(b)?.title, R.drawable.ic_bookmark, chevron = false) { jumpTo(b) } }
         if (bookmarks.isNotEmpty()) row("Clear bookmarks", null, chevron = false) { bookmarks = emptyList(); saveBookmarks(); panel.refresh() }
         lastSessionMs?.let { last ->
@@ -1265,6 +1297,138 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             jumps.forEach { j -> row(formatTime(j), null, R.drawable.ic_history, chevron = false) { jumpTo(j) } }
         }
         note("For a line of dialogue, long-press Subtitles (or Repeat last line in Tools).")
+    }
+
+    /**
+     * Saves this exact place as a moment (Library → Moments), with a small picture of the frame when the
+     * screen allows it, and adds it to this video's bookmarks for Time Machine.
+     */
+    private fun saveMoment() {
+        val p = player ?: return
+        val pos = p.currentPosition
+        bookmarks = Bookmarks.add(bookmarks, pos)
+        saveBookmarks()
+        val moment = com.dipash.app.core.data.moments.Moment(
+            key = playable.key, title = playable.title, uri = playable.uri, origin = playable.origin,
+            positionMs = pos, durationMs = p.duration.coerceAtLeast(0),
+        )
+        lifecycleScope.launch {
+            val saved = container.moments.add(moment)
+            flashNote("Moment saved · ${formatTime(pos)} · in Library")
+            if (saved.id == moment.id) captureMomentPicture(container.moments.picture(saved.id))
+        }
+    }
+
+    /** A small frame picture for the moment card; quietly skipped if the frame can't be read. */
+    private fun captureMomentPicture(target: java.io.File) {
+        val sv = presentation?.surface ?: playerView.videoSurfaceView as? android.view.SurfaceView ?: return
+        val vs = player?.videoSize ?: return
+        if (vs.width <= 0 || vs.height <= 0) return
+        val w = 480
+        val h = (w * vs.height / vs.width.toFloat()).roundToInt().coerceAtLeast(1)
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        runCatching {
+            android.view.PixelCopy.request(sv, bmp, { result ->
+                if (result != android.view.PixelCopy.SUCCESS) { bmp.recycle(); return@request }
+                container.appScope.launch {
+                    runCatching {
+                        target.parentFile?.mkdirs()
+                        target.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }
+                    }
+                    bmp.recycle()
+                }
+            }, handler)
+        }.onFailure { bmp.recycle() }
+    }
+
+    // ---------- After-credits scenes ----------
+
+    /** Films only: known from the title page, or looked up on TMDB for films started elsewhere. */
+    private fun startCreditsWatch() {
+        handler.removeCallbacks(creditsTick)
+        if (creditsShown) return
+        creditScenes = com.dipash.app.core.data.metadata.CreditScenes.decode(playable.creditScenes)
+        if (creditScenes != null) { handler.postDelayed(creditsTick, 5_000); return }
+        val imdb = AgeRating.titleOf(playable.key) ?: return
+        if (keyEpisode() != null || !container.tmdb.isConnected) return
+        lifecycleScope.launch {
+            creditScenes = runCatching { container.tmdb.creditScenesFor(imdb) }.getOrNull()
+            if (creditScenes != null) handler.postDelayed(creditsTick, 5_000)
+        }
+    }
+
+    // ---------- Who's in this ----------
+
+    private var castList: List<com.dipash.app.core.data.metadata.Person>? = null
+    private var castLoading = false
+    private val people = HashMap<Int, com.dipash.app.core.data.metadata.PersonDetails>()
+
+    private fun castAvailable() = AgeRating.titleOf(playable.key) != null
+    private fun keyEpisode(): Pair<Int, Int>? = playable.key.split(':').takeIf { it.size == 3 }
+        ?.let { p -> p[1].toIntOrNull()?.let { s -> p[2].toIntOrNull()?.let { e -> s to e } } }
+
+    private fun peoplePage(): CinemaPanel.Page = CinemaPanel.Page("Who's in this") {
+        val list = castList
+        when {
+            list == null -> { note("Loading the cast…"); loadCast() }
+            list.isEmpty() -> note("No cast details for this title.")
+            else -> {
+                section(if (keyEpisode() != null) "In this episode" else "Cast")
+                list.forEach { p ->
+                    val known = p.id > 0
+                    row(p.name, p.role, R.drawable.ic_people, chevron = known) { if (known) panel.push(personPage(p)) }
+                }
+            }
+        }
+        if (!container.tmdb.isConnected) note("Add your TMDB key in Settings → Metadata for character names and filmographies.")
+    }
+
+    private fun loadCast() {
+        if (castLoading) return
+        val imdb = AgeRating.titleOf(playable.key) ?: return
+        castLoading = true
+        val ep = keyEpisode()
+        val type = if (ep != null) com.dipash.app.core.model.TitleType.Series else com.dipash.app.core.model.TitleType.Movie
+        lifecycleScope.launch {
+            val found = runCatching {
+                if (container.tmdb.isConnected) container.tmdb.castFor(type, imdb, ep)
+                else container.metadata.details(type, imdb).cast.map { com.dipash.app.core.data.metadata.Person(0, it, null, null) }
+            }.getOrDefault(emptyList())
+            castList = found
+            castLoading = false
+            panel.refresh()
+        }
+    }
+
+    private fun personPage(p: com.dipash.app.core.data.metadata.Person): CinemaPanel.Page = CinemaPanel.Page(p.name) {
+        p.role?.let { note("Plays $it") }
+        val d = people[p.id]
+        if (d == null) {
+            note("Loading…")
+            lifecycleScope.launch {
+                runCatching { container.tmdb.person(p.id) }.getOrNull()?.let { people[p.id] = it; panel.refresh() }
+            }
+        } else {
+            listOfNotNull(
+                d.birthday?.let { b -> "Born $b" + (d.placeOfBirth?.let { " · $it" } ?: "") },
+                d.deathday?.let { "Died $it" },
+            ).joinToString("\n").ifEmpty { null }?.let { note(it) }
+            val known = (d.knownFor.ifEmpty { d.credits }).filter { it.id != AgeRating.titleOf(playable.key) }.take(10)
+            if (known.isNotEmpty()) {
+                section("Known for")
+                known.forEach { t -> row(t.name, t.year, R.drawable.ic_history, chevron = false) { openInApp("details/${t.type.key}/${android.net.Uri.encode(t.id)}") } }
+            }
+        }
+        section("More")
+        row("Open their page in Dipash", "Pauses the film", R.drawable.ic_people) { openInApp("person/${p.id}") }
+    }
+
+    /** Pauses and shows a screen of the app; Back returns to the player. */
+    private fun openInApp(route: String) {
+        player?.pause()
+        panel.close()
+        container.pendingRoute.value = route
+        startActivity(Intent(this, com.dipash.app.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     private fun saveBookmarks() { val k = playable.key; val list = bookmarks; container.appScope.launch { container.settings.setBookmarks(k, list) } }
@@ -2461,7 +2625,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         super.onPictureInPictureModeChanged(isInPip, newConfig)
         playerView.useController = !isInPip && !isLocked
         if (isInPip && ::panel.isInitialized) panel.close()
-        if (isInPip) { topBar.visibility = View.GONE; unlockButton.visibility = View.GONE; indicator.visibility = View.GONE; nextRow.visibility = View.GONE; skipButton.visibility = View.GONE; screenPill.visibility = View.GONE; agePlate.visibility = View.GONE; abPill.visibility = View.GONE; hidePreview(); statsView.visibility = View.GONE }
+        if (isInPip) { creditsPill.visibility = View.GONE; topBar.visibility = View.GONE; unlockButton.visibility = View.GONE; indicator.visibility = View.GONE; nextRow.visibility = View.GONE; skipButton.visibility = View.GONE; screenPill.visibility = View.GONE; agePlate.visibility = View.GONE; abPill.visibility = View.GONE; hidePreview(); statsView.visibility = View.GONE }
         else if (::abPill.isInitialized) { updateAb(); handler.post(statsTick) }
         if (!isInPip) refreshAge()
     }

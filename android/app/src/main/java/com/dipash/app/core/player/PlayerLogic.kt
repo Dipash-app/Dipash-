@@ -169,3 +169,23 @@ class SyncByEar {
 
     companion object { const val MAX_MS = 30_000L }
 }
+
+/**
+ * When to show the after-credits card: at the start of a chapter called "credits" in the second half of
+ * the film if there is one, otherwise a little before the end (6 % of the running time, 3 to 9 minutes).
+ */
+object CreditsCue {
+    private val CREDITS = Regex("(?i)\\bcredits?\\b")
+
+    fun start(durationMs: Long, chapters: List<com.dipash.app.core.data.sources.Chapter>): Long? {
+        if (durationMs <= 0) return null
+        chapters.lastOrNull { CREDITS.containsMatchIn(it.title) && it.startMs > durationMs / 2 }?.let { return it.startMs }
+        val lead = (durationMs * 0.06).toLong().coerceIn(180_000L, 540_000L)
+        return (durationMs - lead).coerceAtLeast(0)
+    }
+
+    fun due(positionMs: Long, durationMs: Long, chapters: List<com.dipash.app.core.data.sources.Chapter>): Boolean {
+        val s = start(durationMs, chapters) ?: return false
+        return positionMs >= s && positionMs < durationMs - 15_000
+    }
+}

@@ -103,6 +103,8 @@ data class AppSettings(
     val audioLanguages: List<String> = listOf("en", "hi"),
     /** Turn on subtitles in the preferred languages when a video has them. */
     val autoSubtitles: Boolean = false,
+    /** Safe Story Mode: hide names, descriptions and pictures of episodes past where you are. */
+    val safeStory: Boolean = false,
     val player: PlayerPrefs = PlayerPrefs(),
     val audio: AudioPrefs = AudioPrefs(),
 )
@@ -171,6 +173,7 @@ class SettingsRepository(private val context: Context) {
     private val regionKey = stringPreferencesKey("watch_region")
     private val langKey = stringPreferencesKey("audio_languages")
     private val autoSubKey = androidx.datastore.preferences.core.booleanPreferencesKey("auto_subtitles")
+    private val safeStoryKey = androidx.datastore.preferences.core.booleanPreferencesKey("safe_story")
     private fun bool(name: String) = androidx.datastore.preferences.core.booleanPreferencesKey(name)
     private val seekStepKey = androidx.datastore.preferences.core.intPreferencesKey("player_seek_step")
     private val swipeSeekKey = bool("player_swipe_seek")
@@ -223,6 +226,7 @@ class SettingsRepository(private val context: Context) {
             watchRegion = p[regionKey],
             audioLanguages = p[langKey]?.split(',')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("en", "hi"),
             autoSubtitles = p[autoSubKey] ?: false,
+            safeStory = p[safeStoryKey] ?: false,
             player = PlayerPrefs(
                 seekStepSec = p[seekStepKey]?.takeIf { it in PlayerPrefs.SEEK_STEPS } ?: 10,
                 swipeSeek = p[swipeSeekKey] ?: true,
@@ -280,6 +284,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setAutoSubtitles(on: Boolean) { context.dataStore.edit { it[autoSubKey] = on } }
+    suspend fun setSafeStory(on: Boolean) { context.dataStore.edit { it[safeStoryKey] = on } }
 
     /** Subtitle delay remembered per show (or film), in milliseconds. */
     suspend fun subtitleDelay(show: String): Long = context.dataStore.data.first()[delayKey(show)] ?: 0L

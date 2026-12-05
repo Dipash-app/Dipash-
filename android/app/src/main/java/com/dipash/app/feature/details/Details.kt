@@ -346,7 +346,7 @@ fun DetailsContent(
                                     t.type == TitleType.Movie -> StreamTarget.forMovie(t)
                                     up != null -> StreamTarget.forEpisode(t, up.episode, d.episodes)
                                     else -> null
-                                }?.copy(rating = state.extras?.certification)
+                                }?.copy(rating = state.extras?.certification, creditScenes = state.extras?.creditScenes)
                                 if (playTarget != null) {
                                     androidx.compose.runtime.LaunchedEffect(playTarget.videoId) { onPrefetch(playTarget) }
                                     val starting = startingId == playTarget.videoId
@@ -384,6 +384,17 @@ fun DetailsContent(
                                 ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleFavourite() }
                                 d.trailerYoutubeId?.let { yt -> RoundIcon(ImageVector.vectorResource(R.drawable.ic_trailer), "Trailer") { onTrailer(yt) } }
                             }
+                            }
+                            state.extras?.creditScenes?.let { cs ->
+                                Spacer(Modifier.height(14.dp))
+                                Row(
+                                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(c.primary.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("★", style = MaterialTheme.typography.labelLarge, color = c.primary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(cs.line, style = MaterialTheme.typography.labelLarge, color = c.primary)
+                                }
                             }
                             if (!t.overview.isNullOrBlank()) {
                                 Spacer(Modifier.height(18.dp))
@@ -659,18 +670,26 @@ private fun Episodes(d: TitleDetails, watched: Set<Pair<Int, Int>>, seasonInfo: 
             "Tap to play · list button for all files · hold to mark watched.", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = s.screen, vertical = 2.dp),
         )
-        episodes.forEach { e -> EpisodeRow(e, (e.season to e.number) in watched, { onEpisode(e) }, { onToggleWatched(e) }, { onFiles(e) }) }
+        // Safe Story Mode: nothing about episodes past the next one to watch.
+        val safe = com.dipash.app.core.design.components.LocalSafeStory.current
+        val hidden = remember(safe, d.episodes, watched) { if (safe) com.dipash.app.core.design.components.SafeStory.hidden(d.episodes, watched) else emptySet() }
+        episodes.forEach { e -> EpisodeRow(e, (e.season to e.number) in watched, { onEpisode(e) }, { onToggleWatched(e) }, { onFiles(e) }, hidden = (e.season to e.number) in hidden) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFiles: () -> Unit) {
+private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFiles: () -> Unit, hidden: Boolean = false) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().menuKey(onLongClick).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = s.screen, vertical = 8.dp)) {
         Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
-            Artwork(e.thumbnail, "E${e.number}", Modifier.fillMaxSize())
+            if (hidden) {
+                // Picture withheld (Safe Story Mode), not just blurred, so nothing leaks on older phones either.
+                Box(Modifier.fillMaxSize().background(c.surfaceVariant), contentAlignment = Alignment.Center) {
+                    Text("E${e.number}", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant)
+                }
+            } else Artwork(e.thumbnail, "E${e.number}", Modifier.fillMaxSize())
             if (watched) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
                 Icon(
@@ -681,10 +700,11 @@ private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLong
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("${e.number}. ${e.name}", style = MaterialTheme.typography.titleSmall, color = if (watched) c.onSurfaceVariant else c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (hidden) "Episode ${e.number}" else "${e.number}. ${e.name}", style = MaterialTheme.typography.titleSmall, color = if (watched) c.onSurfaceVariant else c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val line = listOfNotNull(e.released, if (watched) "Watched" else null).joinToString(" · ")
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = if (watched) c.primary else c.onSurfaceVariant)
-            if (!e.overview.isNullOrBlank()) Text(e.overview, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            if (hidden) Text("Hidden until you get here", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            else if (!e.overview.isNullOrBlank()) Text(e.overview, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         // Every file for this episode, with sizes, instead of the one-tap pick.
         Box(

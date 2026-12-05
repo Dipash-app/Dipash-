@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: v1.9.2 (Dipash's own DNS: OpenDNS by default, encrypted)._
+_Last updated: v2.0.0 (Companion: Moments, after-credits alert, Who's in this, Safe Story Mode, Cinema passport)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 251, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 264, all passing (`recordRoborazziDebug`)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -28,6 +28,29 @@ _Last updated: v1.9.2 (Dipash's own DNS: OpenDNS by default, encrypted)._
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## v2.0.0: Companion
+- **Player**: the file line (quality · source · size · service) no longer flashes in the middle at the start; only
+  the "Resuming from …" line does. The file is still shown under the title in the top bar.
+- **Moments (scene bookmarks)**: bookmark button at the top of the player (and Tools → Time Machine) saves the
+  title, episode, position and a small picture of the frame (PixelCopy, 480 px JPEG, kept in app storage).
+  Library → Moments lists them; tap to play from that point (IMDb titles go through one-tap Play, others replay
+  the same link), add a note (up to 120 characters) or delete. Stored in `moments.json` (`MomentsRepository`).
+  Not yet part of backup or sync.
+- **After-credits alert**: from TMDB keywords "during credits stinger" / "after credits stinger" (movies only).
+  Details shows a gold chip; in the player a gold pill appears when the credits start (a "credits" chapter if
+  the file has one, otherwise near the end, `CreditsCue`). Hidden in picture-in-picture. Shown only when TMDB
+  marks the film, so absence of the chip does not mean there is no scene. Needs a TMDB key.
+- **Who's in this**: people button in the player top bar (and Tools). Cast from TMDB (episode credits including
+  guest stars for series), or Cinemeta's cast names without a TMDB key. Tap a person for born/died and Known for;
+  titles open in Dipash with the video paused.
+- **Safe Story Mode**: Settings → Appearance. Episodes after the next one to watch (and not watched) show
+  "Episode N", no picture, and "Hidden until you get here".
+- **Cinema passport**: Library → Cinema passport. Films and series finished, countries, languages, decades and 13
+  stamps, worked out from watch history plus TMDB facts (cached in `passport.json`, at most 80 lookups per open,
+  4 at a time). Without a TMDB key only the film and series counts and the count stamps work.
+- Tests: `Release200Test` (12) and screen renders `libraryMoments`, `passport`.
+- Not tested on a device; after-credits data and cast were not checked live from the build sandbox.
 
 ## v1.9.2: Dipash's own DNS
 The user found covers and streams faster with OpenDNS set on the device. Now built in, for this app only:
