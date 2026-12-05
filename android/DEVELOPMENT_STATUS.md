@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: v1.9.1 (TV remote pass: focus ring, carousel, starting focus, Back memory)._
+_Last updated: v1.9.2 (Dipash's own DNS: OpenDNS by default, encrypted)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 240, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 251, all passing (`recordRoborazziDebug`)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -20,6 +20,26 @@ _Last updated: v1.9.1 (TV remote pass: focus ring, carousel, starting focus, Bac
 
 ## Product rules (from the user)
 - **Fast**: instant app, instant Play. **Beautiful UI**. **Good on battery.** Every change is checked against these three.
+
+## Working rules (from the user)
+- Build and test in the session; commit locally; send the APK and a source zip (with git history) after every build.
+- Push to GitHub only once every 4–5 builds, so CI runs rarely. Focus is phones (Android, then iPhone); TV is paused.
+
+## v1.9.2: Dipash's own DNS
+The user found covers and streams faster with OpenDNS set on the device. Now built in, for this app only:
+- `core/network/AppDns.kt`: `SwitchableDns`, DNS over HTTPS (OkHttp `okhttp-dnsoverhttps`) to OpenDNS (default),
+  Cloudflare or Google, or the phone's DNS. Bootstrap addresses are the services' public resolver IPs.
+  Answers are kept 10 minutes; IPv4 first. If the service can't be reached the phone's DNS is used and the
+  service is rested for a minute; a "no such name" answer falls back without resting it. Home-network names
+  (no dot, .local, .lan, .home, .internal, .home.arpa) always use the phone's DNS.
+- One resolver for everything: the main client, artwork (Coil) and video. The player now reads streams through
+  Media3's `OkHttpDataSource` with the app's client instead of `DefaultHttpDataSource`, so video uses it too.
+- Settings → Network → DNS (OpenDNS / Cloudflare / Google / Phone), kept in SharedPreferences so the first request
+  after launch already uses it. Diagnostics shows the DNS in use and which service answered each artwork host.
+  Privacy text mentions that addresses are looked up through the chosen service.
+- Tests: `Release192Test` (default, caching, fallback and rest, home names, persistence, all clients share it).
+- Not checked live from the build sandbox (its network goes through a proxy); fallback keeps the app working
+  if a service is unreachable.
 
 ## v1.9.1: the TV app with a remote
 The user reported the TV app as unusable: nothing seemed clickable and focus jumped around. Phase 16 had never

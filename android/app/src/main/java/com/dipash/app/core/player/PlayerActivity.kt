@@ -48,7 +48,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
@@ -786,11 +785,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun startPlayback(startMs: Long) {
         handler.removeCallbacks(saveTick); handler.removeCallbacks(nextTick); handler.removeCallbacks(retry)
         handler.removeCallbacks(abTick); handler.removeCallbacks(dreamTick)
-        val http = DefaultHttpDataSource.Factory()
+        // Through the app's own connection, so video uses the same DNS (OpenDNS by default) as everything else.
+        val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(container.playerHttp)
             .setUserAgent(Http.USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(20_000)
             // Streams from the user's own servers need their session header, also when resumed from history.
             .setDefaultRequestProperties(container.sources.headersFor(playable.uri) + playable.headers)
         // Network-folder (smb://) files are read by Dipash's SMB reader; everything else as usual.

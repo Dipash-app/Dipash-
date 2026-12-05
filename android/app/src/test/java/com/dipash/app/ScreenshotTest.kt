@@ -252,6 +252,12 @@ class ScreenshotTest {
 
     @Test fun library() = shot("library") { LibraryContent(LibraryState(watchlist = movies.take(7)), pad, {}, {}, {}, {}) }
 
+    @Test fun settingsNetwork() = shot("settings_network") {
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.wrapContentHeight(androidx.compose.ui.Alignment.Top, unbounded = true).requiredHeight(1500.dp).offset(y = (-560).dp)) {
+            SettingsContent(AppSettings(), "Cinemeta", "1.9.2", pad, {}, {}, {}, openSections = setOf("Network"))
+        }
+    }
+
     @Test fun settings() = shot("settings") { SettingsContent(AppSettings(), "Cinemeta", "0.1.0", pad, {}, {}, {}, openSections = emptySet()) }
 
     private fun addon(n: Int, name: String, enabled: Boolean = true) = Addon(

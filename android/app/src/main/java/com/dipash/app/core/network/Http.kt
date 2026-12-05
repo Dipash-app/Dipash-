@@ -14,7 +14,8 @@ import kotlinx.coroutines.withContext
 object Http {
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 Dipash"
 
-    fun client(context: Context): OkHttpClient = OkHttpClient.Builder()
+    fun client(context: Context, dns: okhttp3.Dns = okhttp3.Dns.SYSTEM): OkHttpClient = OkHttpClient.Builder()
+        .dns(dns)
         .cache(Cache(File(context.cacheDir, "http"), 30L * 1024 * 1024))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -39,6 +40,13 @@ object Http {
         .build()
 
     const val IMAGE_PER_HOST = 8
+
+    /** Video streams: same DNS as the rest of the app, no disk cache (Media3 buffers itself), patient timeouts. */
+    fun playerClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .cache(null)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
 
     /** For the Settings diagnostic: follows a URL by hand and reports every hop. */
     suspend fun probe(client: OkHttpClient, url: String): String = withContext(Dispatchers.IO) {

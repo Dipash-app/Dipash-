@@ -75,6 +75,7 @@ class SettingsViewModel(
     private val playback: PlaybackRepository,
     private val http: OkHttpClient,
     private val backup: com.dipash.app.core.data.sync.Backup? = null,
+    private val dns: com.dipash.app.core.network.SwitchableDns? = null,
 ) : ViewModel() {
     /** The last backup or restore result, shown once. */
     val backupMessage = MutableStateFlow<String?>(null)
@@ -121,11 +122,18 @@ class SettingsViewModel(
                 "Episode still" to "https://episodes.metahub.space/tt0903747/1/1/w780.jpg",
             )
             val report = StringBuilder()
-            for ((label, url) in samples) report.append(label).append('\n').append(Http.probe(http, url)).append('\n')
+            dns?.let { report.append("DNS: ").append(it.choice.label).append('\n') }
+            for ((label, url) in samples) {
+                report.append(label).append('\n').append(Http.probe(http, url))
+                val host = runCatching { java.net.URI(url).host }.getOrNull()
+                dns?.answeredBy?.get(host)?.let { report.append("Address from ").append(it).append('\n') }
+                report.append('\n')
+            }
             diagnostic.value = report.toString().trim()
         }
     }
     fun setTheme(m: ThemeMode) { viewModelScope.launch { settings.setThemeMode(m) } }
+    fun setDns(choice: com.dipash.app.core.network.DnsChoice) { dns?.select(choice) }
     fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a) } }
     fun setAutoSubtitles(on: Boolean) { viewModelScope.launch { settings.setAutoSubtitles(on) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
@@ -184,6 +192,9 @@ fun SettingsContent(
     /** One line about Dipash Connect (devices and sync); opens its screen. */
     connectSummary: String = "Phone as remote, handoff and sync between your devices",
     onConnect: () -> Unit = {},
+    /** Who answers address lookups (Settings → Network). */
+    dns: com.dipash.app.core.network.DnsChoice = com.dipash.app.core.network.DnsChoice.DEFAULT,
+    onDns: (com.dipash.app.core.network.DnsChoice) -> Unit = {},
     /** Sections to show open (screenshots and tests); null uses what the user opened last time. */
     openSections: Set<String>? = null,
 ) {
@@ -377,6 +388,23 @@ fun SettingsContent(
             }
         }
         item {
+            Section("Network", "DNS: ${dns.label}") {
+                Label("DNS")
+                Segmented(
+                    com.dipash.app.core.network.DnsChoice.entries, dns, { it.label }, onDns,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                Text(
+                    if (dns == com.dipash.app.core.network.DnsChoice.System)
+                        "Dipash uses the phone's own DNS, like other apps."
+                    else
+                        "Dipash finds servers through ${dns.label}, encrypted, so covers, streams and add-ons aren't slowed or blocked by your internet provider. Only this app is affected. If ${dns.label} doesn't answer, the phone's DNS is used; home servers always use it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                )
+            }
+        }
+        item {
             Section("Sync & backup", "Your devices, Trakt, back up and restore") {
                 NavRow("Dipash Connect", connectSummary, onConnect)
                 Divider()
@@ -400,7 +428,7 @@ fun SettingsContent(
         item {
             Section("Privacy", "What Dipash stores and clears") {
                 Text(
-                    "No account, no analytics. Your library stays on this device. Dipash only contacts the add-ons, debrid services and servers you've connected, including a library sync and progress updates to your own servers.",
+                    "No account, no analytics. Your library stays on this device. Dipash only contacts the add-ons, debrid services and servers you've connected, including a library sync and progress updates to your own servers. Server addresses are looked up through the DNS service chosen under Network.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
                 )

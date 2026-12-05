@@ -35,7 +35,10 @@ import kotlinx.coroutines.SupervisorJob
  */
 class AppContainer(context: Context) {
     private val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1"
-    val http = Http.client(context)
+    /** Address lookups for all of Dipash (OpenDNS by default, phone DNS as fallback); see Settings → Network. */
+    val dns = com.dipash.app.core.network.SwitchableDns(com.dipash.app.core.network.PrefsDnsChoiceStore(context))
+    val http = Http.client(context, dns)
+    val playerHttp by lazy { Http.playerClient(http) }
     // Artwork from the user's own servers (e.g. Plex) needs the server's session header; other images get none.
     val imageHttp by lazy { Http.imageClient(http).newBuilder().addInterceptor { chain ->
         val req = chain.request()

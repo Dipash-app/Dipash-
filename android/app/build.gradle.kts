@@ -16,8 +16,8 @@ android {
         applicationId = "com.dipash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (setting("VERSION_CODE") ?: "30").toInt()
-        versionName = setting("VERSION_NAME") ?: "1.9.1"
+        versionCode = (setting("VERSION_CODE") ?: "31").toInt()
+        versionName = setting("VERSION_NAME") ?: "1.9.2"
     }
 
     val releaseStore = setting("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -76,6 +76,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     // SMB 2/3 client for network folders (Phase 4).
     implementation("com.hierynomus:smbj:0.13.0")
     // Lists a computer's shared folders (SRVSVC over SMB), so the user can pick one instead of typing it.
@@ -85,6 +86,7 @@ dependencies {
 
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")

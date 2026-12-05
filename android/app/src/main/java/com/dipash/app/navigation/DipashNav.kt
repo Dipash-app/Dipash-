@@ -235,7 +235,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 LibraryContent(state, padding, vm::setShelf, vm::setFilter, open) { switchTab(nav, Tab.Discover) }
             }
             screen(Tab.Settings.route) {
-                val vm = viewModel { SettingsViewModel(container.settings, container.library, container.playback, container.http, container.backup) }
+                var dnsChoice by remember { mutableStateOf(container.dns.choice) }
+                val vm = viewModel { SettingsViewModel(container.settings, container.library, container.playback, container.http, container.backup, container.dns) }
                 val traktUser by container.trakt.user.collectAsStateWithLifecycle()
                 val backupMessage by vm.backupMessage.collectAsStateWithLifecycle()
                 val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
@@ -271,6 +272,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     connectedDebrid = listOf(account to ("rd" to "Real-Debrid"), tbAccount to ("tb" to "TorBox"), adAccount to ("ad" to "AllDebrid"), pmAccount to ("pm" to "Premiumize"))
                         .filter { it.first is DebridAccount.Connected }.map { it.second },
                     onPreferredDebrid = vm::setPreferredDebrid,
+                    dns = dnsChoice,
+                    onDns = { vm.setDns(it); dnsChoice = it },
                     addonCount = addons.size,
                     onDebrid = { nav.navigate("debrid") },
                     onAddons = { nav.navigate("addons") },
