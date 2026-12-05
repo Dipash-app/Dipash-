@@ -24,6 +24,10 @@ _Last updated: v1.9.2 (Dipash's own DNS: OpenDNS by default, encrypted)._
 ## Working rules (from the user)
 - Build and test in the session; commit locally; send the APK and a source zip (with git history) after every build.
 - Push to GitHub only once every 4–5 builds, so CI runs rarely. Focus is phones (Android, then iPhone); TV is paused.
+- Signing: from 1.9.2 every APK is signed with one permanent release key (certificate SHA-256 2adb059b…a108, alias
+  dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
+  uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
+  are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
 ## v1.9.2: Dipash's own DNS
 The user found covers and streams faster with OpenDNS set on the device. Now built in, for this app only:
