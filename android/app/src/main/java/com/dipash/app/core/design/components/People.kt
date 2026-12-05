@@ -45,7 +45,7 @@ fun PeopleRow(title: String, people: List<PersonItem>, onPerson: (Int) -> Unit, 
     val s = Dipash.spacing
     Column(modifier) {
         SectionHeader(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(people, key = { "${it.id}-${it.role}" }) { p -> PersonCard(p.name, p.role, p.photo, { onPerson(p.id) }) }
         }
     }

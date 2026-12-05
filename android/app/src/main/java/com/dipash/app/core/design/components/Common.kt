@@ -18,11 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
+import com.dipash.app.core.design.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.dipash.app.core.design.components.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -170,7 +170,7 @@ fun SettingsCard(title: String, modifier: Modifier = Modifier, content: @Composa
  * chevron) and, when open, the section's rows in the same card.
  */
 @Composable
-fun CollapsibleCard(title: String, summary: String?, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun CollapsibleCard(title: String, summary: String?, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, startsFocused: Boolean = false, content: @Composable () -> Unit) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
     val turn by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, androidx.compose.animation.core.tween(220), label = "chevron")
@@ -179,7 +179,8 @@ fun CollapsibleCard(title: String, summary: String?, expanded: Boolean, onToggle
             .border(BorderStroke(1.dp, c.outline.copy(alpha = 0.6f)), MaterialTheme.shapes.large),
     ) {
         androidx.compose.foundation.layout.Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Close $title" else "Open $title", onClick = onToggle)
+            Modifier.fillMaxWidth().initialFocus(startsFocused).focusMemory()
+                .clickable(onClickLabel = if (expanded) "Close $title" else "Open $title", onClick = onToggle)
                 .semantics { stateDescription = if (expanded) "Open" else "Closed" }
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,

@@ -1,5 +1,10 @@
 package com.dipash.app.navigation
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -513,7 +518,11 @@ private fun StreamHost(streamsVm: StreamsViewModel, onShowList: () -> Unit) {
 
 /** A destination that hands its transition scope to shared artwork. */
 private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackStackEntry) -> Unit) =
-    composable(route) { entry -> CompositionLocalProvider(LocalNavScope provides this) { content(entry) } }
+    composable(route) { entry ->
+        // Each screen remembers where the remote was, for Back on TV.
+        val memory = com.dipash.app.core.design.components.rememberFocusMemory()
+        CompositionLocalProvider(LocalNavScope provides this, com.dipash.app.core.design.components.LocalFocusMemory provides memory) { content(entry) }
+    }
 
 private fun switchTab(nav: NavHostController, tab: Tab) {
     nav.navigate(tab.route) {
@@ -531,17 +540,24 @@ const val RAIL_MIN_WIDTH_DP = 720
 internal fun SideRail(route: String?, nav: NavHostController) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxHeight().background(c.background)) {
+        // A remote moving Left into the menu lands on the tab you are on, not the top one.
+        val requesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
+        val current = Tab.entries.firstOrNull { it.route == route }
         Column(
             Modifier.fillMaxHeight().width(88.dp)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Start + androidx.compose.foundation.layout.WindowInsetsSides.Vertical)),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Start + androidx.compose.foundation.layout.WindowInsetsSides.Vertical))
+                .railEnter(current?.let { requesters[it] })
+                .testTag("sideRail"),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
             Tab.entries.forEach { tab ->
                 val selected = route == tab.route
                 val tint by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, tween(180), label = "rail")
                 Row(
-                    Modifier.fillMaxWidth().height(64.dp)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab) { if (!selected) switchTab(nav, tab) }
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(64.dp)
+                        .focusRequester(requesters.getValue(tab))
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(role = androidx.compose.ui.semantics.Role.Tab) { if (!selected) switchTab(nav, tab) }
                         .semantics { this.selected = selected },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -570,7 +586,7 @@ private fun BottomBar(route: String?, nav: NavHostController) {
                 val tint by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, tween(180), label = "tab")
                 Column(
                     Modifier.weight(1f).fillMaxHeight()
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab) { if (!selected) switchTab(nav, tab) }
+                        .clickable(role = androidx.compose.ui.semantics.Role.Tab) { if (!selected) switchTab(nav, tab) }
                         .semantics { this.selected = selected },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
@@ -593,6 +609,11 @@ private fun DebridAccount.statusLine() = when (this) {
     is DebridAccount.Connected -> user?.let { "Connected as ${it.username}" } ?: "Connected"
     DebridAccount.Disconnected -> "Not connected"
 }
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun Modifier.railEnter(target: androidx.compose.ui.focus.FocusRequester?): Modifier =
+    if (target == null) this
+    else focusProperties { enter = { target } }.focusGroup()
 
 @Suppress("unused")
 private val NoPadding = PaddingValues(0.dp)

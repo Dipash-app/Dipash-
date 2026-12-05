@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -196,7 +197,12 @@ fun DipashTheme(
     val colors = target.copy(background = bg, surface = surface, primary = primary, secondary = primary)
     val spacing = if (wide) Spacing(screen = 32.dp, poster = 150.dp, section = 40.dp) else Spacing()
     CompositionLocalProvider(LocalSpacing provides spacing, LocalPalette provides palette) {
-        MaterialTheme(colorScheme = colors, typography = DipashTypography, shapes = DipashShapes, content = content)
+        MaterialTheme(colorScheme = colors, typography = DipashTypography, shapes = DipashShapes) {
+            // Every plain clickable shows a gold ring when the remote or a keyboard focuses it.
+            val ring = target.primary
+            val indication = remember(ring) { com.dipash.app.core.design.components.FocusRingIndication(ring) }
+            CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication, content = content)
+        }
     }
 }
 

@@ -40,7 +40,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
             DipashTheme(settings.themeMode, settings.accent, wide = LocalConfiguration.current.screenWidthDp >= 600) {
-                DipashNav(version) { route = it }
+                val config = LocalConfiguration.current
+                val tv = (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+                androidx.compose.runtime.CompositionLocalProvider(com.dipash.app.core.design.components.LocalTv provides tv) {
+                    DipashNav(version) { route = it }
+                }
             }
         }
     }

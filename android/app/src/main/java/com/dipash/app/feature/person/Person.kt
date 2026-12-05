@@ -1,5 +1,6 @@
 package com.dipash.app.feature.person
 
+import com.dipash.app.core.design.components.focusRow
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.dipash.app.core.design.components.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -212,7 +213,7 @@ fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () 
                     if (p.knownFor.isNotEmpty()) item("known") {
                         Column(Modifier.padding(top = s.lg)) {
                             SectionHeader("Known for")
-                            LazyRow(contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
+                            LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
                                 items(p.knownFor, key = { it.id }) { PosterCard(it, onClick = { onOpen(it) }, width = s.poster - 14.dp) }
                             }
                         }

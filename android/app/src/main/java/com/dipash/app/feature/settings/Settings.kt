@@ -1,5 +1,6 @@
 package com.dipash.app.feature.settings
 
+import com.dipash.app.core.design.components.sliderKeys
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.dipash.app.core.design.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -195,7 +196,7 @@ fun SettingsContent(
         if (openSections == null) uiPrefs.edit().putStringSet("settings_open", open.toSet()).apply()
     }
     @Composable fun Section(name: String, summary: String, content: @Composable () -> Unit) =
-        com.dipash.app.core.design.components.CollapsibleCard(name, summary, name in open, { toggle(name) }, content = content)
+        com.dipash.app.core.design.components.CollapsibleCard(name, summary, name in open, { toggle(name) }, startsFocused = name == "Appearance", content = content)
     var confirmClear by remember { mutableStateOf(false) }
     var confirmHistory by remember { mutableStateOf(false) }
     var askBackup by remember { mutableStateOf(false) }
@@ -554,7 +555,7 @@ private fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRan
         }
         // Smooth track without step dots; values snap to the step in code.
         val stepSize = (range.endInclusive - range.start) / (steps + 1)
-        androidx.compose.material3.Slider(value = value, onValueChange = { v -> onChange(range.start + Math.round((v - range.start) / stepSize) * stepSize) }, valueRange = range, modifier = Modifier.semantics { contentDescription = title })
+        androidx.compose.material3.Slider(value = value, onValueChange = { v -> onChange(range.start + Math.round((v - range.start) / stepSize) * stepSize) }, valueRange = range, modifier = Modifier.sliderKeys(value, range, stepSize, onChange).semantics { contentDescription = title })
     }
 }
 

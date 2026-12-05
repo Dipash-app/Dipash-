@@ -1,5 +1,9 @@
 package com.dipash.app.feature.details
 
+import com.dipash.app.core.design.components.menuKey
+import androidx.compose.ui.platform.testTag
+import com.dipash.app.core.design.components.initialFocus
+import com.dipash.app.core.design.components.focusRow
 import com.dipash.app.core.data.metadata.ExternalRating
 import com.dipash.app.core.data.metadata.MdbList
 import com.dipash.app.core.data.metadata.RatingSource
@@ -73,14 +77,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.dipash.app.feature.home.RoundIcon
 import com.dipash.app.core.design.components.sharedArt
-import androidx.compose.material3.Button
+import com.dipash.app.core.design.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.dipash.app.core.design.components.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.dipash.app.core.design.components.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -348,7 +352,7 @@ fun DetailsContent(
                                     val starting = startingId == playTarget.videoId
                                     Button(
                                         onClick = { onPlay(playTarget) },
-                                        modifier = Modifier.weight(1f, fill = false).height(46.dp),
+                                        modifier = Modifier.weight(1f, fill = false).height(46.dp).initialFocus().testTag("detailsPlay"),
                                         contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
                                     ) {
                                         if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onPrimary)
@@ -626,7 +630,7 @@ private fun Episodes(d: TitleDetails, watched: Set<Pair<Int, Int>>, seasonInfo: 
     Column(Modifier.padding(top = s.section)) {
         Text("Episodes", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(horizontal = s.screen))
         Spacer(Modifier.height(s.md))
-        LazyRow(contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(seasons) { n -> Pill(if (n == 0) "Specials" else "Season $n", selected = n == season, onClick = { season = n }) }
         }
         val episodes = d.episodes.filter { it.season == season }
@@ -664,7 +668,7 @@ private fun Episodes(d: TitleDetails, watched: Set<Pair<Int, Int>>, seasonInfo: 
 private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFiles: () -> Unit) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = s.screen, vertical = 8.dp)) {
+    Row(Modifier.fillMaxWidth().menuKey(onLongClick).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = s.screen, vertical = 8.dp)) {
         Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
             Artwork(e.thumbnail, "E${e.number}", Modifier.fillMaxSize())
             if (watched) {

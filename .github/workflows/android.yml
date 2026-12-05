@@ -2,7 +2,7 @@ name: Dipash Android APK
 
 on:
   push:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml', '.github/pages/**']
   workflow_dispatch:
 
 permissions:
@@ -57,3 +57,40 @@ jobs:
           prerelease: false
           make_latest: false
           files: android/Dipash.apk
+
+  # A direct download link with no redirects, which TV apps such as Downloader handle well:
+  # https://dipash-app.github.io/dipash-/Dipash.apk (and a small download page at the folder).
+  # Needs Settings → Pages → Source: GitHub Actions, once.
+  pages:
+    needs: build
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/pages
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dipash.apk
+          path: site
+
+      - name: Download page
+        run: |
+          sed "s/BUILD_INFO/${GITHUB_SHA::7} · $(date -u +%Y-%m-%d)/" .github/pages/index.html > site/index.html
+          ls -la site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: v1.9.0 (renamed from Cinemora to Dipash, moved to Dipash-app/dipash-)._
+_Last updated: v1.9.1 (TV remote pass: focus ring, carousel, starting focus, Back memory)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 230, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 240, all passing (`recordRoborazziDebug`)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -20,6 +20,29 @@ _Last updated: v1.9.0 (renamed from Cinemora to Dipash, moved to Dipash-app/dipa
 
 ## Product rules (from the user)
 - **Fast**: instant app, instant Play. **Beautiful UI**. **Good on battery.** Every change is checked against these three.
+
+## v1.9.1: the TV app with a remote
+The user reported the TV app as unusable: nothing seemed clickable and focus jumped around. Phase 16 had never
+checked whole-app D-pad navigation. Fixed:
+- **Focus ring everywhere**: one app-wide indication (`FocusRingIndication`, provided as `LocalIndication`) draws a
+  gold ring and light fill on any focused clickable (settings rows, chips, season tabs, episode rows, side menu).
+  Material buttons only tint by a few percent when focused, so `core/design/components/Buttons.kt` wraps
+  Button, OutlinedButton, TextButton, FilledTonalButton and IconButton with the same ring and a slight grow;
+  screens import these. Cards keep their ring, now 2.5 dp.
+- **Carousel on TV**: holds still while the remote is on it; Left/Right move between Watch now, Watchlist and Info;
+  Right from Info shows the next title with focus on its Watch now. Only the visible slide exists on TV, so Left
+  from Watch now goes to the side menu, not to a hidden slide. Up from a row lands on Watch now.
+- **Starting focus** on TV: Watch now on Home, Play on a title, the first section in Settings.
+- **Back** puts the focus on the card you opened (`FocusMemory`, kept in each screen's saved state). Rows remember
+  the card you left (`focusRestorer`). The side menu is entered at the tab you are on.
+- **Remote keys**: OK presses; holding OK or the Menu key does the long-press action (card menus, episode
+  watched toggle). Settings sliders change with Left/Right; Up/Down always leave the slider.
+- **Direct download link**: CI also publishes `Dipash.apk` and a small download page to GitHub Pages
+  (`https://dipash-app.github.io/dipash-/Dipash.apk`), a link with no redirects for TV downloaders.
+  Pages has to be switched on once in the repository settings (Source: GitHub Actions); the build cannot do it.
+- Tests: `TvRemoteTest` drives Home, Details, Settings, sliders and focus restore with D-pad keys at TV size.
+- Not verified on a real TV by the developer (no device in the build sandbox). The screen-render tool cannot show
+  focus, so there are no screenshots of the ring.
 
 ## v1.9.0: Cinemora becomes Dipash
 - **New name**: the app, its home-screen wordmark, the launcher icon (a gold "D" lens with a play mark, also on the TV banner), Dipash Connect and all text say Dipash. The earlier history below still describes Cinemora versions; only the name changed in those notes.

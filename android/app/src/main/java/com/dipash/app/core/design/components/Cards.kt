@@ -59,8 +59,10 @@ fun Modifier.pressable(onClick: () -> Unit, onLongClick: (() -> Unit)?): Modifie
     val scale by animateFloatAsState(if (pressed) 0.96f else if (focused) 1.06f else 1f, label = "press")
     val ring = MaterialTheme.colorScheme.primary
     return this
+        .focusMemory()
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .then(if (focused) Modifier.border(2.dp, ring, MaterialTheme.shapes.small) else Modifier)
+        .then(if (focused) Modifier.border(FocusRingWidth, ring, MaterialTheme.shapes.small) else Modifier)
+        .menuKey(onLongClick)
         .then(
             if (onLongClick == null) Modifier.clickable(interactionSource = source, indication = null, onClick = onClick)
             else Modifier.combinedClickable(interactionSource = source, indication = null, onLongClick = onLongClick, onClick = onClick)
@@ -114,7 +116,7 @@ fun MetaLine(title: Title, modifier: Modifier = Modifier) {
 fun PosterRow(titles: List<Title>, onClick: (Title) -> Unit, modifier: Modifier = Modifier) {
     val s = Dipash.spacing
     LazyRow(
-        modifier = modifier,
+        modifier = modifier.focusRow(),
         contentPadding = PaddingValues(horizontal = s.screen),
         horizontalArrangement = Arrangement.spacedBy(s.md),
     ) {

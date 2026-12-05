@@ -1,5 +1,20 @@
 package com.dipash.app.feature.home
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import com.dipash.app.core.design.components.initialFocus
+import com.dipash.app.core.design.components.focusRing
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import com.dipash.app.core.design.components.focusRow
 import androidx.compose.foundation.background
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -49,9 +64,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Button
+import com.dipash.app.core.design.components.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import com.dipash.app.core.design.components.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -132,7 +147,7 @@ fun HomeContent(
             item("continue") {
                 Column(Modifier.padding(top = s.xl)) {
                     SectionHeader("Continue Watching")
-                    LazyRow(contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
+                    LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
                         items(state.continueWatching, key = { it.key }) { e -> ContinueCard(e, { onPlay(e) }, poster = e.imdbId?.let { state.posters[it] } ?: e.poster) }
                     }
                 }
@@ -142,7 +157,7 @@ fun HomeContent(
             item("upnext") {
                 Column(Modifier.padding(top = s.section)) {
                     SectionHeader("Continue Series")
-                    LazyRow(contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
+                    LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
                         items(state.upNext, key = { it.target.videoId }) { u ->
                             ProgressPosterCard(
                                 u.show.poster, u.show.name, "Next · S${u.episode.season} E${u.episode.number}", null,
@@ -218,8 +233,14 @@ private fun Hero(
     // Auto-advance only from a settled page, and never while a finger is on the pager: restarting the
     // animation mid-drag is what left the carousel stuck between two slides.
     val dragging by pager.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(pager.settledPage, featured.size, dragging) {
-        if (featured.size > 1 && !dragging) {
+    // On TV the carousel holds still while the remote is on it, so the buttons don't slide away.
+    var focused by remember { mutableStateOf(false) }
+    val tv = com.dipash.app.core.design.components.LocalTv.current
+    val scope = rememberCoroutineScope()
+    // Page whose Watch button should take the focus once it is on screen (after Right at the last button).
+    var focusPage by remember { mutableStateOf(-1) }
+    LaunchedEffect(pager.settledPage, featured.size, dragging, focused) {
+        if (featured.size > 1 && !dragging && !focused) {
             delay(8000)
             if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.settledPage + 1) % featured.size)
         }
@@ -228,9 +249,18 @@ private fun Hero(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth > 600.dp
         val height = if (wide) (maxWidth * 0.5f).coerceIn(380.dp, 560.dp) else (maxWidth * 1.28f).coerceIn(440.dp, 600.dp)
-        Box(Modifier.fillMaxWidth().height(height)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { featured[it].id }) { page ->
-                HeroPage(featured[page], featured[page].id in watchlistIds, wide, fadeTo, onOpen, onWatch, onToggleWatchlist)
+        Box(Modifier.fillMaxWidth().height(height).onFocusChanged { focused = it.hasFocus }) {
+            // On TV only the visible page exists, so Left from Watch now goes to the menu, not to a hidden slide.
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = if (tv) 0 else 1, key = { featured[it].id }) { page ->
+                HeroPage(
+                    featured[page], featured[page].id in watchlistIds, wide, fadeTo, onOpen, onWatch, onToggleWatchlist,
+                    first = page == 0, takeFocus = focusPage == page, onFocusTaken = { focusPage = -1 },
+                    onNext = if (featured.size > 1) ({
+                        val next = (pager.currentPage + 1) % featured.size
+                        focusPage = next
+                        scope.launch { pager.animateScrollToPage(next) }
+                    }) else null,
+                )
             }
             // Brand mark, kept clear of the status bar.
             Text(
@@ -259,8 +289,11 @@ private fun Hero(
 private fun HeroPage(
     title: Title, inWatchlist: Boolean, wide: Boolean, fadeTo: Color,
     onOpen: (Title) -> Unit, onWatch: (Title) -> Unit, onToggleWatchlist: (Title) -> Unit,
+    first: Boolean = false, takeFocus: Boolean = false, onFocusTaken: () -> Unit = {}, onNext: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
+    val watchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (takeFocus) LaunchedEffect(Unit) { runCatching { watchFocus.requestFocus() }; onFocusTaken() }
     val s = Dipash.spacing
     val haptics = LocalHapticFeedback.current
     Box(Modifier.fillMaxSize()) {
@@ -290,10 +323,12 @@ private fun HeroPage(
                 Text(title.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Coming back Up from a row always lands on Watch now.
+            Row(Modifier.enterAt(watchFocus), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val movie = title.type == TitleType.Movie
                 Button(
                     onClick = { if (movie) onWatch(title) else onOpen(title) },
+                    modifier = Modifier.focusRequester(watchFocus).initialFocus(first).testTag("heroWatch"),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 13.dp),
                 ) {
                     val starting = movie && com.dipash.app.feature.streams.LocalStartingId.current == title.id
@@ -305,7 +340,13 @@ private fun HeroPage(
                 RoundIcon(if (inWatchlist) Icons.Filled.Check else Icons.Filled.Add, if (inWatchlist) "Remove from watchlist" else "Add to watchlist") {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist(title)
                 }
-                RoundIcon(Icons.Outlined.Info, "Details") { onOpen(title) }
+                // Right from the last button shows the next title (the carousel no longer moves by itself here).
+                RoundIcon(
+                    Icons.Outlined.Info, "Details",
+                    modifier = Modifier.onPreviewKeyEvent {
+                        if (onNext != null && it.key == Key.DirectionRight) { if (it.type == KeyEventType.KeyDown) onNext(); true } else false
+                    },
+                ) { onOpen(title) }
             }
         }
     }
@@ -313,9 +354,12 @@ private fun HeroPage(
 
 /** Quiet circular button on artwork: translucent, no border. */
 @Composable
-fun RoundIcon(icon: ImageVector, description: String, tint: Color = MaterialTheme.colorScheme.onBackground, onClick: () -> Unit) {
+fun RoundIcon(icon: ImageVector, description: String, tint: Color = MaterialTheme.colorScheme.onBackground, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f)).clickable(onClickLabel = description, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        modifier.focusRing(CircleShape, grow = 1.1f).size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f)).clickable(
+            interactionSource = null, indication = androidx.compose.material3.ripple(),
+            onClickLabel = description, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick,
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(icon, label = "icon") { Icon(it, description, tint = tint, modifier = Modifier.size(20.dp)) }
@@ -385,3 +429,7 @@ private fun HeroPlaceholder() {
         Shimmer(Modifier.size(240.dp, 44.dp))
     }
 }
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun Modifier.enterAt(target: androidx.compose.ui.focus.FocusRequester): Modifier =
+    focusProperties { enter = { target } }.focusGroup()
