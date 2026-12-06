@@ -106,6 +106,8 @@ class DipashApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Check the encrypted DNS again when the phone moves to another network (the launch network is skipped).
+        com.dipash.app.core.network.DnsNetworkWatcher(container.dns).start(this)
         // Open the user's servers off the main thread (it reads Keystore secrets), so the first artwork request
         // with a server header doesn't wait for it.
         container.appScope.launch { container.sources; container.debrid }

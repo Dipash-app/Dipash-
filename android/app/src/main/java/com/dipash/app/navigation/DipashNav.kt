@@ -269,6 +269,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             }
             screen(Tab.Settings.route) {
                 var dnsChoice by remember { mutableStateOf(container.dns.choice) }
+                // Updates while the screen is open: checking → the service in use (or the phone's DNS).
+                val dnsStatus by container.dns.status.collectAsStateWithLifecycle()
                 var learned by remember { mutableStateOf(container.assistant.summary()) }
                 val vm = viewModel { SettingsViewModel(container.settings, container.library, container.playback, container.http, container.backup, container.dns) }
                 val traktUser by container.trakt.user.collectAsStateWithLifecycle()
@@ -312,6 +314,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onOneTapWebOnRd = vm::setOneTapWebOnRd,
                     dns = dnsChoice,
                     onDns = { vm.setDns(it); dnsChoice = it },
+                    dnsStatus = dnsStatus,
                     onSafeStory = vm::setSafeStory,
                     learned = learned,
                     onForgetLearned = { container.assistant.forget(); learned = emptyList() },

@@ -94,6 +94,8 @@ data class Playable(
     val ageRating: String? = null,
     /** Films: "during", "after" or "during,after" when TMDB marks scenes in or after the credits. */
     val creditScenes: String? = null,
+    /** How long finding the stream and its link took, for Playback info → Start; null when not started from a title's streams. */
+    val timing: StartTiming? = null,
 )
 
 /**
@@ -153,6 +155,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private val ageSchedule = AgeSchedule()
     /** The first picture is on screen (not just "ready", which can come while the screen is still black). */
     private var pictureUp = false
+    /** Where the wait went before the first frame (Playback info → Start); the video part is measured here. */
+    private var startTiming = StartTiming()
+    private var openedAt = 0L
     private lateinit var agePlate: LinearLayout
     private val ageTick = Runnable { refreshAge() }
 
@@ -460,7 +465,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             startMs = intent.getLongExtra(EXTRA_START, -1).takeIf { it >= 0 },
             release = intent.getStringExtra(EXTRA_RELEASE),
             ageRating = intent.getStringExtra(EXTRA_AGE),
+            timing = StartTiming.decode(intent.getStringExtra(EXTRA_TIMING)),
         )
+        startTiming = playable.timing ?: StartTiming()
+        openedAt = android.os.SystemClock.elapsedRealtime()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -947,7 +955,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     else { ended = true; save(); finish() }
                 }
             }
-            override fun onRenderedFirstFrame() { pictureUp = true; refreshAge() }
+            override fun onRenderedFirstFrame() {
+                pictureUp = true
+                // Once per opening: later first frames (after a colour-pipeline restart) aren't the start.
+                if (startTiming.video == null) startTiming = startTiming.copy(video = StartTiming.seconds(android.os.SystemClock.elapsedRealtime() - openedAt))
+                refreshAge()
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updatePipActions()
                 refreshAge()
@@ -1586,6 +1599,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         stat("From", "${playable.origin} · ${Diagnostics.host(playable.uri)}")
         stat("Buffered ahead", p?.let { "${((it.bufferedPosition - it.currentPosition).coerceAtLeast(0) / 1000)} s" } ?: "—")
         stat("Network", Diagnostics.bitrate(bandwidth))
+        section("Start")
+        stat("Time to start", startTiming.line)
+        startTiming.slowest?.let { stat("Why", it) }
+        startTiming.addonLine?.let { stat("Add-ons", it) }
         toggle("Stats on screen", "A small live box in the corner", prefs.statsOverlay) { on -> savePlayerPrefs(prefs.copy(statsOverlay = on)); handler.post(statsTick) }
     }
 
@@ -1600,6 +1617,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             "dropped ${c?.droppedBufferCount ?: 0} / ${c?.renderedOutputBufferCount ?: 0}",
             "buffer ${((p.bufferedPosition - p.currentPosition).coerceAtLeast(0) / 1000)} s · net ${Diagnostics.bitrate(bandwidth)}",
             "${Diagnostics.codec(a?.sampleMimeType)} ${Diagnostics.channels(a?.channelCount ?: 0)}" + if (sound.downmix && (a?.channelCount ?: 0) >= 6) " → stereo" else "",
+            "start: ${startTiming.line}",
         ).joinToString("\n")
     }
 
@@ -2852,6 +2870,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val EXTRA_START = "start"
         private const val EXTRA_RELEASE = "release"
         private const val EXTRA_AGE = "age"
+        private const val EXTRA_TIMING = "timing"
         /** Result when the link stopped working: the app fetches a fresh one and resumes at [EXTRA_POSITION]. */
         const val RESULT_RELINK = 4
         const val EXTRA_POSITION = "position"
@@ -2875,6 +2894,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     .apply { p.startMs?.let { putExtra(EXTRA_START, it) } }
                     .putExtra(EXTRA_RELEASE, p.release)
                     .putExtra(EXTRA_AGE, p.ageRating)
+                    .putExtra(EXTRA_TIMING, p.timing?.encode())
 
         fun formatTime(ms: Long): String {
             val s = ms / 1000

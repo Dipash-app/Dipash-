@@ -126,7 +126,7 @@ class SettingsViewModel(
                 "Episode still" to "https://episodes.metahub.space/tt0903747/1/1/w780.jpg",
             )
             val report = StringBuilder()
-            dns?.let { report.append("DNS: ").append(it.choice.label).append('\n') }
+            dns?.let { report.append("DNS: ").append(it.choice.label).append(" · in use now: ").append(it.status.value.inUseLabel).append('\n') }
             for ((label, url) in samples) {
                 report.append(label).append('\n').append(Http.probe(http, url))
                 val host = runCatching { java.net.URI(url).host }.getOrNull()
@@ -211,6 +211,8 @@ fun SettingsContent(
     /** Who answers address lookups (Settings → Network). */
     dns: com.dipash.app.core.network.DnsChoice = com.dipash.app.core.network.DnsChoice.DEFAULT,
     onDns: (com.dipash.app.core.network.DnsChoice) -> Unit = {},
+    /** Which service answers right now (after the reachability check); null hides the line. */
+    dnsStatus: com.dipash.app.core.network.DnsStatus? = null,
     onSafeStory: (Boolean) -> Unit = {},
     /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
     learned: List<String> = emptyList(),
@@ -479,10 +481,23 @@ fun SettingsContent(
                     if (dns == com.dipash.app.core.network.DnsChoice.System)
                         "Dipash uses the phone's own DNS, like other apps."
                     else
-                        "Dipash finds servers through ${dns.label}, encrypted, so covers, streams and add-ons aren't slowed or blocked by your internet provider. Only this app is affected. If ${dns.label} doesn't answer, the phone's DNS is used; home servers always use it.",
+                        "Dipash finds servers through ${dns.label}, encrypted, so covers, streams and add-ons aren't slowed or blocked by your internet provider. Only this app is affected. ${dns.label} is checked first, with the phone's DNS in use meanwhile; if it doesn't answer, the other encrypted services are tried, then the phone's DNS. Home servers always use the phone's DNS.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (dnsStatus == null) 12.dp else 4.dp),
                 )
+                if (dnsStatus != null) {
+                    Text(
+                        "In use now: ${dnsStatus.inUseLabel}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (dnsStatus.note == null) 12.dp else 4.dp),
+                    )
+                    dnsStatus.note?.let {
+                        Text(
+                            it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        )
+                    }
+                }
             }
         }
         item {

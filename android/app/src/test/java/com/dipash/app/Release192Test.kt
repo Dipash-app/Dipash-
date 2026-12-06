@@ -37,7 +37,8 @@ class Release192Test {
     private var dohAnswer: (String) -> List<InetAddress> = { listOf(v6, v4) }
     private val phone = object : Dns { override fun lookup(hostname: String): List<InetAddress> { phoneCalls++; return listOf(phoneAddress) } }
     private fun dns(store: MemoryStore = MemoryStore()) =
-        SwitchableDns(store, phone, { object : Dns { override fun lookup(hostname: String): List<InetAddress> { dohCalls++; return dohAnswer(hostname) } } }, { clock })
+        SwitchableDns(store, phone, { object : Dns { override fun lookup(hostname: String): List<InetAddress> { dohCalls++; return dohAnswer(hostname) } } }, { clock },
+            probe = { true }, runInBackground = { it.run() })
 
     @Test fun openDnsIsTheDefault() {
         assertEquals(DnsChoice.OpenDns, DnsChoice.DEFAULT)

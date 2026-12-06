@@ -26,6 +26,105 @@ enum class DnsChoice(val label: String, val url: String?, val bootstrap: List<St
         val DEFAULT = OpenDns
         fun of(name: String?) = entries.firstOrNull { it.name == name } ?: DEFAULT
     }
+
+    /**
+     * The resolvers tried in turn: the chosen one, then the other encrypted ones (Cloudflare, Google, OpenDNS);
+     * empty for the phone's own. Only when none of them answers does the app use the phone's own DNS.
+     * Same order as iOS (`DnsChoice.tryOrder`).
+     */
+    val tryOrder: List<DnsChoice>
+        get() = if (this == System) emptyList() else listOf(this) + listOf(Cloudflare, Google, OpenDns).filter { it != this }
+}
+
+/**
+ * What the app's DNS is doing right now, for Settings → Network.
+ * [inUse] is the encrypted service answering lookups (null: the phone's own DNS); [checking] is true while
+ * the services are being tried (the phone's DNS is used meanwhile).
+ */
+data class DnsStatus(val wanted: DnsChoice, val inUse: DnsChoice?, val checking: Boolean) {
+    /** Shown under "In use now" when something other than the chosen service answers. */
+    val note: String?
+        get() = when {
+            wanted == DnsChoice.System || checking -> null
+            inUse == wanted -> null
+            inUse != null -> "${wanted.label} couldn't be reached on this network, so Dipash is using ${inUse.label} (also encrypted). It tries ${wanted.label} again when the network changes."
+            else -> "None of the encrypted DNS services could be reached on this network, so Dipash is using the phone's own DNS. It tries again when the network changes."
+        }
+
+    val inUseLabel: String
+        get() = when {
+            wanted == DnsChoice.System -> "Phone's own DNS"
+            checking -> "Phone's own DNS, while ${wanted.label} is checked"
+            inUse != null -> "${inUse.label} (encrypted)"
+            else -> "Phone's own DNS"
+        }
+}
+
+/**
+ * The reachability check: a real DNS question (example.com, type A) sent over HTTPS (RFC 8484 GET), with a short
+ * timeout and one retry. Only a proper DNS answer counts, so a captive portal or block page that returns 200 with
+ * a web page doesn't pass.
+ */
+object DnsProbe {
+    /** The DNS wire query for example.com A, ID 0, recursion desired. */
+    val QUESTION: ByteArray = run {
+        val b = mutableListOf<Byte>(0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0)
+        for (label in listOf("example", "com")) { b.add(label.length.toByte()); label.forEach { b.add(it.code.toByte()) } }
+        b.addAll(listOf<Byte>(0, 0, 1, 0, 1))
+        b.toByteArray()
+    }
+
+    /** [QUESTION] as base64url without padding, the `dns` parameter of an RFC 8484 GET. */
+    val QUESTION_PARAM: String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(QUESTION)
+
+    /**
+     * True for an HTTP 200 whose body is a DNS response to our question: at least a full header, the same ID (0),
+     * the response bit set, and no server failure or refusal (rcode 2 or 5).
+     */
+    fun accepts(code: Int, body: ByteArray?): Boolean {
+        if (code != 200 || body == null || body.size < 12) return false
+        if (body[0].toInt() != 0 || body[1].toInt() != 0) return false
+        if (body[2].toInt() and 0x80 == 0) return false
+        val rcode = body[3].toInt() and 0x0F
+        return rcode != 2 && rcode != 5
+    }
+
+    const val TIMEOUT_MS = 4_000L
+    const val RETRY_PAUSE_MS = 1_000L
+
+    /** Asks [choice] for example.com, reaching the service at its fixed addresses. Blocking; call off the main thread. */
+    fun answers(choice: DnsChoice): Boolean {
+        val url = choice.url?.toHttpUrl() ?: return false
+        val fixed = runCatching { choice.bootstrap.map { InetAddress.getByName(it) } }.getOrDefault(emptyList())
+        val client = OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    if (hostname == url.host && fixed.isNotEmpty()) fixed else Dns.SYSTEM.lookup(hostname)
+            })
+            .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+        val request = okhttp3.Request.Builder()
+            .url(url.newBuilder().addQueryParameter("dns", QUESTION_PARAM).build())
+            .header("Accept", "application/dns-message")
+            .build()
+        try {
+            for (attempt in 0 until 2) {
+                val ok = runCatching {
+                    client.newCall(request).execute().use { r -> accepts(r.code, r.body?.bytes()) }
+                }.getOrDefault(false)
+                if (ok) return true
+                if (attempt == 0) Thread.sleep(RETRY_PAUSE_MS)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+        return false
+    }
 }
 
 /** Where the choice is kept: read synchronously at start, so the first request already uses it. */
@@ -44,15 +143,30 @@ class PrefsDnsChoiceStore(context: Context) : DnsChoiceStore {
  * The app's DNS: the chosen encrypted service, with answers remembered for a while, and the phone's own
  * DNS as a quiet fallback. Names on the home network (Jellyfin, Plex, shared folders) always go to the
  * phone's DNS, because a public service can't know them.
+ *
+ * Check first, then switch: at start, after a change of choice and when the network changes, the phone's own
+ * DNS answers while the services in [DnsChoice.tryOrder] are asked a real DNS question in the background; the
+ * first that answers properly is used from then on. If none answers, the phone's DNS stays. Lookups never wait
+ * on the check.
  */
 class SwitchableDns(
     private val store: DnsChoiceStore,
     private val system: Dns = Dns.SYSTEM,
     private val resolverFor: (DnsChoice) -> Dns? = ::dohFor,
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val probe: (DnsChoice) -> Boolean = DnsProbe::answers,
+    private val runInBackground: (Runnable) -> Unit = { checkExecutor.execute(it) },
 ) : Dns {
     @Volatile var choice: DnsChoice = store.load()
         private set
+
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
+    private val _status = kotlinx.coroutines.flow.MutableStateFlow(DnsStatus(choice, null, choice != DnsChoice.System))
+    /** Which service is answering right now; Settings → Network shows it. */
+    val status: kotlinx.coroutines.flow.StateFlow<DnsStatus> = _status
+
+    /** The encrypted service answering lookups right now; null: the phone's own DNS. */
+    val inUse: DnsChoice? get() = _status.value.inUse
 
     private class Entry(val addresses: List<InetAddress>, val expires: Long)
     private val cache = ConcurrentHashMap<String, Entry>()
@@ -63,16 +177,40 @@ class SwitchableDns(
     /** Which service answered the last lookup of each name, for the diagnostic. */
     val answeredBy = ConcurrentHashMap<String, String>()
 
+    init { recheck() }
+
+    /** Tries the services again (the phone's DNS is used meanwhile). Called on start, on a new choice and when the network changes. */
+    fun recheck() {
+        val mine = generation.incrementAndGet()
+        val wanted = choice
+        val order = wanted.tryOrder
+        if (order.isEmpty()) { _status.value = DnsStatus(wanted, null, false); return }
+        _status.value = DnsStatus(wanted, null, true)
+        runInBackground(Runnable {
+            for (candidate in order) {
+                val ok = runCatching { probe(candidate) }.getOrDefault(false)
+                if (generation.get() != mine) return@Runnable
+                if (ok) {
+                    downUntil = 0L
+                    _status.value = DnsStatus(wanted, candidate, false)
+                    return@Runnable
+                }
+            }
+            if (generation.get() == mine) _status.value = DnsStatus(wanted, null, false)
+        })
+    }
+
     fun select(next: DnsChoice) {
         if (next == choice) return
         choice = next
         store.save(next)
         cache.clear(); downUntil = 0L
+        recheck()
     }
 
     override fun lookup(hostname: String): List<InetAddress> {
-        val current = choice
-        if (current == DnsChoice.System || isLocal(hostname)) return phone(hostname)
+        val current = inUse
+        if (current == null || isLocal(hostname)) return phone(hostname)
         val t = now()
         cache[hostname]?.let { if (it.expires > t) return it.addresses }
         if (t < downUntil) return phone(hostname)
@@ -103,6 +241,11 @@ class SwitchableDns(
     }
 
     companion object {
+        /** One background thread for the checks; daemon, so it never keeps the process alive. */
+        private val checkExecutor by lazy {
+            java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "dipash-dns-check").apply { isDaemon = true } }
+        }
+
         const val CACHE_MS = 10 * 60_000L
         const val FALLBACK_MS = 60_000L
 
@@ -130,6 +273,33 @@ class SwitchableDns(
                 .includeIPv6(true)
                 .resolvePrivateAddresses(true)
                 .build()
+        }
+    }
+}
+
+/**
+ * Tells the app's DNS to check the services again when the phone moves to another network (Wi-Fi ↔ mobile data,
+ * another Wi-Fi). The first report, the network at launch, is skipped: the start-up check already covers it.
+ */
+class DnsNetworkWatcher(private val dns: SwitchableDns) {
+    private var last: String? = null
+
+    /** Feeds one default-network report (null: offline); returns true when it started a new check. */
+    @Synchronized fun onNetwork(key: String?): Boolean {
+        val previous = last
+        if (key == null) return false
+        last = key
+        if (previous == null || previous == key) return false
+        dns.recheck()
+        return true
+    }
+
+    fun start(context: Context) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { onNetwork(network.toString()) }
+            })
         }
     }
 }
