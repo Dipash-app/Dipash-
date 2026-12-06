@@ -127,3 +127,24 @@ iOS version is already bumped to **0.6.0** in `ios/project.yml`.
 - PiP test build: branch `ios-pip-test`, version 0.6.90, commit bcdcc3a, Codemagic build `6b15118037b55e72f97cea99`.
   - RESULT: built successfully and published to TestFlight as 0.6.90. Next: owner tests PiP on a device; if it works, merge ios-pip-test into main (version back on the main line, e.g. 0.7.0).
 - Scratchpad helpers from session 1 are gone in a new session: the cmwait.sh poller and the iospkg Linux test package. Recreate them as described above.
+
+## Owner reports after 0.6.0 (to do next, after the owner says "Build")
+1. **Encrypted DNS: OpenDNS can't be reached on the owner's network, and streams take about 30 s to start.**
+   - Likely cause: `App/EncryptedDns.swift` turns encrypted DNS on *before* checking it. Every lookup stalls until the check fails: two tries at 6 s each, plus a 1.5 s pause. Requests started during that window may keep hanging.
+   - Fix:
+     - Check the resolver first, with the phone's DNS in use meanwhile, and only then turn encrypted DNS on.
+     - If the chosen resolver fails, try Cloudflare, then Google, before falling back to the phone's DNS. Say in Settings which one is in use.
+     - Remember the result for the rest of the session.
+     - Consider making Cloudflare the default instead of OpenDNS.
+   - Also measure where the remaining time goes before blaming DNS alone: add-on answers vs debrid resolve vs VLC start. Show it in Playback info.
+2. **Download for offline viewing: requested.**
+   - Neither Android nor iOS has it today.
+   - Proposed:
+     - A Download button on the title page and in the source list, which uses the stream one-tap would pick, or the one chosen.
+     - iOS: a background URLSession download. Android: WorkManager or DownloadManager.
+     - A Downloads section in Library with progress, pause/resume, delete and storage used.
+     - Plays offline with resume.
+     - Only when the user taps Download; nothing is ever downloaded automatically.
+     - Wi-Fi-only option.
+     - Debrid links expire, so a stopped download gets a fresh link.
+   - Owner to confirm before building.
