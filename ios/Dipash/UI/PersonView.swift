@@ -11,12 +11,11 @@ struct PersonView: View {
     @State private var bioOpen = false
     @State private var tab: String?
 
-    /// The page's width, measured (it follows rotation; containerRelativeFrame kept the portrait width on iPad).
-    @State private var pageWidth: CGFloat = 0
-
     private var thisYear: Int { Calendar(identifier: .gregorian).component(.year, from: Date()) }
 
     var body: some View {
+        // Width read live from the screen (follows rotation), like Home.
+        GeometryReader { geo in
         ScrollView {
             VStack(spacing: 0) {
                 header
@@ -30,12 +29,10 @@ struct PersonView: View {
                 }
             }
             .padding(.bottom, 40)
-            .frame(width: pageWidth > 0 ? pageWidth : nil)
+            .frame(width: geo.size.width)
         }
         .background(Theme.background.ignoresSafeArea())
-        .background(GeometryReader { g in Color.clear
-            .onAppear { pageWidth = g.size.width }
-            .onChange(of: g.size.width) { _, w in pageWidth = w } })
+        }
         .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) {

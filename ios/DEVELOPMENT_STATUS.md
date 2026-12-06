@@ -36,6 +36,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Fix after the 0.7.0 device test: the dark strip above title pages was still there. The earlier fix measured the top gap from inside a view that ignores the top area, so it read zero and changed nothing. Title and person pages now have no system top bar at all: a round back button floats over the picture (swipe-from-the-edge back still works), and the status bar height is measured outside the scroll view, the way Home's banner does it. Not yet built.
 
+- Fix after the 0.7.0 device test: in iPad landscape the title page still had dark strips at both sides (Home didn't). The page kept a width measured earlier (the portrait width, 768 pt). Title and person pages now read the width straight from the screen on every layout, the way Home does, with nothing stored. Not yet built.
+
 Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

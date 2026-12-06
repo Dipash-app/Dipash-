@@ -23,17 +23,13 @@ struct DetailsView: View {
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
 
-    /// Height of the status bar, measured outside the scroll view (like Home): the backdrop reaches up under it.
-    @State private var topInset: CGFloat = 0
-    /// The page's width, measured (it follows rotation; containerRelativeFrame kept the portrait width on iPad).
-    @State private var pageWidth: CGFloat = 0
-
     var body: some View {
         // No system top bar here (it left a dark band above the picture); a round back button floats instead.
         GeometryReader { geo in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                backdrop
+                // The status bar height, read live outside the scroll view (like Home): the picture reaches up under it.
+                backdrop(top: geo.safeAreaInsets.top)
                 if let e = error, details == nil {
                     ErrorState(message: e) { error = nil; reload += 1 }
                 } else if let d = details {
@@ -44,8 +40,9 @@ struct DetailsView: View {
                 }
             }
             .padding(.bottom, 40)
-            // Exactly as wide as the screen: a wide picture or row can never push text off the right edge.
-            .frame(width: pageWidth > 0 ? pageWidth : nil)
+            // Exactly as wide as the screen, read live (follows rotation): a wide picture or row can never push text
+            // off the right edge, and the page never stays portrait-width in landscape.
+            .frame(width: geo.size.width)
             .clipped()
         }
         .background {
@@ -56,9 +53,6 @@ struct DetailsView: View {
             .ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
-        .onAppear { topInset = geo.safeAreaInsets.top; pageWidth = geo.size.width }
-        .onChange(of: geo.safeAreaInsets.top) { _, v in topInset = v }
-        .onChange(of: geo.size.width) { _, w in pageWidth = w }
         }
         .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
@@ -74,7 +68,7 @@ struct DetailsView: View {
 
     // ---------- Header ----------
 
-    private var backdrop: some View {
+    private func backdrop(top topInset: CGFloat) -> some View {
         Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
             .frame(height: (phone ? 420 : 520) + topInset)
             .frame(maxWidth: .infinity)
