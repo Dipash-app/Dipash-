@@ -125,6 +125,5 @@ iOS version is already bumped to **0.6.0** in `ios/project.yml`.
 ## Latest (end of session 1)
 - iOS 0.6.0 (batch 3) built on Codemagic and was published to TestFlight.
 - PiP test build: branch `ios-pip-test`, version 0.6.90, commit bcdcc3a, Codemagic build `6b15118037b55e72f97cea99`.
-  - First check its result: `curl -s https://api.codemagic.io/builds/6b15118037b55e72f97cea99`.
-  - If it failed, read the "Build the app" step log and fix the VLCKit 4 API names in `ios/Dipash/UI/VLCController.swift` on that branch.
+  - RESULT: built successfully and published to TestFlight as 0.6.90. Next: owner tests PiP on a device; if it works, merge ios-pip-test into main (version back on the main line, e.g. 0.7.0).
 - Scratchpad helpers from session 1 are gone in a new session: the cmwait.sh poller and the iospkg Linux test package. Recreate them as described above.
