@@ -1,0 +1,153 @@
+import Foundation
+
+/// Every user setting, stored as one small JSON file. Missing keys fall back to the defaults, so older files keep working.
+struct AppSettings: Codable, Equatable {
+    // Appearance
+    var safeStory = false
+    var carouselAutoSlide = true
+    // Streaming
+    var oneTap = true
+    /// The user's hard rule is never over 10 GB; this can only make it stricter.
+    var maxSizeGb = 10.0
+    // Language
+    var preferredAudio = "en"
+    var fallbackAudio = ""
+    var subtitleLanguage = "en"
+    var subtitlesAuto = false
+    // Subtitles
+    var subSize = SubSize.normal
+    var subColor = SubColor.white
+    var subBox = SubBox.off
+    var subBold = false
+    // Sound
+    var boost = 0
+    var nightMode = false
+    var rememberTracks = true
+    // Player
+    var seekStep = 10
+    var doubleTapSeek = true
+    var resume = true
+    var autoplayNext = true
+    var largeBuffer = false
+    // Remembered per film or series (by IMDb id): audio language code and subtitle language code ("off" for none).
+    var showAudio: [String: String] = [:]
+    var showSubtitle: [String: String] = [:]
+
+    static let sizeChoices: [Double] = [5, 8, 10]
+    static let seekChoices = [5, 10, 15, 30]
+    static let boostChoices = [0, 25, 50, 100]
+
+    var effectiveMaxGb: Double { min(10, max(1, maxSizeGb)) }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? def }
+        safeStory = v(.safeStory, d.safeStory)
+        carouselAutoSlide = v(.carouselAutoSlide, d.carouselAutoSlide)
+        oneTap = v(.oneTap, d.oneTap)
+        maxSizeGb = v(.maxSizeGb, d.maxSizeGb)
+        preferredAudio = v(.preferredAudio, d.preferredAudio)
+        fallbackAudio = v(.fallbackAudio, d.fallbackAudio)
+        subtitleLanguage = v(.subtitleLanguage, d.subtitleLanguage)
+        subtitlesAuto = v(.subtitlesAuto, d.subtitlesAuto)
+        subSize = v(.subSize, d.subSize)
+        subColor = v(.subColor, d.subColor)
+        subBox = v(.subBox, d.subBox)
+        subBold = v(.subBold, d.subBold)
+        boost = v(.boost, d.boost)
+        nightMode = v(.nightMode, d.nightMode)
+        rememberTracks = v(.rememberTracks, d.rememberTracks)
+        seekStep = v(.seekStep, d.seekStep)
+        doubleTapSeek = v(.doubleTapSeek, d.doubleTapSeek)
+        resume = v(.resume, d.resume)
+        autoplayNext = v(.autoplayNext, d.autoplayNext)
+        largeBuffer = v(.largeBuffer, d.largeBuffer)
+        showAudio = v(.showAudio, d.showAudio)
+        showSubtitle = v(.showSubtitle, d.showSubtitle)
+    }
+
+    static func load(_ file: URL) -> AppSettings {
+        guard let data = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(AppSettings.self, from: data) else { return AppSettings() }
+        return s
+    }
+
+    func save(_ file: URL) {
+        if let d = try? JSONEncoder().encode(self) { try? d.write(to: file, options: .atomic) }
+    }
+
+    /// Options for VLC's player: subtitle look, night mode and buffer. Applied when the player is created.
+    var vlcOptions: [String] {
+        var o = [
+            "--freetype-rel-fontsize=\(subSize.vlcValue)",
+            "--freetype-color=\(subColor.rgb)",
+            "--freetype-background-opacity=\(subBox.opacity)",
+            "--freetype-background-color=0",
+            subBold ? "--freetype-bold" : "--no-freetype-bold",
+        ]
+        if nightMode { o.append("--audio-filter=compressor") }
+        return o
+    }
+
+    var networkCachingMs: Int { largeBuffer ? 10_000 : 3_000 }
+}
+
+enum SubSize: String, Codable, CaseIterable, Identifiable {
+    case small, normal, large, huge
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    /// VLC divides the picture height by this: smaller is bigger text.
+    var vlcValue: Int { switch self { case .small: return 20; case .normal: return 16; case .large: return 12; case .huge: return 9 } }
+    var previewPoints: Double { switch self { case .small: return 15; case .normal: return 18; case .large: return 23; case .huge: return 29 } }
+}
+
+enum SubColor: String, Codable, CaseIterable, Identifiable {
+    case white, yellow, cyan, green
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var rgb: Int { switch self { case .white: return 0xFFFFFF; case .yellow: return 0xFFE14D; case .cyan: return 0x7FE8FF; case .green: return 0x9CFF8A } }
+}
+
+enum SubBox: String, Codable, CaseIterable, Identifiable {
+    case off, light, dark
+    var id: String { rawValue }
+    var label: String { switch self { case .off: return "Off"; case .light: return "Light"; case .dark: return "Dark" } }
+    var opacity: Int { switch self { case .off: return 0; case .light: return 110; case .dark: return 200 } }
+}
+
+/// Language codes, names and how VLC tends to name tracks ("English", "eng", "Hindi - [hin]").
+struct Language: Hashable { let code: String; let name: String; let alt: [String] }
+
+enum Languages {
+    static let all: [Language] = [
+        Language(code: "en", name: "English", alt: ["eng"]), Language(code: "hi", name: "Hindi", alt: ["hin"]), Language(code: "ta", name: "Tamil", alt: ["tam"]), Language(code: "te", name: "Telugu", alt: ["tel"]),
+        Language(code: "ml", name: "Malayalam", alt: ["mal"]), Language(code: "kn", name: "Kannada", alt: ["kan"]), Language(code: "bn", name: "Bengali", alt: ["ben", "bangla"]), Language(code: "mr", name: "Marathi", alt: ["mar"]),
+        Language(code: "pa", name: "Punjabi", alt: ["pan"]), Language(code: "ur", name: "Urdu", alt: ["urd"]), Language(code: "es", name: "Spanish", alt: ["spa", "español", "castellano"]),
+        Language(code: "fr", name: "French", alt: ["fre", "fra", "français"]), Language(code: "de", name: "German", alt: ["ger", "deu", "deutsch"]), Language(code: "it", name: "Italian", alt: ["ita"]),
+        Language(code: "pt", name: "Portuguese", alt: ["por"]), Language(code: "ru", name: "Russian", alt: ["rus"]), Language(code: "ja", name: "Japanese", alt: ["jpn"]), Language(code: "ko", name: "Korean", alt: ["kor"]),
+        Language(code: "zh", name: "Chinese", alt: ["chi", "zho", "mandarin", "cantonese"]), Language(code: "ar", name: "Arabic", alt: ["ara"]),
+    ]
+
+    static func name(_ code: String) -> String { all.first { $0.code == code }?.name ?? code }
+
+    /// Whether a track called `trackName` is in language `code`.
+    static func matches(_ trackName: String, _ code: String) -> Bool {
+        guard let l = all.first(where: { $0.code == code }) else { return false }
+        let words = trackName.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        let keys = [l.name.lowercased()] + l.alt
+        return words.contains { keys.contains($0) } || words.contains(code)
+    }
+
+    /// The language of a track, if its name says.
+    static func of(_ trackName: String) -> String? { all.first { matches(trackName, $0.code) }?.code }
+
+    /// The track to start with: the remembered language, then the preferred one, then the dubbed fallback.
+    static func pick(_ tracks: [(id: Int32, name: String)], wanted: [String]) -> Int32? {
+        for code in wanted where !code.isEmpty {
+            if let t = tracks.first(where: { matches($0.name, code) }) { return t.id }
+        }
+        return nil
+    }
+}

@@ -19,6 +19,8 @@ struct PlayerItem: Identifiable {
     let url: URL
     let line: String
     let startMs: Int64
+    /// A file from the Files app: the player holds access to it while it plays.
+    var securityScoped = false
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -37,6 +39,8 @@ final class PlayCoordinator: ObservableObject {
     private let settleSeconds: Double = 3.5
 
     func play(_ target: PlayTarget, app: AppModel) {
+        // One-tap Play off in Settings: always choose by hand.
+        if !app.settings.oneTap { showSources(target, app: app); return }
         cancel()
         finding = target
         status = "Finding the best stream…"
@@ -47,6 +51,22 @@ final class PlayCoordinator: ObservableObject {
         cancel()
         sourcesFor = target
         task = Task { await run(target, app: app, pick: false) }
+    }
+
+    /// A link or file from the Watch tab: straight to the player.
+    func playLocal(key: String, name: String, url: URL, origin: String, app: AppModel) {
+        cancel()
+        let t = PlayTarget(title: Title(id: key, type: .movie, name: name), episode: nil)
+        playing = PlayerItem(target: t, url: url, line: origin, startMs: app.resumeMs(key), securityScoped: origin == "File")
+    }
+
+    /// After an episode ends: close the player, then find the next one the usual way.
+    func playNext(_ target: PlayTarget, app: AppModel) {
+        playing = nil
+        Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            play(target, app: app)
+        }
     }
 
     func cancel() {
@@ -70,6 +90,7 @@ final class PlayCoordinator: ObservableObject {
         let tb = app.torBoxConnected ? app.torBox : nil
         let torrentTag = app.torrentService?.id
         let debrid = app.torrentService != nil
+        let prefs = app.pickerPrefs
         var chosen: StreamPicker.Choice?
         var checked = Set<String>()
 
@@ -92,7 +113,7 @@ final class PlayCoordinator: ObservableObject {
                         }
                     }
                     guard pick else { continue }
-                    if let c = StreamPicker.ideal(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag) {
+                    if let c = StreamPicker.ideal(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
                         chosen = c; group.cancelAll(); return
                     }
                     if !settleStarted {
@@ -108,7 +129,7 @@ final class PlayCoordinator: ObservableObject {
         guard !Task.isCancelled, pick else { return }
         // Anything still loading counts as finished for the choice.
         groups = groups.map { var g = $0; if g.loading { g.loading = false; g.error = g.error ?? "Too slow" }; return g }
-        if chosen == nil { chosen = StreamPicker.best(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag) }
+        if chosen == nil { chosen = StreamPicker.best(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) }
         guard let c = chosen else {
             finding = nil
             sourcesFor = target
@@ -120,7 +141,7 @@ final class PlayCoordinator: ObservableObject {
     /// Plays one stream: a direct link at once, a torrent through the debrid service first.
     func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel) async {
         let line = StreamPicker.describe(info, addonName: s.addonName)
-        let resume = app.library.resumeMs(target.key) ?? 0
+        let resume = app.resumeMs(target.key)
         if let u = s.url, let url = URL(string: u) {
             finding = nil; sourcesFor = nil
             playing = PlayerItem(target: target, url: url, line: line, startMs: resume)

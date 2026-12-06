@@ -6,20 +6,30 @@ struct MediaTrack: Identifiable, Hashable { let id: Int32; let name: String }
 /// Wraps VLC's player. Polled twice a second instead of using VLC's delegate, which keeps it simple and cheap.
 @MainActor
 final class VLCController: ObservableObject {
-    let player = VLCMediaPlayer()
+    let player: VLCMediaPlayer
     @Published var playing = false
     @Published var buffering = true
     @Published var timeMs: Int64 = 0
     @Published var lengthMs: Int64 = 0
     @Published var ended = false
     @Published var failed = false
+    @Published var rate: Float = 1
+    /// Becomes true once VLC has listed the tracks (shortly after playback starts).
+    @Published var tracksReady = false
     private var timer: Timer?
     private var lastTime: Int64 = -1
+    private var volumeSet = false
+    let volume: Int32
 
-    func open(_ url: URL, startMs: Int64) {
+    init(options: [String], volume: Int32) {
+        player = VLCMediaPlayer(options: options)
+        self.volume = volume
+    }
+
+    func open(_ url: URL, startMs: Int64, cachingMs: Int) {
         let media = VLCMedia(url: url)
-        // A few seconds of network cache rides out slow patches on debrid links.
-        media.addOption(":network-caching=3000")
+        // Network cache rides out slow patches on debrid links; Settings → Player → Buffer makes it bigger.
+        media.addOption(":network-caching=\(cachingMs)")
         if startMs > 0 { media.addOption(":start-time=\(Double(startMs) / 1000.0)") }
         player.media = media
         player.play()
@@ -41,6 +51,11 @@ final class VLCController: ObservableObject {
         }
         if t > 0 { timeMs = t }
         lastTime = t
+        if playing && !volumeSet {
+            volumeSet = true
+            if volume != 100 { player.audio?.volume = volume }
+        }
+        if !tracksReady && t > 1500 { tracksReady = true }
     }
 
     func toggle() { if player.isPlaying { player.pause() } else { player.play() }; playing = !playing }
@@ -52,6 +67,7 @@ final class VLCController: ObservableObject {
         player.time = VLCTime(int: Int32(clamping: max(0, ms)))
         timeMs = ms
     }
+    func setRate(_ r: Float) { player.rate = r; rate = r }
     func stop() { timer?.invalidate(); timer = nil; player.stop() }
 
     var audioTracks: [MediaTrack] { tracks(player.audioTrackIndexes, player.audioTrackNames) }
@@ -81,55 +97,111 @@ struct VideoSurface: UIViewRepresentable {
 
 struct PlayerScreen: View {
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
     @Environment(\.dismiss) private var dismiss
     let item: PlayerItem
+    let settings: AppSettings
 
-    @StateObject private var vlc = VLCController()
+    @StateObject private var vlc: VLCController
     @State private var showControls = true
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
     @State private var hideTask: Task<Void, Never>?
     @State private var lastSave = Date()
     @State private var problem: String?
+    @State private var note: String?
+    @State private var nextEpisode: Episode?
+    @State private var upNext: Int?          // seconds left on the countdown
+    @State private var scoped = false
+
+    init(item: PlayerItem, settings: AppSettings) {
+        self.item = item
+        self.settings = settings
+        // Inline so SwiftUI creates the player only once, not on every redraw.
+        _vlc = StateObject(wrappedValue: VLCController(options: settings.vlcOptions, volume: Int32(100 + settings.boost)))
+    }
+
+    private var step: Int32 { Int32(settings.seekStep) }
+    private var showId: String { item.target.title.id }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoSurface(controller: vlc).ignoresSafeArea()
+            gestureLayer
             if vlc.buffering && !vlc.failed && !scrubbing {
                 ProgressView().tint(.white).scaleEffect(1.5).allowsHitTesting(false)
             }
             if showControls { controls.transition(.opacity) }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.easeOut(duration: 0.2)) { showControls.toggle() }
-            scheduleHide()
+            if let n = note {
+                Text(n).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.black.opacity(0.65), in: Capsule())
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 70)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+            if let left = upNext, let e = nextEpisode { upNextCard(e, left) }
         }
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            vlc.open(item.url, startMs: item.startMs)
+            if item.securityScoped { scoped = item.url.startAccessingSecurityScopedResource() }
+            vlc.open(item.url, startMs: item.startMs, cachingMs: settings.networkCachingMs)
             UIApplication.shared.isIdleTimerDisabled = true
             scheduleHide()
         }
         .onDisappear {
             save()
             vlc.stop()
+            if scoped { item.url.stopAccessingSecurityScopedResource() }
             UIApplication.shared.isIdleTimerDisabled = false
         }
+        .task { await loadNext() }
         .onChange(of: vlc.timeMs) { _, _ in
             if Date().timeIntervalSince(lastSave) > 5 { save() }
         }
+        .onChange(of: vlc.tracksReady) { _, ready in if ready { applyTracks() } }
         .onChange(of: vlc.ended) { _, done in
-            if done { save(finished: true); dismiss() }
+            guard done else { return }
+            save(finished: true)
+            if settings.autoplayNext, nextEpisode != nil { upNext = 8 } else { dismiss() }
         }
         .onChange(of: vlc.failed) { _, bad in
             if bad { problem = "This stream couldn't be played. Try another source from the list." }
         }
+        .task(id: upNext) {
+            guard let left = upNext else { return }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if Task.isCancelled || upNext == nil { return }
+            if left <= 1 { startNext() } else { upNext = left - 1 }
+        }
         .alert("Can't play this", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("Close player", role: .cancel) { problem = nil; dismiss() }
         } message: { Text(problem ?? "") }
+    }
+
+    /// Tap shows or hides the controls; double-tap on the left or right half jumps back or forward (if on in Settings).
+    private var gestureLayer: some View {
+        HStack(spacing: 0) {
+            tapZone(back: true)
+            tapZone(back: false)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func tapZone(back: Bool) -> some View {
+        Color.clear.contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard settings.doubleTapSeek else { toggleControls(); return }
+                vlc.jump(back ? -step : step)
+                flash(back ? "−\(step) s" : "+\(step) s")
+            }
+            .onTapGesture { toggleControls() }
+    }
+
+    private func toggleControls() {
+        withAnimation(.easeOut(duration: 0.2)) { showControls.toggle() }
+        scheduleHide()
     }
 
     private var controls: some View {
@@ -137,7 +209,7 @@ struct PlayerScreen: View {
             LinearGradient(colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea().allowsHitTesting(false)
             VStack {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: 10) {
                     Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.semibold)).frame(width: 44, height: 44) }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.target.title.name).font(Theme.display(20)).lineLimit(1)
@@ -145,18 +217,19 @@ struct PlayerScreen: View {
                             .font(.caption).foregroundStyle(Theme.gold).lineLimit(1)
                     }
                     Spacer()
-                    trackMenu("waveform", "Audio", vlc.audioTracks, vlc.currentAudio) { vlc.setAudio($0) }
-                    trackMenu("captions.bubble", "Subtitles", vlc.subtitleTracks, vlc.currentSubtitle) { vlc.setSubtitle($0) }
+                    speedMenu
+                    trackMenu("waveform", "Audio", vlc.audioTracks, vlc.currentAudio) { pickAudio($0) }
+                    trackMenu("captions.bubble", "Subtitles", vlc.subtitleTracks, vlc.currentSubtitle) { pickSubtitle($0) }
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
                 Spacer()
                 HStack(spacing: 56) {
-                    Button { vlc.jump(-10); scheduleHide() } label: { Image(systemName: "gobackward.10").font(.system(size: 30)) }
+                    Button { vlc.jump(-step); scheduleHide() } label: { Image(systemName: seekIcon(back: true)).font(.system(size: 30)) }
                     Button { vlc.toggle(); scheduleHide() } label: {
                         Image(systemName: vlc.playing ? "pause.fill" : "play.fill").font(.system(size: 34))
                             .frame(width: 78, height: 78).background(.white.opacity(0.15), in: Circle())
                     }
-                    Button { vlc.jump(10); scheduleHide() } label: { Image(systemName: "goforward.10").font(.system(size: 30)) }
+                    Button { vlc.jump(step); scheduleHide() } label: { Image(systemName: seekIcon(back: false)).font(.system(size: 30)) }
                 }
                 Spacer()
                 HStack(spacing: 12) {
@@ -172,11 +245,35 @@ struct PlayerScreen: View {
                     )
                     .tint(Theme.gold)
                     Text("−" + clock(max(0, vlc.lengthMs - (scrubbing ? Int64(scrubValue) : vlc.timeMs)))).font(.caption.monospacedDigit())
+                    if nextEpisode != nil {
+                        Button { startNext() } label: { Image(systemName: "forward.end.fill").font(.title3).frame(width: 40, height: 40) }
+                            .accessibilityLabel("Next episode")
+                    }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
             .foregroundStyle(.white)
         }
+    }
+
+    private func seekIcon(back: Bool) -> String {
+        let known = [5, 10, 15, 30]
+        let n = known.contains(settings.seekStep) ? settings.seekStep : 10
+        return back ? "gobackward.\(n)" : "goforward.\(n)"
+    }
+
+    private var speedMenu: some View {
+        Menu {
+            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
+                Button { vlc.setRate(Float(r)); scheduleHide() } label: {
+                    let label = r == 1 ? "Normal" : String(format: "%g×", r)
+                    if abs(Double(vlc.rate) - r) < 0.01 { Label(label, systemImage: "checkmark") } else { Text(label) }
+                }
+            }
+        } label: {
+            Text(vlc.rate == 1 ? "1×" : String(format: "%g×", vlc.rate)).font(.subheadline.weight(.bold)).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Speed")
     }
 
     private func trackMenu(_ icon: String, _ title: String, _ tracks: [MediaTrack], _ current: Int32, _ pick: @escaping (Int32) -> Void) -> some View {
@@ -191,6 +288,90 @@ struct PlayerScreen: View {
             Image(systemName: icon).font(.title3).frame(width: 44, height: 44)
         }
         .accessibilityLabel(title)
+    }
+
+    private func upNextCard(_ e: Episode, _ left: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Up next in \(left) s").font(.caption.weight(.semibold)).foregroundStyle(Theme.gold)
+            Text("\(e.label) · \(e.name)").font(.headline).foregroundStyle(.white).lineLimit(2)
+            HStack(spacing: 10) {
+                Button("Play now") { startNext() }.buttonStyle(.borderedProminent)
+                Button("Cancel") { upNext = nil; dismiss() }.buttonStyle(.bordered)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: 340, alignment: .leading)
+        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(24)
+    }
+
+    // ---------- Tracks ----------
+
+    /// Starts with the remembered language for this film or series, else the preferred audio, else the dubbed fallback.
+    /// Subtitles come on by themselves only when asked for in Settings, or when remembered.
+    private func applyTracks() {
+        let audio = vlc.audioTracks.filter { $0.id >= 0 }.map { (id: $0.id, name: $0.name) }
+        var wantedAudio = [settings.preferredAudio, settings.fallbackAudio]
+        if settings.rememberTracks, let r = settings.showAudio[showId] { wantedAudio.insert(r, at: 0) }
+        if audio.count > 1, let id = Languages.pick(audio, wanted: wantedAudio), id != vlc.currentAudio {
+            vlc.setAudio(id)
+            if let n = audio.first(where: { $0.id == id })?.name { flash("Audio: \(Languages.of(n).map(Languages.name) ?? n)") }
+        }
+        let subs = vlc.subtitleTracks.filter { $0.id >= 0 }.map { (id: $0.id, name: $0.name) }
+        let remembered = settings.rememberTracks ? settings.showSubtitle[showId] : nil
+        if remembered == "off" {
+            vlc.setSubtitle(-1)
+        } else if let code = remembered ?? (settings.subtitlesAuto ? settings.subtitleLanguage : nil),
+                  let id = Languages.pick(subs, wanted: [code]) {
+            vlc.setSubtitle(id)
+        }
+    }
+
+    private func pickAudio(_ id: Int32) {
+        vlc.setAudio(id)
+        scheduleHide()
+        guard settings.rememberTracks, !item.target.title.id.hasPrefix("link:"), !item.target.title.id.hasPrefix("file:"),
+              let name = vlc.audioTracks.first(where: { $0.id == id })?.name, let code = Languages.of(name) else { return }
+        app.settings.showAudio[showId] = code
+    }
+
+    private func pickSubtitle(_ id: Int32) {
+        vlc.setSubtitle(id)
+        scheduleHide()
+        guard settings.rememberTracks, !item.target.title.id.hasPrefix("link:"), !item.target.title.id.hasPrefix("file:") else { return }
+        if id < 0 { app.settings.showSubtitle[showId] = "off"; return }
+        if let name = vlc.subtitleTracks.first(where: { $0.id == id })?.name, let code = Languages.of(name) {
+            app.settings.showSubtitle[showId] = code
+        }
+    }
+
+    // ---------- Next episode ----------
+
+    private func loadNext() async {
+        guard let ep = item.target.episode, item.target.title.isImdb else { return }
+        guard let d = try? await Cinemeta.details(.series, item.target.title.id) else { return }
+        let eps = d.episodes.filter { $0.season > 0 }
+        if let i = eps.firstIndex(where: { $0.season == ep.season && $0.number == ep.number }), i + 1 < eps.count {
+            nextEpisode = eps[i + 1]
+        }
+    }
+
+    private func startNext() {
+        guard let e = nextEpisode else { return }
+        upNext = nil
+        save()
+        play.playNext(PlayTarget(title: item.target.title, episode: e), app: app)
+    }
+
+    // ---------- Helpers ----------
+
+    private func flash(_ text: String) {
+        withAnimation { note = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            withAnimation { if note == text { note = nil } }
+        }
     }
 
     private func scheduleHide() {

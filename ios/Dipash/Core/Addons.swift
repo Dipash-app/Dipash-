@@ -3,6 +3,8 @@ import Foundation
 /// A Stremio add-on manifest: what it serves and for which ids.
 struct AddonManifest: Hashable {
     struct Resource: Hashable { var name: String; var types: [String]?; var idPrefixes: [String]? }
+    /// A list the add-on offers. Lists that need an extra value we can't give (other than genre or skip) are left out of Discover.
+    struct Catalog: Hashable { var type: String; var id: String; var name: String; var genres: [String]; var browsable: Bool }
     var id: String
     var name: String
     var version: String
@@ -11,6 +13,7 @@ struct AddonManifest: Hashable {
     var types: [String]
     var idPrefixes: [String]?
     var resources: [Resource]
+    var catalogs: [Catalog] = []
 
     func serves(_ resource: String, type: String, id: String) -> Bool {
         guard let r = resources.first(where: { $0.name == resource }) else { return false }
@@ -32,9 +35,18 @@ struct AddonManifest: Hashable {
             }
             return nil
         }
+        let catalogs: [Catalog] = o.objs("catalogs").compactMap { c in
+            guard let type = c.str("type"), let cid = c.str("id") else { return nil }
+            let extras = c.objs("extra")
+            let required = extras.filter { $0.bool("isRequired") == true }.compactMap { $0.str("name") } + c.strings("extraRequired")
+            let genres = extras.first { $0.str("name") == "genre" }?.strings("options") ?? c.strings("genres")
+            let browsable = required.allSatisfy { $0 == "genre" && !genres.isEmpty }
+            return Catalog(type: type, id: cid, name: c.str("name") ?? cid, genres: genres, browsable: browsable)
+        }
         return AddonManifest(
             id: id, name: name, version: o.str("version") ?? "", description: o.str("description"), logo: o.str("logo"),
-            types: o.strings("types"), idPrefixes: o["idPrefixes"] == nil ? nil : o.strings("idPrefixes"), resources: resources
+            types: o.strings("types"), idPrefixes: o["idPrefixes"] == nil ? nil : o.strings("idPrefixes"), resources: resources,
+            catalogs: catalogs
         )
     }
 }

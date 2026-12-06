@@ -1,5 +1,41 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.2.0 — Android layout, Discover, Watch, TMDB, all settings sections
+
+### Changed after testing 0.1.0 on iPad
+- Pictures can no longer widen the page: the Home page was cut on the left and titles were off-centre.
+- Home: the top is now a carousel of 8 films that slides every 7 seconds (Settings → Appearance can turn sliding
+  off) and can be swiped. It pauses while a film plays or the app is in the background.
+- When a film has no wide background picture, its poster is used (Continue watching showed a grey box).
+- Details: the tab bar hides, the picture is anchored at the top so faces aren't cut.
+
+### New
+- Five tabs like Android: Home, Discover, Watch, Library, Settings.
+- Discover: a poster grid straight away; menus for Films/Series, list (Popular, Top rated and the catalogs of installed
+  add-ons), genre and year; more loads as you scroll. Search finds films and series, and people with a TMDB key.
+- Watch: open a video from Files, play a link, Recently played with where you stopped.
+- Episodes: a Sources button on every episode (long-press also offers it).
+- Cast & crew as boxes. With your TMDB key (Settings → Metadata, kept in the Keychain) they have photos and open a
+  person page with biography and filmography; films there open their details.
+- Player: speed menu, double-tap left/right to seek, seek step from Settings, next episode button and an 8-second
+  "Up next" countdown, audio and subtitles chosen by your languages, remembered per film or series.
+- Settings sections like Android: Appearance (Safe Story Mode, carousel), Streaming (add-ons, TorBox, Real-Debrid,
+  One-tap Play on/off, largest file 5/8/10 GB), Language (audio, dubbed fallback, subtitles, turn on automatically),
+  Subtitles (size, colour, box, bold, with a preview), Sound (loudness boost, night mode, remember tracks), Player
+  (seek step, double-tap, resume, next episode countdown, buffer), Metadata (TMDB), Sync & backup (backup file and
+  restore on this device; keys never included), Privacy (clear history, watchlist, tracks, cache), Diagnostics
+  (checks the catalog, each add-on and service), This device.
+
+### Not on iPhone yet (Android has them)
+Network/DNS, Sync with the Android app and Trakt, Dipash Connect, OpenSubtitles search, equaliser and Dialogue
+Focus, picture-in-picture, gestures for brightness/volume, AllDebrid, Premiumize, Jellyfin/Plex/Emby/WebDAV/SMB and
+playlists in Watch, TV, Cast, Moments and the other 2.x features, TMDB service/region filters in Discover.
+
+### Tested
+- Core logic: 61 of 61 checks pass on Linux (settings defaults, the 10 GB cap, track language matching, one-tap
+  language and size preferences, add-on catalogs, Discover addresses, TMDB credits and person parsing, recent videos).
+- Screens and the player are compiled and checked on Codemagic and on the user's iPad; they can't run on Linux.
+
 ## Stage 1 (0.1.0) — first TestFlight build
 
 Built on Codemagic (`codemagic.yaml` at the repo root, workflow "Dipash iOS") and

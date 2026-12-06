@@ -124,5 +124,52 @@ let saved = Addons.encodeList([Addon(url: "https://a/manifest.json", manifest: m
 let loaded = Addons.decodeList(saved)
 check(loaded.count == 1 && loaded[0].manifest.name == "Torrentio" && loaded[0].url == "https://a/manifest.json", "add-on list round trip")
 
+
+// ---------- Settings ----------
+let st0 = try! JSONDecoder().decode(AppSettings.self, from: Data(#"{"oneTap":false,"seekStep":15}"#.utf8))
+check(!st0.oneTap && st0.seekStep == 15 && st0.resume && st0.preferredAudio == "en", "settings partial decode keeps defaults")
+var st1 = AppSettings(); st1.maxSizeGb = 50
+check(st1.effectiveMaxGb == 10, "size never over 10 GB")
+st1.subBold = true; st1.nightMode = true
+check(st1.vlcOptions.contains("--freetype-bold") && st1.vlcOptions.contains("--audio-filter=compressor"), "vlc options")
+check(Languages.matches("Track 2 - [Hindi]", "hi") && Languages.matches("eng", "en") && !Languages.matches("Bengali", "en"), "track language match")
+check(Languages.pick([(1, "Track 1 - [English]"), (2, "Hindi - [hin]")], wanted: ["", "hi", "en"]) == 2, "pick hindi first")
+check(Languages.pick([(1, "Track 1")], wanted: ["en"]) == nil, "no language in name")
+
+// ---------- One-tap prefs ----------
+let big = AddonStreams(addonUrl: "a", addonName: "Torrentio", loading: false, streams: [
+    AddonStream(addonName: "Torrentio", name: "[TB+] 1080p", description: "Film.1080p.BluRay.Hindi 7 GB", url: "https://x/1"),
+])
+check(StreamPicker.ideal([big], cached: nil, debridConnected: true) == nil, "hindi-only skipped for English")
+check(StreamPicker.ideal([big], cached: nil, debridConnected: true, prefs: .init(maxGb: 10, languages: ["hi"])) != nil, "hindi ok when preferred")
+check(StreamPicker.ideal([big], cached: nil, debridConnected: true, prefs: .init(maxGb: 5, languages: ["hi"])) == nil, "size limit 5 GB")
+
+// ---------- Catalogs ----------
+let cm = try! AddonManifest.parse(Data(#"{"id":"x","name":"Lists","resources":["catalog"],"types":["movie"],"catalogs":[{"type":"movie","id":"trending","name":"Trending","extra":[{"name":"genre","options":["Action","Drama"]},{"name":"skip"}]},{"type":"movie","id":"s","name":"Search","extra":[{"name":"search","isRequired":true}]}]}"#.utf8))
+check(cm.catalogs.count == 2 && cm.catalogs[0].browsable && !cm.catalogs[1].browsable && cm.catalogs[0].genres == ["Action", "Drama"], "manifest catalogs")
+let choices = Browse.choices(.movie, addons: [Addon(url: "https://l/manifest.json", manifest: cm)])
+check(choices.count == 3 && choices[2].label == "Trending · Lists", "discover choices \(choices.map { $0.label })")
+check(Browse.url(choices[0], type: .movie, genre: "Sci-Fi", year: nil, skip: 0)?.absoluteString == "https://v3-cinemeta.strem.io/catalog/movie/top/genre=Sci-Fi.json", "genre url")
+check(Browse.url(choices[0], type: .series, genre: "Drama", year: 2024, skip: 50)?.absoluteString == "https://v3-cinemeta.strem.io/catalog/series/year/genre=2024&skip=50.json", "year url")
+check(Browse.url(choices[2], type: .movie, genre: nil, year: nil, skip: 0)?.absoluteString == "https://l/catalog/movie/trending.json", "addon url")
+
+// ---------- TMDB parsing ----------
+let credits = try! JSONSerialization.jsonObject(with: Data(#"{"credits":{"cast":[{"id":1,"name":"A","character":"Hero","profile_path":"/a.jpg"}],"crew":[{"id":2,"name":"D","job":"Director"},{"id":3,"name":"W","job":"Writer"}]},"created_by":[{"id":9,"name":"C"}]}"#.utf8)) as! JSONObject
+let pm = Tmdb.parseCredits(credits, .movie)
+check(pm.cast.first?.photo == "https://image.tmdb.org/t/p/w185/a.jpg" && pm.directors.map { $0.name } == ["D"], "movie credits")
+check(Tmdb.parseCredits(credits, .series).directors.map { $0.role } == ["Creator"], "series creators")
+let per = try! JSONSerialization.jsonObject(with: Data(#"{"id":5,"name":"P","combined_credits":{"cast":[{"id":10,"media_type":"movie","title":"Low","popularity":1,"release_date":"2001-01-01"},{"id":11,"media_type":"tv","name":"High","popularity":9,"first_air_date":"2010-05-05"},{"id":12,"media_type":"tv","name":"Talk","popularity":50,"genre_ids":[10767]}],"crew":[{"id":10,"media_type":"movie","title":"Low","job":"Producer"}]}}"#.utf8)) as! JSONObject
+let pd = Tmdb.parsePerson(per)!
+check(pd.credits.map { $0.name } == ["High", "Low"] && pd.credits[0].year == "2010", "person credits \(pd.credits.map { $0.name })")
+
+// ---------- Recent videos ----------
+let lib2 = LibraryData()
+lib2.touchRecent(RecentVideo(key: "link:a", name: "A", origin: "Link", url: "https://a", updatedAt: Date()))
+lib2.recordRecent(key: "link:a", position: 600_000, duration: 3_600_000)
+lib2.touchRecent(RecentVideo(key: "link:a", name: "A", origin: "Link", url: "https://a", updatedAt: Date()))
+check(lib2.recent.count == 1 && lib2.recentResumeMs("link:a") == 597_000, "recent keeps position")
+let lib3 = try! JSONDecoder().decode(LibraryData.self, from: Data(#"{"watchlist":[],"progress":{}}"#.utf8))
+check(lib3.recent.isEmpty, "old library file loads")
+
 print("\(count - failures)/\(count) passed")
 exit(failures == 0 ? 0 : 1)

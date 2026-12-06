@@ -13,21 +13,23 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if let hero = movies.first { Hero(title: hero) } else if !loaded { heroPlaceholder }
+                    if !movies.isEmpty { HeroCarousel(titles: Array(movies.prefix(8))) } else if !loaded { heroPlaceholder }
                     if let e = error, movies.isEmpty {
                         VStack(spacing: 10) {
                             Text("Couldn't load the catalog").font(.headline).foregroundStyle(Theme.text)
                             Text(e).font(.footnote).foregroundStyle(Theme.secondary)
                             Button("Try again") { Task { await load() } }.buttonStyle(.borderedProminent)
-                        }.frame(maxWidth: .infinity).padding(.top, 80)
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 80)
                     }
                     let cont = app.library.continueWatching
                     if !cont.isEmpty { ContinueRow(items: cont) }
                     if !app.library.watchlist.isEmpty { PosterRow(title: "Your watchlist", titles: app.library.watchlist) }
-                    if !movies.isEmpty { PosterRow(title: "Popular films", titles: Array(movies.dropFirst())) }
+                    if movies.count > 8 { PosterRow(title: "Popular films", titles: Array(movies.dropFirst(8))) }
                     if !series.isEmpty { PosterRow(title: "Popular series", titles: series) }
                     if !topRated.isEmpty { PosterRow(title: "All-time greats", titles: topRated) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 32)
             }
             .background(Theme.background)
@@ -40,7 +42,7 @@ struct HomeView: View {
     }
 
     private var heroPlaceholder: some View {
-        Rectangle().fill(Theme.surface).frame(height: 520)
+        Rectangle().fill(Theme.surface).frame(height: HeroCarousel.height)
     }
 
     private func load() async {
@@ -59,6 +61,36 @@ struct HomeView: View {
     }
 }
 
+/// The top of Home: eight films that slide by themselves every 7 seconds (unless turned off) and can be swiped.
+/// It stops while a film plays or the app is in the background.
+struct HeroCarousel: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    @Environment(\.scenePhase) private var phase
+    let titles: [Title]
+    @State private var index = 0
+
+    static var height: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? 600 : 540 }
+
+    var body: some View {
+        TabView(selection: $index) {
+            ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
+                Hero(title: t).tag(i)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .always))
+        .indexViewStyle(.page(backgroundDisplayMode: .never))
+        .frame(height: Self.height)
+        .frame(maxWidth: .infinity)
+        .task(id: "\(index)|\(phase == .active)|\(play.playing == nil)|\(app.settings.carouselAutoSlide)") {
+            guard app.settings.carouselAutoSlide, phase == .active, play.playing == nil, titles.count > 1 else { return }
+            try? await Task.sleep(nanoseconds: 7_000_000_000)
+            if Task.isCancelled { return }
+            withAnimation(.easeInOut(duration: 0.6)) { index = (index + 1) % titles.count }
+        }
+    }
+}
+
 struct Hero: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
@@ -66,20 +98,22 @@ struct Hero: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Artwork(url: title.background ?? title.poster, fallback: "")
-                .frame(height: 540)
-                .frame(maxWidth: .infinity)
+            Artwork(url: title.background, alt: title.poster, fallback: "", alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             LinearGradient(colors: [.clear, Theme.background.opacity(0.6), Theme.background], startPoint: .center, endPoint: .bottom)
             VStack(spacing: 12) {
                 if let logo = title.logo, let u = URL(string: logo) {
-                    AsyncImage(url: u) { img in img.resizable().scaledToFit() } placeholder: { Text(title.name).font(Theme.display(34)).foregroundStyle(Theme.text) }
-                        .frame(maxWidth: 260, maxHeight: 110)
+                    AsyncImage(url: u) { phase in
+                        if case .success(let img) = phase { img.resizable().scaledToFit() } else { name }
+                    }
+                    .frame(maxWidth: 300, maxHeight: 110)
                 } else {
-                    Text(title.name).font(Theme.display(34)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+                    name
                 }
                 Text([title.year, title.rating.map { String(format: "★ %.1f", $0) }, title.genres.prefix(2).joined(separator: " · ")]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.footnote).foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
                 HStack(spacing: 12) {
                     Button { play.play(PlayTarget(title: title, episode: nil), app: app) } label: {
                         Label("Play", systemImage: "play.fill").font(.headline).padding(.horizontal, 26).padding(.vertical, 12)
@@ -91,9 +125,17 @@ struct Hero: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            .padding(.bottom, 44)
         }
+        .clipped()
+    }
+
+    private var name: some View {
+        Text(title.name).font(Theme.display(34)).foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -111,12 +153,9 @@ struct ContinueRow: View {
                         Button { resume(p) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ZStack(alignment: .bottomLeading) {
-                                    Artwork(url: p.title.background ?? p.title.poster, fallback: p.title.name)
+                                    Artwork(url: p.title.background, alt: p.title.poster, fallback: p.title.name, alignment: .top)
                                         .frame(width: 240, height: 135)
-                                    GeometryReader { g in
-                                        Rectangle().fill(Theme.gold).frame(width: g.size.width * p.fraction, height: 3)
-                                            .frame(maxHeight: .infinity, alignment: .bottom)
-                                    }
+                                    Rectangle().fill(Theme.gold).frame(width: 240 * p.fraction, height: 3)
                                 }
                                 .frame(width: 240, height: 135)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

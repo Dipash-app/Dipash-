@@ -13,10 +13,60 @@ struct Progress: Codable, Hashable, Identifiable {
     var fraction: Double { durationMs > 0 ? min(1, max(0, Double(positionMs) / Double(durationMs))) : 0 }
 }
 
+/// A video opened from the Watch tab: a link, or a file from the Files app (kept as a bookmark).
+struct RecentVideo: Codable, Hashable, Identifiable {
+    var key: String
+    var name: String
+    var origin: String          // "Link" or "File"
+    var url: String?
+    var bookmark: Data?
+    var positionMs: Int64 = 0
+    var durationMs: Int64 = 0
+    var updatedAt: Date
+    var id: String { key }
+    var fraction: Double { durationMs > 0 ? min(1, max(0, Double(positionMs) / Double(durationMs))) : 0 }
+}
+
 /// Watchlist and watch progress, kept as one small JSON file on the phone.
 final class LibraryData: Codable {
     var watchlist: [Title] = []
     var progress: [String: Progress] = [:]
+    var recent: [RecentVideo] = []
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey { case watchlist, progress, recent }
+
+    required init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        watchlist = (try? c.decodeIfPresent([Title].self, forKey: .watchlist)) ?? []
+        progress = (try? c.decodeIfPresent([String: Progress].self, forKey: .progress)) ?? [:]
+        recent = (try? c.decodeIfPresent([RecentVideo].self, forKey: .recent)) ?? []
+    }
+
+    /// Opened from the Watch tab: newest first, at most 30.
+    func touchRecent(_ v: RecentVideo) {
+        var item = v
+        if let old = recent.first(where: { $0.key == v.key }) {
+            if item.bookmark == nil { item.bookmark = old.bookmark }
+            if item.durationMs == 0 { item.positionMs = old.positionMs; item.durationMs = old.durationMs }
+        }
+        recent.removeAll { $0.key == v.key }
+        recent.insert(item, at: 0)
+        if recent.count > 30 { recent = Array(recent.prefix(30)) }
+    }
+
+    func recordRecent(key: String, position: Int64, duration: Int64, now: Date = Date()) {
+        guard let i = recent.firstIndex(where: { $0.key == key }) else { return }
+        recent[i].positionMs = LibraryData.isFinished(position: position, duration: duration) ? 0 : position
+        recent[i].durationMs = duration
+        recent[i].updatedAt = now
+    }
+
+    func recentResumeMs(_ key: String) -> Int64? {
+        guard let v = recent.first(where: { $0.key == key }), v.positionMs > 30_000 else { return nil }
+        return max(0, v.positionMs - 3_000)
+    }
 
     static func load(_ file: URL) -> LibraryData {
         guard let d = try? Data(contentsOf: file), let lib = try? JSONDecoder().decode(LibraryData.self, from: d) else { return LibraryData() }

@@ -7,6 +7,8 @@ struct DetailsView: View {
     @State private var details: TitleDetails?
     @State private var error: String?
     @State private var season = 1
+    @State private var cast: [Person] = []
+    @State private var directors: [Person] = []
 
     private var t: Title { details?.title ?? title }
 
@@ -22,8 +24,9 @@ struct DetailsView: View {
                     }
                 }
                 if let d = details {
-                    if !d.directors.isEmpty { credit("Director", d.directors.joined(separator: ", ")) }
-                    if !d.cast.isEmpty { credit("Cast", d.cast.joined(separator: ", ")) }
+                    let crew = !directors.isEmpty ? directors : d.directors.enumerated().map { Person(id: -1 - $0.offset, name: $0.element, role: t.type == .series ? "Creator" : "Director", photo: nil) }
+                    let actors = !cast.isEmpty ? cast : d.cast.enumerated().map { Person(id: -100 - $0.offset, name: $0.element, role: nil, photo: nil) }
+                    if !crew.isEmpty || !actors.isEmpty { people(crew + actors) }
                     if !d.episodes.isEmpty { episodes(d) }
                 } else if let e = error {
                     Text(e).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
@@ -36,25 +39,35 @@ struct DetailsView: View {
         .background(Theme.background)
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .task { await load() }
+        .task(id: app.tmdbConnected) { await loadPeople() }
     }
 
     private var header: some View {
         ZStack(alignment: .bottom) {
-            Artwork(url: t.background ?? t.poster, fallback: "").frame(height: 420).frame(maxWidth: .infinity)
+            Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top)
+                .frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 560 : 440)
+                .frame(maxWidth: .infinity)
             LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom)
             VStack(spacing: 8) {
                 if let logo = t.logo, let u = URL(string: logo) {
-                    AsyncImage(url: u) { img in img.resizable().scaledToFit() } placeholder: { Text(t.name).font(Theme.display(30)).foregroundStyle(Theme.text) }
-                        .frame(maxWidth: 260, maxHeight: 100)
+                    AsyncImage(url: u) { phase in
+                        if case .success(let img) = phase { img.resizable().scaledToFit() }
+                        else { Text(t.name).font(Theme.display(30)).foregroundStyle(Theme.text).multilineTextAlignment(.center) }
+                    }
+                    .frame(maxWidth: 280, maxHeight: 100)
                 } else {
                     Text(t.name).font(Theme.display(30)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
                 }
                 Text([t.year, details?.runtime, t.rating.map { String(format: "★ %.1f", $0) }].compactMap { $0 }.joined(separator: "  ·  "))
                     .font(.footnote).foregroundStyle(Theme.secondary)
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
+            .padding(.bottom, 6)
         }
+        .clipped()
     }
 
     /// For a series: resume an unfinished episode, else the one after the last watched, else the first.
@@ -94,12 +107,28 @@ struct DetailsView: View {
         }
     }
 
-    private func credit(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
-            Text(value).font(.subheadline).foregroundStyle(Theme.text)
+    /// Cast and crew as boxes, with photos when a TMDB key is added. Boxes open the person's page only then.
+    private func people(_ list: [Person]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Cast & crew").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
+                Spacer()
+                if !app.tmdbConnected { Text("Photos: add a TMDB key in Settings").font(.caption).foregroundStyle(Theme.secondary) }
+            }
+            .padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(list.enumerated()), id: \.offset) { _, p in
+                        if p.id >= 0 && app.tmdbConnected {
+                            NavigationLink(value: p) { PersonCard(person: p) }.buttonStyle(.plain)
+                        } else {
+                            PersonCard(person: p)
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
         }
-        .padding(.horizontal, 20)
     }
 
     private func episodes(_ d: TitleDetails) -> some View {
@@ -117,10 +146,20 @@ struct DetailsView: View {
             LazyVStack(spacing: 12) {
                 ForEach(d.episodes.filter { $0.season == season }) { e in
                     let key = "\(t.id):\(e.season):\(e.number)"
-                    Button { play.play(PlayTarget(title: t, episode: e), app: app) } label: {
-                        EpisodeRow(episode: e, watched: watched.contains(key), progress: app.library.progress[key]?.fraction)
+                    HStack(alignment: .center, spacing: 6) {
+                        Button { play.play(PlayTarget(title: t, episode: e), app: app) } label: {
+                            EpisodeRow(episode: e, watched: watched.contains(key), progress: app.library.progress[key]?.fraction,
+                                       hidden: spoiler(e, in: d, watched: watched))
+                        }
+                        .buttonStyle(.plain)
+                        Button { play.showSources(PlayTarget(title: t, episode: e), app: app) } label: {
+                            Image(systemName: "list.bullet").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                                .frame(width: 40, height: 40)
+                                .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Sources for \(e.label)")
                     }
-                    .buttonStyle(.plain)
                     .contextMenu {
                         Button { play.showSources(PlayTarget(title: t, episode: e), app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
                         Button { play.play(PlayTarget(title: t, episode: e), app: app) } label: { Label("Play", systemImage: "play.fill") }
@@ -128,6 +167,22 @@ struct DetailsView: View {
                 }
             }
             .padding(.horizontal, 20)
+        }
+    }
+
+    /// Safe Story Mode: episodes after the one you're up to keep their names, pictures and descriptions hidden.
+    private func spoiler(_ e: Episode, in d: TitleDetails, watched: Set<String>) -> Bool {
+        guard app.settings.safeStory, e.season > 0 else { return false }
+        if watched.contains("\(t.id):\(e.season):\(e.number)") { return false }
+        guard let next = nextEpisode else { return false }
+        return (e.season, e.number) > (next.season, next.number)
+    }
+
+    private func loadPeople() async {
+        guard app.tmdbConnected, title.isImdb, cast.isEmpty else { return }
+        if let c = try? await app.tmdb.credits(imdb: title.id, type: title.type) {
+            cast = c.cast
+            directors = c.directors
         }
     }
 
@@ -147,11 +202,13 @@ struct EpisodeRow: View {
     let episode: Episode
     let watched: Bool
     let progress: Double?
+    var hidden = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
                 Artwork(url: episode.thumbnail, fallback: episode.label).frame(width: 140, height: 79)
+                    .blur(radius: hidden ? 18 : 0)
                 if let p = progress, p > 0, !watched {
                     GeometryReader { g in
                         Rectangle().fill(Theme.gold).frame(width: g.size.width * p, height: 3).frame(maxHeight: .infinity, alignment: .bottom)
@@ -165,9 +222,10 @@ struct EpisodeRow: View {
             .frame(width: 140, height: 79)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(episode.number). \(episode.name)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                Text(hidden ? "Episode \(episode.number)" : "\(episode.number). \(episode.name)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2)
                 if let r = episode.released { Text(r).font(.caption).foregroundStyle(Theme.secondary) }
-                if let o = episode.overview { Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2) }
+                if hidden { Text("Hidden until you get here (Safe Story Mode)").font(.caption).foregroundStyle(Theme.secondary) }
+                else if let o = episode.overview { Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2) }
             }
             Spacer(minLength: 0)
         }
