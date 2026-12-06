@@ -175,13 +175,16 @@ struct RemoteImage<Placeholder: View>: View {
     var alignment: Alignment = .center
     var requestWidth: Int = 0
     var maxPixels: CGFloat = 900
+    /// Keep the placeholder under the picture once it has loaded. Turn off for see-through pictures (title logos),
+    /// where the placeholder would show through.
+    var keepPlaceholder = true
     @ViewBuilder var placeholder: () -> Placeholder
     @State private var image: UIImage?
     @State private var loadedFor: String?
 
     var body: some View {
         ZStack(alignment: alignment) {
-            placeholder()
+            if keepPlaceholder || image == nil || loadedFor != key { placeholder() }
             if let img = image, loadedFor == key {
                 Image(uiImage: img).resizable().aspectRatio(contentMode: contentMode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
