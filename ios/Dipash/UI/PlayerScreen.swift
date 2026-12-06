@@ -1,5 +1,5 @@
 import SwiftUI
-import MobileVLCKit
+import VLCKit
 
 /// The video player: VLC underneath, Android's gestures, controls and Cinema Tools on top.
 /// The work is in PlayerModel; the pieces are PlayerControls.swift, PlayerTools.swift, PlayerGestures.swift,
@@ -50,6 +50,13 @@ struct PlayerScreen: View {
                 .foregroundStyle(.white).padding(.leading, 16).padding(.top, 8)
             }
             .background(Color.black)
+        }
+        .alert("Picture in picture isn't ready", isPresented: Binding(get: { model.pipReport != nil }, set: { if !$0 { model.pipReport = nil } })) {
+            Button("Copy report") { UIPasteboard.general.string = model.pipReport ?? "" }
+            if model.appleCanPlay { Button("Open in Apple player") { model.openApple() } }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("VLC hasn't set up picture in picture for this video. Copy the report and send it so it can be fixed.\n\n" + (model.pipReport ?? ""))
         }
         .onAppear { model.start(app: app, play: play, close: { dismiss() }) }
         .onDisappear { model.stop() }

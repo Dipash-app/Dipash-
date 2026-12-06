@@ -23,6 +23,11 @@ struct DetailsView: View {
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
 
+    /// Height of the status bar and top bar: the backdrop reaches up under them instead of starting below them.
+    @State private var topInset: CGFloat = 0
+    /// The page's width, measured (it follows rotation; containerRelativeFrame kept the portrait width on iPad).
+    @State private var pageWidth: CGFloat = 0
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -38,7 +43,7 @@ struct DetailsView: View {
             }
             .padding(.bottom, 40)
             // Exactly as wide as the screen: a wide picture or row can never push text off the right edge.
-            .containerRelativeFrame(.horizontal)
+            .frame(width: pageWidth > 0 ? pageWidth : nil)
             .clipped()
         }
         .background {
@@ -48,8 +53,13 @@ struct DetailsView: View {
             }
             .ignoresSafeArea()
         }
+        .background(GeometryReader { g in Color.clear
+            .onAppear { topInset = g.safeAreaInsets.top; pageWidth = g.size.width }
+            .onChange(of: g.safeAreaInsets.top) { _, v in topInset = v }
+            .onChange(of: g.size.width) { _, w in pageWidth = w } })
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .seeThroughTopBar()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) { await load() }
         .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
@@ -65,12 +75,13 @@ struct DetailsView: View {
 
     private var backdrop: some View {
         Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
-            .frame(height: phone ? 420 : 520)
+            .frame(height: (phone ? 420 : 520) + topInset)
             .frame(maxWidth: .infinity)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.25)], startPoint: .top, endPoint: .bottom))
             .padding(.bottom, -90)
+            .padding(.top, -topInset)
     }
 
     private var metaLine: String {

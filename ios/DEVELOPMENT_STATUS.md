@@ -1,5 +1,28 @@
 # Dipash for iPhone and iPad — development status
 
+## PiP test build (branch ios-pip-test)
+
+### 0.6.91: fix attempt after device test
+- Owner's test of 0.6.90 on a device: no PiP at all (no PiP button, and leaving the app didn't start PiP). That means VLC never handed the app its PiP window. The cause isn't known yet: the code matched VLC's design when read side by side with VLC's source.
+- Change: the drawable given to VLC is now a plain object that puts VLC's video view into the player's view, the same shape as VLCKit's own PiP example and VLC for iOS (0.6.90 gave VLC the SwiftUI-hosted view itself).
+- Diagnostic (test build only): the PiP button is always shown on the VLC player. When VLC hasn't set PiP up, tapping it shows a report (device PiP support, whether VLC added its video view, and VLC's log lines about the video output it picked) with "Copy report", plus "Open in Apple player" when that player can play the file. VLC logs at debug level only for the first 90 seconds of a video, then warnings only.
+- Encrypted DNS fix (owner saw "OpenDNS couldn't be reached" and ~30 s stream starts): before, encrypted DNS was switched on first and then checked, so for up to ~14 s every add-on, debrid and artwork lookup waited on a resolver that wasn't answering. Now the phone's own DNS stays on while the resolver is asked a real DNS question, and encrypted DNS is switched on only once it answers. The check runs again when the network changes. Whether this removes all of the 30 s isn't known: VLCKit 4 (alpha) and slow add-ons may add to it. This fix should also go to main.
+- Title logo fix (owner's screenshot: the title text showed through the logo on the title page): the text name is the logo's stand-in while it loads, and it stayed under the see-through logo afterwards. It now goes away once the logo has loaded (title page and Home banner). Should also go to main.
+- Owner's screenshots: on the person page the filmography years wrapped ("202" / "6"); the year column is now one line and as wide as "2026"/"Soon" at the current text size, so the rows line up. Title and person pages had a dark band at the top: the top bar is now see-through there (and iOS 26's edge blur is off), and the title page's backdrop reaches up under the status bar and back button. Should also go to main.
+- iPad landscape: title and person pages stayed portrait-width (a centred column with dark sides) after rotating. Their width is now measured from the screen and follows rotation. Should also go to main.
+- Not tested on a device.
+
+A separate test build with real Picture in Picture for every file VLC plays (MKV included), not only the links Apple's player can open. Not for the App Store build yet; not tested on a device.
+
+What changed:
+- Player library: MobileVLCKit 3.6 → VLCKit 4.0.0a26 (Podfile `pod 'VLCKit', '4.0.0a26'`, `import VLCKit`). VLCKit 4 is pre-release (alpha): expect rough edges, and check playback, subtitles and sound before trusting it.
+- The video view is VLC's picture-in-picture drawable. Once the first frame is on screen, the PiP button in the player starts VLC's own PiP (tap again to bring it back); the Apple player hand-off is only offered while VLC's PiP isn't ready. Leaving the app while a video plays moves it into PiP by itself (VLC turns on iOS's automatic PiP; the view asks for it too). PiP has play/pause, ±skip and a timeline.
+- Player code ported to VLCKit 4: tracks are VLC 4 track objects (picked by position in the list, language added to the name when VLC's name doesn't say it), the equaliser is VLC 4's equaliser object, Fill uses VLC 4's "fit the larger side" instead of a crop string, Playback info reads the selected tracks and VLC 4's statistics, and the end of a file is detected from VLC 4's Stopped state (VLC 4 has no Ended state). Subtitle size moved from the removed relative font size to VLC 4's subtitle text scale (same four sizes).
+
+Dropped or changed:
+- Nothing user-visible is removed. Frame capture is skipped when there is no picture (VLCKit 4 would otherwise crash).
+- Core (the Linux-tested logic) is unchanged.
+
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
 
 Built from the iOS-vs-Android checklist (ios/PARITY.md). Not yet tested on a real device. Core logic is covered by 509 Linux tests; the screens are only checked by the Codemagic build.

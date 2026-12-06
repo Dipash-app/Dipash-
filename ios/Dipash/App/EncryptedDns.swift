@@ -6,45 +6,88 @@ import Network
 /// If the phone already has an encrypted DNS profile, iOS keeps using that one.
 /// VLC's own video connections don't go through Apple's networking, so they may still use the phone's DNS.
 ///
-/// Fallback: right after it is turned on, the resolver is checked once. If it can't be reached (a network that
-/// blocks it, a captive portal), the app goes back to the phone's own DNS until the next launch or change,
-/// so nothing stops working. Names only your home network knows (like "nas.lan") can't be found through a
-/// public resolver: use the server's IP address, or choose "Phone's own".
+/// Check first, then switch: the app keeps the phone's own DNS while the resolver is tested with a real DNS
+/// question, and only turns encrypted DNS on once it answers. So a resolver the network blocks never holds up
+/// add-ons, debrid or artwork (before, every lookup waited on it during the check). The check runs again when
+/// the network changes (Wi-Fi ↔ mobile data, another Wi-Fi). Names only your home network knows (like
+/// "nas.lan") can't be found through a public resolver: use the server's IP address, or choose "Phone's own".
 @MainActor
 enum EncryptedDns {
-    /// Shown in Settings → Network when the fallback is in use.
+    /// Shown in Settings → Network when the phone's own DNS is in use instead of the chosen resolver.
     static var note: String?
     private static var generation = 0
+    private static var choice: DnsChoice = .system
+    private static var monitor: NWPathMonitor?
+    private static var lastNetwork: String?
 
-    static func apply(_ choice: DnsChoice) {
+    static func apply(_ next: DnsChoice) {
+        choice = next
+        watchNetwork()
+        check()
+    }
+
+    private static func check() {
         generation += 1
         let mine = generation
-        note = nil
         let ctx = NWParameters.PrivacyContext.default
-        guard let s = choice.url, let url = URL(string: s) else {
-            ctx.requireEncryptedNameResolution(false, fallbackResolver: nil)
-            return
-        }
-        let servers = choice.servers.map { NWEndpoint.hostPort(host: NWEndpoint.Host($0), port: 443) }
-        ctx.requireEncryptedNameResolution(true, fallbackResolver: .https(url, serverAddresses: servers))
+        // The phone's own DNS while checking, so nothing waits on a resolver that may not answer.
+        ctx.requireEncryptedNameResolution(false, fallbackResolver: nil)
+        let current = choice
+        guard let s = current.url, let url = URL(string: s) else { note = nil; return }
+        let servers = current.servers.map { NWEndpoint.hostPort(host: NWEndpoint.Host($0), port: 443) }
         Task {
-            let ok = await reachable(url)
-            guard mine == generation, !ok else { return }
-            ctx.requireEncryptedNameResolution(false, fallbackResolver: nil)
-            note = "\(choice.label) couldn't be reached on this network, so Dipash is using the phone's own DNS for now."
+            let ok = await answers(url)
+            guard mine == generation else { return }
+            if ok {
+                ctx.requireEncryptedNameResolution(true, fallbackResolver: .https(url, serverAddresses: servers))
+                note = nil
+            } else {
+                note = "\(current.label) couldn't be reached on this network, so Dipash is using the phone's own DNS. It tries \(current.label) again when the network changes."
+            }
         }
     }
 
-    /// Any HTTP answer from the resolver means it works; only a network failure counts as unreachable.
-    private static func reachable(_ url: URL) async -> Bool {
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
-        req.httpMethod = "HEAD"
+    /// Checks again when the phone moves to another network; the first report (the network at launch) is skipped.
+    private static func watchNetwork() {
+        guard monitor == nil else { return }
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { path in
+            let key = path.status == .satisfied ? path.availableInterfaces.map { "\($0.type)-\($0.name)" }.joined(separator: ",") : "offline"
+            Task { @MainActor in
+                defer { lastNetwork = key }
+                guard let last = lastNetwork, last != key, key != "offline" else { return }
+                check()
+            }
+        }
+        m.start(queue: DispatchQueue(label: "dipash.dns.path"))
+        monitor = m
+    }
+
+    /// Asks the resolver a real DNS question (example.com, type A) over HTTPS. Only a proper DNS answer counts.
+    private static func answers(_ url: URL) async -> Bool {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        parts.queryItems = [URLQueryItem(name: "dns", value: question)]
+        guard let probe = parts.url else { return false }
+        var req = URLRequest(url: probe, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        req.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         for attempt in 0..<2 {
-            if (try? await session.data(for: req)) != nil { return true }
-            if attempt == 0 { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+            if let (data, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse, http.statusCode == 200, data.count >= 12 {
+                return true
+            }
+            if attempt == 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
         }
         return false
     }
+
+    /// The DNS wire query for example.com A, base64url without padding (RFC 8484 GET).
+    private static let question: String = {
+        var b: [UInt8] = [0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+        for label in ["example", "com"] { b.append(UInt8(label.utf8.count)); b.append(contentsOf: label.utf8) }
+        b.append(contentsOf: [0, 0, 1, 0, 1])
+        return Data(b).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }()
 }

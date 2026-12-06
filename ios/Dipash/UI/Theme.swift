@@ -175,13 +175,16 @@ struct RemoteImage<Placeholder: View>: View {
     var alignment: Alignment = .center
     var requestWidth: Int = 0
     var maxPixels: CGFloat = 900
+    /// Keep the placeholder under the picture once it has loaded. Turn off for see-through pictures (title logos),
+    /// where the placeholder would show through.
+    var keepPlaceholder = true
     @ViewBuilder var placeholder: () -> Placeholder
     @State private var image: UIImage?
     @State private var loadedFor: String?
 
     var body: some View {
         ZStack(alignment: alignment) {
-            placeholder()
+            if keepPlaceholder || image == nil || loadedFor != key { placeholder() }
             if let img = image, loadedFor == key {
                 Image(uiImage: img).resizable().aspectRatio(contentMode: contentMode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
@@ -635,5 +638,18 @@ struct AmbientGlow: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Pages whose artwork runs to the top edge (title and person pages): the top bar stays see-through even while
+    /// scrolling, so no dark band sits above the picture. Only the round back button is drawn there.
+    @ViewBuilder func seeThroughTopBar() -> some View {
+        let v = self.toolbarBackground(.hidden, for: .navigationBar)
+        if #available(iOS 26.0, *) {
+            v.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            v
+        }
     }
 }

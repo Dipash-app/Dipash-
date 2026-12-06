@@ -264,7 +264,7 @@ struct HeroLogo: View {
     var size: CGFloat = 34
     var body: some View {
         if let logo = title.logo {
-            RemoteImage(url: logo, contentMode: .fit, alignment: .bottom, maxPixels: 700) { name }
+            RemoteImage(url: logo, contentMode: .fit, alignment: .bottom, maxPixels: 700, keepPlaceholder: false) { name }
                 .frame(maxWidth: 280, maxHeight: 84)
                 .accessibilityLabel(title.name)
         } else {

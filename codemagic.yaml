@@ -29,7 +29,7 @@ workflows:
         script: |
           echo "Build number ${BUILD_NUMBER:-1}"
           agvtool new-version -all "${BUILD_NUMBER:-1}"
-      - name: Install MobileVLCKit
+      - name: Install VLCKit
         working_directory: ios
         script: pod install --repo-update
       - name: Set up signing
