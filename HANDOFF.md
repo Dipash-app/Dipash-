@@ -17,7 +17,8 @@
 - No fake buttons or nonfunctional settings. Never claim something works if it's a placeholder. Keep DEVELOPMENT_STATUS.md honest.
 - SOP: fast, instant play, beautiful UI, good on battery. Phones first; TV is paused.
 - One-tap default order: TorBox 1080p ≤10 GB → TorBox 720p → Real-Debrid 1080p ≤10 GB (not WEB) → Real-Debrid 720p. No REMUX, nothing over 10 GB, no 4K. The order is now configurable in Settings on both apps.
-- **Android builds:** send the APK plus a source zip to the scratchpad. Push only every 4–5 builds.
+- **Android builds (owner, Dec 6):** build the APK locally in the session (Android SDK at /opt/android-sdk; install it if missing) and send the APK plus a source zip to the scratchpad. Do NOT push Android changes to GitHub unless the owner asks; they go to GitHub about every 5 local builds. Any push to `main` that contains Android commits makes GitHub Actions build and publish an APK, so keep Android work on a local branch (`android-local`) and merge it into `main` only when it's time to publish. iOS pushes to `main` must not carry unpublished Android commits.
+  - Signing: a local APK only installs over the phone's app if it is signed with the same key. The permanent key isn't in the repo; the owner uploads it into the session as a file when a local signed build is needed (never pasted in chat). Without it, say so plainly: the APK would need an uninstall first.
 - **iOS:** needs a push to `main` for Codemagic. Claude starts and watches Codemagic builds and fixes failures itself.
 - **Commit trailer:**
   ```
