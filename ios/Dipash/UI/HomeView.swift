@@ -11,9 +11,18 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
+          GeometryReader { geo in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if !movies.isEmpty { HeroCarousel(titles: Array(movies.prefix(8))) } else if !loaded { heroPlaceholder }
+                    ZStack(alignment: .topLeading) {
+                        if !movies.isEmpty { HeroCarousel(titles: Array(movies.prefix(8)), topInset: geo.safeAreaInsets.top) }
+                        else if !loaded { heroPlaceholder.frame(height: HeroCarousel.height + geo.safeAreaInsets.top) }
+                        // The name at the top, over the picture (the picture runs under the status bar and tab bar).
+                        Text("Dipash").font(Theme.display(28)).foregroundStyle(Theme.gold)
+                            .shadow(color: .black.opacity(0.6), radius: 6)
+                            .padding(.leading, 20).padding(.top, geo.safeAreaInsets.top + 4)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     if let e = error, movies.isEmpty {
                         VStack(spacing: 10) {
                             Text("Couldn't load the catalog").font(.headline).foregroundStyle(Theme.text)
@@ -34,6 +43,7 @@ struct HomeView: View {
             }
             .background(Theme.background)
             .ignoresSafeArea(edges: .top)
+          }
             .titleDestinations()
             .task { if !loaded { await load() } }
             .refreshable { await load() }
@@ -42,7 +52,7 @@ struct HomeView: View {
     }
 
     private var heroPlaceholder: some View {
-        Rectangle().fill(Theme.surface).frame(height: HeroCarousel.height)
+        Rectangle().fill(Theme.surface)
     }
 
     private func load() async {
@@ -68,6 +78,8 @@ struct HeroCarousel: View {
     @EnvironmentObject var play: PlayCoordinator
     @Environment(\.scenePhase) private var phase
     let titles: [Title]
+    /// Status bar (and iPad tab bar) height: the picture runs under it, the words stay below it.
+    var topInset: CGFloat = 0
     @State private var index = 0
 
     static var height: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? 600 : 540 }
@@ -75,12 +87,13 @@ struct HeroCarousel: View {
     var body: some View {
         TabView(selection: $index) {
             ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
-                Hero(title: t).tag(i)
+                Hero(title: t).tag(i).ignoresSafeArea()
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .never))
-        .frame(height: Self.height)
+        .ignoresSafeArea(edges: .top)
+        .frame(height: Self.height + topInset)
         .frame(maxWidth: .infinity)
         .task(id: "\(index)|\(phase == .active)|\(play.playing == nil)|\(app.settings.carouselAutoSlide)") {
             guard app.settings.carouselAutoSlide, phase == .active, play.playing == nil, titles.count > 1 else { return }

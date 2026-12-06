@@ -33,6 +33,8 @@ struct TmdbExtras {
     var directors: [Person] = []
     var rating: ContentRating?
     var creditScenes: CreditScenes?
+    var recommendations: [TmdbRef] = []
+    var similar: [TmdbRef] = []
 }
 
 struct PersonDetails: Hashable {
@@ -94,10 +96,14 @@ final class Tmdb {
     /// Cast, makers, the age rating and (films) after-credits scenes, in one request.
     func extras(imdb: String, type: TitleType) async throws -> TmdbExtras {
         guard let id = try await tmdbId(imdb: imdb, type: type) else { return TmdbExtras() }
-        let more = type == .movie ? "credits,release_dates,keywords" : "credits,content_ratings"
+        let more = type == .movie ? "credits,release_dates,keywords,recommendations,similar" : "credits,content_ratings,recommendations,similar"
         let root = try await get("\(Tmdb.path(type))/\(id)", ["append_to_response": more])
         let c = Tmdb.parseCredits(root, type)
-        return TmdbExtras(cast: c.cast, directors: c.directors, rating: Tmdb.contentRating(root), creditScenes: Tmdb.creditScenes(root))
+        let recs = Tmdb.parseRefs((root.obj("recommendations") ?? [:]).objs("results"), type)
+        let recIds = Set(recs.map(\.tmdbId))
+        let sim = Tmdb.parseRefs((root.obj("similar") ?? [:]).objs("results"), type).filter { !recIds.contains($0.tmdbId) }
+        return TmdbExtras(cast: c.cast, directors: c.directors, rating: Tmdb.contentRating(root), creditScenes: Tmdb.creditScenes(root),
+                          recommendations: recs, similar: sim)
     }
 
     /// For a player started without the title page: the age rating and after-credits scenes.
@@ -109,6 +115,16 @@ final class Tmdb {
     }
 
     static let ratingCountries = ["IN", "US", "GB"]
+
+    /// Films or series in a TMDB result list, with posters only (a list of grey boxes helps nobody), at most 20.
+    static func parseRefs(_ list: [JSONObject], _ type: TitleType) -> [TmdbRef] {
+        var seen = Set<Int>()
+        return list.compactMap { o -> TmdbRef? in
+            guard let id = o.int("id"), let name = o.str("title") ?? o.str("name"), let poster = image(o.str("poster_path"), "w342"), seen.insert(id).inserted else { return nil }
+            let date = o.str("release_date") ?? o.str("first_air_date")
+            return TmdbRef(tmdbId: id, type: type, name: name, poster: poster, year: date.map { String($0.prefix(4)) }.flatMap { $0.isEmpty ? nil : $0 }, role: nil)
+        }.prefix(20).map { $0 }
+    }
 
     static func creditScenes(_ root: JSONObject) -> CreditScenes? {
         CreditScenes.from(keywordIds: (root.obj("keywords") ?? [:]).objs("keywords").compactMap { $0.int("id") })

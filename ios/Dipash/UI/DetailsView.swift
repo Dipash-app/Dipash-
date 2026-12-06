@@ -13,6 +13,8 @@ struct DetailsView: View {
     @State private var creditScenes: CreditScenes?
     @State private var scores: [ExternalRating] = []
     @State private var scoreNote: String?
+    @State private var recommendations: [TmdbRef] = []
+    @State private var similar: [TmdbRef] = []
 
     private var t: Title { details?.title ?? title }
 
@@ -30,7 +32,14 @@ struct DetailsView: View {
                 if let o = t.overview { Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9)).padding(.horizontal, 20) }
                 if !t.genres.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack { ForEach(t.genres, id: \.self) { Chip(text: $0) } }.padding(.horizontal, 20)
+                        HStack {
+                            ForEach(t.genres, id: \.self) { g in
+                                // Only genres the catalog can list open a page; others stay plain labels.
+                                if Browse.choices(t.type, addons: [])[0].genres.contains(g) {
+                                    NavigationLink(value: GenreLink(type: t.type, genre: g)) { Chip(text: g) }.buttonStyle(.plain)
+                                } else { Chip(text: g) }
+                            }
+                        }.padding(.horizontal, 20)
                     }
                 }
                 if let d = details {
@@ -40,6 +49,8 @@ struct DetailsView: View {
                     if !crew.isEmpty { people("Directors & makers", crew, hint: true) }
                     if !actors.isEmpty { people("Cast", actors, hint: crew.isEmpty) }
                     if !d.episodes.isEmpty { episodes(d) }
+                    if !recommendations.isEmpty { refRow("Recommended", recommendations) }
+                    if !similar.isEmpty { refRow("More like this", similar) }
                 } else if let e = error {
                     Text(e).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
                 } else {
@@ -47,6 +58,9 @@ struct DetailsView: View {
                 }
             }
             .padding(.bottom, 40)
+            // Exactly as wide as the screen: a wide picture or row can never push text off the right edge.
+            .containerRelativeFrame(.horizontal)
+            .clipped()
         }
         .background(Theme.background)
         .ignoresSafeArea(edges: .top)
@@ -117,6 +131,34 @@ struct DetailsView: View {
                     .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(Theme.gold)
             }
             .accessibilityLabel(app.inWatchlist(t) ? "Remove from watchlist" : "Add to watchlist")
+            Menu {
+                Button { app.toggleFavourite(t) } label: {
+                    Label(app.isFavourite(t) ? "Remove from favourites" : "Add to favourites", systemImage: app.isFavourite(t) ? "heart.slash" : "heart")
+                }
+                if t.type == .movie && t.isImdb {
+                    let watched = app.library.progress[t.id]?.finished == true
+                    Button { app.setWatched(key: t.id, title: t, episodeLine: nil, watched: !watched) } label: {
+                        Label(watched ? "Mark as not watched" : "Mark as watched", systemImage: watched ? "eye.slash" : "checkmark.circle")
+                    }
+                }
+            } label: {
+                Image(systemName: app.isFavourite(t) ? "heart.fill" : "ellipsis").font(.headline).frame(width: 50, height: 48)
+                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(Theme.gold)
+            }
+            .accessibilityLabel("More: favourite, watched")
+        }
+    }
+
+    /// TMDB recommendations or similar titles; tapping opens their page.
+    private func refRow(_ heading: String, _ list: [TmdbRef]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text).padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(list) { r in NavigationLink(value: r) { RefPosterCard(ref: r, width: 108) }.buttonStyle(.plain) }
+                }
+                .padding(.horizontal, 20)
+            }
         }
     }
 
@@ -177,6 +219,10 @@ struct DetailsView: View {
                     .contextMenu {
                         Button { play.showSources(PlayTarget(title: t, episode: e), app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
                         Button { play.play(PlayTarget(title: t, episode: e), app: app) } label: { Label("Play", systemImage: "play.fill") }
+                        let seen = watched.contains(key)
+                        Button { app.setWatched(key: key, title: t, episodeLine: "\(e.label) · \(e.name)", watched: !seen) } label: {
+                            Label(seen ? "Mark as not watched" : "Mark as watched", systemImage: seen ? "eye.slash" : "checkmark.circle")
+                        }
                     }
                 }
             }
@@ -199,6 +245,8 @@ struct DetailsView: View {
             directors = e.directors
             ageRating = e.rating
             creditScenes = e.creditScenes
+            recommendations = e.recommendations
+            similar = e.similar
         }
     }
 

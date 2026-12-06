@@ -18,6 +18,7 @@ struct RootView: View {
         }
         .sheet(item: $play.sourcesFor) { t in SourcesView(target: t) }
         .fullScreenCover(item: $play.playing) { item in PlayerScreen(item: item, settings: app.settings) }
+        .modifier(HandoffPrompt(connect: app.connect))
         .alert("Dipash", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } })) {
             Button("OK", role: .cancel) { app.alert = nil }
         } message: { Text(app.alert ?? "") }
@@ -31,9 +32,88 @@ struct TitleDestinations: ViewModifier {
             .navigationDestination(for: Title.self) { DetailsView(title: $0) }
             .navigationDestination(for: Person.self) { PersonView(person: $0) }
             .navigationDestination(for: TmdbRef.self) { RefDetailsView(ref: $0) }
+            .navigationDestination(for: GenreLink.self) { GenreView(link: $0) }
     }
 }
 
 extension View {
     func titleDestinations() -> some View { modifier(TitleDestinations()) }
+}
+
+/// Another device moved what it was playing here: offer to carry on from the same place.
+struct HandoffPrompt: ViewModifier {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    @ObservedObject var connect: ConnectService
+
+    func body(content: Content) -> some View {
+        content.alert(connect.incoming.map { "Continue from \($0.fromName)?" } ?? "", isPresented: Binding(get: { connect.incoming != nil }, set: { if !$0 { connect.incoming = nil } })) {
+            Button("Continue here") { if let h = connect.incoming { start(h.session) }; connect.incoming = nil }
+            Button("Not now", role: .cancel) { connect.incoming = nil }
+        } message: {
+            Text(connect.incoming.map { "\($0.session.title), at \(clock($0.session.positionMs)). Dipash finds its own stream with this device's accounts." } ?? "")
+        }
+    }
+
+    private func start(_ s: PlaybackSession) {
+        guard let imdb = s.imdbId else { return }
+        let parts = s.title.components(separatedBy: " · ")
+        let isEp = s.season != nil
+        let t = Title(id: imdb, type: isEp ? .series : .movie, name: parts.first ?? s.title,
+                      poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                      background: "https://images.metahub.space/background/medium/\(imdb)/img")
+        let ep = isEp ? Episode(id: s.contentId, season: s.season ?? 1, number: s.episode ?? 1, name: parts.count > 2 ? parts[2] : "Episode \(s.episode ?? 1)") : nil
+        play.play(PlayTarget(title: t, episode: ep), app: app)
+    }
+
+    private func clock(_ ms: Int64) -> String {
+        let s = Int(max(0, ms / 1000))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// A genre chip on a title page opens this: the most popular films or series in that genre.
+struct GenreLink: Hashable { let type: TitleType; let genre: String }
+
+struct GenreView: View {
+    let link: GenreLink
+    @State private var items: [Title] = []
+    @State private var loading = false
+    @State private var more = true
+    @State private var error: String?
+    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 12)]
+
+    private var choice: CatalogChoice { Browse.choices(link.type, addons: [])[0] }
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 18) {
+                ForEach(items) { t in
+                    NavigationLink(value: t) { PosterCard(title: t, width: 108) }.buttonStyle(.plain)
+                        .onAppear { if t.id == items.last?.id { Task { await load() } } }
+                }
+            }
+            .padding(20)
+            if loading { ProgressView().padding() }
+            if let e = error, items.isEmpty { Text(e).foregroundStyle(Theme.secondary).padding() }
+        }
+        .background(Theme.background)
+        .navigationTitle("\(link.genre) \(link.type == .movie ? "films" : "series")")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .task { if items.isEmpty { await load() } }
+    }
+
+    private func load() async {
+        guard !loading, more else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let page = try await Browse.page(choice, type: link.type, genre: link.genre, year: nil, skip: items.count)
+            let known = Set(items.map(\.id))
+            let fresh = page.filter { !known.contains($0.id) }
+            items += fresh
+            more = !fresh.isEmpty
+        } catch { self.error = error.localizedDescription; more = false }
+    }
 }

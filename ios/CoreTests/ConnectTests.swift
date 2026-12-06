@@ -182,8 +182,8 @@ func runConnectTests() async {
     var st = AppSettings()
     st.apply(portable: ["subSize": "Large", "subColor": "Yellow", "languages": "hi,en", "autoSubtitles": true, "theme": "Dark"])
     check(st.subSize == .large && st.subColor == .yellow && st.preferredAudio == "hi" && st.fallbackAudio == "en" && st.subtitlesAuto, "Android settings applied")
-    let back = st.portable(base: ["theme": "Dark", "subEdge": "Outline"])
-    check(back.str("theme") == "Dark" && back.str("subEdge") == "Outline" && back.str("subSize") == "Large" && back.str("languages") == "hi,en", "unknown settings passed on")
+    let back = st.portable(base: ["theme": "Dark", "subEdge": "Raised"])
+    check(back.str("theme") == "Dark" && back.str("subEdge") == "Raised" && back.str("subSize") == "Large" && back.str("languages") == "hi,en", "unknown settings passed on")
 
     var now = Date(timeIntervalSince1970: 1)
     let hostA = FakeHost(); hostA.secretStore.put("tb_key", "A-tb"); hostA.secretStore.put("tmdb_key", "A-tmdb"); hostA.addons = [("https://a/manifest.json", true), ("https://off/manifest.json", false)]

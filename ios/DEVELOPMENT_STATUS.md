@@ -1,5 +1,26 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.5.0 — batch 2: Trakt, your devices, remote and Handoff, subtitles, sound, sleep timer, Moments, favourites, recommendations
+
+Not yet tested on a real device. Core logic is covered by 204 Linux tests; the screens are checked only by the Codemagic build.
+
+Done:
+- **Trakt**: sign in with a device code, using your own Trakt app (client ID and secret, kept in the Keychain). Playback scrobbles start, pause and stop. Watchlist changes and "Mark watched" go up to Trakt; Trakt's watchlist and watched history come down on demand and every 6 hours while the app is open. Tokens refresh a day before they expire.
+- **Your devices** (Settings → Sync & backup): Connect on/off, paired devices with Sync now, Remote and Forget, nearby devices to pair with a code, and a page to let another device pair with this one. Paired devices sync every 15 minutes while the app is open. Works only on the same Wi-Fi, with Connect turned on and the app open on both devices.
+- **Phone as remote**: play/pause, ±10 s, a seek bar and Stop for what a paired device is playing.
+- **Handoff**: "Continue on another device" in the player moves playback to a paired device at the same position; the other device asks before it plays.
+- **Subtitles**: search online (OpenSubtitles with your own API key, plus subtitle add-ons), ranked by language and how well the release matches. Font, edge (outline, shadow, box, none) and position settings. Line spacing is not offered: the player cannot change it.
+- **Sound**: Dialogue Focus (an equaliser that lifts voices) and Surround for headphones. The headphone effect only changes surround tracks; stereo sounds the same.
+- **Sleep timer**: 15–90 minutes, at the credits, or at the end of the video; the sound fades over the last 30 seconds.
+- **Moments**: save the current frame and position from the player, add a note, and play from it again in Library.
+- **Library**: Favourites alongside the watchlist, an All / Films / Series filter. Favourites sync with backups and paired devices.
+- **Recommendations**: "Recommended" and "More like this" rows on title pages (from TMDB).
+- Fixes from 0.4.0 testing: the black strip at the top of Home (the Dipash name now shows over the picture); genre tags on title pages open a list of popular titles in that genre; title pages no longer run wider than the screen on iPad.
+
+Still limited:
+- Picture in Picture only works with the Apple player, as in 0.4.0.
+- Trakt, devices and remote need setup by you; nothing is turned on by default.
+
 ## 0.4.0 — batch 1: encrypted DNS, AllDebrid and Premiumize, PiP and AirPlay, skip intro, ratings
 
 - **Encrypted DNS** (Settings → Network): OpenDNS (default, as on Android), Cloudflare, Google or the phone's own.

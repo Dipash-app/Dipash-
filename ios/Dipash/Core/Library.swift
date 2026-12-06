@@ -34,10 +34,11 @@ final class LibraryData: Codable {
     var recent: [RecentVideo] = []
     /// When each title last went on or off the watchlist, so the newest change wins between devices.
     var watchlistAt: [String: Date] = [:]
+    var favourites: [Title] = []
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case watchlist, progress, recent, watchlistAt }
+    enum CodingKeys: String, CodingKey { case watchlist, progress, recent, watchlistAt, favourites }
 
     required init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -45,6 +46,7 @@ final class LibraryData: Codable {
         progress = (try? c.decodeIfPresent([String: Progress].self, forKey: .progress)) ?? [:]
         recent = (try? c.decodeIfPresent([RecentVideo].self, forKey: .recent)) ?? []
         watchlistAt = (try? c.decodeIfPresent([String: Date].self, forKey: .watchlistAt)) ?? [:]
+        favourites = (try? c.decodeIfPresent([Title].self, forKey: .favourites)) ?? []
     }
 
     /// Opened from the Watch tab: newest first, at most 30.
@@ -86,6 +88,26 @@ final class LibraryData: Codable {
     func toggleWatchlist(_ t: Title, now: Date = Date()) {
         watchlistAt[t.id] = now
         if let i = watchlist.firstIndex(where: { $0.id == t.id }) { watchlist.remove(at: i) } else { watchlist.insert(t, at: 0) }
+    }
+
+    func isFavourite(_ id: String) -> Bool { favourites.contains { $0.id == id } }
+
+    /// Favourites share the watchlist's change time per title (Android keeps one entry per title with both flags).
+    func toggleFavourite(_ t: Title, now: Date = Date()) {
+        watchlistAt[t.id] = now
+        if let i = favourites.firstIndex(where: { $0.id == t.id }) { favourites.remove(at: i) } else { favourites.insert(t, at: 0) }
+    }
+
+    /// Marks a film or episode watched or not (Trakt import, or by hand). Keeps the length when known.
+    func setWatched(key: String, title: Title, episodeLine: String?, watched: Bool, now: Date = Date()) {
+        let dur = progress[key]?.durationMs ?? 0
+        if watched {
+            progress[key] = Progress(key: key, title: title, episodeLine: episodeLine, positionMs: dur, durationMs: dur, finished: true, updatedAt: now)
+        } else if progress[key] != nil {
+            progress[key]?.finished = false
+            progress[key]?.positionMs = 0
+            progress[key]?.updatedAt = now
+        }
     }
 
     /// Finished when less than 5 % (and under 10 minutes) is left, or the credits started.

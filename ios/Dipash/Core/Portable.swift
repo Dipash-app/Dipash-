@@ -48,17 +48,19 @@ private func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) 
 /// The library and history in the format Dipash for Android writes (backups, Connect and the sync file).
 extension LibraryData {
     func portableLibrary() -> [JSONObject] {
-        var out: [JSONObject] = watchlist.map { t in
-            var o: JSONObject = ["id": t.id, "type": t.type.rawValue, "name": t.name, "watchlist": true, "favourite": false,
+        var out: [JSONObject] = []
+        var seen = Set<String>()
+        for t in watchlist + favourites where seen.insert(t.id).inserted {
+            var o: JSONObject = ["id": t.id, "type": t.type.rawValue, "name": t.name, "watchlist": inWatchlist(t.id), "favourite": isFavourite(t.id),
                                  "updatedAt": watchlistAt[t.id].map(ms) ?? 1]
             if let p = t.poster { o["poster"] = p }
             if let b = t.background { o["background"] = b }
             if let y = t.year { o["year"] = y }
             if let r = t.rating { o["rating"] = r }
-            return o
+            out.append(o)
         }
-        // Titles taken off the watchlist, so the removal reaches other devices.
-        for (id, at) in watchlistAt where !inWatchlist(id) {
+        // Titles taken off both lists, so the removal reaches other devices.
+        for (id, at) in watchlistAt where !seen.contains(id) {
             out.append(["id": id, "type": "movie", "name": id, "watchlist": false, "favourite": false, "updatedAt": ms(at)])
         }
         return out
@@ -81,13 +83,14 @@ extension LibraryData {
             let mine = watchlistAt[id].map(ms) ?? 0
             guard at > mine else { continue }
             let want = o.bool("watchlist") ?? false
-            if want && !inWatchlist(id) {
-                let type = TitleType(rawValue: o.str("type") ?? "movie") ?? .movie
-                watchlist.insert(Title(id: id, type: type, name: o.str("name") ?? id, poster: o.str("poster"), background: o.str("background"),
-                                       year: o.str("year"), rating: o.double("rating")), at: 0)
-            } else if !want, let i = watchlist.firstIndex(where: { $0.id == id }) {
-                watchlist.remove(at: i)
-            }
+            let fav = o.bool("favourite") ?? false
+            let type = TitleType(rawValue: o.str("type") ?? "movie") ?? .movie
+            let title = Title(id: id, type: type, name: o.str("name") ?? id, poster: o.str("poster"), background: o.str("background"),
+                              year: o.str("year"), rating: o.double("rating"))
+            if want && !inWatchlist(id) { watchlist.insert(title, at: 0) }
+            else if !want, let i = watchlist.firstIndex(where: { $0.id == id }) { watchlist.remove(at: i) }
+            if fav && !isFavourite(id) { favourites.insert(title, at: 0) }
+            else if !fav, let i = favourites.firstIndex(where: { $0.id == id }) { favourites.remove(at: i) }
             watchlistAt[id] = date(at)
             lib += 1
         }
@@ -117,7 +120,13 @@ extension AppSettings {
         var o = base
         o["subSize"] = ["small": "Small", "normal": "Medium", "large": "Large", "huge": "Huge"][subSize.rawValue]
         if subColor != .green || o["subColor"] == nil { o["subColor"] = subColor.rawValue.capitalized }
-        if o["subEdge"] == nil { o["subEdge"] = subBox == .off ? "Shadow" : "Box" }
+        // Android's edge has Box as one choice; here the box is its own setting. An Android value this iPhone
+        // shows the same way (Raised looks like Shadow here) is kept as it came.
+        var mine = self
+        if let incoming = base.str("subEdge") { mine.apply(portable: ["subEdge": incoming]) }
+        if base.str("subEdge") == nil || mine.subEdge != subEdge || mine.subBox != subBox {
+            o["subEdge"] = subBox != .off ? "Box" : subEdge.android
+        }
         o["languages"] = [preferredAudio, fallbackAudio].filter { !$0.isEmpty }.joined(separator: ",")
         o["autoSubtitles"] = subtitlesAuto
         return o
@@ -126,6 +135,11 @@ extension AppSettings {
     mutating func apply(portable o: JSONObject) {
         if let s = o.str("subSize"), let v = ["Small": SubSize.small, "Medium": .normal, "Large": .large, "Huge": .huge][s] { subSize = v }
         if let c = o.str("subColor"), let v = SubColor(rawValue: c.lowercased()) { subColor = v }
+        if let e = o.str("subEdge") {
+            if e == "Box" { if subBox == .off { subBox = .dark } }
+            else if let v = SubEdge.allCases.first(where: { $0.android == e }) { subEdge = v; subBox = .off }
+            else if e == "Raised" { subEdge = .shadow; subBox = .off }
+        }
         if let l = o.str("languages") {
             let codes = l.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             if let first = codes.first { preferredAudio = first; fallbackAudio = codes.count > 1 ? codes[1] : "" }

@@ -19,9 +19,14 @@ struct AppSettings: Codable, Equatable {
     var subColor = SubColor.white
     var subBox = SubBox.off
     var subBold = false
+    var subFont = SubFont.sans
+    var subEdge = SubEdge.shadow
+    var subPosition = SubPosition.low
     // Sound
     var boost = 0
     var nightMode = false
+    var dialogueFocus = false
+    var headphoneSurround = false
     var rememberTracks = true
     // Player
     var seekStep = 10
@@ -31,6 +36,8 @@ struct AppSettings: Codable, Equatable {
     var largeBuffer = false
     // Network
     var dns = DnsChoice.openDns
+    // Devices (Dipash Connect): listen for paired devices while the app is open.
+    var connectOn = false
     // Remembered per film or series (by IMDb id): audio language code and subtitle language code ("off" for none).
     var showAudio: [String: String] = [:]
     var showSubtitle: [String: String] = [:]
@@ -59,8 +66,13 @@ struct AppSettings: Codable, Equatable {
         subColor = v(.subColor, d.subColor)
         subBox = v(.subBox, d.subBox)
         subBold = v(.subBold, d.subBold)
+        subFont = v(.subFont, d.subFont)
+        subEdge = v(.subEdge, d.subEdge)
+        subPosition = v(.subPosition, d.subPosition)
         boost = v(.boost, d.boost)
         nightMode = v(.nightMode, d.nightMode)
+        dialogueFocus = v(.dialogueFocus, d.dialogueFocus)
+        headphoneSurround = v(.headphoneSurround, d.headphoneSurround)
         rememberTracks = v(.rememberTracks, d.rememberTracks)
         seekStep = v(.seekStep, d.seekStep)
         doubleTapSeek = v(.doubleTapSeek, d.doubleTapSeek)
@@ -68,6 +80,7 @@ struct AppSettings: Codable, Equatable {
         autoplayNext = v(.autoplayNext, d.autoplayNext)
         largeBuffer = v(.largeBuffer, d.largeBuffer)
         dns = v(.dns, d.dns)
+        connectOn = v(.connectOn, d.connectOn)
         showAudio = v(.showAudio, d.showAudio)
         showSubtitle = v(.showSubtitle, d.showSubtitle)
     }
@@ -89,8 +102,15 @@ struct AppSettings: Codable, Equatable {
             "--freetype-background-opacity=\(subBox.opacity)",
             "--freetype-background-color=0",
             subBold ? "--freetype-bold" : "--no-freetype-bold",
+            "--freetype-font=\(subFont.family)",
+            "--freetype-outline-thickness=\(subEdge.outline)",
+            "--freetype-shadow-opacity=\(subEdge.shadow)",
+            "--sub-margin=\(subPosition.margin)",
         ]
-        if nightMode { o.append("--audio-filter=compressor") }
+        // VLC chains audio filters with ":"; the compressor evens out loud and quiet, the headphone filter
+        // places 5.1/7.1 channels around you in headphones.
+        let filters = [nightMode ? "compressor" : nil, headphoneSurround ? "headphone" : nil].compactMap { $0 }
+        if !filters.isEmpty { o.append("--audio-filter=\(filters.joined(separator: ":"))") }
         return o
     }
 
@@ -130,6 +150,36 @@ enum DnsChoice: String, Codable, CaseIterable, Identifiable {
         case .system: return []
         }
     }
+}
+
+enum SubFont: String, Codable, CaseIterable, Identifiable {
+    case sans, rounded, serif, narrow
+    var id: String { rawValue }
+    var label: String { self == .narrow ? "Narrow" : rawValue.capitalized }
+    /// iOS font families VLC draws with.
+    var family: String {
+        switch self { case .sans: return "Helvetica Neue"; case .rounded: return "Arial Rounded MT Bold"; case .serif: return "Georgia"; case .narrow: return "Avenir Next Condensed" }
+    }
+    /// Android's name for the same choice.
+    var android: String { switch self { case .sans: return "Sans"; case .rounded: return "Rounded"; case .serif: return "Serif"; case .narrow: return "Condensed" } }
+}
+
+/// The edge around subtitle letters. (The box behind them is its own setting.)
+enum SubEdge: String, Codable, CaseIterable, Identifiable {
+    case shadow, outline, none
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var outline: Int { switch self { case .shadow: return 2; case .outline: return 6; case .none: return 0 } }
+    var shadow: Int { switch self { case .shadow: return 200; case .outline: return 0; case .none: return 0 } }
+    var android: String { label }
+}
+
+/// How high subtitles sit above the bottom of the picture.
+enum SubPosition: String, Codable, CaseIterable, Identifiable {
+    case low, raised, high
+    var id: String { rawValue }
+    var label: String { switch self { case .low: return "Bottom"; case .raised: return "A little higher"; case .high: return "Higher" } }
+    var margin: Int { switch self { case .low: return 0; case .raised: return 60; case .high: return 140 } }
 }
 
 enum SubSize: String, Codable, CaseIterable, Identifiable {

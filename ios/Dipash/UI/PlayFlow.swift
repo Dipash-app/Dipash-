@@ -40,6 +40,12 @@ final class PlayCoordinator: ObservableObject {
     /// After the first answers, how long to wait for a better stream.
     private let settleSeconds: Double = 3.5
 
+    /// Plays from an exact place (a saved moment), finding a fresh stream as usual.
+    func play(_ target: PlayTarget, app: AppModel, startMs: Int64) {
+        resumeAt.set(target.key, startMs)
+        play(target, app: app)
+    }
+
     func play(_ target: PlayTarget, app: AppModel) {
         // One-tap Play off in Settings: always choose by hand.
         if !app.settings.oneTap { showSources(target, app: app); return }

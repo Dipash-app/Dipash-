@@ -181,6 +181,7 @@ check(StreamPicker.sourceKey(aio1) == StreamPicker.sourceKey(aio2), "same source
 check(StreamPicker.sourceKey(AddonStream(addonName: "T", infoHash: "ABC")) == StreamPicker.sourceKey(AddonStream(addonName: "X", infoHash: "abc")), "hash key")
 
 runBatch1Tests()
+runBatch2Tests()
 await runConnectTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")

@@ -79,10 +79,25 @@ enum SetupState: Equatable {
     case failed(String)
 }
 
-/// Dipash Connect on iPhone and iPad, compatible with Dipash for Android: set up a new device from one that's
-/// already set up, and keep library and history the same. Only on the local network, no account, no server.
-/// Battery: the listener runs only while "Set up from another device" is open; looking for devices only while
-/// "Send my setup" is open.
+/// The player, when one is open: what the remote reads and controls.
+@MainActor
+protocol RemoteTarget: AnyObject {
+    func status() -> PlaybackSession?
+    func command(_ c: RemoteCommand, ms: Int64)
+}
+
+/// A title another device asked this one to continue.
+struct IncomingHandoff: Identifiable, Equatable {
+    let id = UUID()
+    let session: PlaybackSession
+    let fromName: String
+}
+
+/// Dipash Connect on iPhone and iPad, compatible with Dipash for Android: set up a new device, keep library and
+/// history the same, use one device as a remote for another, and move what's playing. Only on the local network,
+/// no account, no server.
+/// Battery: with Devices on, this device listens only while Dipash is open; it looks for other devices only while
+/// a Devices screen is open, and for 12 seconds when the app opens (at most every 15 minutes) to sync.
 @MainActor
 final class ConnectService: ObservableObject, ConnectHandler {
     static let serviceType = "_dipash._tcp"
@@ -98,6 +113,16 @@ final class ConnectService: ObservableObject, ConnectHandler {
     @Published private(set) var setup: SetupState = .off
     @Published private(set) var nearby: [NearbyDevice] = []
     @Published private(set) var listening = false
+    @Published private(set) var paired: [PairedPeer] = []
+    @Published var incoming: IncomingHandoff?
+    @Published var syncNote: String?
+    weak var remoteTarget: RemoteTarget?
+    private var browsers = 0
+    private var foreground = false
+    private var lastAutoSync = Date.distantPast
+    private var pendingSync = Set<String>()
+    private var sessions: [String: ConnectClient.Session] = [:]
+    private var busy = Set<String>()
 
     init(model: AppModel) {
         self.model = model
@@ -107,6 +132,28 @@ final class ConnectService: ObservableObject, ConnectHandler {
         identity = ConnectIdentity(id: id, name: String(UIDevice.current.name.prefix(60)))
         peers = PeerStore(secrets: model.secrets)
         responder = ConnectResponder(identity: identity, peers: peers, handler: self)
+        paired = peers.all()
+    }
+
+    private var enabled: Bool { model?.settings.connectOn ?? false }
+
+    // ---------- app open / closed ----------
+
+    func appActive() {
+        foreground = true
+        if enabled { startListening(); autoSync() }
+    }
+
+    func appBackground() {
+        foreground = false
+        if setup != .waiting { stopListening() }
+        sessions.values.forEach { $0.close() }
+        sessions = [:]
+    }
+
+    /// Settings → Devices switch.
+    func enabledChanged() {
+        if enabled && foreground { startListening() } else if !enabled && setup != .waiting { stopListening() }
     }
 
     // ---------- requests from a paired device ----------
@@ -114,12 +161,26 @@ final class ConnectService: ObservableObject, ConnectHandler {
     func handle(from: PairedPeer, request: JSONObject) async -> JSONObject {
         guard let model = model else { return ["t": "error", "msg": "Not ready"] }
         switch request.str("t") {
-        case "status": return ["t": "status"]
+        case "status": return statusReply()
+        case "cmd":
+            if let c = RemoteCommand(rawValue: request.str("do") ?? "") { remoteTarget?.command(c, ms: request.int64("ms") ?? 0) }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            return statusReply()
+        case "handoff":
+            guard let text = request.str("session"), let ses = PlaybackSession.decode(text) else { return ["t": "error", "msg": "Unreadable"] }
+            guard ses.canMove else { return ["t": "error", "msg": "Only films and series from add-ons can move between devices"] }
+            // Saved as this device's own place, so its player resumes there once it has found its own stream.
+            model.acceptHandoff(ses)
+            remoteTarget?.command(.stop, ms: 0)
+            incoming = IncomingHandoff(session: ses, fromName: from.name)
+            return ["t": "ok"]
         case "sync":
+            var lib = 0, hist = 0
             if let text = request.str("data"), let o = StableJSON.parse(text) {
-                model.library.merge(library: o.objs("library"), history: o.objs("history"))
+                (lib, hist) = model.library.merge(library: o.objs("library"), history: o.objs("history"))
                 model.libraryChanged()
             }
+            syncNote = "Synced with \(from.name): \(lib) titles, \(hist) history entries"
             return ["t": "sync", "data": StableJSON.string(PortableBackup.exportSync(model))]
         case "setup":
             guard Date() < setupUntil else { return ["t": "error", "msg": "\(identity.name) isn't waiting for a setup. On it, open Settings → Set up from another device."] }
@@ -135,7 +196,24 @@ final class ConnectService: ObservableObject, ConnectHandler {
         }
     }
 
-    nonisolated func pairing(_ state: PairingState) { Task { @MainActor in self.pairing = state } }
+    private func statusReply() -> JSONObject {
+        var o: JSONObject = ["t": "status"]
+        if let s = remoteTarget?.status() { o["session"] = s.encode() }
+        return o
+    }
+
+    nonisolated func pairing(_ state: PairingState) {
+        Task { @MainActor in
+            self.pairing = state
+            if case .paired = state { self.paired = self.peers.all(); self.refreshNearbyPaired() }
+        }
+    }
+
+    // ---------- pairing from the Devices screen ----------
+
+    /// Lets a nearby device pair with this one (shows a code here) while the Devices screen is open.
+    func openPairing() { startListening(); responder.openPairing() }
+    func closePairing() { responder.closePairing(); if !enabled || !foreground { if setup != .waiting { stopListening() } } }
 
     // ---------- the new device ----------
 
@@ -150,7 +228,7 @@ final class ConnectService: ObservableObject, ConnectHandler {
         setupUntil = .distantPast
         if setup == .waiting { setup = .off }
         responder.closePairing()
-        stopListening()
+        if !(enabled && foreground) { stopListening() }
     }
 
     private func startListening() {
@@ -195,7 +273,9 @@ final class ConnectService: ObservableObject, ConnectHandler {
 
     // ---------- the device that's already set up ----------
 
+    /// Screens that look for devices call this on appear and stopBrowsing on disappear (counted).
     func startBrowsing() {
+        browsers += 1
         guard browser == nil else { return }
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: ConnectService.serviceType, domain: nil), using: .tcp)
         b.browseResultsChangedHandler = { [weak self] results, _ in
@@ -205,7 +285,16 @@ final class ConnectService: ObservableObject, ConnectHandler {
         browser = b
     }
 
-    func stopBrowsing() { browser?.cancel(); browser = nil; nearby = [] }
+    func stopBrowsing() {
+        browsers = max(0, browsers - 1)
+        guard browsers == 0, pendingSync.isEmpty else { return }
+        browser?.cancel(); browser = nil; nearby = []
+    }
+
+    private func refreshNearbyPaired() {
+        let ids = Set(peers.all().map(\.id))
+        for i in nearby.indices { nearby[i].paired = ids.contains(nearby[i].id) }
+    }
 
     private func update(_ results: Set<NWBrowser.Result>) {
         let paired = Set(peers.all().map(\.id))
@@ -213,6 +302,74 @@ final class ConnectService: ObservableObject, ConnectHandler {
             guard case .service(let name, _, _, _) = r.endpoint, case .bonjour(let txt) = r.metadata, let id = txt["id"], id != identity.id else { return nil }
             return NearbyDevice(id: id, name: name, endpoint: r.endpoint, paired: paired.contains(id))
         }.sorted { $0.name < $1.name }
+        // Auto-sync: paired devices that turn up while looking.
+        for d in nearby where d.paired && pendingSync.contains(d.id) {
+            pendingSync.remove(d.id)
+            Task { _ = try? await syncWith(d.id) }
+        }
+    }
+
+    private func autoSync() {
+        guard enabled, !peers.all().isEmpty, Date().timeIntervalSince(lastAutoSync) > 15 * 60 else { return }
+        lastAutoSync = Date()
+        pendingSync = Set(peers.all().map(\.id))
+        startBrowsing()
+        Task {
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            pendingSync = []
+            stopBrowsing()
+        }
+    }
+
+    // ---------- talking to a paired device ----------
+
+    func isNearby(_ id: String) -> Bool { nearby.contains { $0.id == id } }
+
+    /// One request to a paired device seen on this Wi-Fi; the secure session is kept and reopened once if it broke.
+    func request(_ id: String, _ o: JSONObject) async throws -> JSONObject {
+        guard let peer = peers.get(id) else { throw ConnectError.message("Not paired") }
+        guard let d = nearby.first(where: { $0.id == id }) else { throw ConnectError.message("\(peer.name) isn't on this Wi-Fi right now, or Dipash isn't open on it with Devices on") }
+        func session() async throws -> ConnectClient.Session {
+            if let s = sessions[id] { return s }
+            let s = try await ConnectClient.open(identity, peer, Wire(try await NWByteStream.open(d.endpoint)))
+            sessions[id] = s
+            return s
+        }
+        // One request at a time per device: the remote polls while commands are sent.
+        while busy.contains(id) { try await Task.sleep(nanoseconds: 30_000_000) }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        do { return try await session().request(o) } catch {
+            sessions.removeValue(forKey: id)?.close()
+            return try await session().request(o)
+        }
+    }
+
+    /// Exchanges library and watch history; both keep the newest change of each title.
+    @discardableResult
+    func syncWith(_ id: String) async throws -> String {
+        guard let model = model else { throw ConnectError.message("Not ready") }
+        let reply = try await request(id, ["t": "sync", "data": StableJSON.string(PortableBackup.exportSync(model))])
+        guard let text = reply.str("data"), let o = StableJSON.parse(text) else { throw ConnectError.message(reply.str("msg") ?? "The other device didn't send its library") }
+        let (lib, hist) = model.library.merge(library: o.objs("library"), history: o.objs("history"))
+        model.libraryChanged()
+        let note = "Synced with \(peers.get(id)?.name ?? "device"): \(lib) titles, \(hist) history entries"
+        syncNote = note
+        return note
+    }
+
+    func status(_ id: String) async throws -> PlaybackSession? {
+        try await request(id, ["t": "status"]).str("session").flatMap(PlaybackSession.decode)
+    }
+
+    func command(_ id: String, _ c: RemoteCommand, ms: Int64 = 0) async throws -> PlaybackSession? {
+        try await request(id, ["t": "cmd", "do": c.rawValue, "ms": ms]).str("session").flatMap(PlaybackSession.decode)
+    }
+
+    /// Asks `id` to continue `session`; throws with the other device's reason if it can't.
+    func handoff(_ id: String, _ session: PlaybackSession) async throws {
+        let r = try await request(id, ["t": "handoff", "session": session.encode()])
+        guard r.str("t") == "ok" else { throw ConnectError.message(r.str("msg") ?? "The other device couldn't continue it") }
     }
 
     func beginPairing(_ d: NearbyDevice) async throws -> ConnectClient.PendingPairing {
@@ -222,6 +379,7 @@ final class ConnectService: ObservableObject, ConnectHandler {
     func confirmPairing(_ p: ConnectClient.PendingPairing, code: String) async -> Bool {
         let ok = await p.confirm(code, peers: peers)
         if ok, let i = nearby.firstIndex(where: { $0.id == p.peerId }) { nearby[i].paired = true }
+        if ok { paired = peers.all(); let id = p.peerId; Task { _ = try? await syncWith(id) } }
         return ok
     }
 
@@ -235,5 +393,10 @@ final class ConnectService: ObservableObject, ConnectHandler {
         return "Sent. \(d.name) is setting itself up."
     }
 
-    func forget(_ id: String) { peers.remove(id) }
+    func forget(_ id: String) {
+        peers.remove(id)
+        sessions.removeValue(forKey: id)?.close()
+        paired = peers.all()
+        refreshNearbyPaired()
+    }
 }

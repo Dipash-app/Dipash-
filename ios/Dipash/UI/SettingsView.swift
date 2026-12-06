@@ -17,7 +17,7 @@ struct SettingsView: View {
                     link("play.rectangle.fill", "Player", "Seek step, gestures, resume, next episode, buffer") { PlayerSettings() }
                     link("photo.on.rectangle", "Metadata", metadataSummary) { MetadataSettings() }
                     link("network", "Network", "Encrypted DNS · \(app.settings.dns.label)") { NetworkSettings() }
-                    link("arrow.triangle.2.circlepath", "Sync & backup", "Set up from another device, key vault, backup") { BackupSettings() }
+                    link("arrow.triangle.2.circlepath", "Sync & backup", "Your devices, Trakt, set up from another device, backup") { BackupSettings() }
                     link("hand.raised.fill", "Privacy", "Clear history, watchlist and cache") { PrivacySettings() }
                     link("stethoscope", "Diagnostics", "Check add-ons and services") { DiagnosticsView() }
                     link("ipad.and.iphone", "This device", deviceLine) { DeviceView() }
@@ -152,12 +152,13 @@ struct SubtitleSettings: View {
                 ZStack {
                     LinearGradient(colors: [Color(white: 0.25), Color(white: 0.1)], startPoint: .top, endPoint: .bottom)
                     Text("This is how subtitles will look")
-                        .font(.system(size: app.settings.subSize.previewPoints, weight: app.settings.subBold ? .bold : .regular))
+                        .font(.custom(app.settings.subFont.family, size: app.settings.subSize.previewPoints).weight(app.settings.subBold ? .bold : .regular))
                         .foregroundStyle(Color(rgb: app.settings.subColor.rgb))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.black.opacity(Double(app.settings.subBox.opacity) / 255.0))
-                        .shadow(color: .black, radius: 1.5)
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 14)
+                        .shadow(color: .black.opacity(app.settings.subEdge == .none ? 0 : 1), radius: app.settings.subEdge == .outline ? 0.6 : 1.5)
+                        .shadow(color: .black.opacity(app.settings.subEdge == .outline ? 1 : 0), radius: 0.6)
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 14 + CGFloat(app.settings.subPosition.margin) / 4)
                 }
                 .frame(height: 130)
                 .listRowInsets(EdgeInsets())
@@ -167,7 +168,15 @@ struct SubtitleSettings: View {
                 Picker("Colour", selection: $app.settings.subColor) { ForEach(SubColor.allCases) { Text($0.label).tag($0) } }
                 Picker("Box behind text", selection: $app.settings.subBox) { ForEach(SubBox.allCases) { Text($0.label).tag($0) } }
                 Toggle("Bold", isOn: $app.settings.subBold)
-            } footer: { Text("Applies from the next video you start. Subtitles built into the picture can't be changed.") }
+                Picker("Font", selection: $app.settings.subFont) { ForEach(SubFont.allCases) { Text($0.label).tag($0) } }
+                Picker("Edge", selection: $app.settings.subEdge) { ForEach(SubEdge.allCases) { Text($0.label).tag($0) } }
+                Picker("Position", selection: $app.settings.subPosition) { ForEach(SubPosition.allCases) { Text($0.label).tag($0) } }
+            } footer: { Text("Applies from the next video you start. Subtitles built into the picture can't be changed. (Line spacing, which Android has, isn't offered: the iPhone's video player can't change it.)") }
+            Section {
+                NavigationLink { OpenSubtitlesView() } label: { LabeledContent("OpenSubtitles", value: app.openSubtitlesConnected ? "Connected" : "Not connected") }
+            } header: { Text("Finding subtitles") } footer: {
+                Text("In the player, ⋯ → Find subtitles online searches your subtitle add-ons, and OpenSubtitles with your own key, in your languages first.")
+            }
         }
     }
 }
@@ -182,6 +191,10 @@ struct SoundSettings: View {
                 }
                 Toggle("Night mode", isOn: $app.settings.nightMode)
             } footer: { Text("Boost makes quiet films louder than the phone's maximum. Night mode makes loud scenes softer and whispers clearer. Both apply from the next video.") }
+            Section {
+                Toggle("Dialogue Focus", isOn: $app.settings.dialogueFocus)
+                Toggle("Surround for headphones", isOn: $app.settings.headphoneSurround)
+            } footer: { Text("Dialogue Focus lifts voices over music and effects with the player's equaliser; it can also be switched in the player (⋯). Surround for headphones places 5.1 and 7.1 sound around you instead of only left and right; it applies from the next video and only changes surround tracks.") }
             Section {
                 Toggle("Remember tracks", isOn: $app.settings.rememberTracks)
             } footer: { Text("Each film or series keeps the audio language and subtitle choice you picked in the player.") }
@@ -267,6 +280,20 @@ struct BackupSettings: View {
 
     var body: some View {
         SettingsPage(title: "Sync & backup") {
+            Section {
+                NavigationLink { DevicesView(connect: app.connect) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your devices")
+                        Text(app.settings.connectOn ? "\(app.connect.paired.count) paired · sync, remote, move what's playing" : "Pair phones and tablets: sync, remote, move what's playing").font(.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
+                NavigationLink { TraktView() } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Trakt")
+                        Text(app.traktUser.map { "Signed in as \($0) · history and watchlist sync" } ?? "Optional: sync watched history and watchlist").font(.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
+            }
             Section {
                 NavigationLink { ReceiveSetupView(connect: app.connect) } label: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -735,5 +762,45 @@ struct NetworkSettings: View {
                 Text("Dipash looks up add-ons, debrid services, TMDB and artwork through this resolver over HTTPS, so your network can't read or change those lookups. If this iPhone already has an encrypted DNS profile, iOS keeps using that. The video player (VLC) makes its own connections and may still use the phone's DNS for the video itself.")
             }
         }
+    }
+}
+
+struct OpenSubtitlesView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var key = ""
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        SettingsPage(title: "OpenSubtitles") {
+            if app.openSubtitlesConnected {
+                Section {
+                    Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Button("Remove key", role: .destructive) { app.openSubtitles.signOut(); app.refreshAccounts() }
+                } footer: { Text("Kept in this device's Keychain. OpenSubtitles limits free downloads per day. Dipash is not affiliated with OpenSubtitles.") }
+            } else {
+                Section {
+                    SecureField("OpenSubtitles API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    HStack {
+                        Button("Paste") { if let s = UIPasteboard.general.string { key = s } }
+                        Spacer()
+                        Button { Task { await connect() } } label: { busy ? AnyView(ProgressView()) : AnyView(Text("Connect").bold()) }.disabled(key.isEmpty || busy)
+                    }
+                    if let m = message { Text(m).font(.footnote).foregroundStyle(.red) }
+                } header: { Text("Your OpenSubtitles key") } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Create a free account at opensubtitles.com, open your profile → API consumers, create one and copy its API key. It's checked with OpenSubtitles, then kept in this device's Keychain. Subtitle add-ons are searched too, with no key.")
+                        Link("Open opensubtitles.com", destination: URL(string: "https://www.opensubtitles.com/consumers")!)
+                    }
+                }
+            }
+        }
+    }
+
+    private func connect() async {
+        busy = true
+        defer { busy = false }
+        do { try await app.openSubtitles.connect(key); key = ""; message = nil; app.refreshAccounts() }
+        catch { message = error.localizedDescription }
     }
 }

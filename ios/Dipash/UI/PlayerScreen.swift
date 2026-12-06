@@ -69,6 +69,25 @@ final class VLCController: ObservableObject {
     }
     func setRate(_ r: Float) { player.rate = r; rate = r }
     func pause() { player.pause(); playing = false }
+    /// 0…1 of the starting loudness (the sleep timer fades with this).
+    func setFade(_ f: Double) { player.audio?.volume = Int32(Double(volume) * max(0, min(1, f))) }
+
+    /// Dialogue Focus: VLC's 10-band equaliser lifts the voice range (600 Hz–6 kHz) and eases the low rumble.
+    func setDialogueFocus(_ on: Bool) {
+        let gains: [CGFloat] = [-4, -2, 0, 2, 4, 5, 3, 0, -1, -1]
+        if on {
+            for (i, g) in gains.enumerated() { player.setAmplification(g, forBand: UInt32(i)) }
+            player.equalizerEnabled = true
+        } else {
+            player.equalizerEnabled = false
+        }
+    }
+
+    /// Adds a subtitle file (downloaded first) and shows it.
+    func addSubtitle(_ file: URL) { player.addPlaybackSlave(file, type: .subtitle, enforce: true); objectWillChange.send() }
+
+    /// Saves the current picture as a JPEG (VLC writes it shortly after).
+    func snapshot(to file: URL) { player.saveVideoSnapshot(at: file.path, withWidth: 640, andHeight: 0) }
     func resume() { player.play(); playing = true }
 
     /// The file's own named chapters (VLC lists them once the file is open).
@@ -129,6 +148,12 @@ struct PlayerScreen: View {
     @State private var creditsShown = false
     @State private var creditsPill: String?
     @State private var apple: Int64?            // the spot handed to Apple's player while it's open
+    @State private var remote: PlayerRemote?
+    @State private var scrobbling = false
+    @State private var sleep = SleepTimer()
+    @State private var dialogue = false
+    @State private var findSubs = false
+    @State private var moveTo = false
 
     init(item: PlayerItem, settings: AppSettings) {
         self.item = item
@@ -189,27 +214,43 @@ struct PlayerScreen: View {
             vlc.open(item.url, startMs: item.startMs, cachingMs: settings.networkCachingMs)
             UIApplication.shared.isIdleTimerDisabled = true
             scheduleHide()
+            dialogue = settings.dialogueFocus
+            let r = PlayerRemote(vlc: vlc, item: item, device: app.connect.identity) { save(); dismiss() }
+            remote = r
+            app.connect.remoteTarget = r
         }
         .onDisappear {
             save()
+            if scrobbling { app.scrobble(key: item.target.key, .stop, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
+            if app.connect.remoteTarget === remote { app.connect.remoteTarget = nil }
             vlc.stop()
             if scoped { item.url.stopAccessingSecurityScopedResource() }
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .task { await loadNext() }
+        .sheet(isPresented: $findSubs) { SubtitleSearchView(item: item, release: item.stream?.filename ?? item.line) { file in vlc.addSubtitle(file); flash("Subtitles added") } }
+        .sheet(isPresented: $moveTo) { MoveToDeviceView(connect: app.connect) { id in await handOff(to: id) } }
         .task { await loadCreditScenes() }
         .onChange(of: vlc.timeMs) { _, t in
             if Date().timeIntervalSince(lastSave) > 5 { save() }
             checkCredits(t)
+            tickSleep()
         }
         .onChange(of: vlc.tracksReady) { _, ready in
             guard ready else { return }
             applyTracks()
             markers = PlaybackMarkers(chapters: vlc.chapters, durationMs: vlc.lengthMs)
+            if dialogue { vlc.setDialogueFocus(true) }
+        }
+        .onChange(of: vlc.playing) { _, on in
+            // Trakt: start when playing, pause when paused (stop is sent when the player closes).
+            if on { scrobbling = true; app.scrobble(key: item.target.key, .start, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
+            else if scrobbling { app.scrobble(key: item.target.key, .pause, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
         }
         .onChange(of: vlc.ended) { _, done in
             guard done else { return }
             save(finished: true)
+            if sleep.choice == .endOfVideo { sleep.set(nil); dismiss(); return }
             if settings.autoplayNext, nextEpisode != nil { upNext = 8 } else { dismiss() }
         }
         .onChange(of: vlc.failed) { _, bad in
@@ -275,6 +316,10 @@ struct PlayerScreen: View {
                             .accessibilityLabel("Picture in picture (Apple player)")
                     }
                     AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
+                    Button { saveMoment() } label: { Image(systemName: "bookmark").font(.title3).frame(width: 44, height: 44) }
+                        .accessibilityLabel("Save this moment")
+                    sleepMenu
+                    moreMenu
                     speedMenu
                     trackMenu("waveform", "Audio", vlc.audioTracks, vlc.currentAudio) { pickAudio($0) }
                     trackMenu("captions.bubble", "Subtitles", vlc.subtitleTracks, vlc.currentSubtitle) { pickSubtitle($0) }
@@ -334,6 +379,43 @@ struct PlayerScreen: View {
         .accessibilityLabel("Speed")
     }
 
+    private var sleepMenu: some View {
+        Menu {
+            if sleep.choice != nil {
+                Button { setSleep(nil) } label: { Label("Turn off", systemImage: "xmark") }
+            }
+            ForEach(SleepTimer.choices, id: \.self) { c in
+                if c != .atCredits || creditsStart.map({ $0 > vlc.timeMs + 60_000 }) == true {
+                    Button { setSleep(c) } label: {
+                        if sleep.choice == c { Label(c.label, systemImage: "checkmark") } else { Text(c.label) }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: sleep.choice == nil ? "moon.zzz" : "moon.zzz.fill").font(.title3).frame(width: 44, height: 44)
+                .foregroundStyle(sleep.choice == nil ? .white : Theme.gold)
+        }
+        .accessibilityLabel("Sleep timer")
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button { findSubs = true } label: { Label("Find subtitles online", systemImage: "magnifyingglass") }
+                .disabled(SubtitleQuery.from(key: item.target.key) == nil)
+            Button {
+                dialogue.toggle()
+                vlc.setDialogueFocus(dialogue)
+                flash(dialogue ? "Dialogue Focus on" : "Dialogue Focus off")
+            } label: { Label("Dialogue Focus", systemImage: dialogue ? "checkmark" : "person.wave.2") }
+            if item.target.title.isImdb {
+                Button { moveTo = true } label: { Label("Continue on another device", systemImage: "rectangle.portrait.and.arrow.right") }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("More")
+    }
+
     private func trackMenu(_ icon: String, _ title: String, _ tracks: [MediaTrack], _ current: Int32, _ pick: @escaping (Int32) -> Void) -> some View {
         Menu {
             if tracks.isEmpty { Text("None in this video") }
@@ -384,6 +466,61 @@ struct PlayerScreen: View {
         save()
         vlc.pause()
         apple = max(1, vlc.timeMs)
+    }
+
+    // ---------- Sleep timer ----------
+
+    /// The credits: a "Credits" chapter or segment, else an estimate near the end.
+    private var creditsStart: Int64? {
+        markers.segments.first(where: { $0.kind == .credits })?.startMs ?? CreditsCue.start(durationMs: vlc.lengthMs, chapters: markers.chapters)
+    }
+
+    private func setSleep(_ c: SleepTimer.Choice?) {
+        sleep.set(c)
+        vlc.setFade(1)
+        flash(c.map { "Sleep timer · \($0.label)" } ?? "Sleep timer off")
+        scheduleHide()
+    }
+
+    private func tickSleep() {
+        guard sleep.choice != nil else { return }
+        let left = sleep.remaining(videoLeftMs: vlc.lengthMs > 0 ? vlc.lengthMs - vlc.timeMs : -1, speed: Double(vlc.rate),
+                                   creditsLeftMs: creditsStart.map { $0 - vlc.timeMs })
+        vlc.setFade(sleep.volume(left))
+        if sleep.due(left) {
+            sleep.set(nil)
+            vlc.pause()
+            vlc.setFade(1)
+            save()
+            withAnimation { showControls = true }
+            flash("Sleep timer: paused. Your place is saved.")
+        }
+    }
+
+    // ---------- Moments ----------
+
+    private func saveMoment() {
+        let pos = vlc.timeMs
+        guard pos > 0 else { return }
+        let title = item.target.title.name + (item.target.episodeLine.map { " · \($0)" } ?? "")
+        let m = app.addMoment(Moment(key: item.target.key, title: title, uri: item.stream == nil ? item.url.absoluteString : "",
+                                     origin: item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), positionMs: pos, durationMs: vlc.lengthMs))
+        vlc.snapshot(to: app.moments.picture(m.id))
+        flash("Moment saved at \(clock(pos))")
+    }
+
+    // ---------- Handoff ----------
+
+    private func handOff(to id: String) async -> String? {
+        guard let s = remote?.status() else { return "Nothing to send yet" }
+        do {
+            save()
+            try await app.connect.handoff(id, s)
+            vlc.pause()
+            moveTo = false
+            dismiss()
+            return nil
+        } catch { return error.localizedDescription }
     }
 
     // ---------- After-credits alert ----------
@@ -492,5 +629,152 @@ struct PlayerScreen: View {
     private func clock(_ ms: Int64) -> String {
         let s = Int(max(0, ms / 1000))
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// What the remote and Handoff see of this player, and how they control it.
+@MainActor
+final class PlayerRemote: RemoteTarget {
+    private weak var vlc: VLCController?
+    private let item: PlayerItem
+    private let device: ConnectIdentity
+    private let close: () -> Void
+    private let sessionId = UUID().uuidString.lowercased()
+
+    init(vlc: VLCController, item: PlayerItem, device: ConnectIdentity, close: @escaping () -> Void) {
+        self.vlc = vlc
+        self.item = item
+        self.device = device
+        self.close = close
+    }
+
+    func status() -> PlaybackSession? {
+        guard let v = vlc else { return nil }
+        let t = item.target
+        let audio = v.audioTracks.first { $0.id == v.currentAudio }.flatMap { Languages.of($0.name) }
+        let sub = v.subtitleTracks.first { $0.id == v.currentSubtitle }.flatMap { Languages.of($0.name) }
+        return PlaybackSession(sessionId: sessionId, contentId: t.key, source: item.stream?.addonName ?? (item.securityScoped ? "Local file" : "Link"),
+                               title: t.title.name + (t.episodeLine.map { " · \($0)" } ?? ""), positionMs: v.timeMs, durationMs: v.lengthMs,
+                               playing: v.playing, speed: Double(v.rate), audioLanguage: audio, subtitleLanguage: sub,
+                               subtitlesOn: v.currentSubtitle >= 0, deviceId: device.id, deviceName: device.name,
+                               updatedAt: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    func command(_ c: RemoteCommand, ms: Int64) {
+        guard let v = vlc else { return }
+        switch c {
+        case .toggle: v.toggle()
+        case .play: v.resume()
+        case .pause: v.pause()
+        case .seekBy: v.seek(max(0, v.timeMs + ms))
+        case .seekTo: v.seek(max(0, ms))
+        case .stop: v.pause(); close()
+        }
+    }
+}
+
+/// Choose a paired device on this Wi-Fi to continue the video on.
+struct MoveToDeviceView: View {
+    @ObservedObject var connect: ConnectService
+    let send: (String) async -> String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var busy: String?
+    @State private var message: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let m = message { Section { Text(m).foregroundStyle(.red) } }
+                Section {
+                    let here = connect.nearby.filter { $0.paired }
+                    if connect.paired.isEmpty { Text("No paired devices. Pair one in Settings → Sync & backup → Your devices.").foregroundStyle(Theme.secondary) }
+                    else if here.isEmpty { HStack { ProgressView(); Text("Looking for your devices… Dipash has to be open on them.").font(.footnote).foregroundStyle(Theme.secondary) } }
+                    ForEach(here) { d in
+                        Button {
+                            busy = d.id
+                            Task { message = await send(d.id); busy = nil }
+                        } label: { HStack { Text(d.name); Spacer(); if busy == d.id { ProgressView() } } }
+                        .disabled(busy != nil)
+                    }
+                } footer: { Text("The other device finds its own stream with its own accounts and starts at the same place. No link or key is sent.") }
+            }
+            .navigationTitle("Continue on…")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+        .onAppear { connect.startBrowsing() }
+        .onDisappear { connect.stopBrowsing() }
+    }
+}
+
+/// Subtitles from subtitle add-ons and OpenSubtitles, preferred languages first.
+struct SubtitleSearchView: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let item: PlayerItem
+    let release: String?
+    let add: (URL) -> Void
+    @State private var results: [SubtitleResult]?
+    @State private var busy: String?
+    @State private var message: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let m = message { Text(m).foregroundStyle(.red) }
+                if let r = results {
+                    if r.isEmpty {
+                        Text(app.openSubtitlesConnected || app.addons.contains { $0.manifest.resources.contains { $0.name == "subtitles" } }
+                             ? "No subtitles found for this video."
+                             : "Add a subtitle add-on (Settings → Streaming → Add-ons) or your OpenSubtitles key (Settings → Subtitles) to search.")
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    ForEach(r) { s in
+                        Button { Task { await pick(s) } } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(SubLang.name(s.lang)).font(.body.weight(.semibold))
+                                    Text(s.label).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
+                                    Text(s.source + (s.downloads > 0 ? " · \(s.downloads) downloads" : "")).font(.caption2).foregroundStyle(Theme.secondary)
+                                }
+                                Spacer()
+                                if busy == s.id { ProgressView() }
+                            }
+                        }
+                        .disabled(busy != nil)
+                    }
+                } else {
+                    HStack { ProgressView(); Text("Searching…").foregroundStyle(Theme.secondary) }
+                }
+            }
+            .navigationTitle("Find subtitles")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .task {
+            guard results == nil, let q = SubtitleQuery.from(key: item.target.key) else { results = []; return }
+            let langs = [app.settings.subtitleLanguage, app.settings.preferredAudio, app.settings.fallbackAudio].filter { !$0.isEmpty }
+            results = await SubtitleFinder.find(q, addons: app.addons, os: app.openSubtitles, languages: Array(NSOrderedSet(array: langs)) as? [String] ?? langs, release: release)
+        }
+    }
+
+    private func pick(_ s: SubtitleResult) async {
+        busy = s.id
+        defer { busy = nil }
+        do {
+            let link: String
+            if let u = s.url { link = u } else if let f = s.fileId { link = try await app.openSubtitles.link(f) } else { throw DipashError.message("No download for this subtitle") }
+            guard let url = URL(string: link) else { throw DipashError.message("Bad subtitle address") }
+            let r = try await HTTP.send(url, timeout: 30, noCache: true)
+            guard (200...299).contains(r.code), !r.data.isEmpty else { throw DipashError.message("The subtitle couldn't be downloaded (\(r.code))") }
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("subs", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let ext = ["srt", "vtt", "ass", "ssa", "sub"].first { link.lowercased().contains(".\($0)") } ?? "srt"
+            let file = dir.appendingPathComponent("\(abs(s.id.hashValue)).\(ext)")
+            try r.data.write(to: file, options: .atomic)
+            add(file)
+            dismiss()
+        } catch { message = error.localizedDescription }
     }
 }

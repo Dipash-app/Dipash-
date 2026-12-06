@@ -10,6 +10,9 @@ final class AppModel: ObservableObject, PortableHost {
     let allDebrid: AllDebrid
     let premiumize: Premiumize
     let mdbList: MdbList
+    let trakt: Trakt
+    let openSubtitles: OpenSubtitles
+    let moments: MomentStore
 
     @Published private(set) var addons: [Addon] = []
     @Published private(set) var library: LibraryData
@@ -19,6 +22,11 @@ final class AppModel: ObservableObject, PortableHost {
     @Published var allDebridConnected = false
     @Published var premiumizeConnected = false
     @Published var mdbListConnected = false
+    @Published var traktUser: String?
+    @Published var openSubtitlesConnected = false
+    @Published private(set) var momentList: [Moment] = []
+    @Published var traktNote: String?
+    private var lastTraktImport = Date.distantPast
     @Published var settings: AppSettings { didSet { if settings != oldValue { settings.save(settingsFile) } } }
     @Published var alert: String?
 
@@ -54,6 +62,9 @@ final class AppModel: ObservableObject, PortableHost {
         premiumize = Premiumize(secrets: store)
         let caches = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
         mdbList = MdbList(secrets: store, dir: caches.appendingPathComponent("ratings", isDirectory: true))
+        trakt = Trakt(secrets: store)
+        openSubtitles = OpenSubtitles(secrets: store)
+        moments = MomentStore(dir: base.appendingPathComponent("moments", isDirectory: true))
         settings = AppSettings.load(base.appendingPathComponent("settings.json"))
         library = LibraryData.load(base.appendingPathComponent("library.json"))
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons.json")) { addons = Addons.decodeList(d) }
@@ -63,6 +74,9 @@ final class AppModel: ObservableObject, PortableHost {
         allDebridConnected = allDebrid.isConnected
         premiumizeConnected = premiumize.isConnected
         mdbListConnected = mdbList.isConnected
+        traktUser = trakt.user
+        openSubtitlesConnected = openSubtitles.isConnected
+        momentList = moments.all
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off.json")), let a = try? JSONDecoder().decode([String].self, from: d) { addonsOff = a }
         if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
     }
@@ -112,9 +126,25 @@ final class AppModel: ObservableObject, PortableHost {
 
     /// When the app opens: the sync file, at most every 15 minutes.
     func syncIfDue() async {
-        guard let note = await syncFile.syncIfDue() else { return }
-        syncNote = note
-        secretsChanged()
+        connect.appActive()
+        async let trakt: Void = importTraktIfDue()
+        if let note = await syncFile.syncIfDue() {
+            syncNote = note
+            secretsChanged()
+        }
+        await trakt
+    }
+
+    /// Another device handed over what it was playing: keep its place as this device's own, so Play resumes there.
+    func acceptHandoff(_ s: PlaybackSession) {
+        guard let imdb = s.imdbId, s.durationMs > 0 else { return }
+        let parts = s.title.components(separatedBy: " · ")
+        let t = Title(id: imdb, type: s.season != nil ? .series : .movie, name: parts.first ?? s.title,
+                      poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                      background: "https://images.metahub.space/background/medium/\(imdb)/img")
+        library.record(key: s.contentId, title: t, episodeLine: parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil,
+                       position: s.positionMs, duration: s.durationMs)
+        libraryChanged()
     }
 
     // ---------- Add-ons ----------
@@ -183,6 +213,8 @@ final class AppModel: ObservableObject, PortableHost {
         allDebridConnected = allDebrid.isConnected
         premiumizeConnected = premiumize.isConnected
         mdbListConnected = mdbList.isConnected
+        traktUser = trakt.user
+        openSubtitlesConnected = openSubtitles.isConnected
     }
 
     /// One-tap's size limit and language order, from Settings.
@@ -198,7 +230,77 @@ final class AppModel: ObservableObject, PortableHost {
         library.toggleWatchlist(t)
         objectWillChange.send()
         library.save(libraryFile)
+        let listed = library.inWatchlist(t.id)
+        if trakt.isConnected, t.isImdb { Task { try? await trakt.setWatchlisted(imdbId: t.id, type: t.type, listed: listed) } }
     }
+
+    func isFavourite(_ t: Title) -> Bool { library.isFavourite(t.id) }
+
+    func toggleFavourite(_ t: Title) {
+        library.toggleFavourite(t)
+        objectWillChange.send()
+        library.save(libraryFile)
+    }
+
+    /// Marks a film or episode watched or not, by hand; Trakt hears about it when signed in.
+    func setWatched(key: String, title: Title, episodeLine: String?, watched: Bool) {
+        library.setWatched(key: key, title: title, episodeLine: episodeLine, watched: watched)
+        objectWillChange.send()
+        library.save(libraryFile)
+        if trakt.isConnected { Task { try? await trakt.setWatched(keys: [key], watched: watched) } }
+    }
+
+    // ---------- Trakt ----------
+
+    /// Brings Trakt's watched history and watchlist in. Returns a summary line.
+    @discardableResult
+    func importTrakt() async throws -> String {
+        let watched = try await trakt.watched()
+        let list = try await trakt.watchlist()
+        var w = 0, l = 0
+        for item in watched where library.progress[item.key]?.finished != true {
+            let id = String(item.key.split(separator: ":").first ?? "")
+            let parts = item.title.components(separatedBy: " · ")
+            let t = Title(id: id, type: item.type, name: parts.first ?? item.title,
+                          poster: "https://images.metahub.space/poster/medium/\(id)/img",
+                          background: "https://images.metahub.space/background/medium/\(id)/img")
+            library.setWatched(key: item.key, title: t, episodeLine: parts.count > 1 ? parts[1] : nil, watched: true)
+            w += 1
+        }
+        for t in list where !library.inWatchlist(t.imdbId) {
+            library.toggleWatchlist(Title(id: t.imdbId, type: t.type, name: t.title,
+                                          poster: "https://images.metahub.space/poster/medium/\(t.imdbId)/img",
+                                          background: "https://images.metahub.space/background/medium/\(t.imdbId)/img", year: t.year))
+            l += 1
+        }
+        objectWillChange.send()
+        library.save(libraryFile)
+        lastTraktImport = Date()
+        let note = "Imported \(w) watched and \(l) watchlist titles from Trakt."
+        traktNote = note
+        return note
+    }
+
+    /// When the app opens: at most every six hours.
+    func importTraktIfDue() async {
+        guard trakt.isConnected, Date().timeIntervalSince(lastTraktImport) > 6 * 3600 else { return }
+        lastTraktImport = Date()
+        _ = try? await importTrakt()
+    }
+
+    /// Scrobbling from the player: start, pause and stop with the percentage watched.
+    func scrobble(key: String, _ action: Trakt.Scrobble, positionMs: Int64, durationMs: Int64) {
+        guard trakt.isConnected, durationMs > 0, key.hasPrefix("tt") else { return }
+        let pct = Double(positionMs) / Double(durationMs) * 100
+        Task { try? await trakt.scrobble(key: key, action, progress: pct) }
+    }
+
+    // ---------- Moments ----------
+
+    @discardableResult
+    func addMoment(_ m: Moment) -> Moment { let r = moments.add(m); momentList = moments.all; return r }
+    func setMomentNote(_ id: String, _ note: String) { moments.setNote(id, note); momentList = moments.all }
+    func deleteMoment(_ id: String) { moments.delete(id); momentList = moments.all }
 
     func record(key: String, title: Title, episodeLine: String?, position: Int64, duration: Int64) {
         guard duration > 0, position > 0 else { return }
