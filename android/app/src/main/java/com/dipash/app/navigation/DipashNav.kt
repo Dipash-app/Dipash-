@@ -328,6 +328,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     traktUser = traktUser,
                     onTrakt = { nav.navigate("trakt") },
                     onConnect = { nav.navigate("connect") },
+                    onReceiveSetup = { nav.navigate("setup/receive") }, onSendSetup = { nav.navigate("setup/send") },
                     onBackup = { uri, include -> vm.backupTo(resolver, uri, include) },
                     onRestore = { uri -> vm.restoreFrom(resolver, uri) },
                     backupMessage = backupMessage,
@@ -397,6 +398,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 )
             }
             screen("connect") {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
                 val vm = viewModel { com.dipash.app.feature.connect.ConnectViewModel(container.connect, container.syncFile) }
                 val local by vm.local.collectAsStateWithLifecycle()
                 val c = container.connect
@@ -409,7 +411,24 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     padding, { nav.popBackStack() }, c::setEnabled, c::openPairing, c::closePairing, vm::pair, vm::submitCode, vm::cancelCode,
                     onRemote = { nav.navigate("remote/${Uri.encode(it)}") }, onSync = vm::sync, onForget = c::forget,
                     onSetUpFile = vm::setUpFile, onSyncFile = vm::syncFileNow, onTurnOffFile = vm::turnOffFile,
+                    onFileKeys = vm::setKeys, onDropboxStart = vm::dropboxStart, onDropboxFinish = vm::dropboxFinish, onDropboxCancel = vm::dropboxCancel,
+                    onRestart = { com.dipash.app.feature.connect.restartApp(ctx) },
+                    onSetUpFileKeys = { f, u, p, ph, k, done -> vm.setUpFile(f, u, p, ph, k, done) },
                 )
+            }
+            screen("setup/receive") {
+                val c = container.connect
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                androidx.compose.runtime.DisposableEffect(Unit) { c.awaitSetup(); onDispose { c.stopAwaitingSetup() } }
+                val setup by c.setupState.collectAsStateWithLifecycle()
+                val pairing by c.pairing.collectAsStateWithLifecycle()
+                LaunchedEffect(setup) { if (setup is com.dipash.app.core.connect.SetupState.Done) { kotlinx.coroutines.delay(4_000); com.dipash.app.feature.connect.restartApp(ctx) } }
+                com.dipash.app.feature.connect.ReceiveSetupContent(setup, pairing, c.identity.name, padding, { nav.popBackStack() }) { com.dipash.app.feature.connect.restartApp(ctx) }
+            }
+            screen("setup/send") {
+                val vm = viewModel { com.dipash.app.feature.connect.SendSetupViewModel(container.connect) }
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                com.dipash.app.feature.connect.SendSetupContent(ui, padding, { nav.popBackStack() }, vm::send, vm::submitCode, vm::cancelCode)
             }
             screen("remote/{id}") { e ->
                 val id = e.arguments?.getString("id").orEmpty()

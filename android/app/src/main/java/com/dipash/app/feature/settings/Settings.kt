@@ -194,6 +194,8 @@ fun SettingsContent(
     /** One line about Dipash Connect (devices and sync); opens its screen. */
     connectSummary: String = "Phone as remote, handoff and sync between your devices",
     onConnect: () -> Unit = {},
+    onReceiveSetup: () -> Unit = {},
+    onSendSetup: () -> Unit = {},
     /** Who answers address lookups (Settings → Network). */
     dns: com.dipash.app.core.network.DnsChoice = com.dipash.app.core.network.DnsChoice.DEFAULT,
     onDns: (com.dipash.app.core.network.DnsChoice) -> Unit = {},
@@ -453,6 +455,10 @@ fun SettingsContent(
         }
         item {
             Section("Sync & backup", "Your devices, Trakt, back up and restore") {
+                NavRow("Set up from another device", "New phone or tablet? Bring all keys, add-ons, settings and library across", onReceiveSetup)
+                Divider()
+                NavRow("Send my setup to another device", "Copy everything from here to a new device on this Wi-Fi", onSendSetup)
+                Divider()
                 NavRow("Dipash Connect", connectSummary, onConnect)
                 Divider()
                 NavRow("Trakt", traktUser?.let { "Signed in as $it · history and watchlist sync" } ?: "Optional: sync watched history and watchlist", onTrakt)

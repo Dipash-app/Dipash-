@@ -159,6 +159,20 @@ class Backup(
         return RestoreResult(lib, hist, ok, failed, pls, restoredSettings)
     }
 
+    /** Makes the installed add-ons match [wanted] (address, enabled); with [removeOthers], others are removed. */
+    suspend fun setAddons(wanted: List<Pair<String, Boolean>>, removeOthers: Boolean) {
+        val repo = addons ?: return
+        val have = repo.addons.first().associate { it.entry.manifestUrl to it.entry.enabled }
+        val keep = HashSet<String>()
+        wanted.forEach { (url, enabled) ->
+            val n = runCatching { repo.normalise(url) }.getOrNull() ?: return@forEach
+            keep += n
+            if (n !in have) runCatching { repo.install(url) }.onSuccess { if (!enabled) repo.setEnabled(n, false) }
+            else if (have[n] != enabled) repo.setEnabled(n, enabled)
+        }
+        if (removeOthers) have.keys.filter { it !in keep }.forEach { repo.remove(it) }
+    }
+
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull ?: false
     private fun JsonObject.l(k: String) = (this[k] as? JsonPrimitive)?.longOrNull ?: 0L

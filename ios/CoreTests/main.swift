@@ -1,12 +1,15 @@
 import Foundation
 
-// Core logic tests, run on Linux with the Swift toolchain (the app itself is built on Codemagic's Macs).
-var failures = 0
-var count = 0
-func check(_ ok: Bool, _ what: String, file: String = #file, line: Int = #line) {
-    count += 1
-    if !ok { failures += 1; print("FAIL \(what) (line \(line))") }
+#if os(Linux)
+if CommandLine.arguments.count > 2 && CommandLine.arguments[1] == "interop" {
+    let ok = await runInterop(CommandLine.arguments[2])
+    print("interop: \(Tally.count - Tally.failures)/\(Tally.count) passed")
+    exit(ok && Tally.failures == 0 ? 0 : 1)
 }
+#endif
+
+// Core logic tests, run on Linux with the Swift toolchain and swift-crypto (the app itself is built on Codemagic's
+// Macs). See CoreTests/README.md.
 
 // ---------- StreamInfo ----------
 var i = StreamInfo.parse(name: "[TB+] Torrentio\n1080p", description: "Interstellar.2014.1080p.BluRay.x265.10bit.DDP5.1-GRP\n💾 7.9 GB 👤 120")
@@ -177,5 +180,7 @@ let aio2 = AddonStream(addonName: "AIOStreams", name: "1080p", description: "Fil
 check(StreamPicker.sourceKey(aio1) == StreamPicker.sourceKey(aio2), "same source, new link")
 check(StreamPicker.sourceKey(AddonStream(addonName: "T", infoHash: "ABC")) == StreamPicker.sourceKey(AddonStream(addonName: "X", infoHash: "abc")), "hash key")
 
-print("\(count - failures)/\(count) passed")
-exit(failures == 0 ? 0 : 1)
+await runConnectTests()
+
+print("\(Tally.count - Tally.failures)/\(Tally.count) passed")
+exit(Tally.failures == 0 ? 0 : 1)

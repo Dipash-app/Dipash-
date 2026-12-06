@@ -1,5 +1,26 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.3.0 — set up from another device, key vault, Directors & makers / Cast
+
+- **Dipash Connect on iPhone and iPad**, compatible with Dipash for Android: the same pairing (6-digit code, P-256,
+  HKDF, AES-GCM with counters), frames and requests, using Network.framework (Bonjour `_dipash._tcp`) and CryptoKit.
+- **Set up from another device** (Settings → Sync & backup): shows a code; a device that's already set up (Android,
+  iPhone or iPad) sends keys and logins, add-ons, settings, library and history. **Send my setup to another device**
+  does the reverse. Accepted only while the screen is open (10 minutes). Keys the iPhone doesn't use yet (Trakt, Plex,
+  Jellyfin, …) are kept in the Keychain and passed on later. Paired Android devices can also sync library and history.
+- **Sync file and key vault**: the same encrypted file as Android (PBKDF2 210,000 rounds, AES-256-GCM) in a WebDAV or
+  Nextcloud folder or the user's own Dropbox app folder; optional "Include keys" for keys, add-ons and settings,
+  newest change wins. Syncs when the app opens, at most every 15 minutes.
+- Key names now match Android (`rd_access`, `tmdb_key`; older names are moved over on first start). A Real-Debrid
+  sign-in from Android (device sign-in with a refresh token) is renewed by itself when its token runs out.
+- Backups from Dipash for Android restore here (library, history, settings, add-ons).
+- Details: **Directors & makers** in one row, **Cast** in another.
+- Checks: core tests 111 of 111 on Linux with swift-crypto, including byte-for-byte vectors made by Android's crypto
+  (key agreement, code, keys, a sealed message, PBKDF2, a sync file). Interop: Android's real Connect code and this
+  code paired and sent setups both ways over TCP. Not yet tried on a real iPhone: Bonjour discovery, the Local Network
+  permission prompt, the Dropbox sign-in.
+- Export compliance stays "no non-exempt encryption": only Apple's CryptoKit is used, to protect the user's own data.
+
 ## 0.2.1 — refused links
 
 - When a stream from an add-on or debrid service fails to play, Dipash fetches a fresh link for the same source

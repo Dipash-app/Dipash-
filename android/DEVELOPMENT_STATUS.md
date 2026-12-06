@@ -1,10 +1,11 @@
 # Development status
 
-_Last updated: v2.1.1 (refused links get a fresh link or the next source; one swipeable Cast & crew row)._
+_Last updated: v2.2.0 (set up from another device; key vault in the sync file with Dropbox; Directors & makers and Cast rows)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
-- Unit and screen-render tests: 277, all passing (`recordRoborazziDebug`)
+- Unit and screen-render tests: 290, all passing (`recordRoborazziDebug`), plus an Android ↔ iPhone interop test
+  (InteropTest, run together with the iOS CoreTests in interop mode; skipped in normal runs)
 - Not yet tested on a physical device by the developer: the build sandbox has no emulator.
 
 ## Implemented (working, not placeholders)
@@ -28,6 +29,30 @@ _Last updated: v2.1.1 (refused links get a fresh link or the next source; one sw
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## v2.2.0: set up from another device, key vault
+
+- **Set up from another device** (Settings → Sync & backup): on the new device it shows a 6-digit code; on a device
+  that's already set up, **Send my setup to another device** lists the devices on the Wi-Fi, you type the code, and
+  everything comes across in one go: keys and logins (debrid, TMDB, MDBList, OpenSubtitles, Trakt, Jellyfin, Emby,
+  Plex, WebDAV, SMB, playlists, the sync file's own settings), add-ons, settings, library and history. Encrypted end to
+  end with the Dipash Connect pairing (P-256, AES-GCM), no account. The new device only accepts it while its screen is
+  open (10 minutes), then restarts once so every service uses its keys. Already-paired devices send without a code.
+  Never sent: the device's own id and the keys that pair it with other devices. Works with Dipash for iPhone and iPad
+  0.3.0 in both directions (checked with each side's real code over TCP on the build machine).
+- **Key vault**: the sync file (Dipash Connect → Sync file and key vault) can now include keys, add-ons and settings
+  ("Include keys"). A new device that opens the same file with the same passphrase gets them all; a key changed,
+  added or removed on one device reaches the others at their next sync (whole set, the newest change wins; the first
+  sync on a device keeps its own keys and adds the file's). Devices without "Include keys" keep the vault in the file
+  untouched. Folder logins and the passphrase are never written into the file. When keys arrive in a running app it
+  says so and offers **Restart Dipash**.
+- **Dropbox** for the sync file, besides WebDAV/Nextcloud: the user registers a free Dropbox app (App folder;
+  files.content.read and files.content.write) and enters its app key, so Dipash ships no key. Sign-in is OAuth with
+  PKCE and no redirect (Dropbox shows a code to paste); only the refresh token is stored, Keystore-encrypted. Writes
+  use the file revision, so two devices can't overwrite each other.
+- Details: **Directors & makers** in one row and **Cast** in another, each swiping sideways.
+- Not yet tried on real devices: the Dropbox sign-in against Dropbox itself, and setup between two physical phones
+  (Wi-Fi discovery). Backup files still never contain keys.
 
 ## v2.1.1: refused links, Cast & crew row
 

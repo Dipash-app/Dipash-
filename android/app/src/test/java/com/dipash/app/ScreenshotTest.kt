@@ -630,6 +630,46 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun connectSyncFileDropbox() = shot("connect_sync_dropbox") {
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.wrapContentHeight(androidx.compose.ui.Alignment.Top, unbounded = true).requiredHeight(2200.dp).offset(y = (-560).dp)) {
+            com.dipash.app.feature.connect.ConnectContent(
+                connectUi(com.dipash.app.core.connect.PairingState.Off).copy(dropboxPending = true, dropboxAppKey = "abc123"), PaddingValues(),
+                {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _, _, _, _ -> }, {}, {},
+            )
+        }
+    }
+
+    @Test fun connectSyncFileOnWithKeys() = shot("connect_sync_keys") {
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.wrapContentHeight(androidx.compose.ui.Alignment.Top, unbounded = true).requiredHeight(2000.dp).offset(y = (-560).dp)) {
+            com.dipash.app.feature.connect.ConnectContent(
+                connectUi(com.dipash.app.core.connect.PairingState.Off).copy(syncFileOn = true, syncFileKeys = true, syncFileFolder = "Dropbox › Apps › your app › dipash-sync.bin", restartNeeded = true), PaddingValues(),
+                {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _, _, _, _ -> }, {}, {},
+            )
+        }
+    }
+
+    @Test fun receiveSetupCode() = shot("setup_receive") {
+        com.dipash.app.feature.connect.ReceiveSetupContent(
+            com.dipash.app.core.connect.SetupState.Waiting, com.dipash.app.core.connect.PairingState.ShowCode("482913", "Galaxy S24"), "iPad Air", pad, {}, {},
+        )
+    }
+
+    @Test fun receiveSetupDone() = shot("setup_done") {
+        com.dipash.app.feature.connect.ReceiveSetupContent(
+            com.dipash.app.core.connect.SetupState.Done("Galaxy S24", "Restored 120 library titles, 340 watch-history entries, 6 add-ons, your settings, 14 keys and logins."),
+            com.dipash.app.core.connect.PairingState.Paired("Galaxy S24"), "Galaxy Tab S9", pad, {}, {},
+        )
+    }
+
+    @Test fun sendSetup() = shot("setup_send") {
+        com.dipash.app.feature.connect.SendSetupContent(
+            com.dipash.app.feature.connect.SendSetupUi(nearby = listOf(
+                com.dipash.app.core.connect.NearbyDevice("tab", "Galaxy Tab S9", java.net.InetAddress.getLoopbackAddress(), 1, paired = false),
+                com.dipash.app.core.connect.NearbyDevice("tv", "Living Room TV", java.net.InetAddress.getLoopbackAddress(), 1, paired = true),
+            )), pad, {}, {}, {}, {},
+        )
+    }
+
     @Test fun remote() = shot("remote") {
         com.dipash.app.feature.connect.RemoteContent(
             "Living Room TV",

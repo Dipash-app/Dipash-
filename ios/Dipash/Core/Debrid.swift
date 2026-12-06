@@ -160,7 +160,7 @@ final class RealDebrid: DebridService {
     private let api: String
     private let secrets: SecretStore
     private let pollSeconds: Double
-    static let keyName = "rd_token"
+    static let keyName = "rd_access"
 
     init(secrets: SecretStore, host: String = "https://api.real-debrid.com", pollSeconds: Double = 2) {
         self.secrets = secrets; self.api = host + "/rest/1.0"; self.pollSeconds = pollSeconds
@@ -176,8 +176,22 @@ final class RealDebrid: DebridService {
         return user
     }
 
-    func signOut() { secrets.remove(RealDebrid.keyName) }
+    func signOut() { ["rd_access", "rd_refresh", "rd_client_id", "rd_client_secret", "rd_expires"].forEach(secrets.remove) }
     func user() async throws -> DebridUser { parseUser(try await call("/user")) }
+
+    /// Accounts signed in on Android with Real-Debrid's device sign-in carry a refresh token (sent here by a setup
+    /// transfer or the key vault); their access token lasts a few hours, so it is renewed when it runs out.
+    private func refreshToken() async -> Bool {
+        guard let refresh = secrets.get("rd_refresh"), let id = secrets.get("rd_client_id"), let secret = secrets.get("rd_client_secret"),
+              let url = URL(string: "https://api.real-debrid.com/oauth/v2/token") else { return false }
+        let form = [("client_id", id), ("client_secret", secret), ("code", refresh), ("grant_type", "http://oauth.net/grant_type/device/1.0")]
+        guard let r = try? await HTTP.send(url, method: "POST", headers: ["Content-Type": "application/x-www-form-urlencoded"], body: HTTP.form(form)),
+              (200...299).contains(r.code), let o = (try? JSONSerialization.jsonObject(with: r.data)) as? JSONObject, let access = o.str("access_token") else { return false }
+        secrets.put("rd_access", access)
+        if let nr = o.str("refresh_token") { secrets.put("rd_refresh", nr) }
+        if let e = o.int64("expires_in") { secrets.put("rd_expires", String(Int64(Date().timeIntervalSince1970 * 1000) + e * 1000)) }
+        return true
+    }
 
     /// Real-Debrid no longer reports cached torrents.
     func cachedHashes(_ hashes: [String]) async -> Set<String>? { nil }
@@ -230,7 +244,7 @@ final class RealDebrid: DebridService {
         return RdInfo(status: o.str("status") ?? "", progress: Int(o.double("progress") ?? 0), files: files, links: o.strings("links"))
     }
 
-    private func call(_ path: String, token: String? = nil, method: String = "GET", form: [(String, String)]? = nil) async throws -> Any? {
+    private func call(_ path: String, token: String? = nil, method: String = "GET", form: [(String, String)]? = nil, retried: Bool = false) async throws -> Any? {
         guard let t = token ?? secrets.get(RealDebrid.keyName) else { throw DipashError.message("Not signed in to Real-Debrid") }
         guard let url = URL(string: api + path) else { throw DipashError.message("Bad Real-Debrid address") }
         var headers = ["Authorization": "Bearer \(t)"]
@@ -241,6 +255,10 @@ final class RealDebrid: DebridService {
         guard (200...299).contains(r.code) else {
             let err = (parsed as? JSONObject)?.str("error")
             if r.code == 401 || r.code == 403 && err == "bad_token" {
+                if token == nil && !retried && secrets.get("rd_refresh") != nil {
+                    if await refreshToken() { return try await call(path, method: method, form: form, retried: true) }
+                    throw DipashError.http(401, "Real-Debrid couldn't renew the sign-in. Sign in again in Settings → Real-Debrid.")
+                }
                 if token == nil { signOut() }
                 throw DipashError.http(401, "Real-Debrid rejected the token. Check it in Settings → Real-Debrid.")
             }

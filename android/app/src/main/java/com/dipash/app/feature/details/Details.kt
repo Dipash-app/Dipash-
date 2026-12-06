@@ -427,21 +427,24 @@ fun DetailsContent(
                         }
                     }
                     val ex = state.extras
-                    // Director and writers first, then the cast, in one row you swipe sideways.
-                    val people = run {
-                        val crew = if (ex != null && ex.crew.isNotEmpty()) {
-                            ex.crew.groupBy { it.id }.values.map { jobs -> CrewItem(jobs.mapNotNull { it.role }.distinct().joinToString(" · "), jobs.first().name, jobs.first().id, jobs.firstNotNullOfOrNull { it.photo }) }
-                        } else {
-                            d.directors.map { CrewItem("Director", it, null) } + d.writers.take(4).map { CrewItem("Writer", it, null) }
-                        }
-                        val cast = if (ex != null && ex.cast.isNotEmpty()) ex.cast.take(20).map { CrewItem(it.role.orEmpty(), it.name, it.id, it.photo, cast = true) }
-                            else d.cast.take(8).map { CrewItem("", it, null, cast = true) }
-                        crew + cast
+                    // Directors and makers in one row, the cast in another; each row swipes sideways.
+                    val makers = if (ex != null && ex.crew.isNotEmpty()) {
+                        ex.crew.groupBy { it.id }.values.map { jobs -> CrewItem(jobs.mapNotNull { it.role }.distinct().joinToString(" · "), jobs.first().name, jobs.first().id, jobs.firstNotNullOfOrNull { it.photo }) }
+                    } else {
+                        d.directors.map { CrewItem("Director", it, null) } + d.writers.take(4).map { CrewItem("Writer", it, null) }
                     }
-                    if (people.isNotEmpty()) item("people") {
+                    val cast = if (ex != null && ex.cast.isNotEmpty()) ex.cast.take(20).map { CrewItem(it.role.orEmpty(), it.name, it.id, it.photo, cast = true) }
+                        else d.cast.take(8).map { CrewItem("", it, null, cast = true) }
+                    if (makers.isNotEmpty()) item("makers") {
                         Column(Modifier.padding(top = s.section)) {
-                            SectionHeader("Cast & crew")
-                            PeopleRow(people, onPerson)
+                            SectionHeader("Directors & makers")
+                            PeopleRow(makers, onPerson, "makersRow")
+                        }
+                    }
+                    if (cast.isNotEmpty()) item("cast") {
+                        Column(Modifier.padding(top = s.section)) {
+                            SectionHeader("Cast")
+                            PeopleRow(cast, onPerson, "castRow")
                         }
                     }
                     if (d.episodes.isNotEmpty()) item("episodes") {
@@ -589,12 +592,12 @@ private fun ratingStyle(r: ExternalRating): RatingStyle = when (r.source) {
 
 private data class CrewItem(val role: String, val name: String, val personId: Int?, val photo: String? = null, val cast: Boolean = false)
 
-/** Cast and crew as photo boxes in one row that scrolls sideways; with TMDB, each opens the person's page. */
+/** People as photo boxes in a row that scrolls sideways; with TMDB, each opens the person's page. */
 @Composable
-private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit) {
+private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit, tag: String) {
     val c = MaterialTheme.colorScheme
     val s = Dipash.spacing
-    LazyRow(Modifier.focusRow().testTag("peopleRow"), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(Modifier.focusRow().testTag(tag), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(items.size) { i ->
             val item = items[i]
             val id = item.personId

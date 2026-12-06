@@ -30,7 +30,7 @@ struct PersonDetails: Hashable {
 
 /// TMDB with the user's own key (v3 key or v4 read token), kept in the Keychain. Only used when a key is added.
 final class Tmdb {
-    static let keyName = "tmdb.key"
+    static let keyName = "tmdb_key"
     let base = "https://api.themoviedb.org/3"
     private let secrets: SecretStore
     private var idCache: [String: Int] = [:]

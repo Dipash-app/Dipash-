@@ -81,6 +81,15 @@ data class ConnectUi(
     val syncFileOn: Boolean = false,
     val syncFileFolder: String? = null,
     val syncNote: String? = null,
+    /** Keys, add-ons and settings travel in the sync file too. */
+    val syncFileKeys: Boolean = false,
+    /** A Dropbox sign-in waiting for the code Dropbox shows. */
+    val dropboxPending: Boolean = false,
+    /** Signed in to Dropbox, but the sync file isn't on yet (e.g. the passphrase was wrong). */
+    val dropboxSignedIn: Boolean = false,
+    val dropboxAppKey: String = "",
+    /** Keys arrived from the vault; the app restarts to use them. */
+    val restartNeeded: Boolean = false,
 )
 
 class ConnectViewModel(private val connect: com.dipash.app.core.connect.Connect, private val syncFile: SyncFile) : ViewModel() {
@@ -92,7 +101,48 @@ class ConnectViewModel(private val connect: com.dipash.app.core.connect.Connect,
 
     init { connect.startDiscovery(); refreshFile() }
 
-    private fun refreshFile() { val c = syncFile.config; _local.value = _local.value.copy(syncFileOn = c != null, syncFileFolder = c?.folder) }
+    private var dropboxSignIn: com.dipash.app.core.data.sync.Dropbox.SignIn? = null
+
+    init { viewModelScope.launch { syncFile.restartNeeded.collect { r -> _local.value = _local.value.copy(restartNeeded = r) } } }
+
+    private fun refreshFile() {
+        val c = syncFile.config
+        _local.value = _local.value.copy(
+            syncFileOn = c != null, syncFileFolder = c?.where, syncFileKeys = c?.keys == true,
+            dropboxPending = dropboxSignIn != null, dropboxSignedIn = syncFile.dropbox.connected, dropboxAppKey = syncFile.dropbox.appKey.orEmpty(),
+        )
+    }
+
+    /** Returns the Dropbox page to open, or null with a message. */
+    fun dropboxStart(appKey: String): String? = runCatching { syncFile.dropbox.start(appKey) }
+        .onSuccess { dropboxSignIn = it; refreshFile() }
+        .onFailure { _local.value = _local.value.copy(message = it.message) }
+        .getOrNull()?.url
+
+    fun dropboxFinish(code: String, phrase: String, keys: Boolean, done: (String?) -> Unit) {
+        val s = dropboxSignIn
+        if (s == null && !syncFile.dropbox.connected) return done("Start the Dropbox sign-in again")
+        viewModelScope.launch {
+            val r = runCatching {
+                if (s != null) { dropboxSignIn = null; syncFile.dropbox.finish(s, code) }
+                syncFile.setUpDropbox(phrase, keys)
+            }
+            refreshFile()
+            done(r.exceptionOrNull()?.message)
+            r.onSuccess { _local.value = _local.value.copy(message = it) }
+        }
+    }
+
+    fun dropboxCancel() { dropboxSignIn = null; if (syncFile.config == null) syncFile.dropbox.signOut(); refreshFile() }
+
+    fun setKeys(on: Boolean) {
+        _local.value = _local.value.copy(busyId = "file")
+        viewModelScope.launch {
+            val r = runCatching { syncFile.setKeys(on) }
+            refreshFile()
+            _local.value = _local.value.copy(busyId = null, message = r.getOrElse { it.message ?: "Sync failed" })
+        }
+    }
 
     fun pair(d: NearbyDevice) {
         _local.value = _local.value.copy(busyId = d.id, message = null)
@@ -124,9 +174,11 @@ class ConnectViewModel(private val connect: com.dipash.app.core.connect.Connect,
         }
     }
 
-    fun setUpFile(folder: String, user: String, password: String, phrase: String, done: (String?) -> Unit) {
+    fun setUpFile(folder: String, user: String, password: String, phrase: String, done: (String?) -> Unit) = setUpFile(folder, user, password, phrase, false, done)
+
+    fun setUpFile(folder: String, user: String, password: String, phrase: String, keys: Boolean, done: (String?) -> Unit) {
         viewModelScope.launch {
-            val r = runCatching { syncFile.setUp(folder, user, password, phrase) }
+            val r = runCatching { syncFile.setUp(folder, user, password, phrase, keys) }
             refreshFile()
             done(r.exceptionOrNull()?.message)
             r.onSuccess { _local.value = _local.value.copy(message = it) }
@@ -165,6 +217,12 @@ fun ConnectContent(
     onSetUpFile: (String, String, String, String, (String?) -> Unit) -> Unit,
     onSyncFile: () -> Unit,
     onTurnOffFile: () -> Unit,
+    onFileKeys: (Boolean) -> Unit = {},
+    onDropboxStart: (String) -> String? = { null },
+    onDropboxFinish: (String, String, Boolean, (String?) -> Unit) -> Unit = { _, _, _, _ -> },
+    onDropboxCancel: () -> Unit = {},
+    onRestart: () -> Unit = {},
+    onSetUpFileKeys: ((String, String, String, String, Boolean, (String?) -> Unit) -> Unit)? = null,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -243,14 +301,19 @@ fun ConnectContent(
                     )
                 }
             }
-            item { SyncFileCard(state, onSetUpFile, onSyncFile, onTurnOffFile) }
+            item {
+                SyncFileCard(
+                    state, onSetUpFileKeys ?: { f, u, p, ph, _, done -> onSetUpFile(f, u, p, ph, done) },
+                    onSyncFile, onTurnOffFile, onFileKeys, onDropboxStart, onDropboxFinish, onDropboxCancel, onRestart,
+                )
+            }
         }
         state.code?.let { CodeSheet(it, onCode, onCancelCode) }
     }
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     val c = MaterialTheme.colorScheme
     Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(c.primary.copy(alpha = 0.14f)).padding(14.dp))
 }
@@ -283,7 +346,7 @@ private fun PairingBlock(state: PairingState, deviceName: String, onOpen: () -> 
 }
 
 @Composable
-private fun CodeSheet(entry: CodeEntry, onCode: (String) -> Unit, onCancel: () -> Unit) {
+internal fun CodeSheet(entry: CodeEntry, onCode: (String) -> Unit, onCancel: () -> Unit) {
     val c = MaterialTheme.colorScheme
     var code by rememberSaveable { mutableStateOf("") }
     androidx.activity.compose.BackHandler(onBack = onCancel)
@@ -312,40 +375,100 @@ private fun CodeSheet(entry: CodeEntry, onCode: (String) -> Unit, onCancel: () -
 }
 
 @Composable
-private fun SyncFileCard(state: ConnectUi, onSetUp: (String, String, String, String, (String?) -> Unit) -> Unit, onSync: () -> Unit, onOff: () -> Unit) {
+private fun SyncFileCard(
+    state: ConnectUi,
+    onSetUp: (String, String, String, String, Boolean, (String?) -> Unit) -> Unit,
+    onSync: () -> Unit,
+    onOff: () -> Unit,
+    onKeys: (Boolean) -> Unit,
+    onDropboxStart: (String) -> String?,
+    onDropboxFinish: (String, String, Boolean, (String?) -> Unit) -> Unit,
+    onDropboxCancel: () -> Unit,
+    onRestart: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
-    SettingsCard("Sync file (optional)") {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    SettingsCard("Sync file and key vault") {
         Column(Modifier.padding(16.dp)) {
             Text(
-                "For devices that aren't on the same Wi-Fi: one encrypted file in your own WebDAV or Nextcloud folder. Only library and watch history; the folder sees nothing but scrambled bytes.",
+                "One encrypted file in your own cloud (a WebDAV or Nextcloud folder, or Dropbox) keeps your library and history the same everywhere, even away from this Wi-Fi. Turn on Include keys and your keys, logins, add-ons and settings go in it too, so a new device only needs the folder and your passphrase. The cloud sees nothing but scrambled bytes.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
+            if (state.restartNeeded) {
+                Note("New keys came from your sync file. Restart Dipash so everything uses them.")
+                Button(onClick = onRestart, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) { Text("Restart Dipash") }
+            }
             if (state.syncFileOn) {
-                Text(state.syncFileFolder.orEmpty() + SyncFile.FILE_NAME, style = MaterialTheme.typography.bodySmall, color = c.onSurface)
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(state.syncFileFolder.orEmpty(), style = MaterialTheme.typography.bodySmall, color = c.onSurface)
+                Row(Modifier.fillMaxWidth().clickable(enabled = state.busyId == null) { onKeys(!state.syncFileKeys) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Include keys", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+                        Text("Debrid, TMDB, Trakt, servers and other logins, plus add-ons and settings. A change on one device reaches the others at their next sync; the newest change wins.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(state.syncFileKeys, onKeys, enabled = state.busyId == null)
+                }
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = onSync, enabled = state.busyId == null) { if (state.busyId == "file") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Sync now") }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = onOff) { Text("Turn off") }
                 }
                 Text("Also syncs when Dipash opens, at most every 15 minutes. Use the same passphrase on every device.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             } else {
+                var dropbox by rememberSaveable { mutableStateOf(state.dropboxPending || state.dropboxSignedIn) }
+                val dropboxReady = state.dropboxPending || state.dropboxSignedIn
                 var folder by rememberSaveable { mutableStateOf("") }
                 var user by rememberSaveable { mutableStateOf("") }
                 var pass by remember { mutableStateOf("") }
                 var phrase by remember { mutableStateOf("") }
+                var keys by rememberSaveable { mutableStateOf(true) }
+                var appKey by rememberSaveable { mutableStateOf(state.dropboxAppKey) }
+                var code by remember { mutableStateOf("") }
                 var busy by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf<String?>(null) }
-                OutlinedTextField(folder, { folder = it }, label = { Text("Folder address") }, placeholder = { Text("https://cloud.example.com/remote.php/dav/files/me/Dipash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(pass, { pass = it }, label = { Text("Password or app password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(phrase, { phrase = it }, label = { Text("Sync passphrase (8+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error, modifier = Modifier.padding(top = 6.dp)) }
-                Button(
-                    onClick = { busy = true; error = null; onSetUp(folder, user, pass, phrase) { e -> busy = false; error = e } },
-                    enabled = !busy && folder.isNotBlank() && phrase.length >= SyncFile.MIN_PASSPHRASE, modifier = Modifier.padding(top = 12.dp),
-                ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Turn on") }
-                Text("The passphrase can't be recovered. Without it, the file can't be read by anyone, including you.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(!dropbox, { dropbox = false; error = null }, label = { Text("WebDAV / Nextcloud") })
+                    androidx.compose.material3.FilterChip(dropbox, { dropbox = true; error = null }, label = { Text("Dropbox") })
+                }
+                if (!dropbox) {
+                    OutlinedTextField(folder, { folder = it }, label = { Text("Folder address") }, placeholder = { Text("https://cloud.example.com/remote.php/dav/files/me/Dipash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pass, { pass = it }, label = { Text("Password or app password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Text("No server of your own? Koofr gives a free WebDAV folder.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                } else if (!dropboxReady) {
+                    Text(
+                        "Dipash uses a Dropbox app that belongs to you, so no one else holds a key to your Dropbox. Once: at dropbox.com/developers create an app with Scoped access and App folder, tick files.content.read and files.content.write under Permissions, then copy its App key here.",
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+                    )
+                    OutlinedTextField(appKey, { appKey = it.trim() }, label = { Text("Dropbox app key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = { error = null; onDropboxStart(appKey)?.let { runCatching { uri.openUri(it) }.onFailure { error = "Couldn't open a browser" } } }, enabled = appKey.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) { Text("Sign in to Dropbox") }
+                } else if (state.dropboxPending) {
+                    Text("Allow access in the browser. Dropbox then shows a code: paste it here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    OutlinedTextField(code, { code = it.trim() }, label = { Text("Code from Dropbox") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (!dropbox || dropboxReady) {
+                    if (dropbox && !state.dropboxPending) Text("Signed in to Dropbox. Enter your sync passphrase.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    OutlinedTextField(phrase, { phrase = it }, label = { Text("Sync passphrase (8+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth().clickable { keys = !keys }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Include keys, add-ons and settings", style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f))
+                        Switch(keys, { keys = it })
+                    }
+                    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error, modifier = Modifier.padding(top = 6.dp)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = {
+                                busy = true; error = null
+                                if (dropbox) onDropboxFinish(code, phrase, keys) { e -> busy = false; error = e }
+                                else onSetUp(folder, user, pass, phrase, keys) { e -> busy = false; error = e }
+                            },
+                            enabled = !busy && phrase.length >= SyncFile.MIN_PASSPHRASE && (if (dropbox) (code.isNotBlank() || !state.dropboxPending) else folder.isNotBlank()),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Turn on") }
+                        if (dropbox) { Spacer(Modifier.width(8.dp)); TextButton(onClick = { code = ""; onDropboxCancel() }) { Text("Start again") } }
+                    }
+                    Text("Already using a sync file on another device? Enter the same place and passphrase here and this device gets everything in it. The passphrase can't be recovered.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                } else error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error, modifier = Modifier.padding(top = 6.dp)) }
             }
         }
     }

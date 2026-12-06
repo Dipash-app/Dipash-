@@ -26,7 +26,9 @@ struct DetailsView: View {
                 if let d = details {
                     let crew = !directors.isEmpty ? directors : d.directors.enumerated().map { Person(id: -1 - $0.offset, name: $0.element, role: t.type == .series ? "Creator" : "Director", photo: nil) }
                     let actors = !cast.isEmpty ? cast : d.cast.enumerated().map { Person(id: -100 - $0.offset, name: $0.element, role: nil, photo: nil) }
-                    if !crew.isEmpty || !actors.isEmpty { people(crew + actors) }
+                    // Directors and makers in one row, the cast in another.
+                    if !crew.isEmpty { people("Directors & makers", crew, hint: true) }
+                    if !actors.isEmpty { people("Cast", actors, hint: crew.isEmpty) }
                     if !d.episodes.isEmpty { episodes(d) }
                 } else if let e = error {
                     Text(e).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
@@ -107,13 +109,14 @@ struct DetailsView: View {
         }
     }
 
-    /// Cast and crew as boxes, with photos when a TMDB key is added. Boxes open the person's page only then.
-    private func people(_ list: [Person]) -> some View {
+    /// People as boxes in a row that swipes sideways, with photos when a TMDB key is added. Boxes open the
+    /// person's page only then.
+    private func people(_ heading: String, _ list: [Person], hint: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Cast & crew").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
+                Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
                 Spacer()
-                if !app.tmdbConnected { Text("Photos: add a TMDB key in Settings").font(.caption).foregroundStyle(Theme.secondary) }
+                if hint && !app.tmdbConnected { Text("Photos: add a TMDB key in Settings").font(.caption).foregroundStyle(Theme.secondary) }
             }
             .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {

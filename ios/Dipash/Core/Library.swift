@@ -32,16 +32,19 @@ final class LibraryData: Codable {
     var watchlist: [Title] = []
     var progress: [String: Progress] = [:]
     var recent: [RecentVideo] = []
+    /// When each title last went on or off the watchlist, so the newest change wins between devices.
+    var watchlistAt: [String: Date] = [:]
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case watchlist, progress, recent }
+    enum CodingKeys: String, CodingKey { case watchlist, progress, recent, watchlistAt }
 
     required init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         watchlist = (try? c.decodeIfPresent([Title].self, forKey: .watchlist)) ?? []
         progress = (try? c.decodeIfPresent([String: Progress].self, forKey: .progress)) ?? [:]
         recent = (try? c.decodeIfPresent([RecentVideo].self, forKey: .recent)) ?? []
+        watchlistAt = (try? c.decodeIfPresent([String: Date].self, forKey: .watchlistAt)) ?? [:]
     }
 
     /// Opened from the Watch tab: newest first, at most 30.
@@ -80,7 +83,8 @@ final class LibraryData: Codable {
 
     func inWatchlist(_ id: String) -> Bool { watchlist.contains { $0.id == id } }
 
-    func toggleWatchlist(_ t: Title) {
+    func toggleWatchlist(_ t: Title, now: Date = Date()) {
+        watchlistAt[t.id] = now
         if let i = watchlist.firstIndex(where: { $0.id == t.id }) { watchlist.remove(at: i) } else { watchlist.insert(t, at: 0) }
     }
 

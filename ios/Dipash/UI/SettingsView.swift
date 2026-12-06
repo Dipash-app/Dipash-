@@ -16,7 +16,7 @@ struct SettingsView: View {
                     link("speaker.wave.2.fill", "Sound", "Loudness boost, night mode, remember tracks") { SoundSettings() }
                     link("play.rectangle.fill", "Player", "Seek step, gestures, resume, next episode, buffer") { PlayerSettings() }
                     link("photo.on.rectangle", "Metadata", app.tmdbConnected ? "TMDB connected · cast photos and people" : "Add a TMDB key for cast photos and people") { TmdbView() }
-                    link("arrow.triangle.2.circlepath", "Sync & backup", "Back up and restore on this device") { BackupSettings() }
+                    link("arrow.triangle.2.circlepath", "Sync & backup", "Set up from another device, key vault, backup") { BackupSettings() }
                     link("hand.raised.fill", "Privacy", "Clear history, watchlist and cache") { PrivacySettings() }
                     link("stethoscope", "Diagnostics", "Check add-ons and services") { DiagnosticsView() }
                     link("ipad.and.iphone", "This device", deviceLine) { DeviceView() }
@@ -258,6 +258,23 @@ struct BackupSettings: View {
     var body: some View {
         SettingsPage(title: "Sync & backup") {
             Section {
+                NavigationLink { ReceiveSetupView(connect: app.connect) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Set up from another device")
+                        Text("New iPhone or iPad? Bring all keys, add-ons, settings and library").font(.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
+                NavigationLink { SendSetupView(connect: app.connect) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Send my setup to another device")
+                        Text("Copy everything from here to a new device on this Wi-Fi").font(.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
+                NavigationLink { SyncFileView() } label: {
+                    LabeledContent("Sync file and key vault", value: app.syncFile.config == nil ? "Off" : (app.syncFile.config!.keys ? "On, with keys" : "On"))
+                }
+            } footer: { Text("Works with Dipash on Android, iPhone and iPad.") }
+            Section {
                 if let f = file {
                     ShareLink(item: f) { Label("Save or send the backup", systemImage: "square.and.arrow.up") }
                 } else {
@@ -266,7 +283,7 @@ struct BackupSettings: View {
                 Button { importing = true } label: { Label("Restore from a backup", systemImage: "arrow.down.doc") }
                 if let r = result { Text(r).font(.footnote).foregroundStyle(Theme.secondary) }
             } footer: {
-                Text("The backup holds your watchlist, progress, recent videos, add-on addresses and settings. Keys are never included: add them again after restoring. Sync with the Android app isn't on iPhone yet.")
+                Text("The backup file holds your watchlist, progress, recent videos, add-on addresses and settings. Keys are never in a backup file: to move keys, use Set up from another device or the key vault.")
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// App-wide state: add-ons, debrid accounts, library. Everything stays on the phone; keys in the Keychain.
 @MainActor
-final class AppModel: ObservableObject {
+final class AppModel: ObservableObject, PortableHost {
     let secrets: SecretStore
     let torBox: TorBox
     let realDebrid: RealDebrid
@@ -20,12 +20,22 @@ final class AppModel: ObservableObject {
     private var libraryFile: URL { dir.appendingPathComponent("library.json") }
     private var addonsFile: URL { dir.appendingPathComponent("addons.json") }
     private var settingsFile: URL { dir.appendingPathComponent("settings.json") }
+    /// Add-ons switched off on another device: kept (not installed) so they're passed on as they were.
+    private var addonsOffFile: URL { dir.appendingPathComponent("addons-off.json") }
+    /// Settings from Android that this app has no control for (theme, accent, …), passed on unchanged.
+    private var settingsExtrasFile: URL { dir.appendingPathComponent("settings-portable.json") }
+    private var addonsOff: [String] = []
+    private var settingsExtras: JSONObject = [:]
+    private(set) lazy var connect = ConnectService(model: self)
+    private(set) lazy var syncFile = SyncFile(host: self)
+    @Published var syncNote: String?
 
     init() {
         let base = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
             .appendingPathComponent("Dipash", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         let store = KeychainSecretStore()
+        PortableSecrets.migrate(store)
         let tb = TorBox(secrets: store)
         let rd = RealDebrid(secrets: store)
         let md = Tmdb(secrets: store)
@@ -40,6 +50,58 @@ final class AppModel: ObservableObject {
         torBoxConnected = tb.isConnected
         realDebridConnected = rd.isConnected
         tmdbConnected = md.isConnected
+        if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off.json")), let a = try? JSONDecoder().decode([String].self, from: d) { addonsOff = a }
+        if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
+    }
+
+    // ---------- Moving between devices (PortableHost) ----------
+
+    var secretStore: SecretStore { secrets }
+    var libraryData: LibraryData { library }
+
+    func libraryChanged() {
+        objectWillChange.send()
+        library.save(libraryFile)
+    }
+
+    /// Keys changed (setup transfer or key vault): every service reads them afresh.
+    func secretsChanged() { refreshAccounts() }
+
+    func addonList() -> [(String, Bool)] { addons.map { ($0.url, true) } + addonsOff.map { ($0, false) } }
+
+    func setAddons(_ wanted: [(String, Bool)], removeOthers: Bool) async {
+        for (url, on) in wanted {
+            if on {
+                addonsOff.removeAll { $0 == url }
+                if !addons.contains(where: { $0.url == url }) { _ = try? await install(url) }
+            } else {
+                addons.removeAll { $0.url == url }
+                if !addonsOff.contains(url) { addonsOff.append(url) }
+            }
+        }
+        if removeOthers {
+            let keep = Set(wanted.map { $0.0 })
+            addons.removeAll { !keep.contains($0.url) }
+            addonsOff.removeAll { !keep.contains($0) }
+        }
+        saveAddons()
+    }
+
+    func portableSettings() -> JSONObject { settings.portable(base: settingsExtras) }
+
+    func applyPortableSettings(_ o: JSONObject) {
+        settingsExtras = o
+        if let d = try? JSONSerialization.data(withJSONObject: o) { try? d.write(to: settingsExtrasFile, options: .atomic) }
+        var s = settings
+        s.apply(portable: o)
+        settings = s
+    }
+
+    /// When the app opens: the sync file, at most every 15 minutes.
+    func syncIfDue() async {
+        guard let note = await syncFile.syncIfDue() else { return }
+        syncNote = note
+        secretsChanged()
     }
 
     // ---------- Add-ons ----------
@@ -61,7 +123,10 @@ final class AppModel: ObservableObject {
         saveAddons()
     }
 
-    private func saveAddons() { try? Addons.encodeList(addons).write(to: addonsFile, options: .atomic) }
+    private func saveAddons() {
+        try? Addons.encodeList(addons).write(to: addonsFile, options: .atomic)
+        if let d = try? JSONEncoder().encode(addonsOff) { try? d.write(to: addonsOffFile, options: .atomic) }
+    }
 
     func streamAddons(type: TitleType, videoId: String) -> [Addon] {
         addons.filter { $0.manifest.serves("stream", type: type.rawValue, id: videoId) }
@@ -148,6 +213,8 @@ final class AppModel: ObservableObject {
     }
 
     func clearWatchlist() {
+        let now = Date()
+        library.watchlist.forEach { library.watchlistAt[$0.id] = now }
         library.watchlist = []
         objectWillChange.send()
         library.save(libraryFile)
@@ -181,8 +248,12 @@ final class AppModel: ObservableObject {
     func restore(from url: URL) async -> String {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject, o.str("app") == "Dipash" else {
+        guard let data = try? Data(contentsOf: url), let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject, ["Dipash", "Cinemora"].contains(o.str("app") ?? "") else {
             return "That file isn't a Dipash backup"
+        }
+        // A backup from Dipash for Android.
+        if o["library"] is [Any] {
+            do { return try await PortableBackup.restore(self, o) + "." } catch { return error.localizedDescription }
         }
         if let l = o["library"], let d = try? JSONSerialization.data(withJSONObject: l), let lib = try? JSONDecoder().decode(LibraryData.self, from: d) {
             library = lib

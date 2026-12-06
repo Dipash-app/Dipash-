@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import com.dipash.app.core.data.playback.PlaybackEntry
 import com.dipash.app.core.data.playback.PlaybackRepository
 import com.dipash.app.core.data.sync.Backup
+import com.dipash.app.core.data.sync.SetupBundle
 import com.dipash.app.core.security.SecretStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,15 @@ object RemoteBus {
 /** A Dipash device seen on this Wi-Fi. */
 data class NearbyDevice(val id: String, val name: String, val host: InetAddress, val port: Int, val paired: Boolean)
 
+/** Receiving a whole setup from another device (the "Set up from another device" screen). */
+sealed interface SetupState {
+    data object Off : SetupState
+    data object Waiting : SetupState
+    data class Receiving(val from: String) : SetupState
+    data class Done(val from: String, val summary: String) : SetupState
+    data class Failed(val reason: String) : SetupState
+}
+
 /** A title another device asked this one to continue. */
 data class Handoff(val session: PlaybackSession, val fromName: String)
 
@@ -51,6 +61,7 @@ class Connect(
     private val scope: CoroutineScope,
     private val playback: () -> PlaybackRepository,
     private val backup: () -> Backup,
+    private val setup: () -> SetupBundle,
 ) {
     val peers = PeerStore(secrets)
     val identity: ConnectIdentity by lazy { DeviceProfile.identity(context) }
@@ -69,6 +80,10 @@ class Connect(
     val incoming: StateFlow<Handoff?> = _incoming
     private val _syncNote = MutableStateFlow<String?>(null)
     val syncNote: StateFlow<String?> = _syncNote
+    private val _setup = MutableStateFlow<SetupState>(SetupState.Off)
+    val setupState: StateFlow<SetupState> = _setup
+    /** Until when this device accepts a setup; 0 when its setup screen isn't open. */
+    @Volatile private var setupUntil = 0L
 
     private val handler = object : ConnectHandler {
         override fun handle(from: PairedPeer, request: JSONObject): JSONObject = when (request.optString("t")) {
@@ -80,6 +95,7 @@ class Connect(
                 _syncNote.value = "Synced with ${from.name}: ${result.library} titles, ${result.history} history entries"
                 JSONObject().put("t", "sync").put("data", runBlocking { backup().exportSync() })
             }
+            "setup" -> receiveSetup(from, request)
             else -> JSONObject().put("t", "error").put("msg", "Not supported")
         }
 
@@ -107,6 +123,42 @@ class Connect(
     }
 
     fun clearIncoming() { _incoming.value = null }
+
+    // ---------- setting up a new device ----------
+
+    private fun receiveSetup(from: PairedPeer, request: JSONObject): JSONObject {
+        if (System.currentTimeMillis() > setupUntil) {
+            return JSONObject().put("t", "error").put("msg", "${identity.name} isn't waiting for a setup. On it, open Settings → Set up from another device.")
+        }
+        setupUntil = 0
+        val data = request.getString("data")
+        _setup.value = SetupState.Receiving(from.name)
+        scope.launch(Dispatchers.IO) {
+            _setup.value = runCatching { setup().apply(data) }.fold({ SetupState.Done(from.name, it) }, { SetupState.Failed(it.message ?: "Couldn't apply the setup") })
+        }
+        return JSONObject().put("t", "ok")
+    }
+
+    /** Opens this device to receive a setup: visible, pairing open, for [SETUP_WINDOW_MS]. */
+    fun awaitSetup() {
+        if (!_enabled.value) setEnabled(true)
+        setupUntil = System.currentTimeMillis() + SETUP_WINDOW_MS
+        _setup.value = SetupState.Waiting
+        openPairing()
+    }
+
+    fun stopAwaitingSetup() {
+        setupUntil = 0
+        if (_setup.value is SetupState.Waiting) _setup.value = SetupState.Off
+        closePairing()
+    }
+
+    /** Sends this device's whole setup (keys included) to the paired device [id]. */
+    suspend fun sendSetup(id: String): String {
+        val r = request(id, JSONObject().put("t", "setup").put("data", setup().export()))
+        if (r.optString("t") != "ok") throw IOException(r.optString("msg", "The other device didn't accept it"))
+        return "Sent. ${peers.get(id)?.name ?: "The other device"} is setting itself up and will restart."
+    }
 
     // ---------- on / off and the app's lifecycle ----------
 
@@ -283,5 +335,6 @@ class Connect(
         const val SERVICE = "_dipash._tcp."
         const val AUTO_SYNC_EVERY_MS = 15 * 60_000L
         const val AUTO_SYNC_LOOK_MS = 12_000L
+        const val SETUP_WINDOW_MS = 10 * 60_000L
     }
 }

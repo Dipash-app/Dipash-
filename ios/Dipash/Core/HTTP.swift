@@ -17,10 +17,16 @@ enum HTTP {
     }()
     static let shared = URLSession(configuration: config)
 
-    struct Response { let code: Int; let data: Data }
+    struct Response {
+        let code: Int
+        let data: Data
+        var headers: [String: String] = [:]
+        /// A response header, any letter case.
+        func header(_ name: String) -> String? { headers[name.lowercased()] }
+    }
 
-    static func send(_ url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval = 20) async throws -> Response {
-        var r = URLRequest(url: url, timeoutInterval: timeout)
+    static func send(_ url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval = 20, noCache: Bool = false) async throws -> Response {
+        var r = URLRequest(url: url, cachePolicy: method == "GET" && !noCache ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         r.httpMethod = method
         r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         headers.forEach { r.setValue($0.value, forHTTPHeaderField: $0.key) }
@@ -28,7 +34,10 @@ enum HTTP {
         return try await withCheckedThrowingContinuation { cont in
             shared.dataTask(with: r) { data, resp, err in
                 if let err = err { cont.resume(throwing: DipashError.message(friendly(err))); return }
-                cont.resume(returning: Response(code: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data ?? Data()))
+                let http = resp as? HTTPURLResponse
+                var h: [String: String] = [:]
+                http?.allHeaderFields.forEach { k, v in if let k = k as? String { h[k.lowercased()] = "\(v)" } }
+                cont.resume(returning: Response(code: http?.statusCode ?? 0, data: data ?? Data(), headers: h))
             }.resume()
         }
     }

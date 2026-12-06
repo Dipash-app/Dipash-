@@ -5,6 +5,7 @@ import AVFoundation
 struct DipashApp: App {
     @StateObject private var app = AppModel()
     @StateObject private var play = PlayCoordinator()
+    @Environment(\.scenePhase) private var phase
 
     init() {
         // Sound keeps playing with the silent switch on, like any video app.
@@ -18,6 +19,7 @@ struct DipashApp: App {
                 .environmentObject(play)
                 .preferredColorScheme(.dark)
                 .tint(Theme.gold)
+                .onChange(of: phase) { _, p in if p == .active { Task { await app.syncIfDue() } } }
         }
     }
 }

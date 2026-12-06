@@ -91,8 +91,9 @@ class AppContainer(context: Context) {
         }
     }
     /** Dipash Connect: remote, handoff and sync between the user's own devices on the same Wi-Fi. */
-    val connect by lazy { com.dipash.app.core.connect.Connect(context.applicationContext, secrets, appScope, { playback }, { backup }) }
-    /** Continuity sync through an encrypted file in the user's own WebDAV folder. */
+    val connect by lazy { com.dipash.app.core.connect.Connect(context.applicationContext, secrets, appScope, { playback }, { backup }, { setupBundle }) }
+    val setupBundle by lazy { com.dipash.app.core.data.sync.SetupBundle(secrets) { backup } }
+    /** Continuity sync (and the key vault) through an encrypted file in the user's own WebDAV folder or Dropbox. */
     val syncFile by lazy { com.dipash.app.core.data.sync.SyncFile(http, secrets) { backup } }
     /** Stream answers shared by title pages, one-tap Play and the source list. */
     val streamPrefetch by lazy { com.dipash.app.core.data.addons.StreamPrefetch(addons, debrid, settings, appScope) }
