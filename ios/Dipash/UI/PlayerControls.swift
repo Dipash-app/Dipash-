@@ -135,9 +135,9 @@ struct PlayerControlsView: View {
                 if vlc.pipReady {
                     // VLC's own picture in picture (VLCKit 4): any file VLC plays, MKV included.
                     action(vlc.pipActive ? "pip.exit" : "pip.enter", "PiP") { model.togglePiP() }
-                } else {
-                    // Test build: VLC hasn't set PiP up; the button says why (and offers the Apple player when it can play the file).
-                    action("pip.enter", "PiP") { model.pipNotReady() }
+                } else if model.appleCanPlay {
+                    // Until VLC's PiP is ready (first frame on screen), the Apple player's PiP for links it can open.
+                    action("pip.enter", "PiP") { model.openApple() }
                 }
             }
             action("lock", "Lock") { model.lock() }

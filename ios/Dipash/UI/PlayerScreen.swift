@@ -51,13 +51,6 @@ struct PlayerScreen: View {
             }
             .background(Color.black)
         }
-        .alert("Picture in picture isn't ready", isPresented: Binding(get: { model.pipReport != nil }, set: { if !$0 { model.pipReport = nil } })) {
-            Button("Copy report") { UIPasteboard.general.string = model.pipReport ?? "" }
-            if model.appleCanPlay { Button("Open in Apple player") { model.openApple() } }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("VLC hasn't set up picture in picture for this video. Copy the report and send it so it can be fixed.\n\n" + (model.pipReport ?? ""))
-        }
         .onAppear { model.start(app: app, play: play, close: { dismiss() }) }
         .onDisappear { model.stop() }
         .sheet(isPresented: $model.findSubs) {

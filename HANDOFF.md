@@ -148,3 +148,9 @@ iOS version is already bumped to **0.6.0** in `ios/project.yml`.
      - Wi-Fi-only option.
      - Debrid links expire, so a stopped download gets a fresh link.
    - Owner to confirm before building.
+
+## Session 2 (6 Dec 2026)
+- 0.6.90 showed no PiP on the owner's iPad. Fixed in 0.6.91 (VLC drawable is now a plain NSObject that adds VLC's view to a host UIView, like VLCKit's PiP example), plus: the encrypted DNS check now runs before switching (item 1 above, first point done; Cloudflare/Google auto-fallback and timing breakdown NOT done), title logo overlap, filmography year wrapping, dark band above title/person pages, iPad landscape width. Codemagic build `6b152053e75eb5f9dc28e46e`, TestFlight 0.6.91.
+- **Owner confirmed PiP works on 0.6.91** and asked to merge. `ios-pip-test` is merged into `main` as **0.7.0** (test-only PiP report and VLC log capture removed). Not built yet: wait for "Build", then start Codemagic on `main`.
+- Codemagic API: this session reached it after moving to the saved "Dipash" cloud environment (it holds the Codemagic token as a network secret; header `x-auth-token`). The default environment blocks api.codemagic.io.
+- Open: offline downloads (item 2 above) waiting for the owner's go-ahead; the owner asked whether "Scene after the credits" spoils anything (it doesn't: it only says a scene exists; offered to hide it under Safe Story Mode).

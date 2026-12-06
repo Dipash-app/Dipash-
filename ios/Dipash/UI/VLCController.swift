@@ -1,5 +1,4 @@
 import SwiftUI
-import AVKit
 import VLCKit
 
 struct MediaTrack: Identifiable, Hashable { let id: Int32; let name: String }
@@ -43,8 +42,6 @@ final class VLCController: ObservableObject {
     private var started = false
     private var stopping = false
     private let events = VLCEvents()
-    /// Test build: VLC's log lines about the video output, shown when picture in picture isn't available.
-    private let pipLog = VLCPiPLog()
     private var pipWindow: VLCPictureInPictureWindowControlling?
     private var pipPlaying = false
     private var pipLength: Int64 = 0
@@ -55,7 +52,6 @@ final class VLCController: ObservableObject {
         player = VLCMediaPlayer(options: VLCController.vlc4Options(options))
         self.volume = volume
         player.delegate = events
-        player.libraryInstance.loggers = [pipLog]
     }
 
     /// VLC 4 dropped the relative subtitle size (--freetype-rel-fontsize, 16 = normal); the same sizes go in its
@@ -319,65 +315,6 @@ final class VLCController: ObservableObject {
 
     func startPiP() { pipWindow?.startPictureInPicture() }
     func stopPiP() { pipWindow?.stopPictureInPicture() }
-
-    /// Test build: what VLC said while setting up the video, so a device run shows why picture in picture is missing.
-    var pipReport: String {
-        var lines: [String] = []
-        lines.append("PiP supported by this device: \(AVPictureInPictureController.isPictureInPictureSupported() ? "yes" : "no")")
-        lines.append("Drawable handed to VLC: \(drawable == nil ? "no" : "yes")")
-        lines.append("VLC added its video view: \(drawable?.viewAdded == true ? "yes" : "no")")
-        lines.append("VLC set up PiP: \(pipReady ? "yes" : "no")")
-        let log = pipLog.lines
-        lines.append("")
-        lines.append(log.isEmpty ? "VLC logged nothing about the video output." : "VLC log (video output):")
-        lines.append(contentsOf: log)
-        return lines.joined(separator: "\n")
-    }
-}
-
-/// Test build: keeps VLC's log lines about the video output and picture in picture: the first ones (where VLC picks
-/// its video output) and the latest ones.
-final class VLCPiPLog: NSObject, VLCLogging {
-    private let lock = NSLock()
-    private var head: [String] = []
-    private var tail: [String] = []
-    private let born = Date()
-    private var setLevel: VLCLogLevel?
-
-    /// Debug for the first 90 seconds (VLC names the video output it picked only at that level), then warnings only,
-    /// to spare the battery. VLCKit reads this for every message.
-    var level: VLCLogLevel {
-        get {
-            if let setLevel { return setLevel }
-            return VLCLogLevel(rawValue: Date().timeIntervalSince(born) < 90 ? 3 : 1) ?? VLCLogLevel(rawValue: 0)!
-        }
-        set { setLevel = newValue }
-    }
-
-    var lines: [String] {
-        lock.lock(); defer { lock.unlock() }
-        return tail.isEmpty ? head : head + ["…"] + tail
-    }
-
-    func handleMessage(_ message: String, logLevel: VLCLogLevel, context: VLCLogContext?) {
-        let module = context?.module ?? ""
-        let type = context?.objectType ?? ""
-        let m = module.lowercased(), t = type.lowercased(), text = message.lowercased()
-        let wanted = m.contains("samplebuffer") || m.contains("pictureinpicture") || m.contains("caeagl") || m.contains("uiview")
-            || m.contains("opengl") || m.contains("cvpx") || t.contains("vout") || t.contains("window") || t.contains("display")
-            || text.contains("picture") || text.contains("pip")
-        guard wanted else { return }
-        let lvl = ["E", "W", "I", "D"][Int(max(0, min(3, logLevel.rawValue)))]
-        let line = String("\(lvl) \(type)/\(module): \(message)".prefix(220))
-        lock.lock()
-        if head.count < 30 {
-            head.append(line)
-        } else {
-            tail.append(line)
-            if tail.count > 15 { tail.removeFirst(tail.count - 15) }
-        }
-        lock.unlock()
-    }
 }
 
 /// Catches VLC's state changes; only an error is kept (the poll reads everything else).
@@ -443,7 +380,6 @@ final class PiPDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable {
     private let ready: (VLCPictureInPictureWindowControlling) -> Void
     private let lock = NSLock()
     private var hostBounds: CGRect = .zero
-    private var added = false
 
     init(host: UIView, control: PiPMediaControl, ready: @escaping (VLCPictureInPictureWindowControlling) -> Void) {
         self.host = host
@@ -452,13 +388,11 @@ final class PiPDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable {
         super.init()
     }
 
-    var viewAdded: Bool { lock.lock(); defer { lock.unlock() }; return added }
     func setHostBounds(_ b: CGRect) { lock.lock(); hostBounds = b; lock.unlock() }
 
     // VLCDrawable. VLC calls these on the main thread; bounds may also be read from VLC's threads, so it is cached.
     func addSubview(_ view: UIView!) {
         guard let view else { return }
-        lock.lock(); added = true; lock.unlock()
         let put = { [weak self] in
             MainActor.assumeIsolated {
                 guard let host = self?.host else { return }

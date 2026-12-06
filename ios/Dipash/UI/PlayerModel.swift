@@ -1000,11 +1000,6 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         showControls = false
     }
 
-    /// Test build: why picture in picture isn't available, from what VLC reported. Shown in an alert you can copy.
-    @Published var pipReport: String?
-
-    func pipNotReady() { pipReport = vlc.pipReport }
-
     var appleCanPlay: Bool { ApplePlayback.canPlay(url: item.url, filename: item.stream?.filename) }
 
     // ---------- Apple player hand-off ----------
