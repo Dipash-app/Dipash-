@@ -35,59 +35,73 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.repeatOnLifecycle
 
+/** Two colours from a piece of artwork: its upper half and its lower half, for the coloured page wash. */
+data class ArtworkGlow(val top: Color, val bottom: Color)
+
 /**
- * The average colour of a piece of artwork, used for the soft ambient glow behind the home banner.
- * Loads a tiny copy (24 px), so it costs almost nothing; null until it's ready or if it fails.
+ * The artwork's colours for the page behind it. Loads a tiny copy (24 px), so it costs almost nothing; null until
+ * it's ready or if it fails.
  */
 @Composable
-fun rememberArtworkTint(url: String?): Color? {
+fun rememberArtworkGlow(url: String?): ArtworkGlow? {
     val context = LocalContext.current
-    var tint by remember(url) { mutableStateOf(AmbientCache.get(url)) }
+    var glow by remember(url) { mutableStateOf(AmbientCache.get(url)) }
     LaunchedEffect(url) {
-        if (url == null || tint != null) return@LaunchedEffect
+        if (url == null || glow != null) return@LaunchedEffect
         val result = SingletonImageLoader.get(context).execute(
             ImageRequest.Builder(context).data(url).size(Size(24, 24)).allowHardware(false).build()
         )
         val bitmap = (result as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
-        tint = withContext(Dispatchers.Default) { averageColor(bitmap) }?.also { AmbientCache.put(url, it) }
+        glow = withContext(Dispatchers.Default) { glowColors(bitmap) }?.also { AmbientCache.put(url, it) }
     }
-    return tint
+    return glow
 }
 
-/** Mean colour of the pixels, ignoring near-black and near-white ones that would wash the glow out. */
-fun averageColor(bitmap: android.graphics.Bitmap): Color? {
-    var r = 0L; var g = 0L; var b = 0L; var n = 0
-    for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
-        val p = bitmap.getPixel(x, y)
-        val pr = p shr 16 and 0xFF; val pg = p shr 8 and 0xFF; val pb = p and 0xFF
-        val max = maxOf(pr, pg, pb); val min = minOf(pr, pg, pb)
-        if (max < 24 || min > 235) continue
-        r += pr; g += pg; b += pb; n++
+/** The upper and lower halves' colours; colourful pixels count more than grey ones, near-black/white are skipped. */
+fun glowColors(bitmap: android.graphics.Bitmap): ArtworkGlow? {
+    fun avg(rows: IntRange): Color? {
+        var r = 0.0; var g = 0.0; var b = 0.0; var n = 0.0
+        for (y in rows) for (x in 0 until bitmap.width) {
+            val p = bitmap.getPixel(x, y)
+            val pr = p shr 16 and 0xFF; val pg = p shr 8 and 0xFF; val pb = p and 0xFF
+            val max = maxOf(pr, pg, pb); val min = minOf(pr, pg, pb)
+            if (max < 20 || min > 240) continue
+            val w = 0.15 + (max - min) / 255.0
+            r += pr * w; g += pg * w; b += pb * w; n += w
+        }
+        if (n == 0.0) return null
+        return Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
     }
-    if (n == 0) return null
-    return Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    val half = bitmap.height / 2
+    val top = avg(0 until half) ?: avg(0 until bitmap.height) ?: return null
+    val bottom = avg(half until bitmap.height) ?: top
+    return ArtworkGlow(top, bottom)
 }
 
 private object AmbientCache {
-    private val map = object : LinkedHashMap<String, Color>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Color>?) = size > 64
+    private val map = object : LinkedHashMap<String, ArtworkGlow>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArtworkGlow>?) = size > 64
     }
-    @Synchronized fun get(url: String?): Color? = url?.let { map[it] }
-    @Synchronized fun put(url: String, c: Color) { map[url] = c }
+    @Synchronized fun get(url: String?): ArtworkGlow? = url?.let { map[it] }
+    @Synchronized fun put(url: String, c: ArtworkGlow) { map[url] = c }
 }
 
-/** Lifts a muddy average colour into a glow: enough saturation to read as a hue, never neon. */
-fun Color.asGlow(): Color {
+/** The same hue at a set saturation and brightness: a deep, rich shade that white text reads well on. */
+fun Color.shade(satMin: Float, satMax: Float, briMin: Float, briMax: Float): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(toArgb(), hsv)
-    hsv[1] = hsv[1].coerceIn(0.38f, 0.75f)
-    hsv[2] = hsv[2].coerceIn(0.45f, 0.85f)
+    hsv[1] = (hsv[1] * 1.25f).coerceIn(satMin, satMax)
+    hsv[2] = (hsv[2] * 0.7f).coerceIn(briMin, briMax)
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
+/** The wash's upper colour, for bars drawn over the page (null: the plain page colour). */
+fun ArtworkGlow.barColor(): Color = top.shade(0.45f, 0.8f, 0.22f, 0.34f)
+
 /**
- * The page background: the theme colour with two soft pools of light in the artwork's hue that drift
- * very slowly.
+ * The page background in the artwork's colours. Dark themes: a deep wash from the picture's upper colour to its
+ * lower one, with a soft brighter glow near the top that drifts very slowly. Light themes: two pale pools of the
+ * colour on the theme background. The colours ease over about a second when the artwork changes.
  *
  * Battery: the motion is so slow that 10 redraws a second look the same as 60 or 120, so it runs on its
  * own 10 fps clock instead of every display frame. It holds still while [moving] is false (e.g. while
@@ -95,11 +109,23 @@ fun Color.asGlow(): Color {
  * when the system's animations are turned off.
  */
 @Composable
-fun AmbientGlow(tint: Color?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true) {
+fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true) {
     val bg = MaterialTheme.colorScheme.background
     val dark = Dipash.palette.dark
-    val target = tint?.asGlow() ?: bg
-    val color by animateColorAsState(target, tween(900), label = "ambient")
+    val topTarget = when {
+        glow == null -> bg
+        dark -> glow.top.shade(0.5f, 0.85f, 0.3f, 0.46f)
+        else -> glow.top
+    }
+    val bottomTarget = when {
+        glow == null -> bg
+        dark -> glow.bottom.shade(0.5f, 0.85f, 0.24f, 0.38f)
+        else -> glow.bottom
+    }
+    val lightTarget = glow?.top?.shade(0.4f, 0.75f, 0.5f, 0.65f) ?: bg
+    val top by animateColorAsState(topTarget, tween(900), label = "washTop")
+    val bottom by animateColorAsState(bottomTarget, tween(900), label = "washBottom")
+    val light by animateColorAsState(lightTarget, tween(900), label = "washLight")
     val context = LocalContext.current
     val still = remember {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
@@ -107,8 +133,8 @@ fun AmbientGlow(tint: Color?, modifier: Modifier = Modifier, strength: Float = 1
     // Seconds of drift so far; only the draw phase reads it, so a tick redraws the canvas and nothing else.
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(8f) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(moving, still, tint != null) {
-        if (still || !moving || tint == null) return@LaunchedEffect
+    LaunchedEffect(moving, still, glow != null) {
+        if (still || !moving || glow == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while (clock.floatValue < GLOW_REST_S) {
                 kotlinx.coroutines.delay(100)
@@ -116,22 +142,26 @@ fun AmbientGlow(tint: Color?, modifier: Modifier = Modifier, strength: Float = 1
             }
         }
     }
-    // 1.8.1: lighter than before, so the page stays deep and clean and the artwork carries the colour.
-    val alpha = (if (dark) 0.20f else 0.14f) * strength
     Canvas(modifier.fillMaxSize()) {
         drawRect(bg)
-        if (tint == null) return@Canvas
+        if (glow == null) return@Canvas
         val sec = clock.floatValue
         val k = if (still) 0.3f else triangle(sec / 26f)
         val p = if (still) 0.5f else (1 - cos(sec / 9f * 3.1416f)) / 2
         val w = size.width
         val h = size.height.coerceAtMost(w * 2.4f)
-        val a = Offset(w * (0.15f + 0.45f * k), h * (0.22f + 0.08f * sin(k * 6.283f)))
-        val b = Offset(w * (0.9f - 0.4f * k), h * (0.55f + 0.1f * cos(k * 6.283f)))
+        val a = Offset(w * (0.25f + 0.5f * k), h * (0.25f + 0.06f * sin(k * 6.283f)))
+        val b = Offset(w * (0.9f - 0.4f * k), h * (0.6f + 0.1f * cos(k * 6.283f)))
         val ra = w * (0.95f + 0.1f * p)
         val rb = w * (0.8f + 0.1f * (1 - p))
-        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent), a, ra), ra, a)
-        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha * 0.7f), Color.Transparent), b, rb), rb, b)
+        if (dark) {
+            drawRect(Brush.verticalGradient(0f to top, 0.35f to top.copy(alpha = 0.85f), 0.75f to bottom.copy(alpha = 0.8f), 1f to bottom.copy(alpha = 0.6f)))
+            drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.32f * strength), Color.Transparent), a, ra), ra, a)
+            drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.5f * strength), Color.Transparent), b, rb), rb, b)
+        } else {
+            drawCircle(Brush.radialGradient(listOf(top.copy(alpha = 0.16f * strength), Color.Transparent), a, ra), ra, a)
+            drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.12f * strength), Color.Transparent), b, rb), rb, b)
+        }
     }
 }
 

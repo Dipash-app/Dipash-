@@ -16,7 +16,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import com.dipash.app.core.design.components.AmbientGlow
 import com.dipash.app.core.design.components.fadeOutBottom
-import com.dipash.app.core.design.components.rememberArtworkTint
+import com.dipash.app.core.design.components.rememberArtworkGlow
+import com.dipash.app.core.design.components.barColor
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.layout.heightIn
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -310,7 +315,8 @@ fun DetailsContent(
     val art = d?.title?.let { it.background ?: it.poster }
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        AmbientGlow(rememberArtworkTint(d?.title?.poster ?: art), moving = !list.isScrollInProgress)
+        val wash = rememberArtworkGlow(art)
+        AmbientGlow(wash, moving = !list.isScrollInProgress)
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
             item("backdrop") {
                 Backdrop(d?.title, sharedKey)
@@ -328,52 +334,38 @@ fun DetailsContent(
                         // Phones: the title block is centred under the artwork, like Home; the story below stays left-aligned.
                         val centre = !split
                         Column(if (split) Modifier.weight(1.2f) else Modifier.fillMaxWidth()) {
+                            // Logo and genres over the bottom of the artwork.
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centre) Alignment.CenterHorizontally else Alignment.Start) {
-                            HeroLogo(t, centered = centre)
-                            Spacer(Modifier.height(14.dp))
-                            // Cinemeta's score is IMDb's; TMDB's comes from the extras (or the title itself for TMDB-only ids).
-                            val imdb = t.rating?.takeIf { t.id.startsWith("tt") }
-                            val tmdbScore = state.extras?.rating ?: t.rating?.takeIf { !t.id.startsWith("tt") }
-                            val meta = listOfNotNull(
-                                t.year, d.runtime,
-                                if (t.type == TitleType.Series && d.seasons.isNotEmpty()) d.seasons.count { it > 0 }.let { "$it season" + if (it == 1) "" else "s" } else null,
-                                t.genres.take(2).joinToString(" / ").ifBlank { null },
-                            ).joinToString("  ·  ")
-                            Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (centre) androidx.compose.ui.text.style.TextAlign.Center else null)
-                            state.extras?.certification?.let { cert ->
-                                Spacer(Modifier.height(10.dp))
-                                AgeBadge(cert, centre)
+                                HeroLogo(t, centered = centre)
+                                val genreLine = t.genres.take(3).joinToString("  •  ")
+                                if (genreLine.isNotBlank()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(genreLine, style = MaterialTheme.typography.titleSmall, color = c.onBackground.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
-                            val scores = state.ratings.ifEmpty {
-                                listOfNotNull(
-                                    imdb?.let { ExternalRating(RatingSource.Imdb, it, "%.1f".format(it)) },
-                                    tmdbScore?.let { ExternalRating(RatingSource.Tmdb, it, "${(it * 10).roundToInt()}%") },
-                                )
-                            }
-                            if (scores.isNotEmpty()) {
-                                Spacer(Modifier.height(10.dp))
-                                RatingBadges(scores, centre)
-                            }
-                            Spacer(Modifier.height(20.dp))
+                            Spacer(Modifier.height(18.dp))
                             val haptics = LocalHapticFeedback.current
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp, if (centre) Alignment.CenterHorizontally else Alignment.Start), verticalAlignment = Alignment.CenterVertically) {
-                                val up = state.nextUp
-                                val playTarget = when {
-                                    t.type == TitleType.Movie -> StreamTarget.forMovie(t)
-                                    up != null -> StreamTarget.forEpisode(t, up.episode, d.episodes)
-                                    else -> null
-                                }?.copy(rating = state.extras?.certification, creditScenes = state.extras?.creditScenes)
+                            val up = state.nextUp
+                            val playTarget = when {
+                                t.type == TitleType.Movie -> StreamTarget.forMovie(t)
+                                up != null -> StreamTarget.forEpisode(t, up.episode, d.episodes)
+                                else -> null
+                            }?.copy(rating = state.extras?.certification, creditScenes = state.extras?.creditScenes)
+                            val inList = state.entry?.watchlist == true
+                            val fav = state.entry?.favourite == true
+                            // A wide white Play button with ⋯ beside it (all sources, favourite, trailer).
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (playTarget != null) {
                                     androidx.compose.runtime.LaunchedEffect(playTarget.videoId) { onPrefetch(playTarget) }
                                     val starting = startingId == playTarget.videoId
                                     Button(
                                         onClick = { onPlay(playTarget) },
-                                        modifier = Modifier.weight(1f, fill = false).height(46.dp).initialFocus().testTag("detailsPlay"),
-                                        contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
+                                        modifier = Modifier.weight(1f).height(54.dp).initialFocus().testTag("detailsPlay"),
+                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                                     ) {
-                                        if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onPrimary)
-                                        else Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
-                                        Spacer(Modifier.width(6.dp))
+                                        if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                                        else Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp))
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
                                             when {
                                                 starting -> "Starting…"
@@ -381,40 +373,98 @@ fun DetailsContent(
                                                 up.resume -> "Resume S${up.episode.season} E${up.episode.number}"
                                                 else -> "Play S${up.episode.season} E${up.episode.number}"
                                             },
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
                                 }
-                                if (playTarget != null) RoundIcon(Icons.AutoMirrored.Filled.List, "All sources") { onSources(playTarget) }
-                                val inList = state.entry?.watchlist == true
-                                RoundIcon(
-                                    if (inList) Icons.Filled.Check else Icons.Filled.Add,
-                                    if (inList) "Remove from Watchlist" else "Add to Watchlist",
-                                    tint = if (inList) c.primary else c.onBackground,
-                                ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist() }
-                                val fav = state.entry?.favourite == true
-                                RoundIcon(
-                                    if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                    if (fav) "Remove from favourites" else "Add to favourites",
-                                    tint = if (fav) c.primary else c.onBackground,
-                                ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleFavourite() }
-                                d.trailerYoutubeId?.let { yt -> RoundIcon(ImageVector.vectorResource(R.drawable.ic_trailer), "Trailer") { onTrailer(yt) } }
+                                Box {
+                                    var menu by remember { mutableStateOf(false) }
+                                    Box(
+                                        Modifier.size(54.dp).clip(CircleShape).background(c.onBackground.copy(alpha = 0.14f)).clickable { menu = true },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Icon(Icons.Filled.MoreVert, "More", tint = c.onBackground, modifier = Modifier.rotate(90f)) }
+                                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        if (playTarget != null) androidx.compose.material3.DropdownMenuItem(text = { Text("All sources") }, onClick = { menu = false; onSources(playTarget) })
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(if (fav) "Remove from favourites" else "Add to favourites") },
+                                            onClick = { menu = false; onToggleFavourite() },
+                                        )
+                                        d.trailerYoutubeId?.let { yt -> androidx.compose.material3.DropdownMenuItem(text = { Text("Trailer") }, onClick = { menu = false; onTrailer(yt) }) }
+                                    }
+                                }
                             }
+                            Spacer(Modifier.height(18.dp))
+                            // Labelled round buttons.
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                LabelledAction(if (inList) "In My List" else "My List", Modifier.weight(1f)) {
+                                    RoundIcon(
+                                        if (inList) Icons.Filled.Check else Icons.Filled.Add,
+                                        if (inList) "Remove from Watchlist" else "Add to Watchlist",
+                                        tint = if (inList) c.primary else c.onBackground,
+                                    ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist() }
+                                }
+                                if (playTarget != null) LabelledAction("Sources", Modifier.weight(1f)) {
+                                    RoundIcon(Icons.AutoMirrored.Filled.List, "All sources") { onSources(playTarget) }
+                                }
+                                d.trailerYoutubeId?.let { yt ->
+                                    LabelledAction("Trailer", Modifier.weight(1f)) { RoundIcon(ImageVector.vectorResource(R.drawable.ic_trailer), "Trailer") { onTrailer(yt) } }
+                                }
+                                LabelledAction("Favourite", Modifier.weight(1f)) {
+                                    RoundIcon(
+                                        if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                        if (fav) "Remove from favourites" else "Add to favourites",
+                                        tint = if (fav) c.primary else c.onBackground,
+                                    ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleFavourite() }
+                                }
                             }
-                            state.extras?.creditScenes?.let { cs ->
+                            // Facts in bold: year, length, seasons, age rating.
+                            Spacer(Modifier.height(22.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                listOfNotNull(
+                                    t.year, d.runtime,
+                                    if (t.type == TitleType.Series && d.seasons.isNotEmpty()) d.seasons.count { it > 0 }.let { "$it season" + if (it == 1) "" else "s" } else null,
+                                ).forEach { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = c.onBackground) }
+                                state.extras?.certification?.let { cert -> AgeBadge(cert, false) }
+                            }
+                            // Cinemeta's score is IMDb's; TMDB's comes from the extras (or the title itself for TMDB-only ids).
+                            val imdb = t.rating?.takeIf { t.id.startsWith("tt") }
+                            val tmdbScore = state.extras?.rating ?: t.rating?.takeIf { !t.id.startsWith("tt") }
+                            val scores = state.ratings.ifEmpty {
+                                listOfNotNull(
+                                    imdb?.let { ExternalRating(RatingSource.Imdb, it, "%.1f".format(it)) },
+                                    tmdbScore?.let { ExternalRating(RatingSource.Tmdb, it, "${(it * 10).roundToInt()}%") },
+                                )
+                            }
+                            if (scores.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                RatingBadges(scores, false)
+                            }
+                            if (d.directors.isNotEmpty()) {
                                 Spacer(Modifier.height(14.dp))
-                                Row(
-                                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(c.primary.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("★", style = MaterialTheme.typography.labelLarge, color = c.primary)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(cs.line, style = MaterialTheme.typography.labelLarge, color = c.primary)
-                                }
+                                Text(
+                                    androidx.compose.ui.text.buildAnnotatedString {
+                                        withStyle(androidx.compose.ui.text.SpanStyle(color = c.onBackground.copy(alpha = 0.55f))) { append(if (d.directors.size > 1) "Directors  " else "Director  ") }
+                                        withStyle(androidx.compose.ui.text.SpanStyle(color = c.onBackground.copy(alpha = 0.9f))) { append(d.directors.take(3).joinToString(", ")) }
+                                    },
+                                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             if (!t.overview.isNullOrBlank()) {
-                                Spacer(Modifier.height(18.dp))
-                                Text(t.overview, style = MaterialTheme.typography.bodyLarge, color = c.onBackground.copy(alpha = 0.9f))
+                                var open by rememberSaveable(t.id) { mutableStateOf(false) }
+                                Spacer(Modifier.height(12.dp))
+                                Column(Modifier.clickable { open = !open }) {
+                                    Text(
+                                        t.overview, style = MaterialTheme.typography.bodyLarge, color = c.onBackground.copy(alpha = 0.9f),
+                                        maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (t.overview.length > 160) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(if (open) "Show less" else "Show more", style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.6f))
+                                    }
+                                }
                             }
                             if (t.genres.isNotEmpty()) {
                                 Spacer(Modifier.height(16.dp))
@@ -468,13 +518,19 @@ fun DetailsContent(
         // Past the artwork, a solid bar keeps the list from running under the clock and the back button.
         val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex >= 2 || (list.firstVisibleItemIndex == 1 && list.firstVisibleItemScrollOffset > 160) } }
         androidx.compose.animation.AnimatedVisibility(scrolled, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-            Row(
-                Modifier.fillMaxWidth().background(c.background).statusBarsPadding().height(56.dp).padding(start = 8.dp, end = s.screen),
-                verticalAlignment = Alignment.CenterVertically,
+            // The logo in the middle, back on the left, My List on the right, on the page's own colour.
+            Box(
+                Modifier.fillMaxWidth().background(if (com.dipash.app.core.design.Dipash.palette.dark) wash?.barColor() ?: c.background else c.background)
+                    .statusBarsPadding().height(56.dp).padding(horizontal = 8.dp),
             ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
-                Spacer(Modifier.width(4.dp))
-                Text(d?.title?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
+                d?.title?.let { t ->
+                    HeroLogo(t, Modifier.align(Alignment.Center).padding(horizontal = 64.dp).heightIn(max = 34.dp).widthIn(max = 170.dp), centered = true, compact = true)
+                    val inList = state.entry?.watchlist == true
+                    IconButton(onClick = onToggleWatchlist, modifier = Modifier.align(Alignment.CenterEnd)) {
+                        Icon(if (inList) Icons.Filled.Check else Icons.Filled.Add, if (inList) "Remove from Watchlist" else "Add to Watchlist", tint = if (inList) c.primary else c.onBackground)
+                    }
+                }
             }
         }
         // Over the artwork, the back button floats, clear of the status bar.
@@ -491,7 +547,7 @@ private val SPLIT_MIN_WIDTH = 760.dp
 @Composable
 private fun Backdrop(title: Title?, sharedKey: String?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val h = if (maxWidth > 600.dp) (maxWidth * 0.45f).coerceAtMost(520.dp) else (maxWidth * 0.95f).coerceIn(320.dp, 460.dp)
+        val h = if (maxWidth > 600.dp) (maxWidth * 0.45f).coerceAtMost(520.dp) else (maxWidth * 1.15f).coerceIn(380.dp, 520.dp)
         // The artwork fades out at the bottom into the glowing page behind.
         Box(Modifier.fillMaxWidth().height(h).sharedArt(sharedKey)) {
             Box(Modifier.fillMaxSize().fadeOutBottom(0.5f)) {
@@ -732,5 +788,15 @@ private fun DetailsPlaceholder() {
         Shimmer(Modifier.size(200.dp, 14.dp)); Spacer(Modifier.height(20.dp))
         Shimmer(Modifier.size(260.dp, 46.dp)); Spacer(Modifier.height(20.dp))
         repeat(4) { Shimmer(Modifier.fillMaxWidth().height(14.dp)); Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+/** A round button with a small label under it (the row under Play). */
+@Composable
+private fun LabelledAction(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        content()
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

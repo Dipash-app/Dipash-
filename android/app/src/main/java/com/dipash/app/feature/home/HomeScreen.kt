@@ -30,7 +30,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.sp
 import com.dipash.app.core.design.components.ProgressPosterCard
-import com.dipash.app.core.design.components.rememberArtworkTint
+import com.dipash.app.core.design.components.rememberArtworkGlow
 import com.dipash.app.core.design.components.AmbientGlow
 import com.dipash.app.core.design.components.fadeOutBottom
 import androidx.compose.foundation.layout.Arrangement
@@ -122,12 +122,13 @@ fun HomeContent(
     PrefetchArtwork(f)
     // Soft glow in the colour of the banner artwork, fading into the page.
     var heroArt by remember { mutableStateOf<String?>(null) }
-    val tint = rememberArtworkTint(heroArt)
-    val glow by animateColorAsState(tint?.let { lerp(c.background, it, if (Dipash.palette.dark) 0.16f else 0.10f) } ?: c.background, tween(700), label = "glow")
+    val wash = rememberArtworkGlow(heroArt)
+    // The banner's veil fades to black on the dark wash (so it deepens the colour instead of greying it).
+    val glow by animateColorAsState(if (Dipash.palette.dark) Color.Black else wash?.let { lerp(c.background, it.top, 0.10f) } ?: c.background, tween(700), label = "glow")
     Box(Modifier.fillMaxSize()) {
     // Slowly drifting light in the banner's colour behind the whole page.
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    AmbientGlow(tint, moving = !list.isScrollInProgress)
+    AmbientGlow(wash, moving = !list.isScrollInProgress)
     LazyColumn(
         Modifier.fillMaxSize(), state = list,
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl),
@@ -368,7 +369,7 @@ fun RoundIcon(icon: ImageVector, description: String, tint: Color = MaterialThem
 
 /** The title's logo artwork when there is one, otherwise its name in display type. */
 @Composable
-fun HeroLogo(title: Title, modifier: Modifier = Modifier, centered: Boolean = false) {
+fun HeroLogo(title: Title, modifier: Modifier = Modifier, centered: Boolean = false, compact: Boolean = false) {
     var failed by remember(title.logo) { mutableStateOf(title.logo == null) }
     var loaded by remember(title.logo) { mutableStateOf(false) }
     // Logos are usually drawn for dark backgrounds; if one has too little contrast with the page, draw it in the text colour.
@@ -379,7 +380,8 @@ fun HeroLogo(title: Title, modifier: Modifier = Modifier, centered: Boolean = fa
     val request = remember(title.logo) { ImageRequest.Builder(context).data(title.logo).allowHardware(false).build() }
     Box(modifier, contentAlignment = if (centered) Alignment.BottomCenter else Alignment.BottomStart) {
         if (!loaded) {
-            Text(title.name, style = MaterialTheme.typography.displaySmall, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(title.name, style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.displaySmall, color = ink,
+                maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
                 textAlign = if (centered) androidx.compose.ui.text.style.TextAlign.Center else null)
         }
         if (!failed) {
@@ -393,7 +395,7 @@ fun HeroLogo(title: Title, modifier: Modifier = Modifier, centered: Boolean = fa
                     logoLuminance = runCatching { LogoContrast.luminance(s.result.image.toBitmap()) }.getOrNull()
                 },
                 onError = { failed = true },
-                modifier = Modifier.heightIn(max = 84.dp).widthIn(max = 280.dp).fillMaxWidth(),
+                modifier = if (compact) Modifier.fillMaxWidth() else Modifier.heightIn(max = 96.dp).widthIn(max = 300.dp).fillMaxWidth(),
             )
         }
     }
