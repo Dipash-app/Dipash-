@@ -221,36 +221,26 @@ struct Hero: View {
     var wide = false
 
     var body: some View {
-        ZStack(alignment: wide ? .bottomLeading : .bottom) {
+        ZStack(alignment: .bottom) {
             Artwork(url: title.background, alt: title.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
             // A light shade under the status bar / tab bar so they stay readable on bright pictures.
             LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom)
-            if wide {
-                // Wide screens: the words sit at the lower left on a soft shade, so the picture stays open.
-                // Black, not the page colour, so the shade melts into the coloured wash behind instead of greying it.
-                LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .black.opacity(0.25), location: 0.4),
-                                       .init(color: .clear, location: 0.65)], startPoint: .leading, endPoint: .trailing)
-                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.35), location: 1)], startPoint: .top, endPoint: .bottom)
-            } else {
-                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.4), location: 1)], startPoint: .top, endPoint: .bottom)
-            }
-            VStack(alignment: wide ? .leading : .center, spacing: 0) {
-                HeroLogo(title: title, alignment: wide ? .leading : .center, maxWidth: wide ? 320 : 240, maxHeight: wide ? 96 : 72)
+            // Black, not the page colour, so the shade melts into the coloured wash behind instead of greying it.
+            LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.4), location: 1)], startPoint: .top, endPoint: .bottom)
+            // Kept simple, as on Android: the logo, one line of facts and the buttons, centred. No story on the cover.
+            VStack(spacing: 0) {
+                HeroLogo(title: title, maxWidth: wide ? 320 : 240, maxHeight: wide ? 96 : 72)
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 2)
                 Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.75))
                     .lineLimit(1).padding(.top, 12)
-                if wide, let o = title.overview {
-                    Text(o).font(.subheadline).foregroundStyle(Theme.text.opacity(0.78)).lineLimit(2)
-                        .multilineTextAlignment(.leading).padding(.top, 6)
-                }
                 buttons.padding(.top, 16)
             }
-            .frame(maxWidth: wide ? 440 : .infinity, alignment: wide ? .leading : .center)
-            .padding(.horizontal, wide ? 32 : 20)
-            .padding(.bottom, wide ? 34 : 24)
+            .frame(maxWidth: wide ? 560 : .infinity)
+            .padding(.horizontal, 20)
+            .padding(.bottom, wide ? 30 : 24)
         }
         .clipped()
     }

@@ -50,6 +50,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Backups (sync file, setup from another device) now carry the one-tap order and its rules under Android's names (oneTapOrder, oneTapRemux, oneTap4K, oneTapWebOnRd), both ways; unknown steps are dropped and a backup without them leaves the order alone. Built in 0.7.2.
 
+- Home banner kept simple, as on Android (owner): logo, one line of facts and the buttons, centred on iPad too; no story text on the cover. Not yet built.
+
 Core: 541 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
