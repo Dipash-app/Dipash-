@@ -286,13 +286,13 @@ struct Hero: View {
 
     private func mainLabel(_ text: String, spinning: Bool) -> some View {
         HStack(spacing: 6) {
-            if spinning { ProgressView().tint(Theme.onGold).controlSize(.small) }
+            if spinning { ProgressView().tint(.black).controlSize(.small) }
             else { Image(systemName: "play.fill").font(.system(size: 16, weight: .semibold)) }
             Text(text).font(.headline)
         }
-        .padding(.horizontal, 24).frame(height: 48)
-        .background(Theme.gold, in: Capsule())
-        .foregroundStyle(Theme.onGold)
+        .padding(.horizontal, 26).frame(height: 50)
+        .background(Color.white, in: Capsule())
+        .foregroundStyle(Color.black)
     }
 }
 

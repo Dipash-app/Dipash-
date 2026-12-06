@@ -19,6 +19,9 @@ struct DetailsView: View {
     @State private var scores: [ExternalRating] = []
     @State private var scoreNote: String?
     @State private var glow: ArtworkGlow?
+    /// The page has scrolled past the picture: a slim bar with the logo shows at the top.
+    @State private var collapsed = false
+    @State private var storyOpen = false
 
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
@@ -53,6 +56,12 @@ struct DetailsView: View {
             .ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
+        .coordinateSpace(name: "detailScroll")
+        .onPreferenceChange(DetailScrollKey.self) { y in
+            let now = y < -(phone ? 380 : 440)
+            if now != collapsed { withAnimation(.easeOut(duration: 0.2)) { collapsed = now } }
+        }
+        .overlay(alignment: .top) { if collapsed { slimBar(top: geo.safeAreaInsets.top).transition(.opacity) } }
         }
         .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
@@ -68,6 +77,34 @@ struct DetailsView: View {
 
     // ---------- Header ----------
 
+    /// Shown once the picture has scrolled away: the logo in the middle, My List on the right, over a blurred band
+    /// in the page's colour. The floating back button sits on its left.
+    private func slimBar(top: CGFloat) -> some View {
+        let listed = app.inWatchlist(t)
+        return HStack {
+            Spacer(minLength: 72)
+            HeroLogo(title: t, size: 18, maxWidth: 160, maxHeight: 34)
+            Spacer(minLength: 72)
+        }
+        .overlay(alignment: .trailing) {
+            Button { Haptics.tap(); app.toggleWatchlist(t) } label: {
+                Image(systemName: listed ? "checkmark" : "plus").font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(listed ? Theme.gold : .white).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain).padding(.trailing, 12)
+            .accessibilityLabel(listed ? "Remove from Watchlist" : "Add to Watchlist")
+        }
+        .frame(height: 56)
+        .padding(.top, top)
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                (glow.map { $0.top.shade(sat: 0.45...0.8, bri: 0.22...0.34) } ?? Theme.background).opacity(0.75)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+    }
+
     private func backdrop(top topInset: CGFloat) -> some View {
         Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
             .frame(height: (phone ? 480 : 540) + topInset)
@@ -75,16 +112,9 @@ struct DetailsView: View {
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.25)], startPoint: .top, endPoint: .bottom))
+            // Where the picture is now, to show the slim logo bar once it has scrolled away.
+            .background(GeometryReader { g in Color.clear.preference(key: DetailScrollKey.self, value: g.frame(in: .named("detailScroll")).minY) })
             .padding(.bottom, -90)
-    }
-
-    private var metaLine: String {
-        guard let d = details else { return t.year ?? "" }
-        let seasons = d.seasons.filter { $0 > 0 }.count
-        return [t.year, d.runtime,
-                t.type == .series && seasons > 0 ? "\(seasons) season\(seasons == 1 ? "" : "s")" : nil,
-                t.genres.prefix(2).joined(separator: " / ")]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
     }
 
     /// Cinemeta's score is IMDb's; TMDB's comes from the extras. MDBList, with a key, gives every site.
@@ -96,26 +126,58 @@ struct DetailsView: View {
         return out
     }
 
+    /// Logo and genres over the bottom of the picture, a wide Play button with ⋯ beside it, a row of labelled
+    /// actions, then the facts (year, length, age rating), the scores, the director and the story.
     private func head(_ d: TitleDetails) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
-                HeroLogo(title: t, size: 32)
-                Text(metaLine).font(.footnote.weight(.medium)).foregroundStyle(Theme.secondary).lineLimit(1)
-                    .multilineTextAlignment(.center).padding(.top, 14)
-                if let r = extras?.rating { AgeBadge(rating: r).padding(.top, 10) }
-                if !badges.isEmpty { RatingBadges(scores: badges).padding(.top, 10) }
-                else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10) }
-                actions(d).padding(.top, 20)
+                HeroLogo(title: t, size: 34, maxWidth: 300, maxHeight: 100)
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 2)
+                if !genreLine.isEmpty {
+                    Text(genreLine).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text.opacity(0.7)).lineLimit(1)
+                        .padding(.top, 12)
+                }
             }
             .frame(maxWidth: .infinity)
+            actions(d).padding(.top, 18)
+            facts.padding(.top, 22)
+            if !badges.isEmpty { RatingBadges(scores: badges).padding(.top, 12) }
+            else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 12) }
+            if !d.directors.isEmpty {
+                (Text(d.directors.count > 1 ? "Directors  " : "Director  ").foregroundStyle(Theme.text.opacity(0.55))
+                 + Text(d.directors.prefix(3).joined(separator: ", ")).foregroundStyle(Theme.text.opacity(0.9)))
+                    .font(.subheadline.weight(.medium)).lineLimit(2).padding(.top, 14)
+            }
             if let o = t.overview, !o.isEmpty {
-                Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9)).padding(.top, 18)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9))
+                        .lineLimit(storyOpen ? nil : 3)
+                    if o.count > 160 {
+                        Text(storyOpen ? "Show less" : "Show more").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.6))
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { storyOpen.toggle() } }
+                .padding(.top, 12)
             }
             if let n = tmdbNote {
                 Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10)
             }
         }
         .padding(.horizontal, 20)
+    }
+
+    private var genreLine: String { t.genres.prefix(3).joined(separator: "  •  ") }
+
+    /// "2026   1h 43m   [PG]": bold, left-aligned.
+    private var facts: some View {
+        let seasons = details?.seasons.filter { $0 > 0 }.count ?? 0
+        let parts = [t.year, details?.runtime, t.type == .series && seasons > 0 ? "\(seasons) season\(seasons == 1 ? "" : "s")" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }
+        return HStack(spacing: 16) {
+            ForEach(parts, id: \.self) { Text($0).font(.headline).foregroundStyle(Theme.text) }
+            if let r = extras?.rating { AgeBadge(rating: r) }
+        }
     }
 
     /// What Play plays: the film, or for a series the episode to resume, the next one, or the first.
@@ -137,47 +199,85 @@ struct DetailsView: View {
     }
 
     private func actions(_ d: TitleDetails) -> some View {
-        HStack(spacing: 10) {
-            if let target = playTarget {
-                let starting = play.finding?.key == target.key
-                let up = nextUp
-                Button {
-                    if starting { play.cancel() } else { play.play(target, app: app) }
-                } label: {
-                    HStack(spacing: 6) {
-                        if starting { ProgressView().tint(Theme.onGold).controlSize(.small) }
-                        else { Image(systemName: "play.fill").font(.system(size: 16, weight: .semibold)) }
-                        Text(starting ? "Starting…" : playLabel(target, up))
-                            .lineLimit(1).minimumScaleFactor(0.75)
+        let listed = app.inWatchlist(t)
+        let fav = app.isFavourite(t)
+        let trailer = d.trailerYoutubeId.flatMap { URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc($0))") }
+        return VStack(spacing: 18) {
+            HStack(spacing: 12) {
+                if let target = playTarget {
+                    let starting = play.finding?.key == target.key
+                    let up = nextUp
+                    Button {
+                        if starting { play.cancel() } else { play.play(target, app: app) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if starting { ProgressView().tint(.black).controlSize(.small) }
+                            else { Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold)) }
+                            Text(starting ? "Starting…" : playLabel(target, up)).lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                        .font(.headline)
+                        .frame(maxWidth: .infinity).frame(height: 54)
+                        .background(Color.white, in: Capsule())
+                        .foregroundStyle(Color.black)
                     }
-                    .font(.headline)
-                    .padding(.leading, 16).padding(.trailing, 18).frame(height: 48)
-                    .background(Theme.gold, in: Capsule())
-                    .foregroundStyle(Theme.onGold)
+                    .buttonStyle(PressableStyle())
+                } else {
+                    Capsule().fill(Theme.text.opacity(0.12)).frame(height: 54).frame(maxWidth: .infinity)
                 }
-                .contextMenu {
+                Menu {
+                    if let target = playTarget {
+                        Button { play.showSources(target, app: app) } label: { Label("All sources", systemImage: "list.bullet") }
+                    }
+                    Button { Haptics.tap(); app.toggleFavourite(t) } label: {
+                        Label(fav ? "Remove from favourites" : "Add to favourites", systemImage: fav ? "heart.slash" : "heart")
+                    }
                     if t.type == .movie && t.isImdb {
                         let watched = app.library.progress[t.id]?.finished == true
                         Button { app.setWatched(key: t.id, title: t, episodeLine: nil, watched: !watched) } label: {
                             Label(watched ? "Mark as not watched" : "Mark as watched", systemImage: watched ? "eye.slash" : "checkmark.circle")
                         }
                     }
+                    if let u = trailer { Button { openURL(u) } label: { Label("Trailer", systemImage: "play.rectangle") } }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
+                        .frame(width: 54, height: 54).background(Theme.text.opacity(0.14), in: Circle())
                 }
-                Button { play.showSources(target, app: app) } label: { RoundIcon(systemImage: "list.bullet") }
-                    .buttonStyle(.plain).accessibilityLabel("All sources")
-                DownloadButton(target: target)
+                .accessibilityLabel("More")
             }
-            let listed = app.inWatchlist(t)
-            Button { Haptics.tap(); app.toggleWatchlist(t) } label: { RoundIcon(systemImage: listed ? "checkmark" : "plus", tint: listed ? Theme.gold : nil) }
-                .buttonStyle(.plain).accessibilityLabel(listed ? "Remove from Watchlist" : "Add to Watchlist")
-            let fav = app.isFavourite(t)
-            Button { Haptics.tap(); app.toggleFavourite(t) } label: { RoundIcon(systemImage: fav ? "heart.fill" : "heart", tint: fav ? Theme.gold : nil) }
-                .buttonStyle(.plain).accessibilityLabel(fav ? "Remove from favourites" : "Add to favourites")
-            if let yt = d.trailerYoutubeId, let u = URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc(yt))") {
-                Button { openURL(u) } label: { RoundIcon(systemImage: "play.rectangle") }
-                    .buttonStyle(.plain).accessibilityLabel("Trailer")
+            .frame(maxWidth: phone ? .infinity : 520)
+            HStack(alignment: .top, spacing: 0) {
+                labelled(listed ? "In My List" : "My List") {
+                    Button { Haptics.tap(); app.toggleWatchlist(t) } label: { RoundIcon(systemImage: listed ? "checkmark" : "plus", tint: listed ? Theme.gold : nil) }
+                        .buttonStyle(.plain).accessibilityLabel(listed ? "Remove from Watchlist" : "Add to Watchlist")
+                }
+                if let target = playTarget {
+                    labelled("Download") { DownloadButton(target: target) }
+                    labelled("Sources") {
+                        Button { play.showSources(target, app: app) } label: { RoundIcon(systemImage: "list.bullet") }
+                            .buttonStyle(.plain).accessibilityLabel("All sources")
+                    }
+                }
+                if let u = trailer {
+                    labelled("Trailer") {
+                        Button { openURL(u) } label: { RoundIcon(systemImage: "play.rectangle") }.buttonStyle(.plain).accessibilityLabel("Trailer")
+                    }
+                }
+                labelled("Favourite") {
+                    Button { Haptics.tap(); app.toggleFavourite(t) } label: { RoundIcon(systemImage: fav ? "heart.fill" : "heart", tint: fav ? Theme.gold : nil) }
+                        .buttonStyle(.plain).accessibilityLabel(fav ? "Remove from favourites" : "Add to favourites")
+                }
             }
+            .frame(maxWidth: phone ? .infinity : 520)
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func labelled<C: View>(_ text: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 6) {
+            content()
+            Text(text).font(.caption2.weight(.medium)).foregroundStyle(Theme.text.opacity(0.65)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     // ---------- Sections ----------
@@ -615,4 +715,9 @@ struct UniverseRow: View {
         if item.watched { return "Watched" }
         return item.title.year.map { String($0.prefix(4)) } ?? ""
     }
+}
+
+private struct DetailScrollKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

@@ -640,7 +640,7 @@ extension UIColor {
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         return Color(uiColor: UIColor(hue: h, saturation: min(sat.upperBound, max(sat.lowerBound, s * 1.25)),
-                                      brightness: min(bri.upperBound, max(bri.lowerBound, b * 0.6)), alpha: 1))
+                                      brightness: min(bri.upperBound, max(bri.lowerBound, b * 0.7)), alpha: 1))
     }
 }
 
@@ -654,8 +654,8 @@ struct AmbientGlow: View {
             ZStack {
                 if let c = glow {
                     if Theme.isDark {
-                        let top = c.top.shade(sat: 0.45...0.8, bri: 0.26...0.4)
-                        let bottom = c.bottom.shade(sat: 0.45...0.8, bri: 0.2...0.32)
+                        let top = c.top.shade(sat: 0.5...0.85, bri: 0.3...0.46)
+                        let bottom = c.bottom.shade(sat: 0.5...0.85, bri: 0.24...0.38)
                         LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.85), location: 0.35),
                                                .init(color: bottom.opacity(0.8), location: 0.75), .init(color: bottom.opacity(0.6), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
