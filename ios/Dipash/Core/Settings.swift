@@ -5,10 +5,18 @@ struct AppSettings: Codable, Equatable {
     // Appearance
     var safeStory = false
     var carouselAutoSlide = true
+    /// Android's names: Obsidian, Midnight, Lumiere, System; and Signature, Rose, Sage, Steel, Burgundy, Ivory.
+    var theme = ThemeMode.obsidian
+    var accent = AccentChoice.signature
     // Streaming
     var oneTap = true
     /// The user's hard rule is never over 10 GB; this can only make it stricter.
     var maxSizeGb = 10.0
+    /// One-tap order as "TB:1080p" steps; empty means the default order (StreamPicker.defaultOrder).
+    var oneTapOrder: [String] = []
+    var oneTapRemux = false
+    var oneTap4K = false
+    var oneTapWebOnRd = false
     // Language
     var preferredAudio = "en"
     var fallbackAudio = ""
@@ -34,10 +42,39 @@ struct AppSettings: Codable, Equatable {
     var resume = true
     var autoplayNext = true
     var largeBuffer = false
+    // Player (batch 3, Android's PlayerPrefs / AudioPrefs). `autoplayNext` above is no longer used:
+    // the countdown is `nextCountdown`, off by default like Android.
+    var nextCountdown = false
+    var swipeSeek = true
+    var holdBoost = true
+    var brightnessVolume = true
+    var pinchZoom = true
+    var twoFingerPause = true
+    var threeFingerSubtitles = true
+    var swipeDown = SwipeDownAction.off
+    var controlMode = ControlMode.cinema
+    var immersive = false
+    var statsOverlay = false
+    var rememberSpeed = true
+    var speedPresets: [Double] = []
+    var pictureMode = PictureMode.fit
+    var resumeOnHeadphones = true
+    var assistant = true
+    var eqPreset = EqPreset.flat
+    var bass = 0
+    /// Remembered per film or series / per file: speed, subtitle delay (ms) and Time Machine bookmarks (ms).
+    var showSpeed: [String: Double] = [:]
+    var subDelayShow: [String: Int] = [:]
+    var subDelayFile: [String: Int] = [:]
+    var bookmarks: [String: [Int64]] = [:]
     // Network
     var dns = DnsChoice.openDns
     // Devices (Dipash Connect): listen for paired devices while the app is open.
     var connectOn = false
+    // Discover: streaming-service region ("" = the phone's country). Android's `watchRegion`.
+    var watchRegion = ""
+    // Debrid service for torrents when several are connected: "tb", "rd", "ad", "pm" ("" = TorBox first). Android's `preferredDebrid`.
+    var preferredDebrid = ""
     // Remembered per film or series (by IMDb id): audio language code and subtitle language code ("off" for none).
     var showAudio: [String: String] = [:]
     var showSubtitle: [String: String] = [:]
@@ -56,8 +93,14 @@ struct AppSettings: Codable, Equatable {
         func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? def }
         safeStory = v(.safeStory, d.safeStory)
         carouselAutoSlide = v(.carouselAutoSlide, d.carouselAutoSlide)
+        theme = ThemeMode.parse((try? c.decodeIfPresent(String.self, forKey: .theme)) ?? nil)
+        accent = AccentChoice.parse((try? c.decodeIfPresent(String.self, forKey: .accent)) ?? nil)
         oneTap = v(.oneTap, d.oneTap)
         maxSizeGb = v(.maxSizeGb, d.maxSizeGb)
+        oneTapOrder = v(.oneTapOrder, d.oneTapOrder)
+        oneTapRemux = v(.oneTapRemux, d.oneTapRemux)
+        oneTap4K = v(.oneTap4K, d.oneTap4K)
+        oneTapWebOnRd = v(.oneTapWebOnRd, d.oneTapWebOnRd)
         preferredAudio = v(.preferredAudio, d.preferredAudio)
         fallbackAudio = v(.fallbackAudio, d.fallbackAudio)
         subtitleLanguage = v(.subtitleLanguage, d.subtitleLanguage)
@@ -79,8 +122,32 @@ struct AppSettings: Codable, Equatable {
         resume = v(.resume, d.resume)
         autoplayNext = v(.autoplayNext, d.autoplayNext)
         largeBuffer = v(.largeBuffer, d.largeBuffer)
+        nextCountdown = v(.nextCountdown, d.nextCountdown)
+        swipeSeek = v(.swipeSeek, d.swipeSeek)
+        holdBoost = v(.holdBoost, d.holdBoost)
+        brightnessVolume = v(.brightnessVolume, d.brightnessVolume)
+        pinchZoom = v(.pinchZoom, d.pinchZoom)
+        twoFingerPause = v(.twoFingerPause, d.twoFingerPause)
+        threeFingerSubtitles = v(.threeFingerSubtitles, d.threeFingerSubtitles)
+        swipeDown = v(.swipeDown, d.swipeDown)
+        controlMode = v(.controlMode, d.controlMode)
+        immersive = v(.immersive, d.immersive)
+        statsOverlay = v(.statsOverlay, d.statsOverlay)
+        rememberSpeed = v(.rememberSpeed, d.rememberSpeed)
+        speedPresets = SpeedPresets.clean(v(.speedPresets, d.speedPresets))
+        pictureMode = v(.pictureMode, d.pictureMode)
+        resumeOnHeadphones = v(.resumeOnHeadphones, d.resumeOnHeadphones)
+        assistant = v(.assistant, d.assistant)
+        eqPreset = v(.eqPreset, d.eqPreset)
+        bass = v(.bass, d.bass)
+        showSpeed = v(.showSpeed, d.showSpeed)
+        subDelayShow = v(.subDelayShow, d.subDelayShow)
+        subDelayFile = v(.subDelayFile, d.subDelayFile)
+        bookmarks = v(.bookmarks, d.bookmarks)
         dns = v(.dns, d.dns)
         connectOn = v(.connectOn, d.connectOn)
+        watchRegion = v(.watchRegion, d.watchRegion)
+        preferredDebrid = v(.preferredDebrid, d.preferredDebrid)
         showAudio = v(.showAudio, d.showAudio)
         showSubtitle = v(.showSubtitle, d.showSubtitle)
     }
@@ -114,7 +181,7 @@ struct AppSettings: Codable, Equatable {
         return o
     }
 
-    var networkCachingMs: Int { largeBuffer ? 10_000 : 3_000 }
+    var networkCachingMs: Int { largeBuffer ? 8_000 : 1_500 }
 }
 
 /// Which encrypted DNS (DNS over HTTPS) the app asks for names. The same choices as Dipash for Android.
@@ -192,10 +259,19 @@ enum SubSize: String, Codable, CaseIterable, Identifiable {
 }
 
 enum SubColor: String, Codable, CaseIterable, Identifiable {
-    case white, yellow, cyan, green
+    case white, yellow, cream, cyan, green
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
-    var rgb: Int { switch self { case .white: return 0xFFFFFF; case .yellow: return 0xFFE14D; case .cyan: return 0x7FE8FF; case .green: return 0x9CFF8A } }
+    /// The same colours as Android (green is iPhone-only and is never sent to Android).
+    var rgb: Int {
+        switch self {
+        case .white: return 0xFFFFFF
+        case .yellow: return 0xFFE14D
+        case .cream: return 0xF3E6C8
+        case .cyan: return 0x8FE3F0
+        case .green: return 0x9CFF8A
+        }
+    }
 }
 
 enum SubBox: String, Codable, CaseIterable, Identifiable {

@@ -1,6 +1,38 @@
 import Foundation
 
-struct DebridUser: Hashable { var name: String; var premium: Bool; var expires: String?; var plan: String? }
+struct DebridUser: Hashable {
+    var name: String
+    var premium: Bool
+    var expires: String?
+    var plan: String?
+    /// Real-Debrid fidelity points.
+    var points: Int? = nil
+}
+
+/// Which connected service handles torrents when several are (Android `DebridRegistry.active` with `preferredDebrid`).
+/// Tags are the iOS service ids: "TB", "RD", "AD", "PM"; the saved choice is Android's lower-case id.
+enum DebridChoice {
+    static let order = ["TB", "RD", "AD", "PM"]
+    /// The order the "Use for torrents" chooser lists them in (Android's Settings order).
+    static let menuOrder = ["RD", "TB", "AD", "PM"]
+
+    /// The chosen service if it is connected, else the first connected one (TorBox first).
+    static func active(preferred: String, connected: [String]) -> String? {
+        let p = preferred.uppercased()
+        if !p.isEmpty, connected.contains(p) { return p }
+        return order.first { connected.contains($0) }
+    }
+
+    /// The service asked which torrents are cached. With a choice made, only that service, and only if it can tell
+    /// (TorBox, Premiumize), so ⚡ marks always describe the service that will play the torrent. Without one,
+    /// TorBox, else Premiumize.
+    static func cacheChecker(preferred: String, connected: [String]) -> String? {
+        let canTell = ["TB", "PM"]
+        let p = preferred.uppercased()
+        if !p.isEmpty, connected.contains(p) { return canTell.contains(p) ? p : nil }
+        return canTell.first { connected.contains($0) }
+    }
+}
 
 enum ResolveProgress { case adding; case downloading(String, Int) }
 
@@ -158,12 +190,73 @@ final class RealDebrid: DebridService {
     let id = "RD"
     let name = "Real-Debrid"
     private let api: String
+    private let oauth: String
     private let secrets: SecretStore
     private let pollSeconds: Double
     static let keyName = "rd_access"
+    /// Real-Debrid's public client id for open-source apps (device sign-in, documented on api.real-debrid.com).
+    static let openSourceClientId = "X245A4XAIBGVM"
+    static let deviceGrant = "http://oauth.net/grant_type/device/1.0"
 
     init(secrets: SecretStore, host: String = "https://api.real-debrid.com", pollSeconds: Double = 2) {
-        self.secrets = secrets; self.api = host + "/rest/1.0"; self.pollSeconds = pollSeconds
+        self.secrets = secrets; self.api = host + "/rest/1.0"; self.oauth = host + "/oauth/v2"; self.pollSeconds = pollSeconds
+    }
+
+    /// A device sign-in in progress: the user enters `userCode` at `verificationUrl`.
+    struct DeviceCode: Hashable {
+        let deviceCode: String
+        let userCode: String
+        let verificationUrl: String
+        let interval: Int
+        let expiresAt: Date
+    }
+
+    /// Signed in with a pasted API token (no refresh token), rather than the device code.
+    var signedInWithToken: Bool { isConnected && secrets.get("rd_refresh") == nil }
+
+    /// Step 1 of the device sign-in: a code for the user to approve on real-debrid.com/device. No password reaches Dipash.
+    func startDeviceLogin(now: Date = Date()) async throws -> DeviceCode {
+        guard let url = URL(string: "\(oauth)/device/code?client_id=\(RealDebrid.openSourceClientId)&new_credentials=yes") else { throw DipashError.message("Bad Real-Debrid address") }
+        let r = try await HTTP.send(url, noCache: true)
+        guard (200...299).contains(r.code), let o = (try? JSONSerialization.jsonObject(with: r.data)) as? JSONObject else {
+            throw DipashError.message("Real-Debrid didn't return a code (\(r.code))")
+        }
+        return try RealDebrid.parseDeviceCode(o, now: now)
+    }
+
+    static func parseDeviceCode(_ o: JSONObject, now: Date) throws -> DeviceCode {
+        guard let dc = o.str("device_code"), let uc = o.str("user_code") else { throw DipashError.message("Real-Debrid didn't return a code") }
+        return DeviceCode(deviceCode: dc, userCode: uc, verificationUrl: o.str("verification_url") ?? "https://real-debrid.com/device",
+                          interval: min(30, max(2, o.int("interval") ?? 5)), expiresAt: now.addingTimeInterval(TimeInterval(o.int("expires_in") ?? 600)))
+    }
+
+    /// Step 2, called every few seconds: true once the user approved and the tokens are saved; false while waiting.
+    func checkDeviceLogin(_ code: DeviceCode, now: Date = Date()) async throws -> Bool {
+        if now > code.expiresAt { throw DipashError.message("The code expired. Start again.") }
+        guard let url = URL(string: "\(oauth)/device/credentials?client_id=\(RealDebrid.openSourceClientId)&code=\(HTTP.enc(code.deviceCode))") else { return false }
+        let r = try await HTTP.send(url, noCache: true)
+        if (400...499).contains(r.code) { return false } // 403 until the user approves
+        guard (200...299).contains(r.code), let creds = (try? JSONSerialization.jsonObject(with: r.data)) as? JSONObject,
+              let id = creds.str("client_id"), let secret = creds.str("client_secret") else {
+            if (200...299).contains(r.code) { return false }
+            throw DipashError.message("Real-Debrid error (\(r.code))")
+        }
+        guard let tokenUrl = URL(string: "\(oauth)/token") else { return false }
+        let form = [("client_id", id), ("client_secret", secret), ("code", code.deviceCode), ("grant_type", RealDebrid.deviceGrant)]
+        let t = try await HTTP.send(tokenUrl, method: "POST", headers: ["Content-Type": "application/x-www-form-urlencoded"], body: HTTP.form(form))
+        guard (200...299).contains(t.code), let o = (try? JSONSerialization.jsonObject(with: t.data)) as? JSONObject, let access = o.str("access_token") else {
+            throw DipashError.message("Real-Debrid sign-in failed (\(t.code))")
+        }
+        secrets.put("rd_client_id", id)
+        secrets.put("rd_client_secret", secret)
+        storeToken(access: access, refresh: o.str("refresh_token"), expiresIn: o.int64("expires_in"), now: now)
+        return true
+    }
+
+    private func storeToken(access: String, refresh: String?, expiresIn: Int64?, now: Date = Date()) {
+        secrets.put("rd_access", access)
+        if let r = refresh { secrets.put("rd_refresh", r) }
+        if let e = expiresIn { secrets.put("rd_expires", String(Int64(now.timeIntervalSince1970 * 1000) + e * 1000)) }
     }
 
     var isConnected: Bool { secrets.get(RealDebrid.keyName) != nil }
@@ -173,6 +266,7 @@ final class RealDebrid: DebridService {
         guard clean.count >= 20, !clean.contains(where: { $0.isWhitespace }) else { throw DipashError.message("That doesn't look like a Real-Debrid API token") }
         let user = parseUser(try await call("/user", token: clean))
         secrets.put(RealDebrid.keyName, clean)
+        ["rd_refresh", "rd_client_id", "rd_client_secret", "rd_expires"].forEach(secrets.remove)
         return user
     }
 
@@ -187,9 +281,7 @@ final class RealDebrid: DebridService {
         let form = [("client_id", id), ("client_secret", secret), ("code", refresh), ("grant_type", "http://oauth.net/grant_type/device/1.0")]
         guard let r = try? await HTTP.send(url, method: "POST", headers: ["Content-Type": "application/x-www-form-urlencoded"], body: HTTP.form(form)),
               (200...299).contains(r.code), let o = (try? JSONSerialization.jsonObject(with: r.data)) as? JSONObject, let access = o.str("access_token") else { return false }
-        secrets.put("rd_access", access)
-        if let nr = o.str("refresh_token") { secrets.put("rd_refresh", nr) }
-        if let e = o.int64("expires_in") { secrets.put("rd_expires", String(Int64(Date().timeIntervalSince1970 * 1000) + e * 1000)) }
+        storeToken(access: access, refresh: o.str("refresh_token"), expiresIn: o.int64("expires_in"))
         return true
     }
 
@@ -271,6 +363,7 @@ final class RealDebrid: DebridService {
     private func parseUser(_ data: Any?) -> DebridUser {
         let o = data as? JSONObject ?? [:]
         let premium = o.str("type") == "premium"
-        return DebridUser(name: o.str("username") ?? "Real-Debrid user", premium: premium, expires: premium ? o.str("expiration").map { String($0.prefix(10)) } : nil, plan: premium ? "Premium" : "Free")
+        return DebridUser(name: o.str("username") ?? "Real-Debrid user", premium: premium, expires: premium ? o.str("expiration").map { String($0.prefix(10)) } : nil,
+                          plan: premium ? "Premium" : "Free", points: o.int("points"))
     }
 }

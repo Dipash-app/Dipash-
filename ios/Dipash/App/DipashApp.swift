@@ -17,7 +17,7 @@ struct DipashApp: App {
             RootView()
                 .environmentObject(app)
                 .environmentObject(play)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(app.settings.theme.forcedDark.map { $0 ? ColorScheme.dark : ColorScheme.light })
                 .tint(Theme.gold)
                 .onChange(of: phase) { _, p in
                     if p == .active { Task { await app.syncIfDue() } }

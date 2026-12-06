@@ -1,0 +1,303 @@
+import SwiftUI
+
+/// Android's player layout (dipash_controls.xml): title bar at the top; back, play and forward in glass circles in the
+/// middle; the timeline with the time left, and a row of actions under it whose number depends on the control level.
+struct PlayerControlsView: View {
+    @ObservedObject var model: PlayerModel
+    let dismiss: () -> Void
+
+    private static let ink = Color(red: 0.945, green: 0.933, blue: 0.906)
+    private var vlc: VLCController { model.vlc }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.black.opacity(model.immersive ? 0.45 : 0.7), .clear, .clear, .black.opacity(model.immersive ? 0.5 : 0.75)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea().allowsHitTesting(false)
+            VStack(spacing: 0) {
+                if !model.immersive { topBar }
+                Spacer(minLength: 0)
+                centre
+                Spacer(minLength: 0)
+                bottom
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    // ---------- Top ----------
+
+    private var topBar: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.semibold)).frame(width: 44, height: 44) }
+                .accessibilityLabel("Close player")
+            // Title and episode only: the source line lives in Playback info.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.heading).font(Theme.display(20)).lineLimit(1)
+                if let s = model.subline {
+                    Text(s).font(.footnote).foregroundStyle(Self.ink.opacity(0.8)).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if model.hasCast {
+                roundButton("person.2", "Who's in this") { model.open(.people) }
+            }
+            roundButton("bookmark", "Save this moment") { model.saveMoment() }
+            AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
+        }
+        .padding(.horizontal, 12).padding(.top, 6)
+    }
+
+    private func roundButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
+                .background(.white.opacity(0.12), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    // ---------- Middle ----------
+
+    private var centre: some View {
+        HStack(spacing: 36) {
+            glass(seekIcon(back: true), size: 56, icon: 24, label: "Back \(model.step) seconds") { model.seekBy(-model.stepMs) }
+            glass(vlc.playing ? "pause.fill" : "play.fill", size: 76, icon: 32, label: vlc.playing ? "Pause" : "Play") { model.togglePlay() }
+            glass(seekIcon(back: false), size: 56, icon: 24, label: "Forward \(model.step) seconds") { model.seekBy(model.stepMs) }
+        }
+    }
+
+    private func glass(_ icon: String, size: CGFloat, icon iconSize: CGFloat, label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: iconSize, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(.white.opacity(0.2), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func seekIcon(back: Bool) -> String {
+        let n = [5, 10, 15, 30].contains(Int(model.step)) ? Int(model.step) : 10
+        return back ? "gobackward.\(n)" : "goforward.\(n)"
+    }
+
+    // ---------- Bottom ----------
+
+    private var bottom: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 12) {
+                Text(PlayerMath.clock(model.scrubbing ? Int64(model.scrubValue) : vlc.timeMs)).font(.caption.monospacedDigit())
+                Slider(
+                    value: Binding(get: { model.scrubbing ? model.scrubValue : Double(vlc.timeMs) }, set: { model.scrubValue = $0 }),
+                    in: 0...max(1, Double(vlc.lengthMs)),
+                    onEditingChanged: { editing in if editing { model.beginScrub() } else { model.endScrub() } }
+                )
+                .tint(Theme.gold)
+                .overlay(alignment: .top) { if model.scrubbing { scrubCard } }
+                Button { model.showTotal.toggle() } label: {
+                    Text(model.showTotal ? PlayerMath.clock(vlc.lengthMs) : "−" + PlayerMath.clock(max(0, vlc.lengthMs - (model.scrubbing ? Int64(model.scrubValue) : vlc.timeMs))))
+                        .font(.caption.monospacedDigit())
+                }
+                .accessibilityLabel("Time remaining. Tap for total time")
+            }
+            .padding(.horizontal, 20)
+            actions
+        }
+        .padding(.bottom, 8)
+    }
+
+    /// While dragging the timeline: the time and the chapter there.
+    private var scrubCard: some View {
+        let t = Int64(model.scrubValue)
+        let frac = vlc.lengthMs > 0 ? model.scrubValue / Double(vlc.lengthMs) : 0
+        return GeometryReader { g in
+            VStack(spacing: 2) {
+                Text(PlayerMath.clock(t)).font(.subheadline.weight(.bold).monospacedDigit())
+                if let c = model.chapterTitle(at: t) { Text(c).font(.caption).lineLimit(1) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Color(red: 0.07, green: 0.075, blue: 0.094).opacity(0.92), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .fixedSize()
+            .position(x: min(max(60, g.size.width * frac), max(60, g.size.width - 60)), y: -30)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var actions: some View {
+        let m = model.mode
+        return HStack(spacing: 0) {
+            if m.showsSpeed {
+                action("speedometer", PlayerSpeed.label(model.speed), long: { model.cycleSpeed() }) { model.open(.speed) }
+            }
+            action("captions.bubble", "Subtitles") { model.open(.subtitles) }
+            action("waveform", "Audio") { model.open(.audio) }
+            if m.showsSpeed {
+                action("aspectratio", model.picture.short, long: { model.open(.picture) }) { model.cyclePicture() }
+                if ApplePlayback.canPlay(url: model.item.url, filename: model.item.stream?.filename) {
+                    action("pip.enter", "PiP") { model.openApple() }
+                }
+            }
+            action("lock", "Lock") { model.lock() }
+            if m.showsPower {
+                if !model.markers.chapters.isEmpty { action("list.bullet", "Chapters") { model.open(.chapters) } }
+                action(model.sleep.choice == nil ? "moon.zzz" : "moon.zzz.fill", sleepLabel) { model.open(.sleep) }
+                action("repeat", abLabel, long: { model.open(.ab) }) { model.pressAb() }
+            }
+            if m.showsInfo { action("chart.bar.xaxis", "Info") { model.open(.info) } }
+            action("slider.horizontal.3", "Tools") { model.open(.tools) }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private var sleepLabel: String {
+        switch model.sleep.choice {
+        case nil: return "Sleep"
+        case .endOfVideo: return "End"
+        case .atCredits: return "Credits"
+        case .minutes: return model.sleepRemaining.map(SleepTimer.clock) ?? "Sleep"
+        }
+    }
+
+    private var abLabel: String { model.ab.active ? "A-B on" : model.ab.a != nil ? "Set B" : "A-B" }
+
+    /// One action: icon over a short label, the whole width shared equally. A long press does the second thing.
+    private func action(_ icon: String, _ label: String, long: (() -> Void)? = nil, _ tap: @escaping () -> Void) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 19, weight: .medium)).frame(height: 22)
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Self.ink.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+        .onTapGesture { tap(); model.scheduleHide() }
+        .onLongPressGesture(minimumDuration: 0.5) { if let long { long() } else { tap() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { tap() }
+    }
+}
+
+/// The small things over the picture: notes, the centre indicator, the age plate, pills and the unlock button.
+struct PlayerOverlays: View {
+    @ObservedObject var model: PlayerModel
+    private static let dark = Color(red: 0.063, green: 0.067, blue: 0.086)
+
+    var body: some View {
+        ZStack {
+            if model.vlc.buffering && !model.vlc.failed && !model.scrubbing && model.indicator == nil {
+                ProgressView().tint(.white).scaleEffect(1.5).allowsHitTesting(false)
+            }
+            if let text = model.indicator {
+                Text(text).font(.system(size: 17, weight: .bold).monospacedDigit()).multilineTextAlignment(.center).foregroundStyle(.white)
+                    .padding(.horizontal, 22).padding(.vertical, 12)
+                    .background(Self.dark.opacity(0.8), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .allowsHitTesting(false)
+            }
+            if let n = model.note {
+                Text(n).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.black.opacity(0.65), in: Capsule())
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 70)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+            if model.ageVisible, let r = model.ageRating { agePlate(r) }
+            if model.statsOverlay && !model.locked {
+                Text(model.stats).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color(white: 0.91))
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 14).padding(.leading, 14)
+                    .allowsHitTesting(false)
+            }
+            if let a = model.ab.a, !model.locked { abPill(a) }
+            if let c = model.creditsPill {
+                Button { model.dismissCreditsPill() } label: {
+                    Text(c).font(.subheadline.weight(.bold)).foregroundStyle(Self.dark)
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(Theme.gold, in: Capsule())
+                }
+                .accessibilityLabel("After-credits scene")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 84)
+                .transition(.opacity)
+            }
+            if !model.locked { cornerPill }
+            if model.locked && model.unlockVisible {
+                Button { model.unlock() } label: {
+                    Image(systemName: "lock.open.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 56, height: 56).background(Self.dark.opacity(0.8), in: Circle())
+                }
+                .accessibilityLabel("Unlock screen")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.leading, 32)
+                .transition(.opacity)
+            }
+        }
+    }
+
+    /// The rating as the video starts: a champagne rule, the rating and the board's reasons.
+    private func agePlate(_ r: ContentRating) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Rectangle().fill(Theme.gold).frame(width: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(r.code).font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                if let line = r.reasonLine {
+                    Text(line).font(.system(size: 13)).foregroundStyle(Color(red: 0.945, green: 0.933, blue: 0.906).opacity(0.9))
+                        .frame(maxWidth: 320, alignment: .leading)
+                }
+            }
+            .shadow(color: .black.opacity(0.6), radius: 6)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, 28).padding(.leading, 36)
+        .allowsHitTesting(false)
+        .transition(.opacity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Rated \(r.code)" + (r.reasonLine.map { ": \($0)" } ?? ""))
+    }
+
+    private func abPill(_ a: Int64) -> some View {
+        let text = model.ab.b.map { "A-B  \(PlayerMath.clock(a)) – \(PlayerMath.clock($0))   ✕" } ?? "A  \(PlayerMath.clock(a))  · set B"
+        return Button { model.clearAb(); model.flash("A-B repeat off") } label: {
+            Text(text).font(.footnote.weight(.bold)).foregroundStyle(Self.dark)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Theme.gold.opacity(0.9), in: Capsule())
+        }
+        .accessibilityLabel("A-B repeat. Tap to stop")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 18)
+    }
+
+    /// Bottom right: the countdown with Stay, "Next episode", or the skip button for the part playing now.
+    @ViewBuilder private var cornerPill: some View {
+        Group {
+            if let left = model.countdown {
+                HStack(spacing: 10) {
+                    Button { model.stay() } label: {
+                        Text("Stay").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 20).padding(.vertical, 13)
+                            .background(Self.dark.opacity(0.8), in: Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                    }
+                    goldPill("Next episode in \(left)  ›") { model.startNext() }
+                }
+            } else if let c = model.corner {
+                switch c {
+                case .next: goldPill("Next episode  ›") { model.startNext() }
+                case .skip(let seg): goldPill("\(seg.kind.skipLabel)  ›") { model.skip(seg) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.trailing, 32).padding(.bottom, model.showControls ? 110 : 40)
+    }
+
+    private func goldPill(_ text: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(.system(size: 15, weight: .bold)).foregroundStyle(Self.dark)
+                .padding(.horizontal, 22).padding(.vertical, 13)
+                .background(Theme.gold, in: Capsule())
+        }
+        .transition(.opacity)
+    }
+}

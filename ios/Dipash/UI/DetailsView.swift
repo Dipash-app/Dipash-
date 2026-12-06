@@ -1,60 +1,39 @@
 import SwiftUI
 
+/// A title's page, laid out like Android's: artwork, logo, meta line, age plate, coloured score badges, Play with
+/// round buttons, story, makers and cast, episodes, the franchise and recommendations.
 struct DetailsView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
+    @Environment(\.openURL) private var openURL
     let title: Title
     @State private var details: TitleDetails?
     @State private var error: String?
+    @State private var reload = 0
     @State private var season = 1
-    @State private var cast: [Person] = []
-    @State private var directors: [Person] = []
-    @State private var ageRating: ContentRating?
-    @State private var creditScenes: CreditScenes?
+    @State private var extras: TmdbTitleExtras?
+    @State private var extrasFor: String?
+    /// Why TMDB couldn't add photos and more (shown, never swallowed).
+    @State private var tmdbNote: String?
+    @State private var universe: Universe?
     @State private var scores: [ExternalRating] = []
     @State private var scoreNote: String?
-    @State private var recommendations: [TmdbRef] = []
-    @State private var similar: [TmdbRef] = []
+    @State private var glow: Color?
 
     private var t: Title { details?.title ?? title }
+    private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                actions.padding(.horizontal, 20)
-                if !scores.isEmpty { scoreRow }
-                else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.horizontal, 20) }
-                if let r = ageRating { ageLine(r).padding(.horizontal, 20) }
-                if let cs = creditScenes, t.type == .movie {
-                    Label(cs.line, systemImage: "star.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.gold).padding(.horizontal, 20)
-                }
-                if let o = t.overview { Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9)).padding(.horizontal, 20) }
-                if !t.genres.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(t.genres, id: \.self) { g in
-                                // Only genres the catalog can list open a page; others stay plain labels.
-                                if Browse.choices(t.type, addons: [])[0].genres.contains(g) {
-                                    NavigationLink(value: GenreLink(type: t.type, genre: g)) { Chip(text: g) }.buttonStyle(.plain)
-                                } else { Chip(text: g) }
-                            }
-                        }.padding(.horizontal, 20)
-                    }
-                }
-                if let d = details {
-                    let crew = !directors.isEmpty ? directors : d.directors.enumerated().map { Person(id: -1 - $0.offset, name: $0.element, role: t.type == .series ? "Creator" : "Director", photo: nil) }
-                    let actors = !cast.isEmpty ? cast : d.cast.enumerated().map { Person(id: -100 - $0.offset, name: $0.element, role: nil, photo: nil) }
-                    // Directors and makers in one row, the cast in another.
-                    if !crew.isEmpty { people("Directors & makers", crew, hint: true) }
-                    if !actors.isEmpty { people("Cast", actors, hint: crew.isEmpty) }
-                    if !d.episodes.isEmpty { episodes(d) }
-                    if !recommendations.isEmpty { refRow("Recommended", recommendations) }
-                    if !similar.isEmpty { refRow("More like this", similar) }
-                } else if let e = error {
-                    Text(e).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
+            VStack(alignment: .leading, spacing: 0) {
+                backdrop
+                if let e = error, details == nil {
+                    ErrorState(message: e) { error = nil; reload += 1 }
+                } else if let d = details {
+                    head(d)
+                    sections(d)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 20)
+                    placeholder
                 }
             }
             .padding(.bottom, 40)
@@ -62,110 +41,195 @@ struct DetailsView: View {
             .containerRelativeFrame(.horizontal)
             .clipped()
         }
-        .background(Theme.background)
+        .background {
+            ZStack {
+                Theme.background
+                AmbientGlow(tint: glow)
+            }
+            .ignoresSafeArea()
+        }
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .task { await load() }
-        .task(id: app.tmdbConnected) { await loadPeople() }
-        .task(id: app.mdbListConnected) { await loadScores() }
+        .task(id: reload) { await load() }
+        .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
+        .task(id: "\(app.mdbListConnected)") { await loadScores() }
+        .task(id: playTarget?.key ?? "") {
+            // Streams are looked up as soon as the Play target is known, so Play starts at once.
+            if let p = playTarget { play.prefetch(p, app: app) }
+        }
+        .task(id: t.poster ?? "") { glow = await ArtworkTint.tint(t.poster ?? t.background) }
     }
 
-    private var header: some View {
-        ZStack(alignment: .bottom) {
-            Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top)
-                .frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 560 : 440)
-                .frame(maxWidth: .infinity)
-            LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom)
-            VStack(spacing: 8) {
-                if let logo = t.logo, let u = URL(string: logo) {
-                    AsyncImage(url: u) { phase in
-                        if case .success(let img) = phase { img.resizable().scaledToFit() }
-                        else { Text(t.name).font(Theme.display(30)).foregroundStyle(Theme.text).multilineTextAlignment(.center) }
-                    }
-                    .frame(maxWidth: 280, maxHeight: 100)
-                } else {
-                    Text(t.name).font(Theme.display(30)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-                }
-                Text([t.year, details?.runtime, t.rating.map { String(format: "★ %.1f", $0) }].compactMap { $0 }.joined(separator: "  ·  "))
-                    .font(.footnote).foregroundStyle(Theme.secondary)
+    // ---------- Header ----------
+
+    private var backdrop: some View {
+        Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
+            .frame(height: phone ? 420 : 520)
+            .frame(maxWidth: .infinity)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.25)], startPoint: .top, endPoint: .bottom))
+            .padding(.bottom, -90)
+    }
+
+    private var metaLine: String {
+        guard let d = details else { return t.year ?? "" }
+        let seasons = d.seasons.filter { $0 > 0 }.count
+        return [t.year, d.runtime,
+                t.type == .series && seasons > 0 ? "\(seasons) season\(seasons == 1 ? "" : "s")" : nil,
+                t.genres.prefix(2).joined(separator: " / ")]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    /// Cinemeta's score is IMDb's; TMDB's comes from the extras. MDBList, with a key, gives every site.
+    private var badges: [ExternalRating] {
+        if !scores.isEmpty { return scores }
+        var out: [ExternalRating] = []
+        if let r = t.rating, t.isImdb { out.append(ExternalRating(source: .imdb, value: r, display: String(format: "%.1f", r))) }
+        if let s = extras?.score ?? (t.isImdb ? nil : t.rating) { out.append(ExternalRating(source: .tmdb, value: s, display: "\(Int((s * 10).rounded()))%")) }
+        return out
+    }
+
+    private func head(_ d: TitleDetails) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 0) {
+                HeroLogo(title: t, size: 32)
+                Text(metaLine).font(.footnote.weight(.medium)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    .multilineTextAlignment(.center).padding(.top, 14)
+                if let r = extras?.rating { AgeBadge(rating: r).padding(.top, 10) }
+                if !badges.isEmpty { RatingBadges(scores: badges).padding(.top, 10) }
+                else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10) }
+                actions(d).padding(.top, 20)
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 6)
-        }
-        .clipped()
-    }
-
-    /// For a series: resume an unfinished episode, else the one after the last watched, else the first.
-    private var nextEpisode: Episode? {
-        guard let eps = details?.episodes.filter({ $0.season > 0 }), !eps.isEmpty else { return nil }
-        let keyOf: (Episode) -> String = { "\(t.id):\($0.season):\($0.number)" }
-        if let p = app.library.progress.values.filter({ $0.key.hasPrefix(t.id + ":") }).max(by: { $0.updatedAt < $1.updatedAt }),
-           let i = eps.firstIndex(where: { keyOf($0) == p.key }) {
-            return p.finished ? (i + 1 < eps.count ? eps[i + 1] : eps[i]) : eps[i]
-        }
-        return eps.first
-    }
-
-    private var actions: some View {
-        HStack(spacing: 10) {
-            let ep = t.type == .series ? nextEpisode : nil
-            let resuming = app.library.resumeMs(PlayTarget(title: t, episode: ep).key) != nil
-            Button {
-                play.play(PlayTarget(title: t, episode: ep), app: app)
-            } label: {
-                Label(ep.map { (resuming ? "Resume " : "Play ") + $0.label } ?? (resuming ? "Resume" : "Play"), systemImage: "play.fill")
-                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
-                    .background(Theme.gold, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(.black)
-            }
-            .disabled(t.type == .series && ep == nil)
-            Button { play.showSources(PlayTarget(title: t, episode: ep), app: app) } label: {
-                Image(systemName: "list.bullet").font(.headline).frame(width: 50, height: 48)
-                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(Theme.text)
-            }
-            .accessibilityLabel("Sources")
-            .disabled(t.type == .series && ep == nil)
-            Button { app.toggleWatchlist(t) } label: {
-                Image(systemName: app.inWatchlist(t) ? "checkmark" : "plus").font(.headline).frame(width: 50, height: 48)
-                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(Theme.gold)
-            }
-            .accessibilityLabel(app.inWatchlist(t) ? "Remove from library" : "Add to library")
-            Menu {
-                Button { app.toggleFavourite(t) } label: {
-                    Label(app.isFavourite(t) ? "Remove from favourites" : "Add to favourites", systemImage: app.isFavourite(t) ? "heart.slash" : "heart")
+            if let cs = extras?.creditScenes {
+                HStack(spacing: 6) {
+                    Text("★")
+                    Text(cs.line)
                 }
-                if t.type == .movie && t.isImdb {
-                    let watched = app.library.progress[t.id]?.finished == true
-                    Button { app.setWatched(key: t.id, title: t, episodeLine: nil, watched: !watched) } label: {
-                        Label(watched ? "Mark as not watched" : "Mark as watched", systemImage: watched ? "eye.slash" : "checkmark.circle")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Theme.gold.opacity(0.14), in: Capsule())
+                .padding(.top, 14)
+            }
+            if let o = t.overview, !o.isEmpty {
+                Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9)).padding(.top, 18)
+            }
+            if let n = tmdbNote {
+                Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10)
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    /// What Play plays: the film, or for a series the episode to resume, the next one, or the first.
+    private var nextUp: NextUp.Pick? {
+        guard let eps = details?.episodes, !eps.isEmpty else { return nil }
+        let entries = app.library.progress.values.filter { $0.key.hasPrefix(t.id + ":") }
+        return NextUp.pick(eps, Array(entries), today: NextUp.today())
+    }
+
+    private var playTarget: PlayTarget? {
+        guard details != nil else { return nil }
+        if t.type == .movie { return PlayTarget(title: t, episode: nil) }
+        return nextUp.map { PlayTarget(title: t, episode: $0.episode) }
+    }
+
+    private func playLabel(_ target: PlayTarget, _ up: NextUp.Pick?) -> String {
+        if t.type == .series, let up { return "\(up.resume ? "Resume" : "Play") \(up.episode.label)" }
+        return app.library.resumeMs(target.key) != nil ? "Resume" : "Watch now"
+    }
+
+    private func actions(_ d: TitleDetails) -> some View {
+        HStack(spacing: 10) {
+            if let target = playTarget {
+                let starting = play.finding?.key == target.key
+                let up = nextUp
+                Button {
+                    if starting { play.cancel() } else { play.play(target, app: app) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if starting { ProgressView().tint(Theme.onGold).controlSize(.small) }
+                        else { Image(systemName: "play.fill").font(.system(size: 16, weight: .semibold)) }
+                        Text(starting ? "Starting…" : playLabel(target, up))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .font(.headline)
+                    .padding(.leading, 16).padding(.trailing, 18).frame(height: 48)
+                    .background(Theme.gold, in: Capsule())
+                    .foregroundStyle(Theme.onGold)
+                }
+                .contextMenu {
+                    if t.type == .movie && t.isImdb {
+                        let watched = app.library.progress[t.id]?.finished == true
+                        Button { app.setWatched(key: t.id, title: t, episodeLine: nil, watched: !watched) } label: {
+                            Label(watched ? "Mark as not watched" : "Mark as watched", systemImage: watched ? "eye.slash" : "checkmark.circle")
+                        }
                     }
                 }
-            } label: {
-                Image(systemName: app.isFavourite(t) ? "heart.fill" : "ellipsis").font(.headline).frame(width: 50, height: 48)
-                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(Theme.gold)
+                Button { play.showSources(target, app: app) } label: { RoundIcon(systemImage: "list.bullet") }
+                    .buttonStyle(.plain).accessibilityLabel("All sources")
             }
-            .accessibilityLabel("More: favourite, watched")
+            let listed = app.inWatchlist(t)
+            Button { Haptics.tap(); app.toggleWatchlist(t) } label: { RoundIcon(systemImage: listed ? "checkmark" : "plus", tint: listed ? Theme.gold : nil) }
+                .buttonStyle(.plain).accessibilityLabel(listed ? "Remove from Watchlist" : "Add to Watchlist")
+            let fav = app.isFavourite(t)
+            Button { Haptics.tap(); app.toggleFavourite(t) } label: { RoundIcon(systemImage: fav ? "heart.fill" : "heart", tint: fav ? Theme.gold : nil) }
+                .buttonStyle(.plain).accessibilityLabel(fav ? "Remove from favourites" : "Add to favourites")
+            if let yt = d.trailerYoutubeId, let u = URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc(yt))") {
+                Button { openURL(u) } label: { RoundIcon(systemImage: "play.rectangle") }
+                    .buttonStyle(.plain).accessibilityLabel("Trailer")
+            }
         }
     }
 
-    /// TMDB recommendations or similar titles; tapping opens their page.
-    private func refRow(_ heading: String, _ list: [TmdbRef]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text).padding(.horizontal, 20)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(list) { r in NavigationLink(value: r) { RefPosterCard(ref: r, width: 108) }.buttonStyle(.plain) }
+    // ---------- Sections ----------
+
+    @ViewBuilder private func sections(_ d: TitleDetails) -> some View {
+        VStack(alignment: .leading, spacing: 36) {
+            if !t.genres.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(t.genres, id: \.self) { g in
+                            // Only genres the catalog can list open a page; others stay plain labels.
+                            if Browse.choices(t.type, addons: [])[0].genres.contains(g) {
+                                NavigationLink(value: GenreLink(type: t.type, genre: g)) { Chip(text: g) }.buttonStyle(.plain)
+                            } else { Chip(text: g) }
+                        }
+                    }.padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
+                .padding(.bottom, -20)
             }
+            let makers = makersList(d)
+            let cast = castList(d)
+            if !makers.isEmpty { people("Directors & makers", makers, crew: true, hint: true) }
+            if !cast.isEmpty { people("Cast", cast, crew: false, hint: makers.isEmpty) }
+            if !d.episodes.isEmpty { episodes(d) }
+            if let u = universe { UniverseRow(universe: u) }
+            else if let col = extras?.collection, col.parts.count > 1 { PosterRow(title: col.name, titles: col.parts, subtitle: "\(col.parts.count) films") }
+            if let r = extras?.recommendations, !r.isEmpty { PosterRow(title: "Recommendations", titles: r) }
+            if let s = extras?.similar, !s.isEmpty { PosterRow(title: "More like this", titles: s) }
         }
+        .padding(.top, 20)
     }
 
-    /// People as boxes in a row that swipes sideways, with photos when a TMDB key is added. Boxes open the
-    /// person's page only then.
-    private func people(_ heading: String, _ list: [Person], hint: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    /// TMDB crew (one box per person, jobs joined); without TMDB, the catalog's directors and four writers.
+    private func makersList(_ d: TitleDetails) -> [Person] {
+        if let crew = extras?.crew, !crew.isEmpty { return Tmdb.makers(crew) }
+        let dirs = d.directors.enumerated().map { Person(id: -1 - $0.offset, name: $0.element, role: "Director", photo: nil) }
+        let writers = d.writers.prefix(4).enumerated().map { Person(id: -50 - $0.offset, name: $0.element, role: "Writer", photo: nil) }
+        return dirs + writers
+    }
+
+    private func castList(_ d: TitleDetails) -> [Person] {
+        if let c = extras?.cast, !c.isEmpty { return Array(c.prefix(20)) }
+        return d.cast.prefix(8).enumerated().map { Person(id: -100 - $0.offset, name: $0.element, role: nil, photo: nil) }
+    }
+
+    /// People as boxes in a row that swipes sideways; with a TMDB key they have photos and open the person's page.
+    private func people(_ heading: String, _ list: [Person], crew: Bool, hint: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
                 Spacer()
@@ -176,9 +240,9 @@ struct DetailsView: View {
                 LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(Array(list.enumerated()), id: \.offset) { _, p in
                         if p.id >= 0 && app.tmdbConnected {
-                            NavigationLink(value: p) { PersonCard(person: p) }.buttonStyle(.plain)
+                            NavigationLink(value: p) { PersonCard(person: p, crew: crew) }.buttonStyle(PressableStyle())
                         } else {
-                            PersonCard(person: p)
+                            PersonCard(person: p, crew: crew)
                         }
                     }
                 }
@@ -188,7 +252,10 @@ struct DetailsView: View {
     }
 
     private func episodes(_ d: TitleDetails) -> some View {
-        let watched = app.library.watchedEpisodes(t.id)
+        let watchedKeys = app.library.watchedEpisodes(t.id)
+        let watched = Set(watchedKeys.compactMap { NextUp.parts($0).map { EpisodeKey(season: $0.0, number: $0.1) } })
+        let hidden = app.settings.safeStory ? SafeStory.hidden(d.episodes, watched: watched) : []
+        let list = d.episodes.filter { $0.season == season }
         return VStack(alignment: .leading, spacing: 12) {
             Text("Episodes").font(.title3.weight(.semibold)).foregroundStyle(Theme.text).padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -199,27 +266,36 @@ struct DetailsView: View {
                 }
                 .padding(.horizontal, 20)
             }
-            LazyVStack(spacing: 12) {
-                ForEach(d.episodes.filter { $0.season == season }) { e in
+            if let info = extras?.seasons.first(where: { $0.number == season }), info.poster != nil || !(info.overview ?? "").isEmpty {
+                SeasonCard(info: info, episodes: list.count, watched: list.filter { watched.contains(EpisodeKey(season: $0.season, number: $0.number)) }.count)
+                    .padding(.horizontal, 20).padding(.top, 4)
+            }
+            Text("Tap to play · list button for all files · hold to mark watched.").font(.caption).foregroundStyle(Theme.secondary)
+                .padding(.horizontal, 20).padding(.top, 4)
+            LazyVStack(spacing: 4) {
+                ForEach(list) { e in
                     let key = "\(t.id):\(e.season):\(e.number)"
+                    let target = PlayTarget(title: t, episode: e)
+                    let starting = play.finding?.key == key
+                    let seen = watchedKeys.contains(key)
                     HStack(alignment: .center, spacing: 6) {
-                        Button { play.play(PlayTarget(title: t, episode: e), app: app) } label: {
-                            EpisodeRow(episode: e, watched: watched.contains(key), progress: app.library.progress[key]?.fraction,
-                                       hidden: spoiler(e, in: d, watched: watched))
+                        Button { if starting { play.cancel() } else { play.play(target, app: app) } } label: {
+                            EpisodeRow(episode: e, watched: seen, progress: app.library.progress[key]?.fraction,
+                                       hidden: hidden.contains(EpisodeKey(season: e.season, number: e.number)), starting: starting)
                         }
                         .buttonStyle(.plain)
-                        Button { play.showSources(PlayTarget(title: t, episode: e), app: app) } label: {
-                            Image(systemName: "list.bullet").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                        Button { play.showSources(target, app: app) } label: {
+                            Image(systemName: "list.bullet").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
                                 .frame(width: 40, height: 40)
-                                .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(Theme.surfaceHigh.opacity(0.7), in: Circle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Sources for \(e.label)")
+                        .accessibilityLabel("Files for episode \(e.number)")
                     }
+                    .padding(.vertical, 4)
                     .contextMenu {
-                        Button { play.showSources(PlayTarget(title: t, episode: e), app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
-                        Button { play.play(PlayTarget(title: t, episode: e), app: app) } label: { Label("Play", systemImage: "play.fill") }
-                        let seen = watched.contains(key)
+                        Button { play.showSources(target, app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
+                        Button { play.play(target, app: app) } label: { Label("Play", systemImage: "play.fill") }
                         Button { app.setWatched(key: key, title: t, episodeLine: "\(e.label) · \(e.name)", watched: !seen) } label: {
                             Label(seen ? "Mark as not watched" : "Mark as watched", systemImage: seen ? "eye.slash" : "checkmark.circle")
                         }
@@ -230,24 +306,100 @@ struct DetailsView: View {
         }
     }
 
-    /// Safe Story Mode: episodes after the one you're up to keep their names, pictures and descriptions hidden.
-    private func spoiler(_ e: Episode, in d: TitleDetails, watched: Set<String>) -> Bool {
-        guard app.settings.safeStory, e.season > 0 else { return false }
-        if watched.contains("\(t.id):\(e.season):\(e.number)") { return false }
-        guard let next = nextEpisode else { return false }
-        return (e.season, e.number) > (next.season, next.number)
+    private var placeholder: some View {
+        VStack(alignment: .center, spacing: 14) {
+            Shimmer(corner: 12).frame(width: 240, height: 56)
+            Shimmer(corner: 6).frame(width: 200, height: 14)
+            Shimmer(corner: 23).frame(width: 260, height: 46).padding(.top, 6)
+            VStack(spacing: 8) { ForEach(0..<4, id: \.self) { _ in Shimmer(corner: 6).frame(height: 14) } }.padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
     }
 
-    private func loadPeople() async {
-        guard app.tmdbConnected, title.isImdb, cast.isEmpty else { return }
-        if let e = try? await app.tmdb.extras(imdb: title.id, type: title.type) {
-            cast = e.cast
-            directors = e.directors
-            ageRating = e.rating
-            creditScenes = e.creditScenes
-            recommendations = e.recommendations
-            similar = e.similar
+    // ---------- Loading ----------
+
+    /// Cinemeta knows IMDb ids; titles from add-on catalogs (kitsu:… and others) get details from the add-on itself.
+    private func load() async {
+        guard details == nil else { return }
+        do {
+            let d: TitleDetails
+            if title.isImdb {
+                do { d = try await Cinemeta.details(title.type, title.id) }
+                catch {
+                    guard let a = try? await AddonCatalogs.details(app.addons, type: title.type, id: title.id) else { throw error }
+                    d = a
+                }
+            } else {
+                d = try await AddonCatalogs.details(app.addons, type: title.type, id: title.id)
+            }
+            details = d
+            let entries = app.library.progress.values.filter { $0.key.hasPrefix(d.title.id + ":") }
+            if let n = NextUp.pick(d.episodes, Array(entries), today: NextUp.today())?.episode.season { season = n }
+            else if let first = d.seasons.first { season = first }
+        } catch {
+            self.error = error.localizedDescription
         }
+    }
+
+    /// With a TMDB key: photos, makers, age rating, scores, the franchise, season info and episode details.
+    private func loadExtras() async {
+        guard app.tmdbConnected, title.isImdb, let d = details, extrasFor != title.id else { return }
+        let ex: TmdbTitleExtras
+        do {
+            guard let found = try await app.tmdb.titleExtras(imdb: title.id, type: title.type) else {
+                tmdbNote = nil; extrasFor = title.id; return
+            }
+            ex = found
+        } catch {
+            if Task.isCancelled { return }
+            tmdbNote = "Couldn’t get photos and more from TMDB: \(error.localizedDescription)"
+            return
+        }
+        // One assignment, so the page redraws once.
+        extras = ex
+        extrasFor = title.id
+        tmdbNote = nil
+        if title.type == .movie, let col = ex.collection, col.parts.count > 1 { await loadUniverse(col, tmdbId: ex.tmdbId) }
+        if title.type == .series, !d.episodes.isEmpty { await mergeSeasons(d, tvId: ex.tmdbId) }
+    }
+
+    /// Shown at once in release order; watched ticks follow once each film's IMDb id is known.
+    private func loadUniverse(_ col: TitleCollection, tmdbId: Int) async {
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let current: Set<String> = [Tmdb.tmdbTitleId(.movie, tmdbId), title.id]
+        universe = Universe.build(col, imdbOf: [:], watchedImdb: [], currentIds: current, thisYear: year)
+        let tmdb = app.tmdb
+        let imdbOf = await withTaskGroup(of: (String, String?).self) { g -> [String: String] in
+            for p in col.parts.prefix(30) {
+                g.addTask {
+                    if p.isImdb { return (p.id, p.id) }
+                    guard let ref = Tmdb.parseTitleId(p.id) else { return (p.id, nil) }
+                    return (p.id, (try? await tmdb.imdbId(ref.0, tmdbId: ref.1)) ?? nil)
+                }
+            }
+            var out: [String: String] = [:]
+            for await (k, v) in g { if let v { out[k] = v } }
+            return out
+        }
+        let watched = Set(imdbOf.values.filter { app.library.progress[$0]?.finished == true })
+        universe = Universe.build(col, imdbOf: imdbOf, watchedImdb: watched, currentIds: current, thisYear: year)
+    }
+
+    /// TMDB fills in episode names, descriptions, pictures and dates Cinemeta lacks.
+    private func mergeSeasons(_ d: TitleDetails, tvId: Int) async {
+        let numbers = Array(Set(d.episodes.map(\.season)).filter { $0 > 0 }).sorted().prefix(40)
+        let tmdb = app.tmdb
+        let found = await withTaskGroup(of: [Episode].self) { g -> [Episode] in
+            for n in numbers { g.addTask { (try? await tmdb.season(tvId: tvId, number: n)) ?? [] } }
+            var all: [Episode] = []
+            for await e in g { all += e }
+            return all
+        }
+        guard !found.isEmpty, let current = details else { return }
+        var merged = current
+        merged.episodes = Tmdb.merge(current.episodes, with: found)
+        if merged != current { details = merged }
     }
 
     private func loadScores() async {
@@ -255,45 +407,95 @@ struct DetailsView: View {
         do { scores = try await app.mdbList.ratings(title.type, title.id); scoreNote = nil }
         catch { scoreNote = error.localizedDescription.contains("daily limit") ? error.localizedDescription : nil }
     }
+}
 
-    /// Scores from the rating sites, one row that swipes sideways.
-    private var scoreRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(scores, id: \.source) { r in
-                    VStack(spacing: 2) {
-                        Text(r.display).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text)
-                        Text(r.source.short).font(.caption2).foregroundStyle(Theme.secondary)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.secondary.opacity(0.35), lineWidth: 1))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(r.source.label) \(r.display)")
-                }
+/// The official age rating as an outlined plate, with the board's reasons beside it.
+struct AgeBadge: View {
+    let rating: ContentRating
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(rating.code).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.text.opacity(0.55), lineWidth: 1))
+            if let r = rating.reasonLine {
+                Text(r).font(.caption.weight(.medium)).foregroundStyle(Theme.secondary).lineLimit(2).multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 20)
-        }
-    }
-
-    private func ageLine(_ r: ContentRating) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(r.code).font(.caption.weight(.heavy)).foregroundStyle(Theme.text)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.text.opacity(0.7), lineWidth: 1.2))
-            Text([r.country, r.reasonLine].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Rated \(r.code) in \(r.country)" + (r.reasonLine.map { ", \($0)" } ?? ""))
+        .accessibilityLabel("Rated \(rating.code) in \(rating.country)" + (rating.reasonLine.map { ", \($0)" } ?? ""))
+    }
+}
+
+/// Each rating site's score in that site's own colours (Android `RatingBadges` / `ratingStyle`). One centred line;
+/// when there are more scores than fit, it scrolls sideways.
+struct RatingBadges: View {
+    let scores: [ExternalRating]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line
+            ScrollView(.horizontal, showsIndicators: false) { line.padding(.horizontal, 2) }
+        }
     }
 
-    private func load() async {
-        guard details == nil else { return }
-        do {
-            let d = try await Cinemeta.details(title.type, title.id)
-            details = d
-            if let n = nextEpisode?.season { season = n } else if let first = d.seasons.first { season = first }
-        } catch {
-            self.error = error.localizedDescription
+    private var line: some View {
+        HStack(spacing: 12) {
+            ForEach(scores, id: \.source) { r in
+                let st = RatingBadges.style(r)
+                HStack(spacing: 6) {
+                    Text(st.label).font(.caption.weight(.heavy)).foregroundStyle(Color(hex: st.labelInk))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color(hex: st.labelBg), in: RoundedRectangle(cornerRadius: 4))
+                    Text(r.display).font(.subheadline.weight(.bold)).foregroundStyle(Color(hex: st.valueInk))
+                }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(r.source.label) \(r.display)")
+            }
+        }
+    }
+
+    struct Style { let label: String; let labelBg: UInt32; let labelInk: UInt32; let valueInk: UInt32 }
+
+    static func style(_ r: ExternalRating) -> Style {
+        switch r.source {
+        case .imdb: return Style(label: "IMDb", labelBg: 0xF5C518, labelInk: 0x000000, valueInk: 0xF5C518)
+        case .tmdb: return Style(label: "TMDB", labelBg: 0x0D253F, labelInk: 0x01B4E4, valueInk: 0x01B4E4)
+        case .tomatoes:
+            let fresh = (r.value <= 10 ? r.value * 10 : r.value) >= 60
+            return Style(label: fresh ? "Fresh" : "Rotten", labelBg: 0xFA320A, labelInk: 0xFFFFFF, valueInk: fresh ? 0xFA5A3C : 0x7FB800)
+        case .popcorn: return Style(label: "Audience", labelBg: 0xFFB400, labelInk: 0x000000, valueInk: 0xFFB400)
+        case .metacritic:
+            let c: UInt32 = r.value >= 61 ? 0x66CC33 : (r.value >= 40 ? 0xFFCC33 : 0xFF4C4C)
+            return Style(label: "Metacritic", labelBg: c, labelInk: 0x000000, valueInk: c)
+        case .letterboxd: return Style(label: "Letterboxd", labelBg: 0x14181C, labelInk: 0x00E054, valueInk: 0x40BCF4)
+        case .trakt: return Style(label: "Trakt", labelBg: 0xED1C24, labelInk: 0xFFFFFF, valueInk: 0xFF5A5F)
+        case .myanimelist: return Style(label: "MAL", labelBg: 0x2E51A2, labelInk: 0xFFFFFF, valueInk: 0x6E8FD8)
+        }
+    }
+}
+
+/// Season poster, name, "2019 · 8 episodes · 3 watched" and the season's story (TMDB).
+struct SeasonCard: View {
+    let info: SeasonInfo
+    let episodes: Int
+    let watched: Int
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            if let p = info.poster {
+                Artwork(url: p, fallback: info.name, requestWidth: 342, maxPixels: 300)
+                    .frame(width: 72, height: 108)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(info.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+                Text([info.airDate.map { String($0.prefix(4)) }, "\(episodes) episodes", watched > 0 ? "\(watched) watched" : nil].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Theme.secondary)
+                if let o = info.overview, !o.isEmpty {
+                    Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(4).padding(.top, 4)
+                }
+            }
+            Spacer(minLength: 0)
         }
     }
 }
@@ -303,32 +505,113 @@ struct EpisodeRow: View {
     let watched: Bool
     let progress: Double?
     var hidden = false
+    var starting = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack(alignment: .bottomLeading) {
-                Artwork(url: episode.thumbnail, fallback: episode.label).frame(width: 140, height: 79)
-                    .blur(radius: hidden ? 18 : 0)
+        HStack(alignment: .top, spacing: 14) {
+            ZStack {
+                if hidden {
+                    // Safe Story Mode: the picture is withheld, not blurred, so nothing leaks.
+                    Theme.surfaceHigh
+                    Text("E\(episode.number)").font(.headline).foregroundStyle(Theme.secondary)
+                } else {
+                    Artwork(url: episode.thumbnail, fallback: "E\(episode.number)", requestWidth: 300, maxPixels: 400)
+                }
                 if let p = progress, p > 0, !watched {
                     GeometryReader { g in
                         Rectangle().fill(Theme.gold).frame(width: g.size.width * p, height: 3).frame(maxHeight: .infinity, alignment: .bottom)
                     }
                 }
                 if watched {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.gold).padding(6)
+                    Color.black.opacity(0.45)
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.onGold)
+                        .frame(width: 20, height: 20).background(Theme.gold, in: Circle())
+                        .padding(5)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .accessibilityLabel("Watched")
+                }
+                if starting {
+                    Color.black.opacity(0.35)
+                    ProgressView().tint(.white)
                 }
             }
-            .frame(width: 140, height: 79)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(hidden ? "Episode \(episode.number)" : "\(episode.number). \(episode.name)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2)
-                if let r = episode.released { Text(r).font(.caption).foregroundStyle(Theme.secondary) }
-                if hidden { Text("Hidden until you get here (Safe Story Mode)").font(.caption).foregroundStyle(Theme.secondary) }
-                else if let o = episode.overview { Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2) }
+            .frame(width: 132, height: 74)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hidden ? "Episode \(episode.number)" : "\(episode.number). \(episode.name)").font(.subheadline.weight(.medium))
+                    .foregroundStyle(watched ? Theme.secondary : Theme.text).lineLimit(2)
+                let line = [episode.released, watched ? "Watched" : nil, starting ? "Starting…" : nil].compactMap { $0 }.joined(separator: " · ")
+                if !line.isEmpty { Text(line).font(.caption).foregroundStyle(watched || starting ? Theme.gold : Theme.secondary) }
+                if hidden { Text("Hidden until you get here").font(.caption).foregroundStyle(Theme.secondary).padding(.top, 2) }
+                else if let o = episode.overview, !o.isEmpty { Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2).padding(.top, 2) }
             }
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// Universe Navigator (Android `UniverseNavigator`): the franchise in release order, watched ticks, the next film
+/// to watch outlined, and films still to come dimmed.
+struct UniverseRow: View {
+    let universe: Universe
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionTitle(text: universe.name, subtitle: universe.line)
+                if universe.released > 0 {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.text.opacity(0.12))
+                            Capsule().fill(Theme.gold).frame(width: g.size.width * Double(universe.watched) / Double(universe.released))
+                        }
+                    }
+                    .frame(height: 3)
+                    .padding(.horizontal, 20)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(universe.items, id: \.number) { item in
+                        TitleLink(title: item.title) { card(item) }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private func card(_ item: UniverseItem) -> some View {
+        let isNext = universe.next?.title.id == item.title.id
+        return VStack(alignment: .leading, spacing: 6) {
+            Artwork(url: item.title.poster, fallback: item.title.name, requestWidth: ImageUrls.poster)
+                .frame(width: 112, height: 168)
+                .overlay(alignment: .topLeading) {
+                    Text("\(item.number)").font(.caption.weight(.bold)).foregroundStyle(.white)
+                        .frame(minWidth: 22, minHeight: 22).background(.black.opacity(0.6), in: Circle()).padding(6)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if item.watched {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.onGold)
+                            .frame(width: 22, height: 22).background(Theme.gold, in: Circle()).padding(6)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.gold, lineWidth: isNext || item.current ? 2 : 0))
+            Text(item.title.name).font(.caption.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
+            Text(line(item, isNext)).font(.caption2).foregroundStyle(isNext || item.current ? Theme.gold : Theme.secondary).lineLimit(1)
+        }
+        .frame(width: 112)
+        .opacity(item.released ? 1 : 0.45)
+    }
+
+    private func line(_ item: UniverseItem, _ isNext: Bool) -> String {
+        if item.current { return isNext ? "This film · next" : "This film" }
+        if isNext { return "Next to watch" }
+        if !item.released { return item.title.year.map { "Coming \($0.prefix(4))" } ?? "Coming" }
+        if item.watched { return "Watched" }
+        return item.title.year.map { String($0.prefix(4)) } ?? ""
     }
 }

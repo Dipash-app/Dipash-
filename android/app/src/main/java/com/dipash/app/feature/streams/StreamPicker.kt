@@ -5,13 +5,14 @@ import com.dipash.app.core.data.addons.AddonStreams
 import com.dipash.app.core.data.addons.StreamInfo
 
 /**
- * Chooses a stream for one-tap Play, in this order (the user's rule):
+ * Chooses a stream for one-tap Play, by default in this order (the owner's rule; the order and the rules
+ * can be changed in Settings → Streaming → One-tap order, see [Rules]):
  *  1. TorBox, 1080p, 10 GB or less
  *  2. TorBox, 720p (10 GB or less)
  *  3. Real-Debrid, 1080p, 10 GB or less, not a WEB release (Real-Debrid blocks those)
  *  4. Real-Debrid, 720p, not WEB
  *  then the same for other services and plain links.
- * Never: REMUX, anything over 10 GB, 4K, cam or telesync copies, Dolby Vision–only files on phones that can't
+ * Never: anything over 10 GB; REMUX, 4K and WEB on Real-Debrid unless allowed in [Rules]; cam or telesync copies, Dolby Vision–only files on phones that can't
  * show them, YouTube or web links. When nothing fits, the source list opens so the user chooses.
  * A TorBox 1080p stream that is ready at once is taken the moment it arrives; anything lower waits for the
  * short wait in [StreamsViewModel.autoPlay], in case a better one is on its way.
@@ -35,31 +36,76 @@ object StreamPicker {
     fun serviceOf(s: AddonStream, info: StreamInfo, torrentService: String?): String? =
         info.debrid ?: if (s.infoHash != null) torrentService else null
 
+    /** One step of the one-tap order: a service ("TB", "RD", "AD", "PM" or "ANY") at a quality ("1080p", "720p", "2160p"). */
+    data class Step(val service: String, val quality: String) {
+        val code: String get() = "$service:$quality"
+        val label: String get() = "${serviceName(service)} ${qualityName(quality)}"
+
+        companion object {
+            val SERVICES = listOf("TB", "RD", "AD", "PM", "ANY")
+            val QUALITIES = listOf("1080p", "720p", "2160p")
+            fun parse(code: String): Step? {
+                val p = code.trim().split(':')
+                return if (p.size == 2 && p[0] in SERVICES && p[1] in QUALITIES) Step(p[0], p[1]) else null
+            }
+            fun serviceName(s: String) = when (s) { "TB" -> "TorBox"; "RD" -> "Real-Debrid"; "AD" -> "AllDebrid"; "PM" -> "Premiumize"; else -> "Any source" }
+            fun qualityName(q: String) = if (q == "2160p") "4K" else q
+        }
+    }
+
+    /** The owner's order: TorBox 1080p, TorBox 720p, Real-Debrid 1080p, Real-Debrid 720p. */
+    val DEFAULT_ORDER = listOf(Step("TB", "1080p"), Step("TB", "720p"), Step("RD", "1080p"), Step("RD", "720p"))
+
+    /** The user's one-tap settings (Settings → Streaming → One-tap order). The defaults are the owner's rule above. */
+    data class Rules(
+        val order: List<Step> = DEFAULT_ORDER,
+        val allowRemux: Boolean = false,
+        val allow4K: Boolean = false,
+        val webOnRealDebrid: Boolean = false,
+    )
+
+    /** Reads a saved order, dropping unknown or repeated steps; an empty result means the default order. */
+    fun parseOrder(codes: List<String>): List<Step> = codes.mapNotNull(Step::parse).distinct().ifEmpty { DEFAULT_ORDER }
+
+    /** The rules saved in Settings. */
+    fun rules(s: com.dipash.app.core.data.settings.AppSettings) =
+        Rules(parseOrder(s.oneTapOrder.split(',')), s.oneTapRemux, s.oneTap4K, s.oneTapWebOnRd)
+
+    /** The service that resolves torrents ("TorBox", from DebridService.name) as a stream tag ("TB"). */
+    fun serviceTag(debridName: String?): String? = when (debridName) {
+        "TorBox" -> "TB"; "Real-Debrid" -> "RD"; "AllDebrid" -> "AD"; "Premiumize" -> "PM"; else -> null
+    }
+
     /**
-     * Place in the order above (lower is better), or null if one-tap Play must not pick it:
-     * TorBox 1080p 0, TorBox 720p 1, Real-Debrid 1080p 2, Real-Debrid 720p 3, others 4 and 5.
+     * Place in the order (lower is better), or null if one-tap Play must not pick it. The first step that matches
+     * gives the rank; anything else that passes the rules comes after every step (1080p before 720p before 4K).
+     * With the default rules: TorBox 1080p 0, TorBox 720p 1, Real-Debrid 1080p 2, Real-Debrid 720p 3, others 4 and 5.
      */
-    fun rank(info: StreamInfo, service: String?): Int? {
-        if (info.source == "REMUX") return null
+    fun rank(info: StreamInfo, service: String?, rules: Rules = Rules()): Int? {
+        if (info.source == "REMUX" && !rules.allowRemux) return null
         val gb = sizeGb(info.size)
         if (gb != null && gb > MAX_GB) return null
-        val res = when (info.resolution) { "1080p" -> 0; "720p" -> 1; else -> return null }
-        return when (service) {
-            "TB" -> res
-            "RD" -> if (blockedOnRealDebrid(info)) null else 2 + res
-            else -> 4 + res
+        val res = when (info.resolution) {
+            "1080p" -> 0
+            "720p" -> 1
+            "2160p" -> if (rules.allow4K) 2 else return null
+            else -> return null
         }
+        // Real-Debrid refuses many WEB releases: skipped there unless the user allows them.
+        if (service == "RD" && blockedOnRealDebrid(info) && !rules.webOnRealDebrid) return null
+        val i = rules.order.indexOfFirst { it.quality == info.resolution && (it.service == "ANY" || it.service == service) }
+        return if (i >= 0) i else rules.order.size + res
     }
 
     private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int)
 
-    private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?): List<Candidate> =
+    private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?, rules: Rules): List<Candidate> =
         groups.flatMap { it.streams }.withIndex().mapNotNull { (index, s) ->
             if (s.isAction || s.ytId != null || s.externalUrl != null) return@mapNotNull null
             val info = s.info()
             if (info.source == "CAM" || info.source == "TS") return@mapNotNull null
             if (info.dvOnly && !dv) return@mapNotNull null
-            val rank = rank(info, serviceOf(s, info, torrentService)) ?: return@mapNotNull null
+            val rank = rank(info, serviceOf(s, info, torrentService), rules) ?: return@mapNotNull null
             val instant = when {
                 s.url != null -> info.debrid == null || info.cached || !hasUncachedHint(s)
                 s.infoHash != null && debridConnected -> cached?.contains(s.infoHash.lowercase()) == true
@@ -72,9 +118,9 @@ object StreamPicker {
             Candidate(Choice(s, info, instant), englishOk, rank, info.size != null, index)
         }
 
-    /** Taken straight away: TorBox, 1080p, 10 GB or less, ready at once, English. */
-    fun ideal(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null): Choice? =
-        candidates(groups, cached, debridConnected, dv, torrentService)
+    /** Taken straight away: the first step of the order (TorBox 1080p by default), ready at once, English. */
+    fun ideal(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): Choice? =
+        candidates(groups, cached, debridConnected, dv, torrentService, rules)
             .filter { it.choice.instant && it.rank == 0 && it.englishOk }
             .minWithOrNull(compareBy({ if (it.sizeKnown) 0 else 1 }, { it.index }))?.choice
 
@@ -82,8 +128,8 @@ object StreamPicker {
      * Best of what has arrived, once the short wait is over: ready-at-once first, English first, then the
      * order above; within a step, streams with a known size first, then the add-ons' own order.
      */
-    fun best(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null): Choice? =
-        candidates(groups, cached, debridConnected, dv, torrentService).sortedWith(
+    fun best(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): Choice? =
+        candidates(groups, cached, debridConnected, dv, torrentService, rules).sortedWith(
             compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.sizeKnown) 0 else 1 }, { it.index })
         ).firstOrNull()?.choice
 

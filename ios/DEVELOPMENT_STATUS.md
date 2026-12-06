@@ -1,18 +1,40 @@
 # Dipash for iPhone and iPad — development status
 
-## Planned for batch 3 (not started)
+## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
 
-From iPad/iPhone testing of 0.4.0–0.5.0:
-- One-tap Play: no "looking for the best file" screen; no source name (TorBox, Real-Debrid…) in the player's top-left corner.
-- iPhone streams start much slower than on Android: look up streams when a title page opens, start resolving the link early, and tune the player's network buffer.
-- Real Picture in Picture for every file, not only the Apple player.
-- Settings page to choose the one-tap order (services, quality, size limit, REMUX/4K rules), with the current order as the default.
-- Cast photos are missing.
-- IMDb, TMDB and other rating badges in colour, as on Android.
-- Player controls to match Android.
-- The Details button on Home's top banner shows only the ⓘ icon, as on Android.
-- Continue watching on Home uses portrait posters like the other rows, with the progress bar and time left kept.
-- Plus the batch 3 items already planned.
+Built from the iOS-vs-Android checklist (ios/PARITY.md). Not yet tested on a real device. Core logic is covered by 509 Linux tests; the screens are only checked by the Codemagic build.
+
+Fixes:
+- Cast photos: images retry (1.5 s up to 15 s) and survive page redraws; initials show underneath.
+- Faster start: streams are looked up when a title page opens (kept 10 minutes); one-tap decides 2.5 s after the tap; the TorBox ready-check no longer holds up other add-ons; the player starts with 1.5 s buffered (8 s on Large).
+- Add-on request headers reach the player (VLC sends User-Agent and Referer only; Playback info lists any it couldn't send).
+- Backups use Android's format, so either app restores them; add-on addresses only when you choose; restoring merges instead of replacing.
+- Cream subtitle colour added and kept when settings move between devices.
+- Encrypted DNS falls back to the phone's DNS when the resolver can't be reached.
+- Trakt shows signed out when Trakt signs you out; sync-file errors are shown.
+- Discover no longer goes empty when a filter changes mid-load; add-on addresses with ?query install correctly; switched-off add-ons are listed and can be turned on; debrid account pages show errors with Try again.
+- Clear library includes favourites; the remote uses your seek step and has ±10 min.
+
+Your items:
+- No "finding the best file" screen (the Play button spins; a small bar shows only while a torrent downloads or a link is replaced); no source name in the player's title.
+- Coloured rating badges (IMDb and TMDB without an MDBList key); icon-only ⓘ on Home; portrait Continue watching with S/E tag and time left.
+- One-tap order in Settings → Play button → Order: your own order of services and qualities, and switches for REMUX, 4K and WEB on Real-Debrid. Never over 10 GB. Dolby Vision-only files are never picked (VLC can't show their colours).
+
+Player: gestures (swipe to seek, hold for 2×, brightness/volume, pinch zoom, double-tap, two- and three-finger taps, swipe-down action), screen lock, subtitle and audio timing, picture modes, speed presets/slider/remember, Cinema Tools (Time Machine, A-B repeat, Frame Explorer, chapters, stats), Who's in this, age plate, Invisible Assistant, lock-screen/Control Centre/headphone controls, pause when headphones disconnect, equaliser presets and bass, next-episode at the credits (countdown off by default).
+
+Home and title pages: hero with series and TMDB trending, Continue Series, Tonight's pick, Because you watched, Picked for you, New This Year, All-Time Greats, add-on catalog rows, loading placeholders; title page logo, meta line, visible favourite, trailer (YouTube), season info, TMDB episode details, Universe Navigator, makers row; Person page facts, Known for, dated filmography; Cinema passport; themes (Obsidian, Midnight, Lumière, Auto) and six accents; Manrope and DM Serif Display fonts; Safe Story Mode hides spoiler pictures.
+
+Discover and sources: streaming services by region, moods, decades, languages, New this year, Best of the year/decade, genre with year; sources list with add-on chips, coloured badges, debrid banner, inline progress and errors; add-on logos, descriptions, on/off; Real-Debrid sign-in with a code; Use for torrents.
+
+Watch tab: M3U playlists with TV guide, Jellyfin (with Quick Connect), Emby, Plex, WebDAV, with progress reported to the server and server intro/credits markers.
+
+Not done, and why:
+- SMB: iOS has no SMB client; the available library has a licence that's a problem for the App Store.
+- Google Cast: not added yet; it needs Google's SDK and can't be checked without building.
+- Real Picture in Picture for every file: needs the newer player library (VLCKit 4, pre-release); planned as a separate test build.
+- Server logins for Jellyfin/Emby/Plex/WebDAV are put in the video address for VLC (it can't send other headers); they stay in memory only.
+- Timeline preview pictures, colour adjustment and live subtitle restyling are not on iOS yet.
+- The poster zoom transition needs iOS 18.
 
 ## 0.5.0 — batch 2: Trakt, your devices, remote and Handoff, subtitles, sound, sleep timer, Moments, favourites, recommendations
 

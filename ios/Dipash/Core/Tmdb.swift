@@ -114,6 +114,23 @@ final class Tmdb {
         return (Tmdb.contentRating(root), Tmdb.creditScenes(root))
     }
 
+    /// "Who's in this" in the player: the cast of this episode (regulars and guest stars) or film, at most 40.
+    func castFor(imdb: String, type: TitleType, episode: (season: Int, number: Int)?) async throws -> [Person] {
+        guard let id = try await tmdbId(imdb: imdb, type: type) else { return [] }
+        let path = (type == .movie || episode == nil) ? "\(Tmdb.path(type))/\(id)/credits"
+            : "tv/\(id)/season/\(episode?.season ?? 1)/episode/\(episode?.number ?? 1)/credits"
+        return Tmdb.parseCast(try await get(path))
+    }
+
+    static func parseCast(_ root: JSONObject) -> [Person] {
+        var seen = Set<Int>()
+        let people = (root.objs("cast") + root.objs("guest_stars")).compactMap { c -> Person? in
+            guard let id = c.int("id"), let n = c.str("name"), seen.insert(id).inserted else { return nil }
+            return Person(id: id, name: n, role: c.str("character"), photo: image(c.str("profile_path"), "w185"))
+        }
+        return Array(people.prefix(40))
+    }
+
     static let ratingCountries = ["IN", "US", "GB"]
 
     /// Films or series in a TMDB result list, with posters only (a list of grey boxes helps nobody), at most 20.
@@ -217,11 +234,20 @@ final class Tmdb {
 
     func searchPeople(_ q: String) async throws -> [Person] {
         let root = try await get("search/person", ["query": q, "include_adult": "false"])
-        return root.objs("results").prefix(12).compactMap { c in
+        // Like Android: only people with a photo or a known-for title, at most 20; the line under the name is
+        // what they're known for, else their department.
+        let people = root.objs("results").compactMap { c -> Person? in
             guard let id = c.int("id"), let n = c.str("name") else { return nil }
-            return Person(id: id, name: n, role: c.str("known_for_department"), photo: Tmdb.image(c.str("profile_path"), "w185"))
+            let known = c.objs("known_for").compactMap { $0.str("title") ?? $0.str("name") }.prefix(2).joined(separator: ", ")
+            let photo = Tmdb.image(c.str("profile_path"), "w185")
+            guard photo != nil || !known.isEmpty else { return nil }
+            return Person(id: id, name: n, role: known.isEmpty ? c.str("known_for_department") : known, photo: photo)
         }
+        return Array(people.prefix(20))
     }
+
+    /// A plain GET for Discover's lists (Core/Browse.swift builds the path and query).
+    func query(_ path: String, _ params: [String: String]) async throws -> JSONObject { try await get(path, params) }
 
     // The key goes in a header (v4 token) or the query (v3 key); neither is ever logged.
     private func get(_ path: String, _ query: [String: String] = [:], key: String? = nil) async throws -> JSONObject {

@@ -3,104 +3,188 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
-    @State private var movies: [Title] = []
-    @State private var series: [Title] = []
-    @State private var topRated: [Title] = []
-    @State private var error: String?
-    @State private var loaded = false
+    @StateObject private var model = HomeModel()
+    @State private var heroArt: String?
+    @State private var glow: Color?
 
     var body: some View {
         NavigationStack {
           GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topLeading) {
-                        if !movies.isEmpty { HeroCarousel(titles: Array(movies.prefix(8)), topInset: geo.safeAreaInsets.top) }
-                        else if !loaded { heroPlaceholder.frame(height: HeroCarousel.height + geo.safeAreaInsets.top) }
-                        // The name at the top, over the picture (the picture runs under the status bar and tab bar).
-                        Text("Dipash").font(Theme.display(28)).foregroundStyle(Theme.gold)
-                            .shadow(color: .black.opacity(0.6), radius: 6)
-                            .padding(.leading, 20).padding(.top, geo.safeAreaInsets.top + 4)
+                        if !model.featured.isEmpty {
+                            HeroCarousel(titles: model.filled(model.featured), width: geo.size.width, topInset: geo.safeAreaInsets.top) { heroArt = $0 }
+                        } else if model.loading {
+                            HeroPlaceholder(height: HeroCarousel.height(geo.size.width) + geo.safeAreaInsets.top)
+                        } else {
+                            Color.clear.frame(height: geo.safeAreaInsets.top + 44)
+                        }
+                        // Brand mark, small and spaced like Android's, kept clear of the status bar.
+                        Text("DIPASH").font(.caption.weight(.semibold)).kerning(4).foregroundStyle(Color.white.opacity(0.85))
+                            .shadow(color: .black.opacity(0.4), radius: 4)
+                            .padding(.leading, 20).padding(.top, geo.safeAreaInsets.top + 12)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    if let e = error, movies.isEmpty {
-                        VStack(spacing: 10) {
-                            Text("Couldn't load the catalog").font(.headline).foregroundStyle(Theme.text)
-                            Text(e).font(.footnote).foregroundStyle(Theme.secondary)
-                            Button("Try again") { Task { await load() } }.buttonStyle(.borderedProminent)
-                        }
-                        .frame(maxWidth: .infinity).padding(.top, 80)
+                    if let e = model.error, model.featured.isEmpty {
+                        ErrorState(message: e) { Task { await model.load(app) } }.padding(.top, 40)
+                    } else {
+                        rows
                     }
-                    let cont = app.library.continueWatching
-                    if !cont.isEmpty { ContinueRow(items: cont) }
-                    if !app.library.watchlist.isEmpty { PosterRow(title: "Your watchlist", titles: app.library.watchlist) }
-                    if movies.count > 8 { PosterRow(title: "Popular films", titles: Array(movies.dropFirst(8))) }
-                    if !series.isEmpty { PosterRow(title: "Popular series", titles: series) }
-                    if !topRated.isEmpty { PosterRow(title: "All-time greats", titles: topRated) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 32)
             }
-            .background(Theme.background)
+            .background {
+                ZStack {
+                    Theme.background
+                    AmbientGlow(tint: glow)
+                }
+                .ignoresSafeArea()
+            }
             .ignoresSafeArea(edges: .top)
           }
             .titleDestinations()
-            .task { if !loaded { await load() } }
-            .refreshable { await load() }
+            .task { if model.featured.isEmpty { await model.load(app) } }
+            .task(id: progressKey) { await model.refreshUpNext(app) }
+            .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)") { await model.refreshBecause(app) }
+            .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
+            .task(id: heroArt) { if let a = heroArt { glow = await ArtworkTint.tint(a) } }
+            .refreshable { await model.load(app) }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
 
-    private var heroPlaceholder: some View {
-        Rectangle().fill(Theme.surface)
+    /// Changes when something is watched, so Continue Series and the recommendations follow.
+    private var progressKey: String {
+        let p = app.library.progress.values
+        return "\(p.count)|\(p.filter(\.finished).count)|\(p.map(\.updatedAt).max()?.timeIntervalSince1970 ?? 0)"
     }
 
-    private func load() async {
-        error = nil
-        async let m = Cinemeta.catalog(.movie)
-        async let s = Cinemeta.catalog(.series)
-        async let r = Cinemeta.catalog(.movie, .imdbRating)
-        do {
-            let (mm, ss) = try await (m, s)
-            movies = mm; series = ss
-            topRated = (try? await r) ?? []
-        } catch {
-            self.error = error.localizedDescription
+    @ViewBuilder private var rows: some View {
+        VStack(alignment: .leading, spacing: 36) {
+            let cont = app.library.continueWatching
+            if !cont.isEmpty { ContinueRow(items: cont) }
+            if !model.upNext.isEmpty { upNextRow }
+            if let p = model.pick {
+                TitleLink(title: p) { BackdropCard(title: model.filled(p), label: "Tonight’s pick") }
+                    .padding(.horizontal, 20)
+            }
+            ForEach(model.because) { b in PosterRow(title: b.heading, titles: b.items) }
+            if !app.library.watchlist.isEmpty { PosterRow(title: "Your Watchlist", titles: model.filled(app.library.watchlist)) }
+            if model.loading && model.movies.isEmpty {
+                ForEach(0..<3, id: \.self) { _ in PosterRowPlaceholder() }
+            }
+            if !model.movies.isEmpty { PosterRow(title: "Trending Movies", titles: model.filled(model.movies)) }
+            if !model.series.isEmpty { PosterRow(title: "Trending Series", titles: model.filled(model.series)) }
+            if !model.newThisYear.isEmpty { PosterRow(title: "New This Year", titles: model.filled(model.newThisYear)) }
+            if !model.topRated.isEmpty { PosterRow(title: "All-Time Greats", titles: model.filled(model.topRated), subtitle: "The highest rated films") }
+            ForEach(model.addonRows) { r in PosterRow(title: r.row.name, titles: model.filled(r.items), subtitle: "From \(r.row.addonName)") }
         }
-        loaded = true
+        .padding(.top, 24)
+    }
+
+    private var upNextRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(text: "Continue Series")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(model.upNext) { u in
+                        let starting = play.finding?.key == u.target.key
+                        Button {
+                            if starting { play.cancel() } else { play.play(u.target, app: app) }
+                        } label: {
+                            ProgressPosterCard(poster: u.show.poster, name: u.show.name, tag: "Next · S\(u.episode.season) E\(u.episode.number)",
+                                               detail: u.episode.name, starting: starting)
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
     }
 }
 
-/// The top of Home: eight films that slide by themselves every 7 seconds (unless turned off) and can be swiped.
-/// It stops while a film plays or the app is in the background.
+/// Shimmer blocks where the hero's logo, meta line and button will be.
+struct HeroPlaceholder: View {
+    let height: CGFloat
+    var body: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Shimmer(corner: 12).frame(width: 220, height: 56)
+            Shimmer(corner: 6).frame(width: 180, height: 14)
+            Shimmer(corner: 22).frame(width: 240, height: 44).padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 30)
+        .frame(height: height)
+    }
+}
+
+/// The top of Home: seven titles (two of them series) that slide by themselves every 7 seconds (unless turned off)
+/// and can be swiped. It stops while something plays or starts, or the app is in the background.
 struct HeroCarousel: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
     @Environment(\.scenePhase) private var phase
     let titles: [Title]
-    /// Status bar (and iPad tab bar) height: the picture runs under it, the words stay below it.
+    var width: CGFloat
+    /// Status bar height: the picture runs under it, the words stay below it.
     var topInset: CGFloat = 0
+    var onArtwork: (String?) -> Void = { _ in }
     @State private var index = 0
+    @State private var autoMoved = false
 
-    static var height: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? 600 : 540 }
+    /// Android: phones 1.28 × width (440–600), wide screens 0.5 × width (380–560).
+    static func height(_ width: CGFloat) -> CGFloat {
+        width > 600 ? min(560, max(380, width * 0.5)) : min(600, max(440, width * 1.28))
+    }
 
     var body: some View {
-        TabView(selection: $index) {
-            ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
-                Hero(title: t).tag(i).ignoresSafeArea()
+        ZStack(alignment: .bottom) {
+            TabView(selection: $index) {
+                ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
+                    Hero(title: t, wide: width > 600).tag(i).ignoresSafeArea()
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            if titles.count > 1 {
+                HStack(spacing: 5) {
+                    ForEach(titles.indices, id: \.self) { i in
+                        Capsule().fill(i == index ? Theme.gold : Theme.text.opacity(0.25))
+                            .frame(width: i == index ? 16 : 5, height: 3)
+                    }
+                }
+                .animation(.easeOut(duration: 0.25), value: index)
+                .padding(.bottom, 4)
+                .accessibilityHidden(true)
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .always))
-        .indexViewStyle(.page(backgroundDisplayMode: .never))
         .ignoresSafeArea(edges: .top)
-        .frame(height: Self.height + topInset)
+        .frame(height: Self.height(width) + topInset)
         .frame(maxWidth: .infinity)
-        .task(id: "\(index)|\(phase == .active)|\(play.playing == nil)|\(app.settings.carouselAutoSlide)") {
-            guard app.settings.carouselAutoSlide, phase == .active, play.playing == nil, titles.count > 1 else { return }
+        .onAppear {
+            onArtwork(titles.first?.background)
+            prefetch(index)
+        }
+        .onChange(of: index) { _, i in
+            onArtwork(titles.indices.contains(i) ? titles[i].background : nil)
+            // Streams are looked up ahead only for the first slide and for slides the user swipes to, one at a time.
+            if autoMoved { autoMoved = false } else { prefetch(i) }
+        }
+        .task(id: "\(index)|\(phase == .active)|\(play.playing == nil)|\(play.finding == nil)|\(app.settings.carouselAutoSlide)") {
+            guard app.settings.carouselAutoSlide, phase == .active, play.playing == nil, play.finding == nil, titles.count > 1 else { return }
             try? await Task.sleep(nanoseconds: 7_000_000_000)
             if Task.isCancelled { return }
+            autoMoved = true
             withAnimation(.easeInOut(duration: 0.6)) { index = (index + 1) % titles.count }
         }
+    }
+
+    private func prefetch(_ i: Int) {
+        guard titles.indices.contains(i), titles[i].type == .movie, titles[i].isImdb else { return }
+        play.prefetch(PlayTarget(title: titles[i], episode: nil), app: app)
     }
 }
 
@@ -108,56 +192,95 @@ struct Hero: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
     let title: Title
+    var wide = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Artwork(url: title.background, alt: title.poster, fallback: "", alignment: .top)
+            Artwork(url: title.background, alt: title.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            LinearGradient(colors: [.clear, Theme.background.opacity(0.6), Theme.background], startPoint: .center, endPoint: .bottom)
-            VStack(spacing: 12) {
-                if let logo = title.logo, let u = URL(string: logo) {
-                    AsyncImage(url: u) { phase in
-                        if case .success(let img) = phase { img.resizable().scaledToFit() } else { name }
-                    }
-                    .frame(maxWidth: 300, maxHeight: 110)
-                } else {
-                    name
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: Theme.background.opacity(0.55), location: 1)], startPoint: .top, endPoint: .bottom)
+            VStack(spacing: 0) {
+                HeroLogo(title: title)
+                Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.78))
+                    .lineLimit(1).multilineTextAlignment(.center).padding(.top, 12)
+                if wide, let o = title.overview {
+                    Text(o).font(.subheadline).foregroundStyle(Theme.text.opacity(0.85)).lineLimit(3).multilineTextAlignment(.center).padding(.top, 8)
                 }
-                Text([title.year, title.rating.map { String(format: "★ %.1f", $0) }, title.genres.prefix(2).joined(separator: " · ")]
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                    .font(.footnote).foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                HStack(spacing: 12) {
-                    Button { play.play(PlayTarget(title: title, episode: nil), app: app) } label: {
-                        Label("Play", systemImage: "play.fill").font(.headline).padding(.horizontal, 26).padding(.vertical, 12)
-                            .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
-                    }
-                    NavigationLink(value: title) {
-                        Label("Details", systemImage: "info.circle").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
-                            .background(Theme.surfaceHigh.opacity(0.9), in: Capsule()).foregroundStyle(Theme.text)
-                    }
-                    Button { app.toggleWatchlist(title) } label: {
-                        Image(systemName: app.inWatchlist(title) ? "checkmark" : "plus").font(.headline)
-                            .frame(width: 46, height: 46)
-                            .background(Theme.surfaceHigh.opacity(0.9), in: Circle()).foregroundStyle(Theme.text)
-                    }
-                    .accessibilityLabel(app.inWatchlist(title) ? "Remove from library" : "Add to library")
-                }
+                buttons.padding(.top, 18)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 44)
+            .frame(maxWidth: wide ? 560 : .infinity)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 26)
         }
         .clipped()
     }
 
+    private var meta: String {
+        [title.year, title.genres.prefix(2).joined(separator: " · "), title.type == .series ? "Series" : nil, title.rating.map { String(format: "★ %.1f", $0) }]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "   ·   ")
+    }
+
+    /// Watch now (films: one-tap, tap again to stop) or Episodes (series: opens the page), then + and ⓘ, as on Android.
+    private var buttons: some View {
+        HStack(spacing: 10) {
+            if title.type == .movie {
+                let starting = play.finding?.title.id == title.id && play.finding?.episode == nil
+                Button {
+                    if starting { play.cancel() } else { play.play(PlayTarget(title: title, episode: nil), app: app) }
+                } label: {
+                    mainLabel(starting ? "Starting…" : "Watch now", spinning: starting)
+                }
+            } else {
+                NavigationLink(value: title) { mainLabel("Episodes", spinning: false) }
+            }
+            let listed = app.inWatchlist(title)
+            Button { Haptics.tap(); app.toggleWatchlist(title) } label: { RoundIcon(systemImage: listed ? "checkmark" : "plus") }
+                .buttonStyle(.plain)
+                .accessibilityLabel(listed ? "Remove from watchlist" : "Add to watchlist")
+            NavigationLink(value: title) { RoundIcon(systemImage: "info.circle") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Details")
+        }
+    }
+
+    private func mainLabel(_ text: String, spinning: Bool) -> some View {
+        HStack(spacing: 6) {
+            if spinning { ProgressView().tint(Theme.onGold).controlSize(.small) }
+            else { Image(systemName: "play.fill").font(.system(size: 16, weight: .semibold)) }
+            Text(text).font(.headline)
+        }
+        .padding(.horizontal, 24).frame(height: 48)
+        .background(Theme.gold, in: Capsule())
+        .foregroundStyle(Theme.onGold)
+    }
+}
+
+/// The title's logo when there is one (its name shows until the logo loads), otherwise its name in display type.
+struct HeroLogo: View {
+    let title: Title
+    var size: CGFloat = 34
+    var body: some View {
+        if let logo = title.logo {
+            RemoteImage(url: logo, contentMode: .fit, alignment: .bottom, maxPixels: 700) { name }
+                .frame(maxWidth: 280, maxHeight: 84)
+                .accessibilityLabel(title.name)
+        } else {
+            name
+        }
+    }
+
     private var name: some View {
-        Text(title.name).font(Theme.display(34)).foregroundStyle(Theme.text)
+        Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.text)
             .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
     }
 }
 
+/// Continue Watching (Android `ContinueCard`): portrait posters with an "S1 E2" tag, a progress line and
+/// "1h 28m left". Tap plays from where you stopped (tap again while it starts to stop).
 struct ContinueRow: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
@@ -165,27 +288,22 @@ struct ContinueRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Continue watching")
+            SectionTitle(text: "Continue Watching")
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(items) { p in
-                        Button { resume(p) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ZStack(alignment: .bottomLeading) {
-                                    Artwork(url: p.title.background, alt: p.title.poster, fallback: p.title.name, alignment: .top)
-                                        .frame(width: 240, height: 135)
-                                    Rectangle().fill(Theme.gold).frame(width: 240 * p.fraction, height: 3)
-                                }
-                                .frame(width: 240, height: 135)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                Text(p.title.name).font(.footnote.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                                Text(p.episodeLine ?? "\(max(1, (p.durationMs - p.positionMs) / 60_000)) min left")
-                                    .font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                            }
-                            .frame(width: 240, alignment: .leading)
+                        let starting = play.finding?.key == p.key
+                        Button { if starting { play.cancel() } else { resume(p) } } label: {
+                            ProgressPosterCard(poster: p.title.poster ?? p.title.background, name: p.title.name,
+                                               tag: NextUp.parts(p.key).map { "S\($0.0) E\($0.1)" },
+                                               progress: p.durationMs > 0 ? p.fraction : nil,
+                                               detail: p.durationMs > 0 ? remainingLabel(p.durationMs - p.positionMs) : p.episodeLine,
+                                               starting: starting)
                         }
-                        .buttonStyle(.plain)
-                        .contextMenu { Button("Remove from Continue", role: .destructive) { app.forget(p.key) } }
+                        .buttonStyle(PressableStyle())
+                        .contextMenu {
+                            Button("Remove from Continue", role: .destructive) { app.forget(p.key) }
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -194,9 +312,8 @@ struct ContinueRow: View {
     }
 
     private func resume(_ p: Progress) {
-        let parts = p.key.split(separator: ":")
         var ep: Episode?
-        if parts.count == 3, let s = Int(parts[1]), let n = Int(parts[2]) {
+        if let (s, n) = NextUp.parts(p.key) {
             ep = Episode(id: p.key, season: s, number: n, name: p.episodeLine?.components(separatedBy: " · ").dropFirst().joined(separator: " · ") ?? "Episode \(n)")
         }
         play.play(PlayTarget(title: p.title, episode: ep), app: app)

@@ -120,6 +120,7 @@ struct DevicesView: View {
 
 /// This phone as a remote for a paired device's player.
 struct RemoteView: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var connect: ConnectService
     let peer: PairedPeer
     @State private var session: PlaybackSession?
@@ -144,15 +145,22 @@ struct RemoteView: View {
                         Text(clock(s.durationMs))
                     }.font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
                 }
+                let step = app.settings.seekStep
                 HStack(spacing: 44) {
-                    Button { send(.seekBy, -10_000) } label: { Image(systemName: "gobackward.10").font(.system(size: 32)) }
+                    Button { send(.seekBy, -Int64(step) * 1000) } label: { Image(systemName: "gobackward.\(step)").font(.system(size: 32)) }
                     Button { send(.toggle) } label: {
                         Image(systemName: s.playing ? "pause.fill" : "play.fill").font(.system(size: 34)).foregroundStyle(.black)
                             .frame(width: 84, height: 84).background(Theme.gold, in: Circle())
                     }
-                    Button { send(.seekBy, 10_000) } label: { Image(systemName: "goforward.10").font(.system(size: 32)) }
+                    Button { send(.seekBy, Int64(step) * 1000) } label: { Image(systemName: "goforward.\(step)").font(.system(size: 32)) }
                 }
                 .foregroundStyle(Theme.text)
+                HStack(spacing: 16) {
+                    Button { send(.seekBy, -600_000) } label: { Label("10 min", systemImage: "backward.fill") }
+                    Button { send(.seekBy, 600_000) } label: { Label("10 min", systemImage: "forward.fill") }
+                }
+                .buttonStyle(.bordered)
+                .tint(Theme.text)
                 Button("Stop", role: .destructive) { send(.stop) }.buttonStyle(.bordered)
             } else if let e = error {
                 Text(e).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)

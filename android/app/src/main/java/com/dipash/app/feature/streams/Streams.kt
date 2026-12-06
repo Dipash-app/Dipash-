@@ -204,9 +204,10 @@ class StreamsViewModel(
         autoJob = viewModelScope.launch {
             val flow = prefetch.get(target.type, target.videoId)
             val dv = deviceSupportsDolbyVision
-            fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = when (r.debridName) { "TorBox" -> "TB"; "Real-Debrid" -> "RD"; else -> null }
-            fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(r.groups, r.cached, r.debridConnected, dv, tag(r))
-            fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(r.groups, r.cached, r.debridConnected, dv, tag(r))
+            val rules = StreamPicker.rules(settings.settings.first())
+            fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
+            fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(r.groups, r.cached, r.debridConnected, dv, tag(r), rules)
+            fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(r.groups, r.cached, r.debridConnected, dv, tag(r), rules)
             var choice = kotlinx.coroutines.withTimeoutOrNull(IDEAL_WAIT_MS) { flow.first { ideal(it) != null || it.done }.let(::ideal) }
             if (choice == null) choice = best(flow.value)
             if (choice == null) {
@@ -404,8 +405,8 @@ class StreamsViewModel(
             }
             val r = if (secondTry || last == null) freshResult(target) else prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
-            val tag = when (r.debridName) { "TorBox" -> "TB"; "Real-Debrid" -> "RD"; else -> null }
-            val next = StreamPicker.best(left, r.cached, r.debridConnected, deviceSupportsDolbyVision, tag)
+            val tag = StreamPicker.serviceTag(r.debridName)
+            val next = StreamPicker.best(left, r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, StreamPicker.rules(settings.settings.first()))
             if (next != null) {
                 val who = last?.addonName ?: "The source"
                 pick(next.stream, quiet = true, note = "$who couldn't serve that file · playing ${StreamPicker.describe(next)}")

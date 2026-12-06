@@ -1,8 +1,9 @@
 import Foundation
 
-/// One-tap Play, the user's rule (same as Android):
+/// One-tap Play. The default order (same as Android):
 /// 1. TorBox 1080p ≤ 10 GB, 2. TorBox 720p, 3. Real-Debrid 1080p ≤ 10 GB (not WEB), 4. Real-Debrid 720p, then others.
-/// Never REMUX, over 10 GB, 4K, CAM/TS, YouTube or web links. When nothing fits, the source list opens.
+/// Never over 10 GB, CAM/TS, YouTube or web links; REMUX, 4K and WEB on Real-Debrid only if the owner allows them
+/// (Settings → One-tap Play), where the order can also be changed. When nothing fits, the source list opens.
 enum StreamPicker {
     struct Choice { let stream: AddonStream; let info: StreamInfo; let instant: Bool }
 
@@ -12,23 +13,66 @@ enum StreamPicker {
         info.debrid ?? (s.infoHash != nil ? torrentService : nil)
     }
 
+    /// One step of the one-tap order: a service ("TB", "RD", "AD", "PM" or "ANY") at a quality ("1080p", "720p", "2160p").
+    struct Step: Hashable {
+        let service: String
+        let quality: String
+        var code: String { "\(service):\(quality)" }
+        init(_ service: String, _ quality: String) { self.service = service; self.quality = quality }
+        init?(code: String) {
+            let p = code.split(separator: ":").map(String.init)
+            guard p.count == 2, Step.services.contains(p[0]), Step.qualities.contains(p[1]) else { return nil }
+            self.init(p[0], p[1])
+        }
+        static let services = ["TB", "RD", "AD", "PM", "ANY"]
+        static let qualities = ["1080p", "720p", "2160p"]
+        static func serviceName(_ s: String) -> String {
+            switch s { case "TB": return "TorBox"; case "RD": return "Real-Debrid"; case "AD": return "AllDebrid"; case "PM": return "Premiumize"; default: return "Any source" }
+        }
+        static func qualityName(_ q: String) -> String { q == "2160p" ? "4K" : q }
+        var label: String { "\(Step.serviceName(service)) \(Step.qualityName(quality))" }
+    }
+
+    /// The owner's order: TorBox 1080p, TorBox 720p, Real-Debrid 1080p, Real-Debrid 720p.
+    static let defaultOrder = [Step("TB", "1080p"), Step("TB", "720p"), Step("RD", "1080p"), Step("RD", "720p")]
+
+    /// Reads a saved order, dropping unknown or repeated steps; an empty result means the default order.
+    static func order(from codes: [String]) -> [Step] {
+        var seen = Set<Step>()
+        let steps = codes.compactMap(Step.init(code:)).filter { seen.insert($0).inserted }
+        return steps.isEmpty ? defaultOrder : steps
+    }
+
     /// Lower is better; nil means one-tap must not pick it.
-    static func rank(_ info: StreamInfo, service: String?, maxGb: Double = StreamPicker.maxGb) -> Int? {
-        if info.source == "REMUX" { return nil }
+    /// The first step that matches gives the rank; anything else that passes the rules comes after every step.
+    static func rank(_ info: StreamInfo, service: String?, maxGb: Double = StreamPicker.maxGb, prefs: Prefs = Prefs()) -> Int? {
+        if info.source == "REMUX" && !prefs.allowRemux { return nil }
         if let gb = info.sizeGb, gb > min(maxGb, StreamPicker.maxGb) { return nil }
         let res: Int
-        switch info.resolution { case "1080p": res = 0; case "720p": res = 1; default: return nil }
-        switch service {
-        case "TB": return res
-        case "RD": return StreamInfo.isWeb(info.source) ? nil : 2 + res
-        default: return 4 + res
+        switch info.resolution {
+        case "1080p": res = 0
+        case "720p": res = 1
+        case "2160p" where prefs.allow4K: res = 2
+        default: return nil
         }
+        // Real-Debrid refuses many WEB releases: skipped there unless the owner allows them.
+        if service == "RD" && StreamInfo.isWeb(info.source) && !prefs.webOnRealDebrid { return nil }
+        let quality = info.resolution ?? ""
+        if let i = prefs.order.firstIndex(where: { $0.quality == quality && ($0.service == "ANY" || $0.service == service) }) { return i }
+        return prefs.order.count + res
     }
 
     private struct Candidate { let choice: Choice; let englishOk: Bool; let rank: Int; let sizeKnown: Bool; let index: Int }
 
     /// The user's settings for one-tap: size limit and language order.
-    struct Prefs { var maxGb = StreamPicker.maxGb; var languages = ["en"] }
+    struct Prefs {
+        var maxGb = StreamPicker.maxGb
+        var languages = ["en"]
+        var order = StreamPicker.defaultOrder
+        var allowRemux = false
+        var allow4K = false
+        var webOnRealDebrid = false
+    }
 
     private static func candidates(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String?, prefs: Prefs) -> [Candidate] {
         var out: [Candidate] = []
@@ -36,7 +80,9 @@ enum StreamPicker {
             if s.isAction || s.ytId != nil || s.externalUrl != nil { continue }
             let info = s.info
             if info.source == "CAM" || info.source == "TS" { continue }
-            guard let r = rank(info, service: service(s, info, torrentService: torrentService), maxGb: prefs.maxGb) else { continue }
+            // Dolby Vision-only files show wrong colours in VLC, which has no Dolby Vision decoder.
+            if info.dvOnly { continue }
+            guard let r = rank(info, service: service(s, info, torrentService: torrentService), maxGb: prefs.maxGb, prefs: prefs) else { continue }
             let instant: Bool
             if s.url != nil { instant = info.debrid == nil || info.cached || !hasUncachedHint(s) }
             else if let h = s.infoHash, debridConnected { instant = cached?.contains(h) == true }
@@ -49,7 +95,7 @@ enum StreamPicker {
         return out
     }
 
-    /// Taken at once: TorBox, 1080p, ≤ 10 GB, ready now, English.
+    /// Taken at once: the first step of the order (TorBox 1080p by default), ready now, English.
     static func ideal(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs()) -> Choice? {
         candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs)
             .filter { $0.choice.instant && $0.rank == 0 && $0.englishOk }

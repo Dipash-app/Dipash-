@@ -103,7 +103,14 @@ enum Addons {
         var u = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if u.lowercased().hasPrefix("stremio://") { u = "https://" + u.dropFirst("stremio://".count) }
         if !u.lowercased().hasPrefix("http://") && !u.lowercased().hasPrefix("https://") { u = "https://" + u }
-        if !u.hasSuffix("/manifest.json") { u = u.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/manifest.json" }
+        // A #fragment is never sent to the server; a ?query (keys, config) stays after manifest.json.
+        if let hash = u.firstIndex(of: "#") { u = String(u[..<hash]) }
+        let path = u.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? u
+        if !path.hasSuffix("/manifest.json") {
+            var trimmed = u
+            while trimmed.hasSuffix("/") { trimmed.removeLast() }
+            u = trimmed + "/manifest.json"
+        }
         return u
     }
 

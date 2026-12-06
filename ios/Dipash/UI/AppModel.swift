@@ -38,10 +38,16 @@ final class AppModel: ObservableObject, PortableHost {
     private var addonsOffFile: URL { dir.appendingPathComponent("addons-off.json") }
     /// Settings from Android that this app has no control for (theme, accent, …), passed on unchanged.
     private var settingsExtrasFile: URL { dir.appendingPathComponent("settings-portable.json") }
-    private var addonsOff: [String] = []
+    /// Addresses of switched-off add-ons (shown on the Add-ons page so they can be turned back on).
+    @Published private(set) var addonsOff: [String] = []
+    /// The manifests of switched-off add-ons, when known, for their name, logo and description.
+    @Published private(set) var offAddons: [Addon] = []
+    private var offAddonsFile: URL { dir.appendingPathComponent("addons-off-manifests.json") }
     private var settingsExtras: JSONObject = [:]
     private(set) lazy var connect = ConnectService(model: self)
     private(set) lazy var syncFile = SyncFile(host: self)
+    /// The Watch tab's own sources (Jellyfin, Emby, Plex, WebDAV) and M3U playlists; logins in the Keychain.
+    private(set) lazy var sources = MediaSources(secrets: secrets, version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")
     @Published var syncNote: String?
 
     init() {
@@ -78,6 +84,7 @@ final class AppModel: ObservableObject, PortableHost {
         openSubtitlesConnected = openSubtitles.isConnected
         momentList = moments.all
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off.json")), let a = try? JSONDecoder().decode([String].self, from: d) { addonsOff = a }
+        if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off-manifests.json")) { offAddons = Addons.decodeList(d) }
         if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
     }
 
@@ -101,7 +108,9 @@ final class AppModel: ObservableObject, PortableHost {
             if on {
                 addonsOff.removeAll { $0 == url }
                 if !addons.contains(where: { $0.url == url }) { _ = try? await install(url) }
+                offAddons.removeAll { $0.url == url }
             } else {
+                if let a = addons.first(where: { $0.url == url }), !offAddons.contains(where: { $0.url == url }) { offAddons.append(a) }
                 addons.removeAll { $0.url == url }
                 if !addonsOff.contains(url) { addonsOff.append(url) }
             }
@@ -110,6 +119,7 @@ final class AppModel: ObservableObject, PortableHost {
             let keep = Set(wanted.map { $0.0 })
             addons.removeAll { !keep.contains($0.url) }
             addonsOff.removeAll { !keep.contains($0) }
+            offAddons.removeAll { !keep.contains($0.url) }
         }
         saveAddons()
     }
@@ -128,9 +138,13 @@ final class AppModel: ObservableObject, PortableHost {
     func syncIfDue() async {
         connect.appActive()
         async let trakt: Void = importTraktIfDue()
-        if let note = await syncFile.syncIfDue() {
-            syncNote = note
-            secretsChanged()
+        do {
+            if let note = try await syncFile.syncIfDue() {
+                syncNote = note
+                secretsChanged()
+            }
+        } catch {
+            syncNote = "Sync file didn't sync: \(error.localizedDescription)"
         }
         await trakt
     }
@@ -166,9 +180,37 @@ final class AppModel: ObservableObject, PortableHost {
         saveAddons()
     }
 
+    /// Switches an add-on off (kept, not asked for anything) or back on (at the end of the list).
+    func setEnabled(_ url: String, _ on: Bool) async throws {
+        if on {
+            if let a = offAddons.first(where: { $0.url == url }) {
+                if !addons.contains(where: { $0.url == url }) { addons.append(a) }
+            } else {
+                _ = try await install(url)
+            }
+            addonsOff.removeAll { $0 == url }
+            offAddons.removeAll { $0.url == url }
+        } else {
+            guard let a = addons.first(where: { $0.url == url }) else { return }
+            addons.removeAll { $0.url == url }
+            if !addonsOff.contains(url) { addonsOff.append(url) }
+            offAddons.removeAll { $0.url == url }
+            offAddons.append(a)
+        }
+        saveAddons()
+    }
+
+    /// Forgets a switched-off add-on.
+    func removeOff(_ url: String) {
+        addonsOff.removeAll { $0 == url }
+        offAddons.removeAll { $0.url == url }
+        saveAddons()
+    }
+
     private func saveAddons() {
         try? Addons.encodeList(addons).write(to: addonsFile, options: .atomic)
         if let d = try? JSONEncoder().encode(addonsOff) { try? d.write(to: addonsOffFile, options: .atomic) }
+        try? Addons.encodeList(offAddons).write(to: offAddonsFile, options: .atomic)
     }
 
     func streamAddons(type: TitleType, videoId: String) -> [Addon] {
@@ -177,21 +219,23 @@ final class AppModel: ObservableObject, PortableHost {
 
     // ---------- Debrid ----------
 
-    /// The service that turns torrents into links: TorBox first (the user's order), then Real-Debrid,
-    /// then AllDebrid, then Premiumize.
-    var torrentService: DebridService? {
-        if torBoxConnected { return torBox }
-        if realDebridConnected { return realDebrid }
-        if allDebridConnected { return allDebrid }
-        if premiumizeConnected { return premiumize }
-        return nil
+    /// Tags of the connected debrid services ("TB", "RD", "AD", "PM").
+    var connectedDebrid: [String] {
+        [("TB", torBoxConnected), ("RD", realDebridConnected), ("AD", allDebridConnected), ("PM", premiumizeConnected)].filter { $0.1 }.map { $0.0 }
     }
 
-    /// A connected service that can say which torrents it already holds (TorBox, else Premiumize).
+    /// The service that turns torrents into links: the one chosen under "Use for torrents" when connected,
+    /// else TorBox first, then Real-Debrid, then AllDebrid, then Premiumize.
+    var torrentService: DebridService? {
+        guard let tag = DebridChoice.active(preferred: settings.preferredDebrid, connected: connectedDebrid) else { return nil }
+        return service(for: tag)
+    }
+
+    /// A connected service that can say which torrents it already holds: the chosen one if it can (TorBox,
+    /// Premiumize), else none; with no choice made, TorBox, else Premiumize.
     var cacheService: DebridService? {
-        if torBoxConnected { return torBox }
-        if premiumizeConnected { return premiumize }
-        return nil
+        guard let tag = DebridChoice.cacheChecker(preferred: settings.preferredDebrid, connected: connectedDebrid) else { return nil }
+        return service(for: tag)
     }
 
     var debridConnected: Bool { torrentService != nil }
@@ -219,7 +263,9 @@ final class AppModel: ObservableObject, PortableHost {
 
     /// One-tap's size limit and language order, from Settings.
     var pickerPrefs: StreamPicker.Prefs {
-        StreamPicker.Prefs(maxGb: settings.effectiveMaxGb, languages: [settings.preferredAudio, settings.fallbackAudio].filter { !$0.isEmpty })
+        StreamPicker.Prefs(maxGb: settings.effectiveMaxGb, languages: [settings.preferredAudio, settings.fallbackAudio].filter { !$0.isEmpty },
+                           order: StreamPicker.order(from: settings.oneTapOrder), allowRemux: settings.oneTapRemux,
+                           allow4K: settings.oneTap4K, webOnRealDebrid: settings.oneTapWebOnRd)
     }
 
     // ---------- Library ----------
@@ -231,7 +277,7 @@ final class AppModel: ObservableObject, PortableHost {
         objectWillChange.send()
         library.save(libraryFile)
         let listed = library.inWatchlist(t.id)
-        if trakt.isConnected, t.isImdb { Task { try? await trakt.setWatchlisted(imdbId: t.id, type: t.type, listed: listed) } }
+        if trakt.isConnected, t.isImdb { Task { do { try await trakt.setWatchlisted(imdbId: t.id, type: t.type, listed: listed) } catch { traktFailed(error) } } }
     }
 
     func isFavourite(_ t: Title) -> Bool { library.isFavourite(t.id) }
@@ -247,7 +293,7 @@ final class AppModel: ObservableObject, PortableHost {
         library.setWatched(key: key, title: title, episodeLine: episodeLine, watched: watched)
         objectWillChange.send()
         library.save(libraryFile)
-        if trakt.isConnected { Task { try? await trakt.setWatched(keys: [key], watched: watched) } }
+        if trakt.isConnected { Task { do { try await trakt.setWatched(keys: [key], watched: watched) } catch { traktFailed(error) } } }
     }
 
     // ---------- Trakt ----------
@@ -285,14 +331,24 @@ final class AppModel: ObservableObject, PortableHost {
     func importTraktIfDue() async {
         guard trakt.isConnected, Date().timeIntervalSince(lastTraktImport) > 6 * 3600 else { return }
         lastTraktImport = Date()
-        _ = try? await importTrakt()
+        do { _ = try await importTrakt() } catch { traktFailed(error) }
+    }
+
+    /// A Trakt call failed: if Trakt signed this device out, Settings must stop saying "Signed in".
+    func traktFailed(_ error: Error) {
+        traktUser = trakt.user
+        if !trakt.isConnected { traktNote = error.localizedDescription }
     }
 
     /// Scrobbling from the player: start, pause and stop with the percentage watched.
     func scrobble(key: String, _ action: Trakt.Scrobble, positionMs: Int64, durationMs: Int64) {
+        // Videos from the user's own Jellyfin, Emby or Plex server: the server hears start, pause and stop too.
+        if MediaSources.isSourceKey(key) { sources.report(key, scrobble: action, positionMs: positionMs, durationMs: durationMs) }
         guard trakt.isConnected, durationMs > 0, key.hasPrefix("tt") else { return }
         let pct = Double(positionMs) / Double(durationMs) * 100
-        Task { try? await trakt.scrobble(key: key, action, progress: pct) }
+        Task {
+            do { try await trakt.scrobble(key: key, action, progress: pct) } catch { traktFailed(error) }
+        }
     }
 
     // ---------- Moments ----------
@@ -306,6 +362,7 @@ final class AppModel: ObservableObject, PortableHost {
         guard duration > 0, position > 0 else { return }
         if Self.isWatchKey(key) {
             library.recordRecent(key: key, position: position, duration: duration)
+            if MediaSources.isSourceKey(key) { sources.tick(key, positionMs: position, durationMs: duration) }
             objectWillChange.send()
             library.save(libraryFile)
             return
@@ -315,7 +372,7 @@ final class AppModel: ObservableObject, PortableHost {
         library.save(libraryFile)
     }
 
-    static func isWatchKey(_ key: String) -> Bool { key.hasPrefix("link:") || key.hasPrefix("file:") }
+    static func isWatchKey(_ key: String) -> Bool { key.hasPrefix("link:") || key.hasPrefix("file:") || MediaSources.isSourceKey(key) }
 
     /// Where to start: nothing when Resume is off in Settings.
     func resumeMs(_ key: String) -> Int64 {
@@ -344,10 +401,13 @@ final class AppModel: ObservableObject, PortableHost {
         library.save(libraryFile)
     }
 
+    /// Watchlist and favourites, like Android's Clear library. Removals are dated so paired devices follow.
     func clearWatchlist() {
         let now = Date()
         library.watchlist.forEach { library.watchlistAt[$0.id] = now }
+        library.favourites.forEach { library.watchlistAt[$0.id] = now }
         library.watchlist = []
+        library.favourites = []
         objectWillChange.send()
         library.save(libraryFile)
     }
@@ -361,20 +421,17 @@ final class AppModel: ObservableObject, PortableHost {
 
     var cacheBytes: Int { HTTP.config.urlCache?.currentDiskUsage ?? 0 }
 
-    /// Library, add-on addresses and settings in one file. Keys are never included.
-    func backupFile() -> URL? {
-        let out: [String: Any] = [
-            "app": "Dipash", "version": 1,
-            "library": (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(library))) ?? [:],
-            "addons": app_addonUrls(),
-            "settings": (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))) ?? [:],
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted]) else { return nil }
+    /// Library, watch history and settings in Android's backup format, so either app can restore it.
+    /// Keys are never included; add-on addresses only when asked, because they can hold their own keys.
+    func backupFile(includeAddresses: Bool) -> URL? {
+        var out = PortableBackup.exportFull(self)
+        if !includeAddresses { out["addons"] = nil }
+        // Like Android: M3U playlist addresses go in only with the add-on addresses (they can hold a login).
+        if includeAddresses { out["playlists"] = sources.playlists.playlists.map { ["name": $0.name, "url": $0.url] } }
+        guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) else { return nil }
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("Dipash backup.json")
         do { try data.write(to: f, options: .atomic); return f } catch { return nil }
     }
-
-    private func app_addonUrls() -> [String] { addons.map { $0.url } }
 
     /// Restores a backup made above. Add-ons are reinstalled from their addresses.
     func restore(from url: URL) async -> String {
@@ -387,8 +444,9 @@ final class AppModel: ObservableObject, PortableHost {
         if o["library"] is [Any] {
             do { return try await PortableBackup.restore(self, o) + "." } catch { return error.localizedDescription }
         }
+        // An older iPhone backup: merged into the library like any other, never replacing it.
         if let l = o["library"], let d = try? JSONSerialization.data(withJSONObject: l), let lib = try? JSONDecoder().decode(LibraryData.self, from: d) {
-            library = lib
+            _ = library.merge(library: lib.portableLibrary(), history: lib.portableHistory())
             library.save(libraryFile)
         }
         if let st = o["settings"], let d = try? JSONSerialization.data(withJSONObject: st), let s = try? JSONDecoder().decode(AppSettings.self, from: d) {

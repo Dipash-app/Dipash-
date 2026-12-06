@@ -4,17 +4,27 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
+    @Environment(\.colorScheme) private var scheme
+    @State private var tab = 0
 
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("Home", systemImage: "house.fill") }
-            DiscoverView().tabItem { Label("Discover", systemImage: "magnifyingglass") }
-            WatchView().tabItem { Label("Watch", systemImage: "play.fill") }
-            LibraryView().tabItem { Label("Library", systemImage: "list.bullet") }
-            SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }
+        // The chosen theme and accent (Settings → Appearance) are applied before anything draws; a change redraws
+        // the tabs (the selected tab stays).
+        let _ = Theme.apply(app.settings, systemDark: scheme == .dark)
+        TabView(selection: $tab) {
+            HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
+            DiscoverView().tabItem { Label("Discover", systemImage: "magnifyingglass") }.tag(1)
+            WatchView().tabItem { Label("Watch", systemImage: "play.fill") }.tag(2)
+            LibraryView().tabItem { Label("Library", systemImage: "list.bullet") }.tag(3)
+            SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(4)
         }
+        .id(Theme.key)
+        .tint(Theme.gold)
+        // The Watch tab's empty state: "Browse titles" opens Discover.
+        .onReceive(NotificationCenter.default.publisher(for: .dipashShowDiscover)) { _ in tab = 1 }
+        .font(Theme.ui(17, relativeTo: .body))
         .overlay {
-            if let f = play.finding { FindingOverlay(target: f) }
+            if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
         }
         .sheet(item: $play.sourcesFor) { t in SourcesView(target: t) }
         .fullScreenCover(item: $play.playing) { item in PlayerScreen(item: item, settings: app.settings) }

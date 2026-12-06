@@ -23,22 +23,27 @@ struct PlayerItem: Identifiable {
     var securityScoped = false
     /// The add-on stream it came from, so a refused link can be fetched again or replaced.
     var stream: AddonStream? = nil
+    /// Request headers the add-on asked for (Referer, User-Agent…); the player must send them.
+    var headers: [String: String] = [:]
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
 /// ready now), otherwise the best after a short wait; when nothing fits the rules, the source list opens.
 @MainActor
 final class PlayCoordinator: ObservableObject {
-    @Published var finding: PlayTarget?
+    @Published var finding: PlayTarget? { didSet { if finding == nil { showProgress = false } } }
+    /// One-tap shows nothing while it finds a stream (the Play button spins). Only slow cases show a small bar:
+    /// a torrent the service is still downloading, or a link being replaced.
+    @Published var showProgress = false
     @Published var status = ""
     @Published var groups: [AddonStreams] = []
     @Published var sourcesFor: PlayTarget?
     @Published var playing: PlayerItem?
     @Published var cached: Set<String>? = nil
+    /// A line at the top of the source list saying why it opened (one-tap found nothing, a source stopped working).
+    @Published var listNotice: String?
 
     private var task: Task<Void, Never>?
-    /// After the first answers, how long to wait for a better stream.
-    private let settleSeconds: Double = 3.5
 
     /// Plays from an exact place (a saved moment), finding a fresh stream as usual.
     func play(_ target: PlayTarget, app: AppModel, startMs: Int64) {
@@ -51,21 +56,26 @@ final class PlayCoordinator: ObservableObject {
         if !app.settings.oneTap { showSources(target, app: app); return }
         cancel()
         finding = target
-        status = "Finding the best stream…"
+        status = ""
         task = Task { await run(target, app: app, pick: true) }
     }
 
     func showSources(_ target: PlayTarget, app: AppModel) {
         cancel()
+        listNotice = nil
         sourcesFor = target
         task = Task { await run(target, app: app, pick: false) }
     }
 
     /// A link or file from the Watch tab: straight to the player.
-    func playLocal(key: String, name: String, url: URL, origin: String, app: AppModel) {
+    /// `headers`: logins for the user's own servers (Jellyfin/Emby/Plex tokens, WebDAV Basic auth), sent by the player.
+    /// `startMs`: a start already chosen (a server's resume point); otherwise this device's own place.
+    func playLocal(key: String, name: String, url: URL, origin: String, app: AppModel, headers: [String: String] = [:], startMs: Int64? = nil) {
         cancel()
         let t = PlayTarget(title: Title(id: key, type: .movie, name: name), episode: nil)
-        playing = PlayerItem(target: t, url: url, line: origin, startMs: app.resumeMs(key), securityScoped: origin == "File")
+        var item = PlayerItem(target: t, url: url, line: origin, startMs: startMs ?? app.resumeMs(key), securityScoped: key.hasPrefix("file:"))
+        item.headers = headers
+        playing = item
     }
 
     /// Sources that failed for each video, so a retry never picks them again.
@@ -84,6 +94,7 @@ final class PlayCoordinator: ObservableObject {
         playing = nil
         cancel()
         finding = target
+        showProgress = true
         status = secondTry ? "Finding another source…" : "Getting a fresh link…"
         task = Task {
             try? await Task.sleep(nanoseconds: 600_000_000)
@@ -111,8 +122,8 @@ final class PlayCoordinator: ObservableObject {
                 await start(c.stream, info: c.info, target: target, app: app)
             } else {
                 finding = nil
+                listNotice = "That source stopped working and no other good one was found. Pick a stream to carry on."
                 sourcesFor = target
-                app.alert = "That source stopped working and no other good one was found. Pick a stream to carry on."
             }
         }
     }
@@ -130,65 +141,116 @@ final class PlayCoordinator: ObservableObject {
         task?.cancel()
         task = nil
         finding = nil
+        showProgress = false
     }
 
-    private enum Arrival { case addon(AddonStreams), settle }
+    // ---------- Asking the add-ons (shared by prefetch, Play and the source list) ----------
+
+    /// The answers for one video, filled in as add-ons reply. A title page starts one when it opens, so by the time
+    /// Play is tapped most answers (and the TorBox ready-now check) are already in.
+    @MainActor
+    final class Lookup {
+        let started = Date()
+        var groups: [AddonStreams]
+        var cached: Set<String>?
+        var pending: Int
+        var checks = 0
+        /// Goes up with every answer, so the screen only redraws when something changed.
+        var version = 0
+        var done: Bool { pending == 0 && checks == 0 }
+        var anyAnswer: Bool { groups.contains { !$0.loading } }
+        init(groups: [AddonStreams]) { self.groups = groups; pending = groups.count }
+    }
+
+    private var lookups: [String: Lookup] = [:]
+    /// Answers stay good for ten minutes, like Android.
+    private let lookupLife: TimeInterval = 600
+
+    /// Starts asking the add-ons for a video in the background; does nothing if a fresh lookup exists.
+    /// Only asks for stream lists: nothing is added to a debrid account and nothing plays.
+    func prefetch(_ target: PlayTarget, app: AppModel) {
+        _ = lookup(for: target, app: app, fresh: false)
+    }
+
+    private func lookup(for target: PlayTarget, app: AppModel, fresh: Bool) -> Lookup? {
+        let id = "\(target.title.type.rawValue):\(target.videoId)"
+        if !fresh, let l = lookups[id], Date().timeIntervalSince(l.started) < lookupLife { return l }
+        let addons = app.streamAddons(type: target.title.type, videoId: target.videoId)
+        guard !addons.isEmpty else { return nil }
+        let l = Lookup(groups: addons.map { AddonStreams(addonUrl: $0.url, addonName: $0.manifest.name, loading: true) })
+        lookups = lookups.filter { Date().timeIntervalSince($0.value.started) < lookupLife }
+        lookups[id] = l
+        let tb = app.cacheService
+        let type = target.title.type, videoId = target.videoId
+        for a in addons {
+            Task { [weak l] in
+                let r = await Addons.streams(from: a, type: type, videoId: videoId)
+                guard let l else { return }
+                if let i = l.groups.firstIndex(where: { $0.addonUrl == r.addonUrl }) { l.groups[i] = r }
+                l.pending -= 1
+                l.version += 1
+                // The ready-now check runs beside the other add-ons, never in their way.
+                let hashes = r.streams.compactMap { $0.infoHash }
+                if let tb, !hashes.isEmpty {
+                    l.checks += 1
+                    let c = await tb.cachedHashes(hashes)
+                    if let c { l.cached = (l.cached ?? []).union(c) }
+                    l.checks -= 1
+                    l.version += 1
+                }
+            }
+        }
+        return l
+    }
+
+    /// After the tap: take the first-choice stream the moment it is known; otherwise the best one 2.5 s after the
+    /// tap (most answers are in by then thanks to prefetch); with nothing usable yet, keep waiting up to 25 s.
+    private let settleAfterTap: TimeInterval = 2.5
+    private let longestWait: TimeInterval = 25
 
     private func run(_ target: PlayTarget, app: AppModel, pick: Bool) async {
-        let addons = app.streamAddons(type: target.title.type, videoId: target.videoId)
-        if addons.isEmpty {
+        // A hand-picked list always asks again, so it shows what the add-ons have right now.
+        guard let l = lookup(for: target, app: app, fresh: !pick) else {
+            // The list explains it and offers Manage add-ons.
             finding = nil
-            sourcesFor = nil
-            app.alert = "Add a stream add-on first: Settings → Add-ons."
+            groups = []
+            listNotice = nil
+            sourcesFor = target
             return
         }
-        groups = addons.map { AddonStreams(addonUrl: $0.url, addonName: $0.manifest.name, loading: true) }
-        cached = nil
-        let tb = app.cacheService
+        let tapped = Date()
         let torrentTag = app.torrentService?.id
         let debrid = app.torrentService != nil
         let prefs = app.pickerPrefs
         var chosen: StreamPicker.Choice?
-        var checked = Set<String>()
-
-        await withTaskGroup(of: Arrival.self) { group in
-            for a in addons {
-                group.addTask { .addon(await Addons.streams(from: a, type: target.title.type, videoId: target.videoId)) }
-            }
-            var settleStarted = false
-            while let arrival = await group.next() {
-                if Task.isCancelled { group.cancelAll(); return }
-                switch arrival {
-                case .addon(let r):
-                    if let i = groups.firstIndex(where: { $0.addonUrl == r.addonUrl }) { groups[i] = r }
-                    // TorBox can say which torrents are ready now.
-                    if let tb = tb {
-                        let fresh = r.streams.compactMap { $0.infoHash }.filter { !checked.contains($0) }
-                        if !fresh.isEmpty {
-                            fresh.forEach { checked.insert($0) }
-                            if let c = await tb.cachedHashes(fresh) { cached = (cached ?? []).union(c) }
-                        }
-                    }
-                    guard pick else { continue }
-                    if let c = StreamPicker.ideal(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
-                        chosen = c; group.cancelAll(); return
-                    }
-                    if !settleStarted {
-                        settleStarted = true
-                        let wait = settleSeconds
-                        group.addTask { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)); return .settle }
-                    }
-                case .settle:
-                    group.cancelAll(); return
+        var seen = -1
+        while !Task.isCancelled {
+            if l.version != seen { seen = l.version; groups = l.groups; cached = l.cached }
+            if pick {
+                if let c = StreamPicker.ideal(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
+                    chosen = c; break
                 }
+                let waited = Date().timeIntervalSince(tapped)
+                if waited >= settleAfterTap, l.checks == 0 || waited >= settleAfterTap + 1.5,
+                   let c = StreamPicker.best(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
+                    chosen = c; break
+                }
+                if waited >= longestWait { break }
             }
+            if l.done { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
         }
+        groups = l.groups
+        cached = l.cached
         guard !Task.isCancelled, pick else { return }
-        // Anything still loading counts as finished for the choice.
-        groups = groups.map { var g = $0; if g.loading { g.loading = false; g.error = g.error ?? "Too slow" }; return g }
-        if chosen == nil { chosen = StreamPicker.best(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) }
+        if chosen == nil {
+            // Anything still loading counts as finished for the choice.
+            groups = groups.map { var g = $0; if g.loading { g.loading = false; g.error = g.error ?? "Too slow" }; return g }
+            chosen = StreamPicker.best(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs)
+        }
         guard let c = chosen else {
             finding = nil
+            listNotice = StreamList.whyNothing(groups, debridConnected: debrid)
             sourcesFor = target
             return
         }
@@ -226,7 +288,7 @@ final class PlayCoordinator: ObservableObject {
                 Task { @MainActor in
                     switch p {
                     case .adding: self.status = "\(svc.name): adding…"
-                    case .downloading(let state, let pct): self.status = "\(svc.name): \(state) \(pct)%"
+                    case .downloading(let state, let pct): self.status = "\(svc.name): \(state) \(pct)%"; self.showProgress = true
                     }
                 }
             }
@@ -235,8 +297,21 @@ final class PlayCoordinator: ObservableObject {
             playing = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
         } catch {
             finding = nil
-            if !(error is CancellationError) { app.alert = error.localizedDescription }
+            // Like Android: say why, and open the list so another stream can be picked.
+            if !(error is CancellationError) {
+                listNotice = "Couldn't start it: \(error.localizedDescription) Pick a stream."
+                sourcesFor = target
+            }
         }
+    }
+
+    /// The source list resolved a stream itself (it stays open, with a spinner on the row): hand it to the player.
+    func playFromList(_ s: AddonStream, info: StreamInfo, target: PlayTarget, url: URL, app: AppModel) {
+        task?.cancel()
+        finding = nil
+        sourcesFor = nil
+        playing = PlayerItem(target: target, url: url, line: StreamPicker.describe(info, addonName: s.addonName),
+                             startMs: resumeAt.take(target.key) ?? app.resumeMs(target.key), stream: s)
     }
 
     func choose(_ s: AddonStream, target: PlayTarget, app: AppModel) {
@@ -257,79 +332,32 @@ struct ResumePoint {
     }
 }
 
-/// The small card shown while a stream is found and prepared.
+/// A small bar at the bottom, only for slow cases (a torrent still downloading, a link being replaced).
 struct FindingOverlay: View {
     @EnvironmentObject var play: PlayCoordinator
     let target: PlayTarget
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-            VStack(spacing: 14) {
-                ProgressView().tint(Theme.gold).scaleEffect(1.2)
-                Text(target.title.name).font(Theme.display(22)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-                if let e = target.episodeLine { Text(e).font(.subheadline).foregroundStyle(Theme.secondary) }
-                Text(play.status).font(.footnote).foregroundStyle(Theme.secondary)
-                Button("Cancel") { play.cancel() }.buttonStyle(.bordered).padding(.top, 4)
-            }
-            .padding(28)
-            .frame(maxWidth: 340)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        }
-    }
-}
-
-/// Every stream the add-ons offered, grouped by add-on, for choosing by hand.
-struct SourcesView: View {
-    @EnvironmentObject var app: AppModel
-    @EnvironmentObject var play: PlayCoordinator
-    @Environment(\.dismiss) private var dismiss
-    let target: PlayTarget
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if play.groups.isEmpty { Text("Asking your add-ons…").foregroundStyle(Theme.secondary) }
-                ForEach(play.groups) { g in
-                    Section {
-                        if g.loading {
-                            HStack { ProgressView(); Text("Loading…").foregroundStyle(Theme.secondary) }
-                        } else if let e = g.error, g.streams.isEmpty {
-                            Text(e).foregroundStyle(Theme.secondary)
-                        } else if g.streams.isEmpty {
-                            Text("Nothing found").foregroundStyle(Theme.secondary)
-                        }
-                        ForEach(g.streams.filter { !$0.isAction && $0.ytId == nil && $0.externalUrl == nil }) { s in
-                            Button { play.choose(s, target: target, app: app) } label: { SourceRow(stream: s, cached: s.infoHash.map { play.cached?.contains($0) == true } ?? false) }
-                        }
-                    } header: { Text(g.addonName) }
+        VStack {
+            Spacer()
+            HStack(spacing: 12) {
+                ProgressView().tint(Theme.gold)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(target.title.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    if !play.status.isEmpty { Text(play.status).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1) }
                 }
+                Spacer(minLength: 8)
+                Button { play.cancel() } label: { Image(systemName: "xmark").font(.subheadline.weight(.bold)).padding(8) }
+                    .foregroundStyle(Theme.secondary)
+                    .accessibilityLabel("Cancel")
             }
-            .navigationTitle(target.episode?.label ?? target.title.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { play.cancel(); dismiss() } } }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 16).padding(.bottom, 70)
+            .frame(maxWidth: 520)
         }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 
-struct SourceRow: View {
-    let stream: AddonStream
-    let cached: Bool
-
-    var body: some View {
-        let info = stream.info
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                if let d = info.debrid { Text(StreamInfo.debridName(d) ?? d).font(.caption.weight(.bold)).foregroundStyle(Theme.gold) }
-                if info.cached || cached { Text("⚡ Ready").font(.caption.weight(.semibold)).foregroundStyle(.green) }
-                if stream.infoHash != nil && !cached { Text("Torrent").font(.caption).foregroundStyle(Theme.secondary) }
-                Spacer()
-            }
-            Text(info.badges.joined(separator: " · ")).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-            if let d = stream.description ?? stream.filename {
-                Text(d.replacingOccurrences(of: "\n", with: " ")).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
+// The source list (SourcesView) lives in UI/SourcesList.swift.

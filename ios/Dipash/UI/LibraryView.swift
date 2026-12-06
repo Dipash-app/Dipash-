@@ -18,6 +18,7 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented).padding(.horizontal, 20)
+                    NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
                     let cont = app.library.continueWatching.filter { kind.keeps($0.title) }
                     if !cont.isEmpty { ContinueRow(items: cont) }
                     let favs = app.library.favourites.filter(kind.keeps)
@@ -26,7 +27,7 @@ struct LibraryView: View {
                         grid(favs) { t in Button("Remove from favourites", role: .destructive) { app.toggleFavourite(t) } }
                     }
                     let list = app.library.watchlist.filter(kind.keeps)
-                    SectionTitle(text: "Watchlist", subtitle: list.isEmpty ? "Tap the bookmark on a title to keep it here" : nil)
+                    SectionTitle(text: "Watchlist", subtitle: list.isEmpty ? "Tap + on any title to keep it here" : nil)
                     grid(list) { t in Button("Remove from watchlist", role: .destructive) { app.toggleWatchlist(t) } }
                     let moments = app.momentList.filter { m in kind == .all || (kind == .series) == (m.episode != nil) }
                     if !moments.isEmpty { momentsRow(moments) }
@@ -64,12 +65,31 @@ struct LibraryView: View {
     }
 }
 
+/// The Library's way into the Cinema passport.
+struct PassportEntry: View {
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "globe.europe.africa.fill").font(.system(size: 24)).foregroundStyle(Theme.gold)
+                .frame(width: 44, height: 44).background(Theme.gold.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your cinema passport").font(.headline).foregroundStyle(Theme.text)
+                Text("Countries, languages and decades you've watched").font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+        }
+        .padding(14)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
 struct MomentCard: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
     let moment: Moment
     @State private var editing = false
     @State private var note = ""
+    @State private var confirmDelete = false
 
     var body: some View {
         Button { open() } label: {
@@ -94,8 +114,12 @@ struct MomentCard: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button { note = moment.note; editing = true } label: { Label(moment.note.isEmpty ? "Add a note" : "Edit note", systemImage: "square.and.pencil") }
-            Button(role: .destructive) { app.deleteMoment(moment.id) } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
         }
+        .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\(moment.displayName) at \(clock(moment.positionMs))") }
         .alert("Note", isPresented: $editing) {
             TextField("Favourite dialogue…", text: $note)
             Button("Save") { app.setMomentNote(moment.id, note) }

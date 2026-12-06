@@ -129,6 +129,11 @@ extension AppSettings {
         }
         o["languages"] = [preferredAudio, fallbackAudio].filter { !$0.isEmpty }.joined(separator: ",")
         o["autoSubtitles"] = subtitlesAuto
+        // An Android name meaning the same theme ("Light" for Lumière) is passed on as it came.
+        if base["theme"] == nil || ThemeMode.parse(base.str("theme")) != theme { o["theme"] = theme.rawValue }
+        if base["accent"] == nil || AccentChoice.parse(base.str("accent")) != accent { o["accent"] = accent.rawValue }
+        if !watchRegion.isEmpty { o["region"] = watchRegion }
+        if !preferredDebrid.isEmpty { o["debrid"] = preferredDebrid }
         return o
     }
 
@@ -145,6 +150,10 @@ extension AppSettings {
             if let first = codes.first { preferredAudio = first; fallbackAudio = codes.count > 1 ? codes[1] : "" }
         }
         if let a = o.bool("autoSubtitles") { subtitlesAuto = a }
+        if let t = o.str("theme") { theme = ThemeMode.parse(t) }
+        if let ac = o.str("accent") { accent = AccentChoice.parse(ac) }
+        if let r = o.str("region"), r.count == 2 { watchRegion = r.uppercased() }
+        if let d = o.str("debrid"), ["tb", "rd", "ad", "pm"].contains(d.lowercased()) { preferredDebrid = d.lowercased() }
     }
 }
 
@@ -186,6 +195,9 @@ enum PortableBackup {
         if let s = o["settings"] as? JSONObject { host.applyPortableSettings(s); parts.append("your settings") }
         let addons = o.objs("addons").compactMap { a in a.str("url").map { ($0, a.bool("enabled") ?? true) } }
         if !addons.isEmpty { await host.setAddons(addons, removeOthers: false); parts.append("\(addons.count) add-ons") }
+        // Android backups made with addresses carry the M3U playlists (name and address).
+        let lists = PlaylistStore(secrets: host.secretStore).merge(o.objs("playlists"))
+        if lists > 0 { parts.append("\(lists) playlists") }
         return "Restored " + parts.joined(separator: ", ")
     }
 }

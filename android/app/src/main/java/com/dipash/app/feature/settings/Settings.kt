@@ -27,6 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -140,6 +143,10 @@ class SettingsViewModel(
     fun setSafeStory(on: Boolean) { viewModelScope.launch { settings.setSafeStory(on) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
+    fun setOneTapOrder(codes: List<String>) { viewModelScope.launch { settings.setOneTapOrder(codes) } }
+    fun setOneTapRemux(on: Boolean) { viewModelScope.launch { settings.setOneTapRemux(on) } }
+    fun setOneTap4K(on: Boolean) { viewModelScope.launch { settings.setOneTap4K(on) } }
+    fun setOneTapWebOnRd(on: Boolean) { viewModelScope.launch { settings.setOneTapWebOnRd(on) } }
     fun setSubtitles(st: SubtitleStyle) { viewModelScope.launch { settings.setSubtitleStyle(st) } }
     fun clearLibrary() { viewModelScope.launch { library.clear() } }
     fun setPlayer(pp: com.dipash.app.core.data.settings.PlayerPrefs) { viewModelScope.launch { settings.setPlayer(pp) } }
@@ -169,6 +176,11 @@ fun SettingsContent(
     /** Connected services (id to name); a choice appears when there are two or more. */
     connectedDebrid: List<Pair<String, String>> = emptyList(),
     onPreferredDebrid: (String) -> Unit = {},
+    /** One-tap order: step codes ("TB:1080p"), empty for the default order; and its rules. */
+    onOneTapOrder: (List<String>) -> Unit = {},
+    onOneTapRemux: (Boolean) -> Unit = {},
+    onOneTap4K: (Boolean) -> Unit = {},
+    onOneTapWebOnRd: (Boolean) -> Unit = {},
     addonCount: Int = 0,
     onDebrid: () -> Unit = {},
     onAddons: () -> Unit = {},
@@ -248,7 +260,7 @@ fun SettingsContent(
             }
         }
         item {
-            Section("Streaming", "Debrid services and add-ons") {
+            Section("Streaming", "Debrid services, one-tap order and add-ons") {
                 NavRow("Real-Debrid", debridStatus, onDebrid)
                 Divider()
                 NavRow("TorBox", torBoxStatus, onTorBox)
@@ -270,6 +282,26 @@ fun SettingsContent(
                         }
                     }
                 }
+                Divider()
+                var orderOpen by remember { mutableStateOf(false) }
+                val steps = com.dipash.app.feature.streams.StreamPicker.parseOrder(state.oneTapOrder.split(','))
+                Row(
+                    Modifier.fillMaxWidth().clickable { orderOpen = !orderOpen }.padding(16.dp).testTag("oneTapOrder"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("One-tap order", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            (if (state.oneTapOrder.isEmpty()) "Default" else "Your own") + " · Play picks " + steps.joinToString(", then ") { it.label },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        if (orderOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        if (orderOpen) "Close" else "Open", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (orderOpen) OneTapOrder(state, steps, onOneTapOrder, onOneTapRemux, onOneTap4K, onOneTapWebOnRd)
                 Divider()
                 NavRow("Add-ons", if (addonCount == 0) "Stremio & Nuvio compatible · none installed" else "$addonCount installed", onAddons)
             }
@@ -637,6 +669,107 @@ private fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRan
         // Smooth track without step dots; values snap to the step in code.
         val stepSize = (range.endInclusive - range.start) / (steps + 1)
         androidx.compose.material3.Slider(value = value, onValueChange = { v -> onChange(range.start + Math.round((v - range.start) / stepSize) * stepSize) }, valueRange = range, modifier = Modifier.sliderKeys(value, range, stepSize, onChange).semantics { contentDescription = title })
+    }
+}
+
+/**
+ * One-tap Play: the order of services and qualities to try (numbered, with move up / move down / remove),
+ * adding a step, and the rules every pick must follow. The same choices as the iPhone app.
+ */
+@Composable
+private fun OneTapOrder(
+    state: AppSettings,
+    steps: List<com.dipash.app.feature.streams.StreamPicker.Step>,
+    onOrder: (List<String>) -> Unit,
+    onRemux: (Boolean) -> Unit,
+    on4K: (Boolean) -> Unit,
+    onWebOnRd: (Boolean) -> Unit,
+) {
+    val picker = com.dipash.app.feature.streams.StreamPicker
+    val stepInfo = com.dipash.app.feature.streams.StreamPicker.Step
+    val c = MaterialTheme.colorScheme
+    // The default order is stored as empty, so a later change to the default reaches people who never changed it.
+    fun save(new: List<com.dipash.app.feature.streams.StreamPicker.Step>) {
+        val codes = new.map { it.code }
+        onOrder(if (new.isEmpty() || codes == picker.DEFAULT_ORDER.map { it.code }) emptyList() else codes)
+    }
+    Column(Modifier.fillMaxWidth().testTag("oneTapOrderEditor")) {
+        Label("Try in this order")
+        steps.forEachIndexed { i, step ->
+            val canUp = i > 0
+            val canDown = i < steps.lastIndex
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", style = MaterialTheme.typography.titleSmall, color = c.primary, modifier = Modifier.width(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(step.label, style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                    if (step.quality == "2160p" && !state.oneTap4K) {
+                        Text("Skipped until Allow 4K is on", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    }
+                }
+                com.dipash.app.core.design.components.IconButton(onClick = { save(steps.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = canUp) {
+                    Icon(Icons.Filled.KeyboardArrowUp, "Move ${step.label} up", tint = c.onSurface.copy(alpha = if (canUp) 0.9f else 0.25f))
+                }
+                com.dipash.app.core.design.components.IconButton(onClick = { save(steps.toMutableList().apply { add(i + 1, removeAt(i)) }) }, enabled = canDown) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "Move ${step.label} down", tint = c.onSurface.copy(alpha = if (canDown) 0.9f else 0.25f))
+                }
+                com.dipash.app.core.design.components.IconButton(onClick = { save(steps - step) }) {
+                    Icon(Icons.Filled.Close, "Remove ${step.label}", tint = c.error)
+                }
+            }
+        }
+        Text(
+            "Streams that match none of these can still be picked after them, as long as they follow the rules below. Ready-to-play streams always come before ones that need downloading. Removing every step goes back to the default order.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Divider()
+        Label("Add a step")
+        var addService by remember { mutableStateOf("TB") }
+        var chosenQuality by remember { mutableStateOf("1080p") }
+        // A 4K step can only be added while Allow 4K is on.
+        val addQuality = if (chosenQuality == "2160p" && !state.oneTap4K) "1080p" else chosenQuality
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            stepInfo.SERVICES.forEach { sv ->
+                androidx.compose.material3.FilterChip(selected = sv == addService, onClick = { addService = sv }, label = { Text(stepInfo.serviceName(sv)) })
+            }
+        }
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            stepInfo.QUALITIES.filter { it != "2160p" || state.oneTap4K }.forEach { q ->
+                androidx.compose.material3.FilterChip(selected = q == addQuality, onClick = { chosenQuality = q }, label = { Text(stepInfo.qualityName(q)) })
+            }
+        }
+        val new = com.dipash.app.feature.streams.StreamPicker.Step(addService, addQuality)
+        TextButton(onClick = { save(steps + new) }, enabled = new !in steps, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (new in steps) "${new.label} is already in the order" else "Add ${new.label}")
+        }
+        if (!state.oneTap4K) {
+            Text(
+                "Turn on Allow 4K below to add a 4K step.",
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+        }
+        Divider()
+        Label("Rules")
+        ToggleRow("Allow REMUX", null, state.oneTapRemux, onRemux)
+        ToggleRow("Allow 4K", null, state.oneTap4K, on4K)
+        ToggleRow("Allow WEB releases on Real-Debrid", null, state.oneTapWebOnRd, onWebOnRd)
+        Text(
+            "Nothing over 10 GB is ever picked. REMUX and 4K files are large and slow to start; Real-Debrid often refuses WEB releases. CAM and TS copies are never picked.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        TextButton(onClick = { onOrder(emptyList()) }, enabled = state.oneTapOrder.isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text("Back to the default order")
+        }
     }
 }
 

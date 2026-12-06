@@ -1,71 +1,166 @@
 import SwiftUI
 
-/// A person's page from TMDB: photo, short biography and everything they're known for.
+/// A person's page, laid out like Android's: centred photo on a soft accent wash, job, age or dates, a facts strip,
+/// the biography, what they're known for, and a dated filmography split by department.
 struct PersonView: View {
     @EnvironmentObject var app: AppModel
     let person: Person
-    @State private var details: PersonDetails?
+    @State private var details: PersonFull?
     @State private var error: String?
-    @State private var showAll = false
-    @State private var kind = 0   // 0 all, 1 films, 2 series
+    @State private var reload = 0
+    @State private var bioOpen = false
+    @State private var tab: String?
 
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: UIDevice.current.userInterfaceIdiom == .pad ? 128 : 104), spacing: 12)] }
+    private var thisYear: Int { Calendar(identifier: .gregorian).component(.year, from: Date()) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: 16) {
-                    Artwork(url: details?.person.photo ?? person.photo, fallback: person.name)
-                        .frame(width: 120, height: 170)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(person.name).font(Theme.display(26)).foregroundStyle(Theme.text)
-                        if let k = details?.knownFor { Text(k).font(.subheadline).foregroundStyle(Theme.gold) }
-                        if let b = details?.born { Text("Born \(b)").font(.footnote).foregroundStyle(Theme.secondary) }
-                        if let p = details?.place { Text(p).font(.footnote).foregroundStyle(Theme.secondary) }
+            VStack(spacing: 0) {
+                header
+                if let d = details {
+                    content(d)
+                } else if let e = error {
+                    ErrorState(message: e) { error = nil; reload += 1 }
+                } else {
+                    VStack(spacing: 10) { ForEach(0..<4, id: \.self) { _ in Shimmer(corner: 6).frame(height: 14) } }
+                        .padding(.horizontal, 20).padding(.top, 24)
+                }
+            }
+            .padding(.bottom, 40)
+            .containerRelativeFrame(.horizontal)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: reload) {
+            guard details == nil else { return }
+            do { details = try await app.tmdb.personFull(person.id) } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            Artwork(url: details?.photo ?? person.photo, fallback: ImageUrls.initials(person.name), requestWidth: 342, maxPixels: 500)
+                .frame(width: 164, height: 164)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Theme.gold.opacity(0.7), lineWidth: 2))
+                .padding(.bottom, 8)
+            Text(details?.name ?? person.name).font(Theme.display(30)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+            if let j = PersonFacts.job(details?.department) {
+                Text(j.uppercased()).font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(Theme.gold)
+            }
+            if let d = details, let l = PersonFacts.lifeLine(d.birthday, d.deathday, today: NextUp.today()) {
+                Text(l).font(.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            }
+            if let p = details?.place, !p.isEmpty {
+                Text(p).font(.footnote).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .background(LinearGradient(colors: [Theme.gold.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top))
+    }
+
+    @ViewBuilder private func content(_ d: PersonFull) -> some View {
+        let films = Set(d.filmography.filter { $0.title.type == .movie }.map(\.title.id)).count
+        let series = Set(d.filmography.filter { $0.title.type == .series }.map(\.title.id)).count
+        let active = PersonFacts.yearsActive(d.filmography, deathday: d.deathday, thisYear: thisYear)
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(spacing: 0) {
+                fact("\(films)", "Films")
+                fact("\(series)", "Series")
+                if let a = active { fact(a, "Active") }
+                if let k = d.department { fact(PersonFacts.job(k) ?? k, "Known for") }
+            }
+            .padding(.vertical, 12)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 20)
+
+            if let bio = d.biography, !bio.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(bio).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(bioOpen ? nil : 4)
+                    if bio.count > 220 {
+                        Button(bioOpen ? "Less" : "Read more") { withAnimation { bioOpen.toggle() } }
+                            .font(.footnote.weight(.semibold)).tint(Theme.gold)
                     }
-                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 20)
+            }
 
-                if let bio = details?.biography, !bio.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(bio).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(showAll ? nil : 5)
-                        Button(showAll ? "Less" : "More") { withAnimation { showAll.toggle() } }.font(.footnote.weight(.semibold))
+            if !d.knownFor.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionTitle(text: "Known for")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(d.knownFor) { t in TitleLink(title: t) { PosterCard(title: t, width: 106) } }
+                        }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
                 }
+            }
+            filmography(d)
+        }
+    }
 
-                if let d = details {
-                    Picker("Show", selection: $kind) {
-                        Text("All (\(d.credits.count))").tag(0)
-                        Text("Films").tag(1)
-                        Text("Series").tag(2)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 20)
-                    let list = d.credits.filter { kind == 0 || (kind == 1 ? $0.type == .movie : $0.type == .series) }
-                    LazyVGrid(columns: columns, spacing: 18) {
-                        ForEach(list) { r in
-                            NavigationLink(value: r) { RefPosterCard(ref: r, width: UIDevice.current.userInterfaceIdiom == .pad ? 128 : 104) }.buttonStyle(.plain)
+    private func fact(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.headline).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2).foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func filmography(_ d: PersonFull) -> some View {
+        let tabs = PersonFacts.tabs(d.filmography, main: d.department)
+        let current = tabs.first { $0.0 == tab } ?? tabs.first
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(text: "Filmography", subtitle: PersonFacts.count(d.filmography.count, "title"))
+            if tabs.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(tabs, id: \.0) { t in
+                            Button { tab = t.0 } label: { Chip(text: "\(t.0) · \(t.1.count)", selected: t.0 == current?.0) }.buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 20)
-                } else if let e = error {
-                    Text(e).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
                 }
             }
-            .padding(.vertical, 16)
+            if let list = current?.1, !list.isEmpty {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(list.enumerated()), id: \.offset) { _, c in
+                        TitleLink(title: c.title) { CreditRow(credit: c, thisYear: thisYear) }
+                    }
+                }
+                .padding(.horizontal, 20)
+            } else {
+                Text("No titles listed on TMDB.").font(.subheadline).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
+            }
         }
-        .background(Theme.background)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
-        .task {
-            guard details == nil else { return }
-            do { details = try await app.tmdb.person(person.id) } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// One filmography line: year in the accent colour ("Soon" for what's coming), a small cover, title and role.
+struct CreditRow: View {
+    let credit: PersonCredit
+    let thisYear: Int
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(PersonFacts.yearLabel(credit.year, thisYear: thisYear)).font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Theme.gold).frame(width: 44, alignment: .leading)
+            Artwork(url: credit.title.poster, fallback: credit.title.name, requestWidth: 154, maxPixels: 120)
+                .frame(width: 40, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(credit.title.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(2)
+                let sub = [credit.role, credit.title.type == .series ? "Series" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 }
 

@@ -182,6 +182,11 @@ check(StreamPicker.sourceKey(AddonStream(addonName: "T", infoHash: "ABC")) == St
 
 runBatch1Tests()
 runBatch2Tests()
+runBatch3PlayerTests()
+runBatch3LeadTests()
+runBatch3HomeTests()
+await runBatch3DiscoverTests()
+runBatch3MediaTests()
 await runConnectTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")

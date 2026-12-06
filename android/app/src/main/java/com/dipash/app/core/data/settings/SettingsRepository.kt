@@ -107,6 +107,14 @@ data class AppSettings(
     val safeStory: Boolean = false,
     val player: PlayerPrefs = PlayerPrefs(),
     val audio: AudioPrefs = AudioPrefs(),
+    /** One-tap Play's order as step codes ("TB:1080p,RD:720p"); empty means the default order (see StreamPicker). */
+    val oneTapOrder: String = "",
+    /** One-tap Play may pick REMUX files. */
+    val oneTapRemux: Boolean = false,
+    /** One-tap Play may pick 4K files. */
+    val oneTap4K: Boolean = false,
+    /** One-tap Play may pick WEB releases on Real-Debrid (which often refuses them). */
+    val oneTapWebOnRd: Boolean = false,
 )
 
 /** Player behaviour the user can change (Settings → Player). */
@@ -182,6 +190,10 @@ class SettingsRepository(private val context: Context) {
     private val langKey = stringPreferencesKey("audio_languages")
     private val autoSubKey = androidx.datastore.preferences.core.booleanPreferencesKey("auto_subtitles")
     private val safeStoryKey = androidx.datastore.preferences.core.booleanPreferencesKey("safe_story")
+    private val oneTapOrderKey = stringPreferencesKey("one_tap_order")
+    private val oneTapRemuxKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_remux")
+    private val oneTap4KKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_4k")
+    private val oneTapWebOnRdKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_web_on_rd")
     private fun bool(name: String) = androidx.datastore.preferences.core.booleanPreferencesKey(name)
     private val seekStepKey = androidx.datastore.preferences.core.intPreferencesKey("player_seek_step")
     private val swipeSeekKey = bool("player_swipe_seek")
@@ -239,6 +251,10 @@ class SettingsRepository(private val context: Context) {
             audioLanguages = p[langKey]?.split(',')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("en", "hi"),
             autoSubtitles = p[autoSubKey] ?: false,
             safeStory = p[safeStoryKey] ?: false,
+            oneTapOrder = p[oneTapOrderKey] ?: "",
+            oneTapRemux = p[oneTapRemuxKey] ?: false,
+            oneTap4K = p[oneTap4KKey] ?: false,
+            oneTapWebOnRd = p[oneTapWebOnRdKey] ?: false,
             player = PlayerPrefs(
                 seekStepSec = p[seekStepKey]?.takeIf { it in PlayerPrefs.SEEK_STEPS } ?: 10,
                 swipeSeek = p[swipeSeekKey] ?: true,
@@ -304,6 +320,13 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoSubtitles(on: Boolean) { context.dataStore.edit { it[autoSubKey] = on } }
     suspend fun setSafeStory(on: Boolean) { context.dataStore.edit { it[safeStoryKey] = on } }
+    /** Step codes in order; an empty list goes back to the default order. */
+    suspend fun setOneTapOrder(codes: List<String>) {
+        context.dataStore.edit { if (codes.isEmpty()) it.remove(oneTapOrderKey) else it[oneTapOrderKey] = codes.distinct().joinToString(",") }
+    }
+    suspend fun setOneTapRemux(on: Boolean) { context.dataStore.edit { it[oneTapRemuxKey] = on } }
+    suspend fun setOneTap4K(on: Boolean) { context.dataStore.edit { it[oneTap4KKey] = on } }
+    suspend fun setOneTapWebOnRd(on: Boolean) { context.dataStore.edit { it[oneTapWebOnRdKey] = on } }
 
     /** Subtitle delay remembered per show (or film), in milliseconds. */
     suspend fun subtitleDelay(show: String): Long = context.dataStore.data.first()[delayKey(show)] ?: 0L

@@ -161,9 +161,10 @@ final class SyncFile {
         dropbox.signOut(); vault.reset()
     }
 
-    func syncIfDue() async -> String? {
+    /// nil when it wasn't due; errors are passed on so the app can show them instead of failing silently.
+    func syncIfDue() async throws -> String? {
         guard config != nil, Date().timeIntervalSince(lastSync) > SyncFile.everySeconds else { return nil }
-        return try? await sync()
+        return try await sync()
     }
 
     func sync() async throws -> String {

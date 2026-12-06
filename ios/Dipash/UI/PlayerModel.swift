@@ -1,0 +1,1060 @@
+import SwiftUI
+import Combine
+
+/// The pages of the player's side panel (Android's Cinema Tools, CinemaPanel.kt).
+enum ToolPage: Hashable {
+    case tools, speed, picture, sound, audio, subtitles, subtitleTiming, chapters, sleep, ab, frames, timeMachine, people, person(Int), info, controls
+
+    var title: String {
+        switch self {
+        case .tools: return "Cinema Tools"
+        case .speed: return "Speed"
+        case .picture: return "Picture"
+        case .sound: return "Sound"
+        case .audio: return "Audio"
+        case .subtitles: return "Subtitles"
+        case .subtitleTiming: return "Subtitle timing"
+        case .chapters: return "Chapters"
+        case .sleep: return "Sleep timer"
+        case .ab: return "A-B repeat"
+        case .frames: return "Frame Explorer"
+        case .timeMachine: return "Time Machine"
+        case .people: return "Who's in this"
+        case .person: return "Person"
+        case .info: return "Playback info"
+        case .controls: return "Controls"
+        }
+    }
+}
+
+/// Everything the player does, apart from drawing: VLC, gestures, tools, timers, lock screen. One object so the
+/// screen's views stay simple. All periodic work rides on VLC's twice-a-second poll; no other timer runs.
+@MainActor
+final class PlayerModel: ObservableObject, PlayerGestureHandler {
+    let item: PlayerItem
+    let vlc: VLCController
+    private(set) var settings: AppSettings
+    weak var app: AppModel?
+    weak var play: PlayCoordinator?
+    var close: () -> Void = {}
+
+    // ---------- What the screen shows ----------
+    @Published var showControls = true { didSet { if oldValue != showControls { refreshAge() } } }
+    @Published var locked = false
+    @Published var unlockVisible = false
+    @Published private(set) var panel: [ToolPage] = []
+    @Published var indicator: String?
+    @Published var note: String?
+    @Published var scrubbing = false
+    @Published var scrubValue: Double = 0
+    @Published var showTotal = false
+    @Published private(set) var picture: PictureMode
+    @Published private(set) var customScale: Double = 1
+    @Published private(set) var pan: CGSize = .zero
+    @Published private(set) var speed: Double = 1
+    @Published private(set) var subDelayMs = 0
+    @Published private(set) var delayForFile = false
+    @Published private(set) var audioDelayMs = 0
+    @Published private(set) var ab = AbRepeat()
+    @Published private(set) var syncByEar = SyncByEar()
+    @Published private(set) var sleep = SleepTimer()
+    @Published private(set) var bookmarks: [Int64]
+    @Published private(set) var markers = PlaybackMarkers(chapters: [], durationMs: 0)
+    @Published private(set) var nextEpisode: Episode?
+    @Published private(set) var countdown: Int?
+    @Published private(set) var corner: CornerAction?
+    @Published private(set) var creditsPill: String?
+    @Published private(set) var ageRating: ContentRating?
+    @Published private(set) var ageVisible = false
+    @Published private(set) var cast: [Person]?
+    @Published private(set) var people: [Int: PersonDetails] = [:]
+    @Published var problem: String?
+    @Published var apple: Int64?
+    @Published var findSubs = false
+    @Published var moveTo = false
+    @Published var shareFrame: URL?
+    @Published private(set) var stats = ""
+    @Published private(set) var dialogue: Bool
+    @Published private(set) var eqPreset: EqPreset
+    @Published private(set) var bass: Int
+
+    var viewSize: CGSize = .zero { didSet { if oldValue != viewSize { applyPicture() } } }
+    private(set) var history = SeekHistory()
+    private(set) var trail = WatchTrail()
+    private(set) var remote: PlayerRemote?
+
+    private var bag: AnyCancellable?
+    private var started = false
+    private var scoped = false
+    private var scrobbling = false
+    private var lastSave = Date()
+    private var lastInfo = Date.distantPast
+    private var wasPlaying = false
+    private var wasEnded = false
+    private var wasFailed = false
+    private var tracksApplied = false
+    private var pictureUp = false
+    private var watchedMs: Int64 = 0
+    private var hideTask: Task<Void, Never>?
+    private var noteTask: Task<Void, Never>?
+    private var indicatorTask: Task<Void, Never>?
+    private var unlockTask: Task<Void, Never>?
+    private var ageTask: Task<Void, Never>?
+    private var speedTask: Task<Void, Never>?
+    private var loadTasks: [Task<Void, Never>] = []
+    private var seekTotal: Int64 = 0
+    private var dragStart: Int64 = -1
+    private var dragOffset: Int64 = 0
+    private var boostFrom: Double?
+    private var originalBrightness: CGFloat?
+    private var volumeF: Double = 100
+    private var age = AgeSchedule()
+    private var creditScenes: CreditScenes?
+    private var creditsShown = false
+    private var countdownEnds: Date?
+    private var countdownDismissed = false
+    private var headphones = HeadphoneResume()
+    private var pausedByInterruption = false
+    private var nowPlaying: NowPlayingBridge?
+    private var appObservers: [NSObjectProtocol] = []
+    private var castLoading = false
+    /// The next episode is starting: nothing more to do here.
+    private var leaving = false
+    // Invisible Assistant
+    private var offered: Segment?
+    private var offeredByHand = false
+    private var autoSkipped: (segment: Segment, at: Date)?
+
+    static let assistant: AssistantStore = {
+        let base = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent("Dipash", isDirectory: true)
+        return AssistantStore(file: base.appendingPathComponent("assistant.json"))
+    }()
+    private var habits: AssistantStore? { settings.assistant ? PlayerModel.assistant : nil }
+
+    init(item: PlayerItem, settings: AppSettings) {
+        self.item = item
+        self.settings = settings
+        vlc = VLCController(options: settings.vlcOptions, volume: Int32(100 + settings.boost))
+        picture = settings.pictureMode == .custom ? .fit : settings.pictureMode
+        bookmarks = settings.bookmarks[item.target.key] ?? []
+        dialogue = settings.dialogueFocus
+        eqPreset = settings.eqPreset
+        bass = settings.bass
+        volumeF = Double(100 + settings.boost)
+        // Views watch this object only; VLC's changes are passed on.
+        bag = vlc.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    // ---------- Keys ----------
+
+    var step: Int32 { Int32(settings.seekStep) }
+    var stepMs: Int64 { Int64(settings.seekStep) * 1000 }
+    /// Per film or series (speed, subtitle timing, tracks): the IMDb id.
+    private var showKey: String { item.target.title.id }
+    /// Per file (bookmarks, one file's subtitle timing): the library key ("tt1:1:2").
+    private var fileKey: String { item.target.key }
+    /// Shows are learned by name, as on Android.
+    private var showName: String { item.target.title.name }
+    private var remembers: Bool { !item.target.title.id.hasPrefix("link:") && !item.target.title.id.hasPrefix("file:") }
+    var hasCast: Bool { item.target.title.isImdb }
+    var heading: String { item.target.title.name }
+    var subline: String? { item.target.episodeLine }
+    var mode: ControlMode { settings.controlMode }
+    var gestureConfig: PlayerGestureConfig {
+        PlayerGestureConfig(doubleTap: settings.doubleTapSeek, swipeSeek: settings.swipeSeek, holdBoost: settings.holdBoost,
+                            brightnessVolume: settings.brightnessVolume, pinchZoom: settings.pinchZoom, twoFingerTap: settings.twoFingerPause,
+                            threeFingerTap: settings.threeFingerSubtitles, swipeDown: settings.swipeDown != .off)
+    }
+    var isLocked: Bool { locked }
+    var immersive: Bool { settings.immersive }
+    var statsOverlay: Bool { settings.statsOverlay }
+    var viewScale: Double { picture.viewScale(custom: customScale) }
+
+    /// Changes a setting here and in the app's saved settings.
+    func updateSettings(_ change: (inout AppSettings) -> Void) {
+        change(&settings)
+        if var s = app?.settings { change(&s); app?.settings = s }
+        objectWillChange.send()
+    }
+
+    // ---------- Start and stop ----------
+
+    func start(app: AppModel, play: PlayCoordinator, close: @escaping () -> Void) {
+        guard !started else { return }
+        started = true
+        self.app = app
+        self.play = play
+        self.close = close
+        if item.securityScoped { scoped = item.url.startAccessingSecurityScopedResource() }
+        startingSpeed()
+        startingDelay()
+        vlc.onTick = { [weak self] in self?.tick() }
+        // Watch tab hook (media sources worker): VLC can't send the Jellyfin/Emby/Plex token or WebDAV login headers,
+        // so for those servers the same login goes in the address handed to VLC (in memory only; item.url stays clean).
+        vlc.open(MediaSources.isSourceKey(item.target.key) ? SourceLoginURL.embedded(item.url, headers: item.headers) : item.url,
+                 startMs: item.startMs, cachingMs: settings.networkCachingMs, headers: item.headers)
+        if !PlayerSpeed.same(speed, 1) { vlc.setRate(Float(speed)) }
+        vlc.setSubtitleDelay(ms: subDelayMs)
+        UIApplication.shared.isIdleTimerDisabled = true
+        scheduleHide()
+        let r = PlayerRemote(vlc: vlc, item: item, device: app.connect.identity) { [weak self] in self?.save(); self?.close() }
+        remote = r
+        app.connect.remoteTarget = r
+        startNowPlaying()
+        let nc = NotificationCenter.default
+        appObservers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restoreBrightness(); self?.save() }
+        })
+        loadTasks.append(Task { [weak self] in await self?.loadNext() })
+        loadTasks.append(Task { [weak self] in await self?.loadFacts() })
+    }
+
+    func stop() {
+        guard started else { return }
+        started = false
+        save()
+        if scrobbling { app?.scrobble(key: item.target.key, .stop, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
+        if let r = remote, app?.connect.remoteTarget === r { app?.connect.remoteTarget = nil }
+        for t in loadTasks { t.cancel() }
+        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask] { t?.cancel() }
+        for o in appObservers { NotificationCenter.default.removeObserver(o) }
+        appObservers = []
+        vlc.stop()
+        nowPlaying?.deactivate()
+        nowPlaying = nil
+        restoreBrightness()
+        if scoped { item.url.stopAccessingSecurityScopedResource() }
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func save(finished: Bool = false) {
+        lastSave = Date()
+        let len = vlc.lengthMs
+        guard len > 0 else { return }
+        app?.record(key: item.target.key, title: item.target.title, episodeLine: item.target.episodeLine,
+                    position: finished ? len : vlc.timeMs, duration: len)
+    }
+
+    // ---------- The twice-a-second poll ----------
+
+    private func tick() {
+        guard !leaving else { return }
+        let t = vlc.timeMs
+        if vlc.playing != wasPlaying { wasPlaying = vlc.playing; playingChanged() }
+        if vlc.tracksReady && !tracksApplied { tracksApplied = true; tracksReady() }
+        if vlc.ended && !wasEnded { wasEnded = true; ended(); return }
+        if vlc.failed && !wasFailed { wasFailed = true; failed(); return }
+        if Date().timeIntervalSince(lastSave) > 5 { save() }
+        if vlc.playing {
+            watchedMs += 500
+            if watchedMs >= WatchTrail.stepMs { watchedMs = 0; trail.sample(t) }
+        }
+        if !pictureUp && t > 0 && vlc.hasPicture { pictureUp = true; refreshAge() }
+        if let target = ab.loopTarget(t) { vlc.seek(target) }
+        checkCredits(t)
+        tickSleep()
+        updateCorner(t)
+        updateCountdown(t)
+        assistantTick(t)
+        if statsOverlay || panel.last == .info { stats = statsText() }
+        if Date().timeIntervalSince(lastInfo) > 5 { updateNowPlaying() }
+    }
+
+    private func playingChanged() {
+        let on = vlc.playing
+        // Trakt: start when playing, pause when paused (stop is sent when the player closes).
+        if on { scrobbling = true; app?.scrobble(key: item.target.key, .start, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
+        else if scrobbling { app?.scrobble(key: item.target.key, .pause, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
+        // The screen stays on only while playing, as on Android.
+        UIApplication.shared.isIdleTimerDisabled = on
+        if !on { save() }
+        updateNowPlaying()
+        refreshAge()
+        if on { scheduleHide() }
+    }
+
+    private func tracksReady() {
+        applyTracks()
+        markers = PlaybackMarkers(chapters: vlc.chapters, durationMs: vlc.lengthMs)
+        // Watch tab hook (media sources worker): intro/recap/credits marked by the user's own Jellyfin, Emby or Plex server.
+        Task { [weak self] in
+            guard let self, let app = self.app, let m = await app.sources.markers(self.item.target.key) else { return }
+            if !m.segments.isEmpty { self.markers.segments = m.segments }
+            if self.markers.chapters.isEmpty { self.markers.chapters = m.chapters }
+        }
+        applySound()
+        applyPicture()
+        vlc.setSubtitleDelay(ms: subDelayMs)
+        updateNowPlaying()
+    }
+
+    private func ended() {
+        save(finished: true)
+        if sleep.choice == .endOfVideo { sleep.set(nil); close(); return }
+        if settings.nextCountdown, nextEpisode != nil, !countdownDismissed { startNext() } else { close() }
+    }
+
+    private func failed() {
+        // A link from an add-on or debrid service: fetch a fresh one, or move to the next good source.
+        if item.stream != nil, let app {
+            save()
+            play?.relink(item, positionMs: vlc.timeMs > 0 ? vlc.timeMs : item.startMs, app: app)
+        } else {
+            problem = "This video couldn't be played. The link may have expired or the file isn't a video."
+        }
+    }
+
+    // ---------- Controls ----------
+
+    func toggleControls() {
+        withAnimation(.easeOut(duration: 0.2)) { showControls.toggle() }
+        scheduleHide()
+    }
+
+    func scheduleHide() {
+        hideTask?.cancel()
+        let wait: UInt64 = settings.immersive ? 2_000_000_000 : 3_500_000_000
+        hideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: wait)
+            guard let self, !Task.isCancelled, self.vlc.playing, !self.scrubbing, self.panel.isEmpty else { return }
+            withAnimation(.easeOut(duration: 0.3)) { self.showControls = false }
+        }
+    }
+
+    func togglePlay() {
+        headphones.onUserChoice()
+        vlc.toggle()
+        scheduleHide()
+    }
+
+    func seekBy(_ delta: Int64) {
+        let to = PlayerMath.seekTarget(vlc.timeMs, delta, vlc.lengthMs)
+        vlc.seek(to)
+        scheduleHide()
+        updateNowPlaying()
+    }
+
+    /// A jump that is worth remembering in Time Machine.
+    func jump(to ms: Int64) {
+        history.record(from: vlc.timeMs, to: ms)
+        vlc.seek(ms)
+        updateNowPlaying()
+    }
+
+    func beginScrub() { scrubbing = true; scrubValue = Double(vlc.timeMs); hideTask?.cancel() }
+    func endScrub() {
+        jump(to: Int64(scrubValue))
+        scrubbing = false
+        scheduleHide()
+    }
+
+    func flash(_ text: String) {
+        if settings.immersive { return }
+        withAnimation { note = text }
+        noteTask?.cancel()
+        noteTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard let self, !Task.isCancelled else { return }
+            withAnimation { self.note = nil }
+        }
+    }
+
+    /// The big centre note (seek, brightness, volume, speed). `sticky` keeps it until the gesture ends.
+    func showIndicator(_ text: String, keepSeek: Bool = false, sticky: Bool = false) {
+        if !keepSeek { seekTotal = 0 }
+        indicator = text
+        indicatorTask?.cancel()
+        guard !sticky else { return }
+        indicatorTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.indicator = nil
+            self.seekTotal = 0
+        }
+    }
+
+    private func hideIndicatorSoon(_ ns: UInt64 = 600_000_000) {
+        indicatorTask?.cancel()
+        indicatorTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: ns)
+            guard let self, !Task.isCancelled else { return }
+            self.indicator = nil
+        }
+    }
+
+    // ---------- Lock ----------
+
+    func lock() {
+        locked = true
+        panel = []
+        withAnimation { showControls = false }
+        flashUnlock()
+        refreshAge()
+    }
+
+    func unlock() {
+        locked = false
+        unlockVisible = false
+        withAnimation { showControls = true }
+        scheduleHide()
+    }
+
+    private func flashUnlock() {
+        withAnimation { unlockVisible = true }
+        unlockTask?.cancel()
+        unlockTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, !Task.isCancelled else { return }
+            withAnimation { self.unlockVisible = false }
+        }
+    }
+
+    // ---------- Side panel ----------
+
+    func open(_ page: ToolPage) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            showControls = false
+            panel = [page]
+        }
+        hideTask?.cancel()
+        prepare(page)
+        refreshAge()
+    }
+
+    func push(_ page: ToolPage) { panel.append(page); prepare(page) }
+    func back() { if panel.count > 1 { panel.removeLast() } else { closePanel() } }
+    func closePanel() {
+        withAnimation(.easeOut(duration: 0.15)) { panel = [] }
+        syncByEar.clear()
+        refreshAge()
+    }
+
+    private func prepare(_ page: ToolPage) {
+        switch page {
+        case .people: loadCast()
+        case .person(let id): loadPerson(id)
+        case .info: stats = statsText()
+        default: break
+        }
+    }
+
+    // ---------- Gestures ----------
+
+    func gestureTap() {
+        if locked { flashUnlock(); return }
+        if !panel.isEmpty { closePanel(); return }
+        toggleControls()
+    }
+
+    func gestureDoubleTap(forward: Bool) {
+        guard !locked else { return }
+        let delta = forward ? stepMs : -stepMs
+        // Repeated double-taps add up while the label is still showing.
+        seekTotal = (indicator != nil && seekTotal != 0 && (seekTotal > 0) == forward) ? seekTotal + delta : delta
+        let from = vlc.timeMs
+        vlc.seek(PlayerMath.seekTarget(from, delta, vlc.lengthMs))
+        showIndicator(PlayerMath.seekLabel(seekTotal), keepSeek: true)
+        if abs(seekTotal) >= 15_000 && abs(seekTotal) - abs(delta) < 15_000 { history.record(from: from - seekTotal + delta, to: from + delta) }
+        updateNowPlaying()
+    }
+
+    func gestureBrightness(_ delta: Double) {
+        if originalBrightness == nil { originalBrightness = UIScreen.main.brightness }
+        let b = min(1, max(0.01, Double(UIScreen.main.brightness) + delta))
+        UIScreen.main.brightness = CGFloat(b)
+        showIndicator("Brightness \(Int((b * 100).rounded()))%", sticky: true)
+    }
+
+    func gestureVolume(_ delta: Double) {
+        volumeF = min(200, max(0, volumeF + delta * 200))
+        vlc.setVolume(Int32(volumeF.rounded()))
+        let v = Int(volumeF.rounded())
+        showIndicator(v == 0 ? "Muted" : "Volume \(v)%", sticky: true)
+    }
+
+    func gestureEnd() { hideIndicatorSoon() }
+
+    func gestureSeekDrag(_ dxFraction: Double) {
+        let d = vlc.lengthMs
+        if dragStart < 0 { dragStart = vlc.timeMs }
+        dragOffset = SwipeSeek.offset(dxFraction, durationMs: d)
+        let target = SwipeSeek.target(dragStart, dragOffset, durationMs: d)
+        let chapter = markers.chapters.last(where: { $0.startMs <= target && !$0.title.isEmpty })?.title
+        var text = SwipeSeek.label(target - dragStart) + "   " + PlayerMath.clock(target) + (d > 0 ? " / " + PlayerMath.clock(d) : "")
+        if let chapter { text += "\n" + chapter }
+        showIndicator(text, sticky: true)
+    }
+
+    func gestureSeekCommit(_ commit: Bool) {
+        if commit, dragStart >= 0, dragOffset != 0 { jump(to: SwipeSeek.target(dragStart, dragOffset, durationMs: vlc.lengthMs)) }
+        dragStart = -1
+        dragOffset = 0
+        hideIndicatorSoon()
+    }
+
+    func gestureHold(_ start: Bool) {
+        if start, vlc.playing {
+            boostFrom = speed
+            vlc.setRate(Float(PlayerSpeed.boost))
+            showIndicator("\(PlayerSpeed.label(PlayerSpeed.boost))  ››", sticky: true)
+        } else if !start, let from = boostFrom {
+            vlc.setRate(Float(from))
+            boostFrom = nil
+            hideIndicatorSoon(100_000_000)
+        }
+    }
+
+    func gesturePinch(scale: Double, panX: Double, panY: Double) {
+        if picture != .custom {
+            customScale = picture == .zoom ? PictureMode.zoomScale : 1
+            pan = .zero
+            picture = .custom
+            applyPicture()
+        }
+        customScale = min(PictureMode.maxScale, max(1, customScale * scale))
+        let s = customScale
+        pan = CGSize(width: PictureMode.clampPan(Double(pan.width) + panX, size: Double(viewSize.width), scale: s),
+                     height: PictureMode.clampPan(Double(pan.height) + panY, size: Double(viewSize.height), scale: s))
+        showIndicator("Zoom \(Int((s * 100).rounded()))%")
+    }
+
+    func gesturePinchEnd() {
+        // Pinched back to the normal size: that's just Fit.
+        if picture == .custom && customScale < 1.03 { setPicture(.fit, announce: false) }
+    }
+
+    func gestureTwoFingerTap() {
+        headphones.onUserChoice()
+        if vlc.playing { vlc.pause(); showIndicator("Paused") } else { vlc.resume(); showIndicator("Playing") }
+    }
+
+    func gestureThreeFingerTap() {
+        let subs = vlc.subtitleTracks.filter { $0.id >= 0 }
+        if subs.isEmpty { showIndicator("No subtitles in this video"); return }
+        if vlc.currentSubtitle >= 0 {
+            pickSubtitle(-1)
+            showIndicator("Subtitles off")
+        } else {
+            let id = Languages.pick(subs.map { (id: $0.id, name: $0.name) }, wanted: [settings.subtitleLanguage, settings.preferredAudio]) ?? subs[0].id
+            pickSubtitle(id)
+            showIndicator("Subtitles on")
+        }
+    }
+
+    func gestureSwipeDown() {
+        switch settings.swipeDown {
+        case .off: break
+        case .hide: if !panel.isEmpty { closePanel() } else { withAnimation { showControls = false } }
+        case .close: save(); close()
+        }
+    }
+
+    private func restoreBrightness() {
+        if let b = originalBrightness { UIScreen.main.brightness = b; originalBrightness = nil }
+    }
+
+    // ---------- Speed ----------
+
+    private func startingSpeed() {
+        if settings.rememberSpeed, remembers, let s = settings.showSpeed[showKey] { speed = PlayerSpeed.clamp(s); return }
+        if let s = habits?.learnedSpeed() {
+            speed = s
+            flash("Speed \(PlayerSpeed.label(s)) · Invisible Assistant")
+        }
+    }
+
+    func setSpeed(_ value: Double) {
+        speed = PlayerSpeed.clamp(value)
+        boostFrom = nil
+        vlc.setRate(Float(speed))
+        if settings.rememberSpeed, remembers { let k = showKey, s = speed; updateSettings { $0.showSpeed[k] = s } }
+        speedTask?.cancel()
+        speedTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.habits?.recordSpeed(title: self.showName, speed: self.speed)
+        }
+        updateNowPlaying()
+    }
+
+    /// Long press on Speed: 1× and your own speeds in turn.
+    func cycleSpeed() {
+        let mine = settings.speedPresets
+        if mine.isEmpty { showIndicator("Save speeds on the Speed page first"); return }
+        setSpeed(SpeedPresets.next(mine, current: speed))
+        showIndicator("Speed \(PlayerSpeed.label(speed))")
+    }
+
+    func saveSpeedPreset() { if let l = SpeedPresets.add(settings.speedPresets, speed) { updateSettings { $0.speedPresets = l } } }
+    func removeSpeedPreset() { let l = SpeedPresets.remove(settings.speedPresets, speed); updateSettings { $0.speedPresets = l } }
+
+    // ---------- Picture ----------
+
+    func setPicture(_ m: PictureMode, announce: Bool = true) {
+        picture = m
+        if m != .custom { customScale = 1; pan = .zero }
+        applyPicture()
+        if announce { showIndicator(m.label) }
+        if m != .custom { updateSettings { $0.pictureMode = m } }
+    }
+
+    func cyclePicture() { setPicture(picture.next) }
+
+    private func applyPicture() {
+        guard viewSize.width > 0 else { return }
+        vlc.applyPicture(picture, screen: viewSize)
+    }
+
+    // ---------- Sound ----------
+
+    private func applySound() { vlc.setEqualizer(EqCurve.vlcGains(preset: eqPreset, bass: bass, dialogue: dialogue)) }
+
+    func setDialogue(_ on: Bool) { dialogue = on; applySound(); flash(on ? "Dialogue Focus on" : "Dialogue Focus off") }
+    func setEq(_ p: EqPreset) { eqPreset = p; applySound(); updateSettings { $0.eqPreset = p } }
+    func setBass(_ b: Int) { bass = min(100, max(0, b)); applySound(); let v = bass; updateSettings { $0.bass = v } }
+    func setBoost(_ b: Int) {
+        updateSettings { $0.boost = b }
+        volumeF = Double(100 + b)
+        vlc.setVolume(Int32(100 + b))
+    }
+    func changeAudioDelay(_ step: Int?) {
+        audioDelayMs = step.map { SubtitleDelay.add(audioDelayMs, $0) } ?? 0
+        vlc.setAudioDelay(ms: audioDelayMs)
+    }
+
+    // ---------- Subtitle timing ----------
+
+    private func startingDelay() {
+        if let f = settings.subDelayFile[fileKey] { subDelayMs = f; delayForFile = true }
+        else { subDelayMs = settings.subDelayShow[showKey] ?? 0 }
+    }
+
+    func changeDelay(_ step: Int?) {
+        subDelayMs = step.map { SubtitleDelay.add(subDelayMs, $0) } ?? 0
+        vlc.setSubtitleDelay(ms: subDelayMs)
+        saveDelay()
+    }
+
+    func setDelayScope(file: Bool) { delayForFile = file; saveDelay() }
+
+    private func saveDelay() {
+        let ms = subDelayMs, fk = fileKey, sk = showKey, forFile = delayForFile
+        updateSettings { s in
+            if forFile { s.subDelayFile[fk] = ms } else { s.subDelayFile[fk] = nil; s.subDelayShow[sk] = ms == 0 ? nil : ms }
+        }
+    }
+
+    func syncSpeech() { syncByEar.speech(vlc.timeMs); finishSyncByEar() }
+    func syncSubtitle() { syncByEar.subtitle(vlc.timeMs); finishSyncByEar() }
+
+    /// Once both taps are in: move the subtitles by the difference, for this video, and say so.
+    private func finishSyncByEar() {
+        guard syncByEar.bothTapped else { return }
+        let fix = syncByEar.correctionMs()
+        syncByEar.clear()
+        guard let fix else { flash("Those taps were over 30 s apart · try one line again"); return }
+        delayForFile = true
+        changeDelay(Int(fix))
+        flash(fix == 0 ? "Already in sync" : String(format: "Subtitles moved %+.1f s · kept for this video", Double(fix) / 1000))
+    }
+
+    // ---------- Tracks ----------
+
+    /// The remembered language for this film or series, else what the assistant learned, else the preferred audio,
+    /// else the dubbed fallback. Subtitles come on by themselves only when asked for in Settings, or when remembered.
+    private func applyTracks() {
+        let audio = vlc.audioTracks.filter { $0.id >= 0 }.map { (id: $0.id, name: $0.name) }
+        var wanted = [settings.preferredAudio, settings.fallbackAudio]
+        let remembered = settings.rememberTracks ? settings.showAudio[showKey] : nil
+        var learned: String?
+        if let r = remembered { wanted.insert(r, at: 0) }
+        else if let l = habits?.learnedAudio(), l != settings.preferredAudio { learned = l; wanted.insert(l, at: 0) }
+        if audio.count > 1, let id = Languages.pick(audio, wanted: wanted), id != vlc.currentAudio {
+            vlc.setAudio(id)
+            if let n = audio.first(where: { $0.id == id })?.name {
+                let lang = Languages.of(n)
+                let label = lang.map(Languages.name) ?? n
+                flash(lang != nil && lang == learned ? "Audio: \(label) · Invisible Assistant" : "Audio: \(label)")
+            }
+        }
+        let subs = vlc.subtitleTracks.filter { $0.id >= 0 }.map { (id: $0.id, name: $0.name) }
+        let rememberedSub = settings.rememberTracks ? settings.showSubtitle[showKey] : nil
+        if rememberedSub == "off" {
+            vlc.setSubtitle(-1)
+        } else if let code = rememberedSub ?? (settings.subtitlesAuto ? settings.subtitleLanguage : nil), let id = Languages.pick(subs, wanted: [code]) {
+            vlc.setSubtitle(id)
+        }
+    }
+
+    func pickAudio(_ id: Int32) {
+        vlc.setAudio(id)
+        guard let name = vlc.audioTracks.first(where: { $0.id == id })?.name, let code = Languages.of(name) else { return }
+        habits?.recordAudio(title: showName, language: code)
+        guard settings.rememberTracks, remembers else { return }
+        let k = showKey
+        updateSettings { $0.showAudio[k] = code }
+    }
+
+    func pickSubtitle(_ id: Int32) {
+        vlc.setSubtitle(id)
+        guard settings.rememberTracks, remembers else { return }
+        let k = showKey
+        if id < 0 { updateSettings { $0.showSubtitle[k] = "off" }; return }
+        if let name = vlc.subtitleTracks.first(where: { $0.id == id })?.name, let code = Languages.of(name) {
+            updateSettings { $0.showSubtitle[k] = code }
+        }
+    }
+
+    func addSubtitle(_ file: URL) { vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); flash("Subtitles added") }
+
+    // ---------- Corner pill, next episode, credits ----------
+
+    private func updateCorner(_ t: Int64) {
+        let c = (countdown == nil && !scrubbing) ? CornerLogic.at(markers, positionMs: t, durationMs: vlc.lengthMs, hasNext: nextEpisode != nil) : nil
+        if c != corner { withAnimation(.easeOut(duration: 0.2)) { corner = c } }
+    }
+
+    private func updateCountdown(_ t: Int64) {
+        let sleepBlocks = sleep.choice == .endOfVideo || sleep.choice == .atCredits
+        let ok = nextEpisode != nil && NextCountdown.eligible(markers: markers, positionMs: t, durationMs: vlc.lengthMs, playing: vlc.playing,
+                                                              on: settings.nextCountdown, dismissed: countdownDismissed, sleepBlocks: sleepBlocks)
+        guard ok else { if countdown != nil { countdown = nil; countdownEnds = nil }; return }
+        let ends = countdownEnds ?? Date().addingTimeInterval(Double(NextCountdown.seconds))
+        countdownEnds = ends
+        let left = Int(ceil(ends.timeIntervalSinceNow))
+        if left <= 0 { startNext(); return }
+        if countdown != left { countdown = left }
+    }
+
+    /// "Stay": no countdown for the rest of this episode.
+    func stay() { countdownDismissed = true; countdown = nil; countdownEnds = nil }
+
+    func skip(_ seg: Segment) {
+        jump(to: seg.endMs)
+        flash(seg.kind.skipLabel.replacingOccurrences(of: "Skip", with: "Skipped"))
+        if seg.kind == .intro || seg.kind == .recap {
+            offeredByHand = true
+            habits?.recordSkip(show: showName, kind: seg.kind.rawValue)
+        }
+    }
+
+    private func loadNext() async {
+        guard let ep = item.target.episode, item.target.title.isImdb else { return }
+        guard let d = try? await Cinemeta.details(.series, item.target.title.id) else { return }
+        let eps = d.episodes.filter { $0.season > 0 }
+        if let i = eps.firstIndex(where: { $0.season == ep.season && $0.number == ep.number }), i + 1 < eps.count {
+            nextEpisode = eps[i + 1]
+        }
+    }
+
+    func startNext() {
+        guard !leaving, let e = nextEpisode, let app else { return }
+        leaving = true
+        countdown = nil
+        countdownEnds = nil
+        save()
+        play?.playNext(PlayTarget(title: item.target.title, episode: e), app: app)
+    }
+
+    /// The age rating (films and series) and, for films, the after-credits scenes. Needs the user's TMDB key.
+    private func loadFacts() async {
+        guard item.target.title.isImdb, let app, app.tmdbConnected else { return }
+        guard let f = try? await app.tmdb.playerFacts(imdb: item.target.title.id, type: item.target.title.type) else { return }
+        if item.target.title.type == .movie { creditScenes = f.scenes }
+        ageRating = f.rating
+        refreshAge()
+    }
+
+    private func checkCredits(_ t: Int64) {
+        guard let cs = creditScenes, !creditsShown, CreditsCue.due(positionMs: t, durationMs: vlc.lengthMs, chapters: markers.chapters) else { return }
+        creditsShown = true
+        let line = cs.line.prefix(1).lowercased() + cs.line.dropFirst()
+        withAnimation { creditsPill = "★  Stay · \(line)" }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            withAnimation { self?.creditsPill = nil }
+        }
+    }
+
+    func dismissCreditsPill() { withAnimation { creditsPill = nil } }
+
+    // ---------- Age rating plate ----------
+
+    private var nowMs: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000) }
+
+    /// Shows, keeps or hides the rating in the top-left corner (see AgeSchedule).
+    private func refreshAge() {
+        guard ageRating != nil else { return }
+        let can = pictureUp && vlc.playing && !showControls && !locked && panel.isEmpty && apple == nil
+        let was = age.visible
+        let ms = age.update(now: nowMs, canShow: can)
+        ageTask?.cancel()
+        if ms > 0 {
+            if !was { withAnimation(.easeIn(duration: 0.4)) { ageVisible = true } }
+            ageTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.refreshAge()
+            }
+        } else if ageVisible {
+            // Covered by the controls: away at once, back later.
+            if can { withAnimation(.easeOut(duration: 0.5)) { ageVisible = false } } else { ageVisible = false }
+        }
+    }
+
+    // ---------- Invisible Assistant: intros and recaps ----------
+
+    private func assistantTick(_ t: Int64) {
+        let seg = markers.segmentAt(t).flatMap { ($0.kind == .intro || $0.kind == .recap) ? $0 : nil }
+        // Went back into one it just skipped: stop skipping it.
+        if let a = autoSkipped, Date().timeIntervalSince(a.at) > 3, Date().timeIntervalSince(a.at) < 60, let s = seg, s == a.segment {
+            habits?.resetSkip(show: showName, kind: s.kind.rawValue)
+            autoSkipped = nil
+            flash("\(s.kind == .intro ? "Intros" : "Recaps") will play again")
+            return
+        }
+        if let s = seg, s != offered {
+            offered = s
+            offeredByHand = false
+            if habits?.autoSkip(show: showName, kind: s.kind.rawValue) == true, autoSkipped?.segment != s {
+                autoSkipped = (s, Date())
+                vlc.seek(s.endMs)
+                flash("\(s.kind == .intro ? "Intro" : "Recap") skipped · Invisible Assistant")
+            }
+            return
+        }
+        // Watched one through instead of skipping it: start counting again.
+        if seg == nil, let o = offered, t >= o.endMs - 1_500 {
+            if !offeredByHand && autoSkipped?.segment != o { habits?.resetSkip(show: showName, kind: o.kind.rawValue) }
+            offered = nil
+        }
+    }
+
+    // ---------- Sleep timer ----------
+
+    var creditsStart: Int64? {
+        markers.segments.first(where: { $0.kind == .credits })?.startMs ?? CreditsCue.start(durationMs: vlc.lengthMs, chapters: markers.chapters)
+    }
+
+    var sleepRemaining: Int64? {
+        sleep.remaining(videoLeftMs: vlc.lengthMs > 0 ? vlc.lengthMs - vlc.timeMs : -1, speed: Double(vlc.rate),
+                        creditsLeftMs: creditsStart.map { $0 - vlc.timeMs })
+    }
+
+    func setSleep(_ c: SleepTimer.Choice?) {
+        sleep.set(c)
+        vlc.setFade(1)
+        flash(c.map { "Sleep timer · \($0.label)" } ?? "Sleep timer off")
+    }
+
+    private func tickSleep() {
+        guard sleep.choice != nil else { return }
+        let left = sleepRemaining
+        vlc.setFade(sleep.volume(left))
+        if sleep.due(left) {
+            sleep.set(nil)
+            vlc.pause()
+            vlc.setFade(1)
+            save()
+            withAnimation { showControls = true }
+            flash("Sleep timer: paused. Your place is saved.")
+        }
+    }
+
+    // ---------- A-B repeat ----------
+
+    func pressAb() { let r = ab.press(vlc.timeMs); flash(r) }
+    func setA() { ab.setA(vlc.timeMs) }
+    func setB() {
+        if ab.setB(vlc.timeMs) { closePanel(); flash("Repeating A-B") }
+        else { flash(ab.a == nil ? "Set A first" : "B must be at least 1 s after A") }
+    }
+    func clearAb() { ab.clear() }
+
+    // ---------- Frame Explorer ----------
+
+    func stepFrames(_ n: Int) {
+        if n == 1 { vlc.nextFrame(); return }
+        vlc.pause()
+        vlc.seek(FrameStep.target(vlc.timeMs, frames: n, fps: vlc.streamFacts.fps, durationMs: vlc.lengthMs))
+    }
+
+    /// Writes the frame on screen at full size, then offers it to share (or save, where the app may).
+    func captureFrame() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("frames", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safe = String(heading.map { $0.isLetter || $0.isNumber || $0 == " " ? $0 : " " }).trimmingCharacters(in: .whitespaces)
+        let file = dir.appendingPathComponent("\(safe.isEmpty ? "Frame" : String(safe.prefix(60))) \(PlayerMath.clock(vlc.timeMs).replacingOccurrences(of: ":", with: ".")).jpg")
+        vlc.snapshot(to: file, width: 0)
+        Task { [weak self] in
+            // VLC writes the picture shortly after.
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                if FileManager.default.fileExists(atPath: file.path) { self?.shareFrame = file; return }
+            }
+            self?.flash("Couldn't capture this frame")
+        }
+    }
+
+    // ---------- Time Machine and moments ----------
+
+    /// Saves this place as a moment (Library → Moments) with a small picture, and as a Time Machine bookmark.
+    func saveMoment() {
+        let pos = vlc.timeMs
+        guard pos > 0, let app else { return }
+        bookmarks = Bookmarks.add(bookmarks, pos)
+        let k = fileKey, list = bookmarks
+        updateSettings { $0.bookmarks[k] = list }
+        let title = heading + (subline.map { " · \($0)" } ?? "")
+        let m = app.addMoment(Moment(key: item.target.key, title: title, uri: item.stream == nil ? item.url.absoluteString : "",
+                                     origin: item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), positionMs: pos, durationMs: vlc.lengthMs))
+        vlc.snapshot(to: app.moments.picture(m.id))
+        flash("Moment saved at \(PlayerMath.clock(pos))")
+    }
+
+    func clearBookmarks() {
+        bookmarks = []
+        let k = fileKey
+        updateSettings { $0.bookmarks[k] = nil }
+    }
+
+    var lastSessionMs: Int64? { item.startMs > 0 ? item.startMs : nil }
+
+    func chapterTitle(at ms: Int64) -> String? {
+        markers.chapters.last(where: { $0.startMs <= ms && !$0.title.isEmpty })?.title
+    }
+
+    // ---------- Who's in this ----------
+
+    private var episodeNumbers: (season: Int, number: Int)? { item.target.episode.map { ($0.season, $0.number) } }
+
+    private func loadCast() {
+        guard cast == nil, !castLoading, item.target.title.isImdb, let app else { return }
+        castLoading = true
+        let type: TitleType = item.target.episode != nil ? .series : item.target.title.type
+        let id = item.target.title.id
+        let ep = episodeNumbers
+        Task { [weak self] in
+            var found: [Person] = []
+            if app.tmdbConnected { found = (try? await app.tmdb.castFor(imdb: id, type: type, episode: ep)) ?? [] }
+            else if let d = try? await Cinemeta.details(type, id) { found = d.cast.map { Person(id: 0, name: $0, role: nil, photo: nil) } }
+            self?.cast = found
+            self?.castLoading = false
+        }
+    }
+
+    private func loadPerson(_ id: Int) {
+        guard people[id] == nil, id > 0, let app else { return }
+        Task { [weak self] in
+            if let d = try? await app.tmdb.person(id) { self?.people[id] = d }
+        }
+    }
+
+    func person(_ id: Int) -> Person? { cast?.first { $0.id == id } }
+    var tmdbConnected: Bool { app?.tmdbConnected ?? false }
+    var castIsEpisode: Bool { item.target.episode != nil }
+
+    // ---------- Playback info ----------
+
+    func infoRows() -> [(section: String, rows: [(String, String)])] {
+        let f = vlc.streamFacts
+        let drop = vlc.droppedFrames
+        let size = f.width > 0 ? "\(f.width)×\(f.height)" : "—"
+        let audio = [f.audioCodec, PlayerDiagnostics.channels(f.channels), f.sampleRate > 0 ? String(format: "%g kHz", Double(f.sampleRate) / 1000) : nil]
+            .compactMap { $0 }.filter { $0 != "—" }.joined(separator: " · ")
+        var stream: [(String, String)] = [("From", [item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), PlayerDiagnostics.host(item.url)].joined(separator: " · ")),
+                                          ("Network", PlayerDiagnostics.bitrate(vlc.inputBitsPerSecond))]
+        if !item.line.isEmpty { stream.insert(("Source", item.line), at: 0) }
+        let unsent = PlayerHeaders.unsupported(item.headers)
+        if !unsent.isEmpty { stream.append(("Not sent", unsent.joined(separator: ", ") + " (the player can't send these)")) }
+        return [
+            (section: "Video", rows: [("Picture", "\(size) · \(f.videoCodec)"), ("Frame rate", PlayerDiagnostics.fps(f.fps)),
+                       ("Dropped frames", PlayerDiagnostics.dropped(drop.lost, drop.shown)), ("Picture mode", picture.label)]),
+            (section: "Audio", rows: [("Format", audio.isEmpty ? "—" : audio), ("Speed", PlayerSpeed.label(speed))]),
+            (section: "Stream", rows: stream),
+        ]
+    }
+
+    private func statsText() -> String {
+        let f = vlc.streamFacts
+        let drop = vlc.droppedFrames
+        return [
+            "\(f.width > 0 ? "\(f.width)×\(f.height)" : "—") \(f.videoCodec) \(PlayerDiagnostics.fps(f.fps))",
+            "net \(PlayerDiagnostics.bitrate(vlc.inputBitsPerSecond))",
+            "dropped \(drop.lost) / \(drop.shown)",
+            "\(f.audioCodec) \(PlayerDiagnostics.channels(f.channels))",
+        ].joined(separator: "\n")
+    }
+
+    func setStatsOverlay(_ on: Bool) { updateSettings { $0.statsOverlay = on }; stats = statsText() }
+
+    // ---------- Apple player hand-off ----------
+
+    func openApple() {
+        save()
+        vlc.pause()
+        apple = max(1, vlc.timeMs)
+        refreshAge()
+    }
+
+    func appleClosed(_ ms: Int64) {
+        if ms > 0 { vlc.seek(ms) }
+        vlc.resume()
+    }
+
+    // ---------- Lock screen, Control Centre, headphones ----------
+
+    private func startNowPlaying() {
+        let bridge = NowPlayingBridge(actions: .init(
+            play: { [weak self] in self?.headphones.onUserChoice(); self?.vlc.resume() },
+            pause: { [weak self] in self?.headphones.onUserChoice(); self?.vlc.pause() },
+            toggle: { [weak self] in self?.togglePlay() },
+            skip: { [weak self] forward in guard let self else { return }; self.seekBy(forward ? self.stepMs : -self.stepMs) },
+            seekTo: { [weak self] ms in self?.jump(to: ms) },
+            routeLost: { [weak self] in
+                guard let self, self.vlc.playing else { return }
+                self.vlc.pause()
+                self.headphones.onUnplugPause(self.nowMs)
+                self.flash("Paused: headphones disconnected")
+            },
+            headphonesBack: { [weak self] in
+                guard let self, self.settings.resumeOnHeadphones else { return }
+                if self.headphones.shouldResume(now: self.nowMs, headphoneConnected: true, stillPaused: !self.vlc.playing) {
+                    self.vlc.resume()
+                    self.flash("Headphones back: playing")
+                }
+            },
+            interrupted: { [weak self] began, resume in
+                guard let self else { return }
+                if began { if self.vlc.playing { self.pausedByInterruption = true; self.vlc.pause() } }
+                else if self.pausedByInterruption { self.pausedByInterruption = false; if resume { self.vlc.resume() } }
+            }
+        ))
+        bridge.activate(seekStep: settings.seekStep)
+        bridge.loadArtwork(item.target.title.poster.flatMap { URL(string: $0) })
+        nowPlaying = bridge
+        updateNowPlaying()
+    }
+
+    private func updateNowPlaying() {
+        lastInfo = Date()
+        nowPlaying?.update(title: heading, subtitle: subline, durationMs: vlc.lengthMs, positionMs: vlc.timeMs,
+                           rate: Double(vlc.rate), playing: vlc.playing)
+    }
+
+    // ---------- Handoff ----------
+
+    func handOff(to id: String) async -> String? {
+        guard let s = remote?.status(), let app else { return "Nothing to send yet" }
+        do {
+            save()
+            try await app.connect.handoff(id, s)
+            vlc.pause()
+            moveTo = false
+            close()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+}

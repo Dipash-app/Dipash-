@@ -23,6 +23,8 @@ struct RecentVideo: Codable, Hashable, Identifiable {
     var positionMs: Int64 = 0
     var durationMs: Int64 = 0
     var updatedAt: Date
+    /// Cover picture for videos from the user's own servers and channel logos (Watch tab); nil for files and links.
+    var poster: String? = nil
     var id: String { key }
     var fraction: Double { durationMs > 0 ? min(1, max(0, Double(positionMs) / Double(durationMs))) : 0 }
 }
@@ -55,6 +57,7 @@ final class LibraryData: Codable {
         if let old = recent.first(where: { $0.key == v.key }) {
             if item.bookmark == nil { item.bookmark = old.bookmark }
             if item.durationMs == 0 { item.positionMs = old.positionMs; item.durationMs = old.durationMs }
+            if item.poster == nil { item.poster = old.poster }
         }
         recent.removeAll { $0.key == v.key }
         recent.insert(item, at: 0)

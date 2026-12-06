@@ -1,109 +1,341 @@
 import SwiftUI
+import UIKit
+import CoreText
+import ImageIO
 
-/// Obsidian Cinema, the same palette as the Android app.
-enum Theme {
-    static let background = Color(red: 0.043, green: 0.043, blue: 0.059)
-    static let surface = Color(red: 0.082, green: 0.086, blue: 0.11)
-    static let surfaceHigh = Color(red: 0.12, green: 0.125, blue: 0.16)
-    static let gold = Color(red: 0.902, green: 0.761, blue: 0.478)
-    static let text = Color(red: 0.945, green: 0.933, blue: 0.906)
-    static let secondary = Color(red: 0.62, green: 0.61, blue: 0.6)
-
-    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .bold, design: .serif) }
+extension Color {
+    /// 0xRRGGBB.
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: opacity)
+    }
 }
 
-/// A picture that always stays inside its box (it never widens the page), anchored where asked,
-/// and tries `alt` (usually the poster) when the first picture is missing.
+/// The palettes of the Android app (Obsidian, Midnight, Lumière, Auto) with its six accents.
+/// RootView applies the chosen one before drawing; a change redraws the screens.
+enum Theme {
+    private(set) static var palette: PaletteValues = .obsidian
+    private(set) static var accentHex: UInt32 = PaletteValues.obsidian.accent
+    /// Changes whenever the look changes (RootView redraws everything with it).
+    private(set) static var key = "Obsidian|Signature|dark"
+
+    static func apply(_ s: AppSettings, systemDark: Bool) {
+        registerFonts()
+        let p = s.theme.palette(systemDark: systemDark)
+        palette = p
+        accentHex = s.accent.on(p)
+        key = "\(s.theme.rawValue)|\(s.accent.rawValue)|\(p.dark ? "dark" : "light")"
+    }
+
+    static var background: Color { Color(hex: palette.background) }
+    static var surface: Color { Color(hex: palette.surface) }
+    static var surfaceHigh: Color { Color(hex: palette.elevated) }
+    static var floating: Color { Color(hex: palette.floating) }
+    /// The accent (champagne gold on the signature theme).
+    static var gold: Color { Color(hex: accentHex) }
+    /// Text and icons on the accent.
+    static var onGold: Color { Color(hex: palette.onAccentInk) }
+    static var text: Color { Color(hex: palette.text) }
+    static var secondary: Color { Color(hex: palette.textSecondary) }
+    static var divider: Color { Color(hex: palette.divider) }
+    static var isDark: Bool { palette.dark }
+
+    /// DM Serif Display, for hero titles and editorial moments (bundled, as on Android).
+    static func display(_ size: CGFloat) -> Font {
+        fontsReady ? .custom("DMSerifDisplay-Regular", size: size) : .system(size: size, weight: .bold, design: .serif)
+    }
+    /// Manrope, the interface face (bundled, as on Android).
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        fontsReady ? Font.custom("Manrope", size: size, relativeTo: style).weight(weight) : .system(size: size, weight: weight)
+    }
+
+    private static var fontsTried = false
+    private(set) static var fontsReady = false
+    /// Registers the bundled fonts once (works with or without UIAppFonts in Info.plist).
+    static func registerFonts() {
+        guard !fontsTried else { return }
+        fontsTried = true
+        for name in ["Manrope", "DMSerifDisplay-Regular"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+        fontsReady = UIFont(name: "DMSerifDisplay-Regular", size: 12) != nil && UIFont.familyNames.contains("Manrope")
+    }
+}
+
+/// Light taps where Android uses them (watchlist and favourite toggles).
+enum Haptics {
+    static func tap() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+}
+
+// ---------- Images ----------
+
+/// Decoded pictures kept in memory; the HTTP cache keeps the bytes on disk.
+final class ImageMemory {
+    static let shared = ImageMemory()
+    private let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 400
+        c.totalCostLimit = 120 * 1024 * 1024
+        return c
+    }()
+    func get(_ k: String) -> UIImage? { cache.object(forKey: k as NSString) }
+    func put(_ k: String, _ i: UIImage) { cache.setObject(i, forKey: k as NSString, cost: Int(i.size.width * i.size.height * i.scale * i.scale * 4)) }
+}
+
+/// Loads artwork like Android's Coil setup: sized for the screen, decoded small, and retried with backoff
+/// (1.5 s, 3 s, 6 s, 12 s, then every 15 s) for as long as it is on screen. A load belongs to the picture's place on
+/// screen, not to redraws of the page, so a busy page can't cancel it.
+enum ImageLoader {
+    /// With a TMDB key: TMDB's poster or backdrop when Cinemeta's image server has none.
+    static var tmdb: Tmdb?
+    private static var alternatives: [String: String] = [:]
+
+    enum Outcome { case image(UIImage), missing, failed }
+
+    static func fetch(_ s: String, maxPixels: CGFloat) async -> Outcome {
+        if let hit = ImageMemory.shared.get(s) { return .image(hit) }
+        guard let u = URL(string: s) else { return .missing }
+        if u.isFileURL {
+            guard let img = UIImage(contentsOfFile: u.path) else { return .missing }
+            return .image(img)
+        }
+        do {
+            let r = try await HTTP.send(u, timeout: 30)
+            if r.code == 404 || r.code == 410 { return .missing }
+            guard (200...299).contains(r.code), !r.data.isEmpty else { return .failed }
+            guard let img = decode(r.data, maxPixels: maxPixels) else { return .missing }
+            ImageMemory.shared.put(s, img)
+            return .image(img)
+        } catch {
+            return .failed
+        }
+    }
+
+    /// Decodes straight to a small bitmap (much less memory and battery than full-size originals).
+    static func decode(_ data: Data, maxPixels: CGFloat) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixels),
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary), cg.width > 4, cg.height > 4 else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// TMDB's artwork for a Cinemeta address, asked once per address.
+    @MainActor
+    static func alternative(_ url: String) async -> String? {
+        if let a = alternatives[url] { return a.isEmpty ? nil : a }
+        guard let api = tmdb, api.isConnected, let (imdb, kind) = ImageUrls.metahub(url) else { return nil }
+        let found = await api.artwork(imdb: imdb, kind: kind)
+        alternatives[url] = found ?? ""
+        return found
+    }
+
+    /// Loads `url` (then `alt`), retrying while the task lives. Nil when the picture doesn't exist anywhere.
+    @MainActor
+    static func load(_ url: String?, alt: String?, requestWidth: Int, maxPixels: CGFloat) async -> UIImage? {
+        var candidates = [url, alt].compactMap { $0 }.map { ImageUrls.sized($0, requestWidth) ?? $0 }
+        guard !candidates.isEmpty else { return nil }
+        var attempt = 0
+        var missingRounds = 0
+        while !Task.isCancelled {
+            var allMissing = true
+            for c in candidates {
+                switch await fetch(c, maxPixels: maxPixels) {
+                case .image(let i): return i
+                case .missing: continue
+                case .failed: allMissing = false
+                }
+            }
+            if allMissing {
+                // The server says there is none: ask TMDB once, then stop (retrying won't make it appear).
+                if missingRounds == 0, let first = url, let a = await alternative(first), !candidates.contains(a) {
+                    candidates.append(a)
+                    missingRounds = 1
+                    continue
+                }
+                missingRounds += 1
+                if missingRounds >= 2 { return nil }
+            }
+            try? await Task.sleep(nanoseconds: UInt64(ImageUrls.backoffMs(attempt)) * 1_000_000)
+            attempt += 1
+        }
+        return nil
+    }
+}
+
+/// A remote picture with retry; shows `placeholder` until it arrives (and if it never does).
+struct RemoteImage<Placeholder: View>: View {
+    let url: String?
+    var alt: String? = nil
+    var contentMode: ContentMode = .fill
+    var alignment: Alignment = .center
+    var requestWidth: Int = 0
+    var maxPixels: CGFloat = 900
+    @ViewBuilder var placeholder: () -> Placeholder
+    @State private var image: UIImage?
+    @State private var loadedFor: String?
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            placeholder()
+            if let img = image, loadedFor == key {
+                Image(uiImage: img).resizable().aspectRatio(contentMode: contentMode)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                    .transition(.opacity)
+            }
+        }
+        .task(id: key) {
+            if let s = url.flatMap({ ImageUrls.sized($0, requestWidth) ?? $0 }), let hit = ImageMemory.shared.get(s) {
+                image = hit; loadedFor = key; return
+            }
+            guard let img = await ImageLoader.load(url, alt: alt, requestWidth: requestWidth, maxPixels: maxPixels) else { return }
+            withAnimation(.easeOut(duration: 0.28)) { image = img; loadedFor = key }
+        }
+    }
+
+    private var key: String { "\(url ?? "")|\(alt ?? "")" }
+}
+
+/// A picture that always stays inside its box (it never widens the page), anchored where asked, with the title's
+/// name on a soft per-title gradient underneath (a card is never blank). Tries `alt` when the first picture is
+/// missing and keeps retrying while on screen.
 struct Artwork: View {
     let url: String?
     var alt: String? = nil
     let fallback: String
     var contentMode: ContentMode = .fill
     var alignment: Alignment = .center
+    var requestWidth: Int = 0
+    var maxPixels: CGFloat = 900
 
     var body: some View {
-        LinearGradient(colors: [Theme.surfaceHigh, Theme.surface], startPoint: .topLeading, endPoint: .bottomTrailing)
-            .overlay(alignment: alignment) { picture(url, next: alt) }
-            .clipped()
-    }
-
-    @ViewBuilder private func picture(_ s: String?, next: String?) -> some View {
-        if let s = s, let u = URL(string: s) {
-            AsyncImage(url: u, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                switch phase {
-                case .success(let img): img.resizable().aspectRatio(contentMode: contentMode)
-                case .failure: second(next)
-                default: Color.clear
+        ArtworkPlaceholder(seed: fallback)
+            .overlay(alignment: alignment) {
+                RemoteImage(url: url, alt: alt, contentMode: contentMode, alignment: alignment, requestWidth: requestWidth, maxPixels: maxPixels) {
+                    if fallback.isEmpty {
+                        Color.clear
+                    } else {
+                        Text(fallback).font(.callout.weight(.medium)).foregroundStyle(Color.white.opacity(0.85))
+                            .multilineTextAlignment(.center).lineLimit(3).padding(10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
-        } else {
-            second(next)
-        }
-    }
-
-    @ViewBuilder private func second(_ s: String?) -> some View {
-        if let s = s, let u = URL(string: s) {
-            AsyncImage(url: u) { phase in
-                if case .success(let img) = phase { img.resizable().aspectRatio(contentMode: contentMode) }
-                else if case .failure = phase { fallbackText }
-                else { Color.clear }
-            }
-        } else {
-            fallbackText
-        }
-    }
-
-    private var fallbackText: some View {
-        Text(fallback).font(.callout).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
     }
 }
 
-/// A round photo with a name under it, for cast and crew. Tappable only when there's a page to open.
+/// Deterministic per-title gradient (Android's five colour pairs).
+struct ArtworkPlaceholder: View {
+    let seed: String
+    private static let pairs: [(UInt32, UInt32)] = [(0x2B2440, 0x15131F), (0x1F3038, 0x10181C), (0x3A2A22, 0x1A1310), (0x2C2F3F, 0x13141B), (0x33242E, 0x171015)]
+    var body: some View {
+        let n = seed.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fffffff }
+        let p = Self.pairs[n % Self.pairs.count]
+        LinearGradient(colors: [Color(hex: p.0), Color(hex: p.1)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+/// Animated loading block (Android `Shimmer`).
+struct Shimmer: View {
+    var corner: CGFloat = 16
+    @State private var on = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .fill(Theme.surfaceHigh.opacity(on ? 0.7 : 0.35))
+            .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { on = true } }
+    }
+}
+
+/// Subtle press feedback for cards (scale 0.96).
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Opens a title's page; titles only TMDB knows yet ("tmdb:movie:603") open through their IMDb id.
+struct TitleLink<Label: View>: View {
+    let title: Title
+    @ViewBuilder var label: () -> Label
+    var body: some View {
+        if let ref = title.tmdbRef {
+            NavigationLink(value: ref) { label() }.buttonStyle(PressableStyle())
+        } else {
+            NavigationLink(value: title) { label() }.buttonStyle(PressableStyle())
+        }
+    }
+}
+
+/// A round photo with a name under it, for cast and crew (Android `PeopleRow` box): a 64 pt photo with the
+/// person's initials underneath, so a slow or missing photo still shows who it is.
 struct PersonCard: View {
     let person: Person
+    /// Crew jobs are shown in capitals in the accent colour; characters in quiet text.
+    var crew = false
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
                 Circle().fill(Theme.surfaceHigh)
-                Text(initials).font(.title3.weight(.semibold)).foregroundStyle(Theme.secondary)
-                if let p = person.photo, let u = URL(string: p) {
-                    AsyncImage(url: u) { phase in
-                        if case .success(let img) = phase { img.resizable().scaledToFill() } else { Color.clear }
-                    }
+                Text(ImageUrls.initials(person.name)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
+                if let p = person.photo {
+                    RemoteImage(url: p, requestWidth: 185, maxPixels: 260) { Color.clear }
                 }
             }
-            .frame(width: 78, height: 78)
+            .frame(width: 64, height: 64)
             .clipShape(Circle())
-            .overlay(Circle().stroke(Theme.gold.opacity(0.35), lineWidth: 1))
             Text(person.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.center)
             if let r = person.role, !r.isEmpty {
-                Text(r).font(.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
+                Text(crew ? r.uppercased() : r).font(.caption2.weight(crew ? .semibold : .regular))
+                    .foregroundStyle(crew ? Theme.gold : Theme.secondary).lineLimit(1).multilineTextAlignment(.center)
             }
         }
         .frame(width: 92)
-        .padding(.vertical, 10)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.surfaceHigh, lineWidth: 1))
+        .padding(.horizontal, 8).padding(.vertical, 10)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.divider.opacity(0.7), lineWidth: 1))
+        .contentShape(Rectangle())
     }
+}
 
-    private var initials: String {
-        person.name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined()
+/// "2024 · ★ 7.8" in a quiet tone with an accent star.
+struct MetaLine: View {
+    let year: String?
+    let rating: Double?
+    var body: some View {
+        if year != nil || rating != nil {
+            HStack(spacing: 0) {
+                if let y = year { Text(String(y.prefix(9))) }
+                if year != nil && rating != nil { Text("  ·  ") }
+                if let r = rating {
+                    Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Theme.gold)
+                    Text(String(format: " %.1f", r))
+                }
+            }
+            .font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+        }
     }
 }
 
 struct PosterCard: View {
     let title: Title
-    var width: CGFloat = 116
+    var width: CGFloat = 120
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Artwork(url: title.poster, alt: title.background, fallback: title.name)
+        VStack(alignment: .leading, spacing: 2) {
+            Artwork(url: title.poster, alt: title.background, fallback: title.name, requestWidth: ImageUrls.poster, maxPixels: 520)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text(title.name).font(.footnote).foregroundStyle(Theme.text).lineLimit(1)
-                .frame(width: width, alignment: .leading)
+                .padding(.bottom, 6)
+            Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
+            MetaLine(year: title.year, rating: title.rating)
         }
+        .frame(width: width, alignment: .leading)
     }
 }
 
@@ -116,6 +348,7 @@ struct SectionTitle: View {
             if let s = subtitle { Text(s).font(.footnote).foregroundStyle(Theme.secondary) }
         }
         .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -129,12 +362,31 @@ struct PosterRow: View {
             SectionTitle(text: title, subtitle: subtitle)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(titles) { t in
-                        NavigationLink(value: t) { PosterCard(title: t) }.buttonStyle(.plain)
+                    ForEach(titles) { t in TitleLink(title: t) { PosterCard(title: t) } }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+}
+
+/// A shimmer header and six shimmer posters while Home loads.
+struct PosterRowPlaceholder: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Shimmer(corner: 8).frame(width: 160, height: 20).padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(0..<6, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Shimmer(corner: 12).frame(width: 120, height: 180)
+                            Shimmer(corner: 6).frame(width: 84, height: 12)
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
             }
+            .scrollDisabled(true)
         }
     }
 }
@@ -146,17 +398,18 @@ struct Chip: View {
         Text(text).font(.subheadline.weight(.medium))
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(selected ? Theme.gold : Theme.surfaceHigh, in: Capsule())
-            .foregroundStyle(selected ? Color.black : Theme.text)
+            .foregroundStyle(selected ? Theme.onGold : Theme.text)
+            .animation(.easeOut(duration: 0.2), value: selected)
     }
 }
 
-/// A poster for a TMDB film or series (on a person's page).
+/// A poster for a TMDB film or series.
 struct RefPosterCard: View {
     let ref: TmdbRef
     var width: CGFloat = 108
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Artwork(url: ref.poster, fallback: ref.name)
+            Artwork(url: ref.poster, fallback: ref.name, requestWidth: ImageUrls.poster, maxPixels: 520)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             Text(ref.name).font(.footnote).foregroundStyle(Theme.text).lineLimit(1)
@@ -179,5 +432,208 @@ struct MenuLabel: View {
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(Theme.surfaceHigh, in: Capsule())
+    }
+}
+
+/// Quiet round button on artwork (Android `RoundIcon`): a 48 pt translucent circle; the icon crossfades.
+struct RoundIcon: View {
+    let systemImage: String
+    var tint: Color? = nil
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(tint ?? Theme.text)
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 48, height: 48)
+            .background(Theme.text.opacity(0.12), in: Circle())
+            .contentShape(Circle())
+    }
+}
+
+/// An icon in a ringed circle, a title, a message and an optional button (Android `EmptyState`).
+struct EmptyState: View {
+    let systemImage: String
+    let title: String
+    let message: String
+    var actionLabel: String? = nil
+    var action: (() -> Void)? = nil
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: systemImage).font(.system(size: 28)).foregroundStyle(Theme.gold)
+                .frame(width: 72, height: 72)
+                .background(Theme.surfaceHigh, in: Circle())
+                .overlay(Circle().stroke(Theme.divider, lineWidth: 1))
+            Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.center).padding(.top, 20)
+            Text(message).font(.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.top, 6)
+            if let l = actionLabel, let a = action {
+                Button(action: a) {
+                    Text(l).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .overlay(Capsule().stroke(Theme.divider, lineWidth: 1))
+                }
+                .padding(.top, 20)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 40).padding(.vertical, 48)
+    }
+}
+
+/// "Couldn't load this" with the reason and Try again (Android `ErrorState`).
+struct ErrorState: View {
+    let message: String
+    let retry: () -> Void
+    var body: some View {
+        VStack(spacing: 4) {
+            Text("Couldn’t load this").font(.headline).foregroundStyle(Theme.text)
+            Text(message).font(.footnote).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            Button(action: retry) {
+                Text("Try again").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 22).padding(.vertical, 10)
+                    .background(Theme.surfaceHigh, in: Capsule())
+            }
+            .padding(.top, 12)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(32)
+    }
+}
+
+/// Continue Watching / Continue Series card (Android `ProgressPosterCard`): a poster the size of the other rows,
+/// a corner tag, a thin progress line over a dark gradient and one line of detail underneath.
+struct ProgressPosterCard: View {
+    let poster: String?
+    let name: String
+    var tag: String? = nil
+    var progress: Double? = nil
+    var detail: String? = nil
+    var starting = false
+    var width: CGFloat = 120
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ZStack {
+                Artwork(url: poster, fallback: name, requestWidth: ImageUrls.poster, maxPixels: 520)
+                if let t = tag {
+                    Text(t).font(.caption.weight(.medium)).foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.black.opacity(0.55), in: Capsule())
+                        .padding(7)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                if let p = progress {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        ZStack(alignment: .bottom) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom).frame(height: 30)
+                            GeometryReader { g in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.28))
+                                    Capsule().fill(Theme.gold).frame(width: g.size.width * min(1, max(0.02, p)))
+                                }
+                            }
+                            .frame(height: 3)
+                            .padding(.horizontal, 8).padding(.bottom, 8)
+                        }
+                    }
+                }
+                if starting {
+                    Color.black.opacity(0.35)
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: width, height: width * 1.5)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1).padding(.top, 6)
+            if let d = starting ? "Starting…" : detail { Text(d).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1) }
+        }
+        .frame(width: width, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Wide 16:9 card with the title over a gradient (Tonight's pick).
+struct BackdropCard: View {
+    let title: Title
+    var label: String? = nil
+    var body: some View {
+        Color.clear
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay {
+                ZStack(alignment: .bottomLeading) {
+                    Artwork(url: title.background ?? title.poster, alt: title.poster, fallback: "", requestWidth: 780, maxPixels: 1200)
+                    LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let l = label { Text(l.uppercased()).font(.caption.weight(.semibold)).kerning(1.4).foregroundStyle(Color(hex: 0xE6C27A)) }
+                        Text(title.name).font(Theme.display(24)).foregroundStyle(.white).lineLimit(2)
+                        if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.white.opacity(0.75)) }
+                    }
+                    .padding(18)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var meta: String {
+        [title.year, title.genres.prefix(2).joined(separator: " · "), title.rating.map { String(format: "★ %.1f", $0) }]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+}
+
+/// The average colour of a piece of artwork, for the soft glow behind Home and title pages. Reads an 8×8 copy.
+@MainActor
+enum ArtworkTint {
+    private static var memo: [String: UIColor] = [:]
+
+    static func tint(_ url: String?) async -> Color? {
+        guard let s = url else { return nil }
+        if let m = memo[s] { return Color(uiColor: m) }
+        let sized = ImageUrls.sized(s, 342) ?? s
+        guard case .image(let img) = await ImageLoader.fetch(sized, maxPixels: 600), let cg = img.cgImage else { return nil }
+        let w = 8, h = 8
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var r = 0, g = 0, b = 0, n = 0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let pr = Int(px[i]), pg = Int(px[i + 1]), pb = Int(px[i + 2])
+            let mx = max(pr, pg, pb), mn = min(pr, pg, pb)
+            if mx < 24 || mn > 235 { continue }
+            r += pr; g += pg; b += pb; n += 1
+        }
+        guard n > 0 else { return nil }
+        // Lift a muddy average into a glow: a readable hue, never neon.
+        var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: CGFloat(r / n) / 255, green: CGFloat(g / n) / 255, blue: CGFloat(b / n) / 255, alpha: 1)
+            .getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
+        let glow = UIColor(hue: hue, saturation: min(0.75, max(0.38, sat)), brightness: min(0.85, max(0.45, bri)), alpha: 1)
+        if memo.count > 64 { memo.removeAll() }
+        memo[s] = glow
+        return Color(uiColor: glow)
+    }
+}
+
+/// Two soft, still pools of light in the artwork's colour behind a page. It doesn't move, so once drawn it costs
+/// nothing (Android drifts it slowly at 10 fps; holding still is the battery-friendly version).
+struct AmbientGlow: View {
+    let tint: Color?
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                if let c = tint {
+                    RadialGradient(colors: [c.opacity(Theme.isDark ? 0.22 : 0.14), .clear], center: UnitPoint(x: 0.2, y: 0.12), startRadius: 0, endRadius: g.size.width * 0.9)
+                    RadialGradient(colors: [c.opacity(Theme.isDark ? 0.16 : 0.10), .clear], center: UnitPoint(x: 0.85, y: 0.45), startRadius: 0, endRadius: g.size.width * 0.8)
+                }
+            }
+            .animation(.easeInOut(duration: 0.9), value: tint)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

@@ -10,7 +10,6 @@ import com.dipash.app.core.data.settings.SettingsRepository
 import com.dipash.app.core.data.settings.SubtitleColor
 import com.dipash.app.core.data.settings.SubtitleEdge
 import com.dipash.app.core.data.settings.SubtitleSize
-import com.dipash.app.core.data.settings.SubtitleStyle
 import com.dipash.app.core.data.settings.ThemeMode
 import com.dipash.app.core.data.sources.PlaylistRepository
 import kotlinx.coroutines.flow.first
@@ -128,10 +127,13 @@ class Backup(
         (root["settings"] as? JsonObject)?.let { s -> settings?.let { repo ->
             s.s("theme")?.let { repo.setThemeMode(ThemeMode.parse(it)) }
             s.s("accent")?.let { repo.setAccent(Accent.parse(it)) }
-            repo.setSubtitleStyle(SubtitleStyle(
-                SubtitleSize.entries.firstOrNull { it.name == s.s("subSize") } ?: SubtitleSize.Medium,
-                SubtitleColor.entries.firstOrNull { it.name == s.s("subColor") } ?: SubtitleColor.White,
-                SubtitleEdge.entries.firstOrNull { it.name == s.s("subEdge") } ?: SubtitleEdge.Shadow,
+            // Only size, colour and edge travel in a backup: the font, box darkness, height, weight and spacing
+            // set on this device are kept, and a value this device doesn't know leaves its own choice alone.
+            val current = repo.settings.first().subtitles
+            repo.setSubtitleStyle(current.copy(
+                size = SubtitleSize.entries.firstOrNull { it.name == s.s("subSize") } ?: current.size,
+                color = SubtitleColor.entries.firstOrNull { it.name == s.s("subColor") } ?: current.color,
+                edge = SubtitleEdge.entries.firstOrNull { it.name == s.s("subEdge") } ?: current.edge,
             ))
             s.s("debrid")?.let { repo.setPreferredDebrid(it) }
             s.s("region")?.let { repo.setWatchRegion(it) }

@@ -45,6 +45,10 @@ struct TitleDetails: Hashable {
     var cast: [String] = []
     var directors: [String] = []
     var episodes: [Episode] = []
+    /// Writers from the catalog (shown with directors when there is no TMDB key).
+    var writers: [String] = []
+    /// The first YouTube trailer the catalog lists.
+    var trailerYoutubeId: String? = nil
 
     var seasons: [Int] {
         let all = Set(episodes.map { $0.season })

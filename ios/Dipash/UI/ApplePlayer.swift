@@ -6,13 +6,16 @@ import AVKit
 struct ApplePlayerView: UIViewControllerRepresentable {
     let url: URL
     let startMs: Int64
+    /// The add-on's request headers (Referer, User-Agent…), sent with every request for the video.
+    var headers: [String: String] = [:]
     let onClose: @MainActor (Int64) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onClose: onClose) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
-        let player = AVPlayer(url: url)
+        let asset = headers.isEmpty ? AVURLAsset(url: url) : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         player.allowsExternalPlayback = true
         vc.player = player
         vc.allowsPictureInPicturePlayback = true

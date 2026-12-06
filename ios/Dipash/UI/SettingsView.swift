@@ -8,13 +8,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                ThemeSection()
                 Section {
                     link("paintbrush.fill", "Appearance", "Safe Story Mode, Home carousel") { AppearanceSettings() }
                     link("bolt.horizontal.fill", "Streaming", streamingSummary) { StreamingSettings() }
                     link("globe", "Language", "Audio \(Languages.name(app.settings.preferredAudio)) · Subtitles \(Languages.name(app.settings.subtitleLanguage))") { LanguageSettings() }
                     link("captions.bubble.fill", "Subtitles", "Size, colour and box") { SubtitleSettings() }
-                    link("speaker.wave.2.fill", "Sound", "Loudness boost, night mode, remember tracks") { SoundSettings() }
-                    link("play.rectangle.fill", "Player", "Seek step, gestures, resume, next episode, buffer") { PlayerSettings() }
+                    link("speaker.wave.2.fill", "Sound", "Dialogue Focus, equaliser, boost, night mode") { SoundSettingsView() }
+                    link("play.rectangle.fill", "Player", "Seek step, buttons, gestures, headphones, assistant") { PlayerSettingsView() }
                     link("photo.on.rectangle", "Metadata", metadataSummary) { MetadataSettings() }
                     link("network", "Network", "Encrypted DNS · \(app.settings.dns.label)") { NetworkSettings() }
                     link("arrow.triangle.2.circlepath", "Sync & backup", "Your devices, Trakt, set up from another device, backup") { BackupSettings() }
@@ -104,15 +105,18 @@ struct StreamingSettings: View {
                 NavigationLink { RealDebridView() } label: { LabeledContent("Real-Debrid", value: app.realDebridConnected ? "Connected" : "Not connected") }
                 NavigationLink { AllDebridView() } label: { LabeledContent("AllDebrid", value: app.allDebridConnected ? "Connected" : "Not connected") }
                 NavigationLink { PremiumizeView() } label: { LabeledContent("Premiumize", value: app.premiumizeConnected ? "Connected" : "Not connected") }
-            } header: { Text("Debrid services") } footer: { Text("Torrents go through TorBox first, then Real-Debrid, then AllDebrid, then Premiumize. Streams an add-on already labels with a service use that service.") }
+            } header: { Text("Debrid services") } footer: { Text("Streams an add-on already labels with a service use that service. Other torrents go through the one chosen below, or TorBox first, then Real-Debrid, then AllDebrid, then Premiumize.") }
+            UseForTorrentsSection()
             Section {
                 Toggle("One-tap Play", isOn: $app.settings.oneTap)
-                Picker("Largest file", selection: $app.settings.maxSizeGb) {
-                    ForEach(AppSettings.sizeChoices, id: \.self) { Text("\(Int($0)) GB").tag($0) }
+                if app.settings.oneTap {
+                    NavigationLink { OneTapOrderView() } label: {
+                        LabeledContent("Order", value: app.settings.oneTapOrder.isEmpty ? "Default" : "Your own")
+                    }
                 }
             } header: { Text("Play button") } footer: {
                 Text(app.settings.oneTap
-                     ? "Play picks a stream for you: TorBox 1080p, then TorBox 720p, then Real-Debrid 1080p (not WEB), then Real-Debrid 720p. Never REMUX, never 4K, never over the size above."
+                     ? "Play picks a stream for you: " + StreamPicker.order(from: app.settings.oneTapOrder).map(\.label).joined(separator: ", then ") + ". Change the order and the rules in Order."
                      : "Play always opens the list of sources so you choose.")
             }
         }
@@ -181,49 +185,6 @@ struct SubtitleSettings: View {
     }
 }
 
-struct SoundSettings: View {
-    @EnvironmentObject var app: AppModel
-    var body: some View {
-        SettingsPage(title: "Sound") {
-            Section {
-                Picker("Loudness boost", selection: $app.settings.boost) {
-                    ForEach(AppSettings.boostChoices, id: \.self) { Text($0 == 0 ? "Off" : "+\($0)%").tag($0) }
-                }
-                Toggle("Night mode", isOn: $app.settings.nightMode)
-            } footer: { Text("Boost makes quiet films louder than the phone's maximum. Night mode makes loud scenes softer and whispers clearer. Both apply from the next video.") }
-            Section {
-                Toggle("Dialogue Focus", isOn: $app.settings.dialogueFocus)
-                Toggle("Surround for headphones", isOn: $app.settings.headphoneSurround)
-            } footer: { Text("Dialogue Focus lifts voices over music and effects with the player's equaliser; it can also be switched in the player (⋯). Surround for headphones places 5.1 and 7.1 sound around you instead of only left and right; it applies from the next video and only changes surround tracks.") }
-            Section {
-                Toggle("Remember tracks", isOn: $app.settings.rememberTracks)
-            } footer: { Text("Each film or series keeps the audio language and subtitle choice you picked in the player.") }
-        }
-    }
-}
-
-struct PlayerSettings: View {
-    @EnvironmentObject var app: AppModel
-    var body: some View {
-        SettingsPage(title: "Player") {
-            Section {
-                Picker("Seek step", selection: $app.settings.seekStep) { ForEach(AppSettings.seekChoices, id: \.self) { Text("\($0) s").tag($0) } }
-                Toggle("Double-tap to seek", isOn: $app.settings.doubleTapSeek)
-            } footer: { Text("The back and forward buttons, and double-tapping the left or right half of the screen, jump this far.") }
-            Section {
-                Toggle("Resume where I stopped", isOn: $app.settings.resume)
-                Toggle("Next episode countdown", isOn: $app.settings.autoplayNext)
-            } footer: { Text("At the end of an episode the next one starts after 8 seconds, unless you cancel.") }
-            Section {
-                Picker("Buffer", selection: $app.settings.largeBuffer) {
-                    Text("Normal").tag(false)
-                    Text("Large").tag(true)
-                }
-            } footer: { Text("Large keeps 10 seconds ready instead of 3: steadier on slow connections, a little slower to start. Applies from the next video.") }
-        }
-    }
-}
-
 /// TMDB key: same pattern as the debrid sign-ins.
 struct TmdbView: View {
     @EnvironmentObject var app: AppModel
@@ -276,6 +237,7 @@ struct BackupSettings: View {
     @EnvironmentObject var app: AppModel
     @State private var file: URL?
     @State private var importing = false
+    @State private var withAddresses = false
     @State private var result: String?
 
     var body: some View {
@@ -310,17 +272,23 @@ struct BackupSettings: View {
                 NavigationLink { SyncFileView() } label: {
                     LabeledContent("Sync file and key vault", value: app.syncFile.config == nil ? "Off" : (app.syncFile.config!.keys ? "On, with keys" : "On"))
                 }
-            } footer: { Text("Works with Dipash on Android, iPhone and iPad.") }
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let n = app.syncNote { Text(n) }
+                    Text("Works with Dipash on Android, iPhone and iPad.")
+                }
+            }
             Section {
                 if let f = file {
                     ShareLink(item: f) { Label("Save or send the backup", systemImage: "square.and.arrow.up") }
                 } else {
-                    Button { file = app.backupFile() } label: { Label("Make a backup", systemImage: "archivebox") }
+                    Toggle("Include add-on addresses", isOn: $withAddresses)
+                    Button { file = app.backupFile(includeAddresses: withAddresses) } label: { Label("Make a backup", systemImage: "archivebox") }
                 }
                 Button { importing = true } label: { Label("Restore from a backup", systemImage: "arrow.down.doc") }
                 if let r = result { Text(r).font(.footnote).foregroundStyle(Theme.secondary) }
             } footer: {
-                Text("The backup file holds your watchlist, progress, recent videos, add-on addresses and settings. Keys are never in a backup file: to move keys, use Set up from another device or the key vault.")
+                Text("The backup holds your library, watch history and settings, and opens in Dipash on Android too. Restoring adds to what is here instead of replacing it. Add-on addresses can contain their own keys, so they are only included when you turn that on. Keys are never in a backup file: to move keys, use Set up from another device or the key vault.")
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
@@ -338,17 +306,17 @@ struct PrivacySettings: View {
         SettingsPage(title: "Privacy") {
             Section {
                 Button("Clear watch history", role: .destructive) { confirm = "history" }
-                Button("Clear watchlist", role: .destructive) { confirm = "watchlist" }
+                Button("Clear library", role: .destructive) { confirm = "watchlist" }
                 Button("Forget remembered tracks", role: .destructive) { confirm = "tracks" }
                 Button("Clear image and page cache") { app.clearCache(); done = "Cache cleared" }
                 if let d = done { Text(d).font(.footnote).foregroundStyle(Theme.secondary) }
-            } footer: { Text("History is Continue watching, progress and Recently played. Nothing leaves this device.") }
+            } footer: { Text("History is Continue watching, progress and Recently played. Library is your watchlist and favourites. Nothing leaves this device.") }
         }
         .confirmationDialog("Are you sure?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             Button("Clear", role: .destructive) {
                 switch confirm {
                 case "history": app.clearHistory(); done = "Watch history cleared"
-                case "watchlist": app.clearWatchlist(); done = "Watchlist cleared"
+                case "watchlist": app.clearWatchlist(); done = "Watchlist and favourites cleared"
                 case "tracks": app.forgetTracks(); done = "Remembered tracks forgotten"
                 default: break
                 }
@@ -442,62 +410,6 @@ extension Color {
     }
 }
 
-struct AddonsView: View {
-    @EnvironmentObject var app: AppModel
-    @State private var input = ""
-    @State private var busy = false
-    @State private var message: String?
-
-    var body: some View {
-        Form {
-            Section {
-                TextField("https://…/manifest.json", text: $input)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                HStack {
-                    Button("Paste") { if let s = UIPasteboard.general.string { input = s } }
-                    Spacer()
-                    Button { Task { await install() } } label: { busy ? AnyView(ProgressView()) : AnyView(Text("Install").bold()) }
-                        .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || busy)
-                }
-                if let m = message { Text(m).font(.footnote).foregroundStyle(Theme.secondary) }
-            } header: { Text("Add an add-on") } footer: {
-                Text("Paste the add-on's address (it ends in manifest.json). Your add-on links can contain your keys, so they are only stored on this iPhone.")
-            }
-
-            Section {
-                if app.addons.isEmpty { Text("No add-ons yet").foregroundStyle(Theme.secondary) }
-                ForEach(app.addons) { a in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(a.manifest.name).font(.body.weight(.semibold))
-                        Text([a.manifest.version.isEmpty ? nil : "v\(a.manifest.version)", a.manifest.resources.map { $0.name }.joined(separator: ", ")]
-                                .compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(Theme.secondary)
-                    }
-                }
-                .onDelete { idx in idx.map { app.addons[$0] }.forEach { app.remove($0) } }
-                .onMove { app.move(from: $0, to: $1) }
-            } header: { Text("Installed") } footer: {
-                if !app.addons.isEmpty { Text("Swipe left to remove. Order matters: earlier add-ons win ties.") }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Theme.background)
-        .navigationTitle("Add-ons")
-        .toolbar { if !app.addons.isEmpty { EditButton() } }
-    }
-
-    private func install() async {
-        busy = true
-        defer { busy = false }
-        do {
-            let a = try await app.install(input)
-            message = "Installed \(a.manifest.name)"
-            input = ""
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-}
 
 /// Shared sign-in screen for a service that takes a pasted key.
 struct KeySignInView: View {
@@ -516,6 +428,7 @@ struct KeySignInView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var user: DebridUser?
+    @State private var loadError: String?
 
     var body: some View {
         Form {
@@ -525,10 +438,13 @@ struct KeySignInView: View {
                         LabeledContent("Account", value: u.name)
                         LabeledContent("Plan", value: u.plan ?? (u.premium ? "Premium" : "Free"))
                         if let e = u.expires { LabeledContent("Until", value: e) }
+                    } else if let e = loadError {
+                        Text(e).font(.footnote).foregroundStyle(.red)
+                        Button("Try again") { Task { await load() } }
                     } else {
                         HStack { ProgressView(); Text("Checking…").foregroundStyle(Theme.secondary) }
                     }
-                    Button("Sign out", role: .destructive) { signOut(); user = nil }
+                    Button("Sign out", role: .destructive) { signOut(); user = nil; loadError = nil }
                 } header: { Text("Connected") }
             } else {
                 Section {
@@ -552,7 +468,13 @@ struct KeySignInView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle(service)
-        .task(id: connected) { if connected { user = try? await loadUser() } }
+        .task(id: connected) { if connected { await load() } }
+    }
+
+    /// The account details; a failed lookup shows its reason instead of "Checking…" forever.
+    private func load() async {
+        loadError = nil
+        do { user = try await loadUser() } catch { if !(error is CancellationError) { loadError = error.localizedDescription } }
     }
 
     private func doConnect() async {
@@ -583,20 +505,6 @@ struct TorBoxView: View {
     }
 }
 
-struct RealDebridView: View {
-    @EnvironmentObject var app: AppModel
-    var body: some View {
-        KeySignInView(
-            service: "Real-Debrid", keyLabel: "API token",
-            help: "Your private API token is on real-debrid.com/apitoken (signed in). It is checked with Real-Debrid, then stored in this iPhone's Keychain.",
-            link: URL(string: "https://real-debrid.com/apitoken")!,
-            connected: app.realDebridConnected,
-            connect: { k in let u = try await app.realDebrid.connect(k); app.refreshAccounts(); return u },
-            loadUser: { try await app.realDebrid.user() },
-            signOut: { app.realDebrid.signOut(); app.refreshAccounts() }
-        )
-    }
-}
 
 struct AllDebridView: View {
     @EnvironmentObject var app: AppModel
@@ -748,6 +656,7 @@ struct MdbListView: View {
 
 struct NetworkSettings: View {
     @EnvironmentObject var app: AppModel
+    @State private var note: String?
     var body: some View {
         SettingsPage(title: "Network") {
             Section {
@@ -758,8 +667,16 @@ struct NetworkSettings: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
+                .task(id: app.settings.dns) {
+                    note = EncryptedDns.note
+                    try? await Task.sleep(nanoseconds: 9_000_000_000)
+                    note = EncryptedDns.note
+                }
             } header: { Text("Encrypted DNS") } footer: {
-                Text("Dipash looks up add-ons, debrid services, TMDB and artwork through this resolver over HTTPS, so your network can't read or change those lookups. If this iPhone already has an encrypted DNS profile, iOS keeps using that. The video player (VLC) makes its own connections and may still use the phone's DNS for the video itself.")
+                VStack(alignment: .leading, spacing: 8) {
+                    if let n = note { Text(n).foregroundStyle(Theme.gold) }
+                    Text("Dipash looks up add-ons, debrid services, TMDB and artwork through this resolver over HTTPS, so your network can't read or change those lookups. If the resolver can't be reached, Dipash uses the phone's own DNS instead. Names only your home network knows (like a media server called nas.lan) can't be found this way: use the server's IP address or choose Phone's own. If this iPhone already has an encrypted DNS profile, iOS keeps using that. The video player (VLC) makes its own connections and may still use the phone's DNS for the video itself.")
+                }
             }
         }
     }
@@ -802,5 +719,71 @@ struct OpenSubtitlesView: View {
         defer { busy = false }
         do { try await app.openSubtitles.connect(key); key = ""; message = nil; app.refreshAccounts() }
         catch { message = error.localizedDescription }
+    }
+}
+
+/// One-tap Play: the order of services and qualities to try, and the rules every pick must follow.
+struct OneTapOrderView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var addService = "TB"
+    @State private var addQuality = "1080p"
+
+    private var steps: [StreamPicker.Step] { StreamPicker.order(from: app.settings.oneTapOrder) }
+
+    private func save(_ new: [StreamPicker.Step]) {
+        let codes = new.map(\.code)
+        // The default order is stored as empty, so a later change to the default reaches people who never changed it.
+        app.settings.oneTapOrder = codes == StreamPicker.defaultOrder.map(\.code) ? [] : codes
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Array(steps.enumerated()), id: \.element) { i, step in
+                    HStack {
+                        Text("\(i + 1)").font(.headline.monospacedDigit()).foregroundStyle(Theme.gold).frame(width: 24)
+                        Text(step.label)
+                    }
+                }
+                .onMove { from, to in var s = steps; s.move(fromOffsets: from, toOffset: to); save(s) }
+                .onDelete { idx in
+                    var s = steps
+                    s.remove(atOffsets: idx)
+                    save(s.isEmpty ? StreamPicker.defaultOrder : s)
+                }
+            } header: { Text("Try in this order") } footer: {
+                Text("Drag to reorder, swipe to remove. Streams that match none of these can still be picked after them, as long as they follow the rules below. Ready-to-play streams always come before ones that need downloading.")
+            }
+            Section {
+                Picker("Service", selection: $addService) {
+                    ForEach(StreamPicker.Step.services, id: \.self) { Text(StreamPicker.Step.serviceName($0)).tag($0) }
+                }
+                Picker("Quality", selection: $addQuality) {
+                    ForEach(StreamPicker.Step.qualities, id: \.self) { Text(StreamPicker.Step.qualityName($0)).tag($0) }
+                }
+                let new = StreamPicker.Step(addService, addQuality)
+                Button("Add \(new.label)") { save(steps + [new]) }
+                    .disabled(steps.contains(new) || (addQuality == "2160p" && !app.settings.oneTap4K))
+            } header: { Text("Add a step") } footer: {
+                if addQuality == "2160p" && !app.settings.oneTap4K { Text("Turn on Allow 4K below to add a 4K step.") }
+            }
+            Section {
+                Picker("Largest file", selection: $app.settings.maxSizeGb) {
+                    ForEach(AppSettings.sizeChoices, id: \.self) { Text("\(Int($0)) GB").tag($0) }
+                }
+                Toggle("Allow REMUX", isOn: $app.settings.oneTapRemux)
+                Toggle("Allow 4K", isOn: $app.settings.oneTap4K)
+                Toggle("Allow WEB releases on Real-Debrid", isOn: $app.settings.oneTapWebOnRd)
+            } header: { Text("Rules") } footer: {
+                Text("Nothing over 10 GB is ever picked. REMUX and 4K files are large and slow to start; Real-Debrid often refuses WEB releases. CAM and TS copies are never picked.")
+            }
+            Section {
+                Button("Back to the default order") { app.settings.oneTapOrder = [] }
+                    .disabled(app.settings.oneTapOrder.isEmpty)
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("One-tap order")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

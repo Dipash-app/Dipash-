@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5.0"
+    MARKETING_VERSION: "0.6.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -53,5 +53,6 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsArbitraryLoadsForMedia: true
         NSLocalNetworkUsageDescription: Dipash finds your other devices on this Wi-Fi to set them up and keep your library in step, and plays videos from servers on your own network when you choose one.
+        NSPhotoLibraryAddUsageDescription: Dipash saves frames you choose from Frame Explorer to your Photos.
         NSBonjourServices:
           - _dipash._tcp

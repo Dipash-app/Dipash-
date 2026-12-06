@@ -64,7 +64,10 @@ enum Cinemeta {
             runtime: o.str("runtime"),
             cast: Array(o.strings("cast").prefix(12)),
             directors: o.strings("director"),
-            episodes: episodes
+            episodes: episodes,
+            writers: o.strings("writer"),
+            trailerYoutubeId: o.objs("trailers").lazy.compactMap { $0.str("source") }.first
+                ?? o.objs("trailerStreams").lazy.compactMap { $0.str("ytId") }.first
         )
     }
 }
