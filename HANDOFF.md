@@ -1,0 +1,130 @@
+# Dipash: handoff note (6 Dec 2026)
+
+## Where things are
+- **Repo:** `Dipash-app/Dipash-` (moved from dipash-app/dipash-; pushes still work). In this session it is checked out at `/home/user/dipash-`, branch `main`.
+  - `android/` is the Android app (current release line 2.x).
+  - `ios/` is the iOS app: SwiftUI, iOS 17, MobileVLCKit 3.6 through CocoaPods, XcodeGen `project.yml`, built on Codemagic.
+- **Old repo** `drdilips1/bytewatch-stremio-addon`: don't touch.
+- **iOS docs:**
+  - `ios/DEVELOPMENT_STATUS.md` has an honest status for each version.
+  - `ios/PARITY.md` is the full iOS-vs-Android checklist (444 features).
+- **Last pushed:** iOS 0.5.0 (batch 2) plus the + button, commit after `8be0880`. Both Codemagic builds succeeded and went to TestFlight.
+
+## Owner's rules (keep these)
+- Don't build until the owner says "Build". Never ask for secrets in chat; use the secure form.
+- Never hardcode credentials or secrets, never log keys, and keep tokens in Keychain or Keystore.
+- Follow provider terms: no scraping, no bypassing access controls, and never auto-download or auto-play without the user asking.
+- No fake buttons or nonfunctional settings. Never claim something works if it's a placeholder. Keep DEVELOPMENT_STATUS.md honest.
+- SOP: fast, instant play, beautiful UI, good on battery. Phones first; TV is paused.
+- One-tap default order: TorBox 1080p ≤10 GB → TorBox 720p → Real-Debrid 1080p ≤10 GB (not WEB) → Real-Debrid 720p. No REMUX, nothing over 10 GB, no 4K. The order is now configurable in Settings on both apps.
+- **Android builds:** send the APK plus a source zip to the scratchpad. Push only every 4–5 builds.
+- **iOS:** needs a push to `main` for Codemagic. Claude starts and watches Codemagic builds and fixes failures itself.
+- **Commit trailer:**
+  ```
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Claude-Session: https://claude.ai/code/session_01LZ6EjLD5Ky2VKoh9Lvdxmb
+  ```
+  (use the new session's link in a new session)
+
+## Batch 3 (owner said "Build all batch 3"): ALL WORKERS DONE, committed f96cb59 and pushed to main; Codemagic build 6b150ce3cadd7bf8739e86e3 started (expect compile errors to fix)
+Batch 3 is the 8-point plan at the end of PARITY.md's summary:
+1. Bug fixes
+2. Owner's items
+3. Player parity
+4. One-tap order setting
+5. Home and title page rows
+6. Discover and the sources list
+7. Watch-tab sources
+8. PiP test build
+
+iOS version is already bumped to **0.6.0** in `ios/project.yml`.
+
+**Done by the lead (uncommitted):**
+- `UI/PlayFlow.swift`:
+  - prefetch `PlayCoordinator.prefetch()` with shared `Lookup` objects kept 10 min;
+  - one-tap waits 2.5 s after the tap, up to 25 s if nothing usable has arrived;
+  - the cache check no longer blocks;
+  - `PlayerItem.headers` field added;
+  - the full-screen finding card is gone; a small bottom bar shows only when `showProgress` is set (torrent still downloading, or relinking).
+- `Core/Settings.swift`:
+  - `networkCachingMs` is now 1500 (8000 when large);
+  - one-tap fields: `oneTapOrder`, `oneTapRemux`, `oneTap4K`, `oneTapWebOnRd`;
+  - `SubColor.cream` added and colours matched to Android.
+- `Core/StreamPicker.swift`: `Step`, `defaultOrder`, `order(from:)`, Prefs rules, and the new rank logic.
+- `UI/SettingsView.swift`:
+  - `OneTapOrderView`;
+  - backup toggle "Include add-on addresses";
+  - DNS fallback note;
+  - sync note;
+  - "Clear library" also clears favourites.
+- `UI/AppModel.swift`:
+  - `backupFile(includeAddresses:)` now writes Android's format through `PortableBackup.exportFull`;
+  - old iOS backups merge into the library instead of replacing it;
+  - `traktFailed()` updates the Trakt sign-in state when a call fails;
+  - sync errors are shown instead of swallowed.
+- `App/EncryptedDns.swift`: reachability check, falling back to the phone's own DNS.
+- `UI/DevicesViews.swift`: remote uses the seek step and has ±10 min buttons.
+- `UI/RootView.swift`: overlay shown only when `showProgress` is set.
+- `Core/SyncFile.swift`: `syncIfDue` now throws.
+- Tests: `CoreTests/Batch3LeadTests.swift`, registered in main.swift.
+- Android:
+  - `core/data/sync/Backup.kt`: restore keeps the existing subtitle font, box and height.
+  - One-tap order setting (done by a worker): `feature/streams/StreamPicker.kt`, `SettingsRepository.kt`, `Streams.kt`, `Settings.kt`, `DipashNav.kt`, test `OneTapOrderTest.kt`. 297 Android tests pass.
+
+**Workers still running when this note was written** (each one edits files directly in `/home/user/dipash-`; none commit):
+- **player:** `UI/PlayerScreen.swift` and new `UI/Player*.swift`, `Core/PlayerLogic.swift`, `CoreTests/Batch3PlayerTests.swift`.
+  - Scope: gestures, lock, subtitle and audio delay, picture modes, speed, Time Machine, A-B repeat, Frame Explorer, stats, Who's in this, age plate, Now Playing / remote commands, EQ presets and bass, next-episode at the credits, headers to VLC, removing the source label.
+  - Google Cast only if it's clean; it may need Podfile and Info.plist changes.
+- **media:** `UI/WatchView.swift`, `UI/MediaSourcesViews.swift`, `Core/IPTV.swift`, `Core/MediaServers.swift`, `Batch3MediaTests.swift`.
+  - Scope: M3U/EPG, Jellyfin, Emby, Plex, WebDAV; SMB only if a pod works.
+- **discover:** `UI/DiscoverView.swift`, `Core/Browse.swift`, `UI/SourcesList.swift`, `UI/AddonsViews.swift`, `Batch3DiscoverTests.swift`.
+  - Scope: Discover filters, the sources sheet, add-on enable/disable, Real-Debrid device-code sign-in, "Use for torrents".
+- **home:** `UI/HomeView.swift`, `UI/DetailsView.swift`, `UI/PersonView.swift`, `UI/LibraryView.swift`, `UI/Theme.swift`, plus Passport/Universe files, `Batch3HomeTests.swift`.
+  - Scope: cast photo retry, coloured badges, ⓘ, portrait Continue watching, Home rows, title page extras, themes and accents, fonts (may need `UIAppFonts` in project.yml).
+- The shared brief for workers is at `/tmp/claude-0/s/980522037972/scratchpad/batch3/BRIEF.md`.
+
+**(Resolved: everything is committed and pushed.)** Earlier note: the uncommitted work existed only in this session's container. Before moving to a new session, either wait for the workers and then commit and push, or commit what is there now (`git add -A && git commit`) and push to `main`. A new session clones fresh and won't see anything uncommitted.
+
+## Remaining steps for batch 3
+1. When all workers report, read each report. Apply any project.yml or Podfile changes they list (fonts, Google Cast, SMB package).
+2. Linux tests:
+   ```
+   export PATH=/root/swift/swift-6.0.3-RELEASE-ubuntu24.04/usr/bin:$PATH
+   cd <scratchpad>/iospkg && swift build -c release && .build/release/CoreTests
+   ```
+   The package symlinks `ios/Dipash/Core` and `ios/CoreTests`. In a new session, recreate it: an executable SwiftPM package that depends on swift-crypto, with `-swift-version 5`. Core must not import UIKit, SwiftUI, Network or AVFoundation.
+3. Write a 0.6.0 section in `ios/DEVELOPMENT_STATUS.md`. Be honest: what's done, what was left out and why, and that nothing has been tested on a device.
+4. Commit and push to `main`. Start Codemagic:
+   ```
+   curl -s -X POST https://api.codemagic.io/builds -H "Content-Type: application/json" -d '{"appId":"6b148ee76bf05a5e456d2909","workflowId":"ios-testflight","branch":"main"}'
+   ```
+   Poll `https://api.codemagic.io/builds/<id>` until it finishes; the old helper is `<scratchpad>/cmwait.sh`. Expect UI compile errors from the large blind-written UI; fix them and rebuild until it's green.
+5. **PiP test build (item 8):** VLCKit 4.0.0a26 is on CocoaPods (pod `VLCKit`, 4.x line). It has real PiP:
+   - the player's drawable is a UIView that conforms to `VLCDrawable` and `VLCPictureInPictureDrawable`;
+   - `mediaController` returns an object implementing `VLCPictureInPictureMediaControlling` (play, pause, `seekBy:completion:` in ms, `mediaLength`, `mediaTime`, `isMediaSeekable`, `isMediaPlaying`);
+   - `pictureInPictureReady` gives a `VLCPictureInPictureWindowControlling` with `startPictureInPicture`, `stopPictureInPicture`, `invalidatePlaybackState` and `stateChangeEventHandler`;
+   - the audio session must be `.playback`.
+
+   The VLCKit 4 API differs from 3.6: state comes through a delegate argument, tracks are `audioTracks`/`textTracks` objects, and there's a new equaliser class. Do this on a separate branch with its own Codemagic build, after the player work is merged. Headers can be read with a sparse clone of github.com/videolan/vlckit (`Headers/Public`).
+6. Android: build a release APK plus a source zip for the scratchpad when the owner wants an Android drop.
+   - Changes so far: One-tap order and the restore fix.
+   - Backup.kt doesn't yet include the new one-tap settings.
+
+## Owner's open items noted for later
+- PiP real (item 8 above).
+- Handoff currently asks before playing; Android auto-starts after 4 s. Left as is.
+
+## Status update
+- All batch 3 work is in commit f96cb59 on main. The 0.6.0 section of ios/DEVELOPMENT_STATUS.md lists what's done and what isn't (SMB, Google Cast, real PiP, timeline previews).
+- Next steps:
+  1. Get the Codemagic build green. The UI was written without a compiler. Worker-flagged risky APIs: VLCKit 3.6 names in UI/VLCController.swift (gotoNextFrame, delays, videoAspectRatio/cropGeometry char*, tracksInformation, media stats), runtime font registration in Theme, nested Menus, .alert(presenting:).
+  2. The PiP test build.
+- Check with the owner which Real-Debrid client id works. Android uses X3UL5NL4I3OLA; iOS uses X245A4XAIBGVM, the id Real-Debrid lists for open-source apps.
+- Jellyfin/Emby/Plex/WebDAV logins are put into the VLC address in memory (UI/PlayerModel.swift ~193), because VLC 3 only sends User-Agent and Referer.
+
+## Latest (end of session 1)
+- iOS 0.6.0 (batch 3) built on Codemagic and was published to TestFlight.
+- PiP test build: branch `ios-pip-test`, version 0.6.90, commit bcdcc3a, Codemagic build `6b15118037b55e72f97cea99`.
+  - First check its result: `curl -s https://api.codemagic.io/builds/6b15118037b55e72f97cea99`.
+  - If it failed, read the "Build the app" step log and fix the VLCKit 4 API names in `ios/Dipash/UI/VLCController.swift` on that branch.
+- Scratchpad helpers from session 1 are gone in a new session: the cmwait.sh poller and the iospkg Linux test package. Recreate them as described above.
