@@ -37,6 +37,8 @@ final class VLCController: ObservableObject {
     var onTick: (() -> Void)?
     private var timer: Timer?
     private var lastTime: Int64 = -1
+    /// When VLC's clock last moved.
+    private var lastAdvance = Date()
     private var volumeSet = false
     /// VLC reported Opening/Playing/Paused at least once (before play() takes effect VLC 4 says Stopped).
     private var started = false
@@ -87,13 +89,18 @@ final class VLCController: ObservableObject {
         let t = Int64(player.time.intValue)
         if let m = player.media { lengthMs = max(lengthMs, Int64(m.length.intValue)) }
         playing = player.isPlaying
+        if t != lastTime { lastAdvance = Date() }
+        // VLC 4 moves its clock about once a second, so one unchanged poll isn't a stall: only call it buffering
+        // when the clock has been stuck for over 1.5 s (or hasn't started).
+        let stalled = t <= 0 || Date().timeIntervalSince(lastAdvance) > 1.5
         switch player.state {
         case .opening, .playing:
             started = true
-            buffering = t == lastTime || t <= 0
+            buffering = stalled
         case .paused:
             started = true
             buffering = false
+            lastAdvance = Date()
         case .error:
             failed = true
         case .stopped, .stopping:
@@ -102,7 +109,7 @@ final class VLCController: ObservableObject {
                 if events.sawError || timeMs <= 0 { failed = true } else { ended = true }
             }
         default:
-            buffering = t == lastTime || t <= 0
+            buffering = stalled
         }
         if events.sawError && !ended { failed = true }
         if t > 0 { timeMs = t }

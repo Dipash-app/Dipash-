@@ -32,6 +32,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 - **Encrypted DNS fallback:** if the chosen service doesn't answer, Cloudflare, Google and OpenDNS are tried in turn (all encrypted) before the phone's own DNS. Settings → Network shows which one is in use now and says when it switched. The default stays OpenDNS.
 - **Start-time breakdown:** Playback info has a new Start section: time to find a stream, to get the link from the debrid service, and for the player to show a moving picture, plus the total; when a start takes over 5 s it names the slowest step (and the slowest add-on); each add-on's answer time is listed. Measured on the device for each start; nothing is sent anywhere.
 
+- Fix after the 0.7.0 device test: the loading circle blinked all the time during normal playback. VLC 4 moves its clock about once a second and the player checks twice a second, so every other check looked like a stall. Buffering now means the clock has been stuck for over 1.5 s (reset while paused). Not yet built.
+
 Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
