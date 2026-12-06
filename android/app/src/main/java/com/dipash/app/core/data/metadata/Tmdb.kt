@@ -180,6 +180,7 @@ class Tmdb(
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"
         val keywords = if (type == TitleType.Movie) ",keywords" else ""
         val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,$ratings$keywords")
+        val recs = root.obj("recommendations")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }.filter { it.poster != null }
         val credits = root.obj("credits")
         val cast = credits?.arr("cast").orEmpty().mapNotNull { (it as? JsonObject)?.toPerson("character") }.take(20)
         val creators = root.arr("created_by").mapNotNull { (it as? JsonObject)?.toPerson(null)?.copy(role = "Creator") }
@@ -192,8 +193,11 @@ class Tmdb(
             tmdbId = tmdbId,
             cast = cast,
             crew = crew.distinctBy { it.id to it.role }.take(12),
-            recommendations = root.obj("recommendations")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) },
-            similar = root.obj("similar")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) },
+            // Only titles with a poster (as on iPhone): TMDB lists unreleased or empty entries with no artwork or date,
+            // which showed as blank cards. "More like this" leaves out what Recommendations already shows.
+            recommendations = recs,
+            similar = root.obj("similar")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }
+                .filter { it.poster != null && it.id !in recs.map(Title::id).toSet() },
             collection = collection,
             rating = root.ratingOrNull(),
             certification = contentRating(root),
@@ -379,7 +383,7 @@ class Tmdb(
     /** Recommendations for an IMDb-keyed title, for "Because you watched" rows. */
     suspend fun recommendationsFor(type: TitleType, imdbId: String): List<Title> {
         val id = findByImdb(type, imdbId) ?: return emptyList()
-        return get("${path(type)}/$id/recommendations").arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }
+        return get("${path(type)}/$id/recommendations").arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }.filter { it.poster != null }
     }
 
     // ---------- plumbing ----------
