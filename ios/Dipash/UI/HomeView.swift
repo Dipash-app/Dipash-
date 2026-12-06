@@ -136,6 +136,12 @@ struct Hero: View {
                         Label("Details", systemImage: "info.circle").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
                             .background(Theme.surfaceHigh.opacity(0.9), in: Capsule()).foregroundStyle(Theme.text)
                     }
+                    Button { app.toggleWatchlist(title) } label: {
+                        Image(systemName: app.inWatchlist(title) ? "checkmark" : "plus").font(.headline)
+                            .frame(width: 46, height: 46)
+                            .background(Theme.surfaceHigh.opacity(0.9), in: Circle()).foregroundStyle(Theme.text)
+                    }
+                    .accessibilityLabel(app.inWatchlist(title) ? "Remove from library" : "Add to library")
                 }
             }
             .frame(maxWidth: .infinity)

@@ -1,5 +1,19 @@
 # Dipash for iPhone and iPad — development status
 
+## Planned for batch 3 (not started)
+
+From iPad/iPhone testing of 0.4.0–0.5.0:
+- One-tap Play: no "looking for the best file" screen; no source name (TorBox, Real-Debrid…) in the player's top-left corner.
+- iPhone streams start much slower than on Android: look up streams when a title page opens, start resolving the link early, and tune the player's network buffer.
+- Real Picture in Picture for every file, not only the Apple player.
+- Settings page to choose the one-tap order (services, quality, size limit, REMUX/4K rules), with the current order as the default.
+- Cast photos are missing.
+- IMDb, TMDB and other rating badges in colour, as on Android.
+- Player controls to match Android.
+- The Details button on Home's top banner shows only the ⓘ icon, as on Android.
+- Continue watching on Home uses portrait posters like the other rows, with the progress bar and time left kept.
+- Plus the batch 3 items already planned.
+
 ## 0.5.0 — batch 2: Trakt, your devices, remote and Handoff, subtitles, sound, sleep timer, Moments, favourites, recommendations
 
 Not yet tested on a real device. Core logic is covered by 204 Linux tests; the screens are checked only by the Codemagic build.
@@ -15,6 +29,7 @@ Done:
 - **Moments**: save the current frame and position from the player, add a note, and play from it again in Library.
 - **Library**: Favourites alongside the watchlist, an All / Films / Series filter. Favourites sync with backups and paired devices.
 - **Recommendations**: "Recommended" and "More like this" rows on title pages (from TMDB).
+- A + button (✓ once added) on Home's top banner and on title pages adds the title to your library.
 - Fixes from 0.4.0 testing: the black strip at the top of Home (the Dipash name now shows over the picture); genre tags on title pages open a list of popular titles in that genre; title pages no longer run wider than the screen on iPad.
 
 Still limited:

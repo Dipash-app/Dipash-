@@ -127,10 +127,10 @@ struct DetailsView: View {
             .accessibilityLabel("Sources")
             .disabled(t.type == .series && ep == nil)
             Button { app.toggleWatchlist(t) } label: {
-                Image(systemName: app.inWatchlist(t) ? "bookmark.fill" : "bookmark").font(.headline).frame(width: 50, height: 48)
+                Image(systemName: app.inWatchlist(t) ? "checkmark" : "plus").font(.headline).frame(width: 50, height: 48)
                     .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).foregroundStyle(Theme.gold)
             }
-            .accessibilityLabel(app.inWatchlist(t) ? "Remove from watchlist" : "Add to watchlist")
+            .accessibilityLabel(app.inWatchlist(t) ? "Remove from library" : "Add to library")
             Menu {
                 Button { app.toggleFavourite(t) } label: {
                     Label(app.isFavourite(t) ? "Remove from favourites" : "Add to favourites", systemImage: app.isFavourite(t) ? "heart.slash" : "heart")
