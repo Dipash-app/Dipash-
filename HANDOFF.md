@@ -155,3 +155,12 @@ iOS version is already bumped to **0.6.0** in `ios/project.yml`.
 - Codemagic API: this session reached it after moving to the saved "Dipash" cloud environment (it holds the Codemagic token as a network secret; header `x-auth-token`). The default environment blocks api.codemagic.io.
 - Open: offline downloads (item 2 above) waiting for the owner's go-ahead; the owner asked whether "Scene after the credits" spoils anything (it doesn't: it only says a scene exists; offered to hide it under Safe Story Mode).
 - Owner then said "build 1,2,5,6": offline downloads (iOS: Core/Downloads.swift, UI/DownloadManager.swift, UI/DownloadsViews.swift), DNS fallback to Cloudflare/Google (EncryptedDns + DnsChoice.tryOrder), start-time breakdown (Core/StartTiming.swift, Playback info → Start), and the 0.7.0 build. Android downloads not started. Linux Core tests: 537 pass (package at <scratchpad>/iospkg, per-file symlinks; re-link new Core files).
+
+## Session 2, later (iOS 0.7.2 + Android 2.3.0)
+- Android builds itself: GitHub Actions (.github/workflows/android.yml) builds an APK on every push touching android/ and posts it to the "android-latest" release. No local SDK or key needed for the owner's APK; a local SDK only helps run tests (install to /opt/android-sdk, `sdk.dir` in android/local.properties).
+- Built and published: iOS 0.7.2 (Codemagic 6b154e94b36823251235d68f) and Android 2.3.0 (Actions run #7).
+  - Both: coloured wash from the cover behind Home and title pages; title page restyled after the owner's example app (wide white Play + ⋯, labelled actions, bold facts, director, Show more, slim logo bar when scrolled); one-tap settings in backups.
+  - iOS: Home banner at the lower left on iPad and under the tab bar; DIPASH on the tab-bar row; no after-credits badge.
+  - Android: offline downloads (WorkManager), DNS check-first with Cloudflare/Google fallback, start-time breakdown.
+- Untested on devices: everything above, especially Android downloads in the background and after restart.
+- Open: Real-Debrid client id on Android (X3UL5NL4I3OLA vs iOS X245A4XAIBGVM); Android Download item on episode rows; Android Wi-Fi-only setting isn't in backups; `Playable.creditScenes` isn't put in the player intent on Android (TMDB fallback covers it).
