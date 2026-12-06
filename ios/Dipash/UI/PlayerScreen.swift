@@ -167,7 +167,14 @@ struct PlayerScreen: View {
             if settings.autoplayNext, nextEpisode != nil { upNext = 8 } else { dismiss() }
         }
         .onChange(of: vlc.failed) { _, bad in
-            if bad { problem = "This stream couldn't be played. Try another source from the list." }
+            guard bad else { return }
+            // A link from an add-on or debrid service: fetch a fresh one, or move to the next good source.
+            if item.stream != nil {
+                save()
+                play.relink(item, positionMs: vlc.timeMs > 0 ? vlc.timeMs : item.startMs, app: app)
+            } else {
+                problem = "This video couldn't be played. The link may have expired or the file isn't a video."
+            }
         }
         .task(id: upNext) {
             guard let left = upNext else { return }

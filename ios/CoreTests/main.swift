@@ -171,5 +171,11 @@ check(lib2.recent.count == 1 && lib2.recentResumeMs("link:a") == 597_000, "recen
 let lib3 = try! JSONDecoder().decode(LibraryData.self, from: Data(#"{"watchlist":[],"progress":{}}"#.utf8))
 check(lib3.recent.isEmpty, "old library file loads")
 
+// ---------- Fresh links ----------
+let aio1 = AddonStream(addonName: "AIOStreams", name: "1080p", description: "Film 4 GB", url: "https://aio/playback/a")
+let aio2 = AddonStream(addonName: "AIOStreams", name: "1080p", description: "Film 4 GB", url: "https://aio/playback/b")
+check(StreamPicker.sourceKey(aio1) == StreamPicker.sourceKey(aio2), "same source, new link")
+check(StreamPicker.sourceKey(AddonStream(addonName: "T", infoHash: "ABC")) == StreamPicker.sourceKey(AddonStream(addonName: "X", infoHash: "abc")), "hash key")
+
 print("\(count - failures)/\(count) passed")
 exit(failures == 0 ? 0 : 1)

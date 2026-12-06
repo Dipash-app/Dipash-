@@ -134,6 +134,7 @@ object PlayerErrors {
 
     fun forHttp(code: Int): PlaybackProblem = when (code) {
         401 -> PlaybackProblem("Sign-in needed", "The server asks for a sign-in. Sign in again under Watch → Your sources.")
+        400 -> PlaybackProblem("The link was refused", "The server wouldn't serve this link (400). Add-ons like AIOStreams answer this when the debrid service can't hand over the file.", relink = true)
         403, 404, 410 -> PlaybackProblem("The link has expired", "The service no longer serves this link ($code). A fresh one can be fetched.", relink = true)
         429 -> PlaybackProblem("Too many requests", "The service is limiting requests. Wait a minute and try again.", transient = true)
         in 500..599 -> PlaybackProblem("The server had a problem", "It answered $code. Trying again in a moment may work.", transient = true)

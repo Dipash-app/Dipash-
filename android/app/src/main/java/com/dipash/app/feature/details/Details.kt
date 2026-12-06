@@ -324,13 +324,6 @@ fun DetailsContent(
                         // Wide screens (tablets): the title, buttons and story on the left, the people beside them.
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val split = maxWidth >= SPLIT_MIN_WIDTH
-                            val ex = state.extras
-                            val crew = if (ex != null && ex.crew.isNotEmpty()) {
-                                // One box per person, with all their jobs ("Director · Writer").
-                                ex.crew.groupBy { it.id }.values.map { jobs -> CrewItem(jobs.mapNotNull { it.role }.distinct().joinToString(" · "), jobs.first().name, jobs.first().id) }
-                            } else {
-                                d.directors.map { CrewItem("Director", it, null) } + d.writers.take(4).map { CrewItem("Writer", it, null) }
-                            } + if (ex == null || ex.cast.isEmpty()) d.cast.take(6).map { CrewItem("Starring", it, null) } else emptyList()
                         Row(Modifier.padding(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.section)) {
                         // Phones: the title block is centred under the artwork, like Home; the story below stays left-aligned.
                         val centre = !split
@@ -429,22 +422,26 @@ fun DetailsContent(
                                     t.genres.forEach { g -> Pill(g, onClick = { onGenre(t.type, g) }) }
                                 }
                             }
-                            if (crew.isNotEmpty() && !split) {
-                                Spacer(Modifier.height(20.dp))
-                                CrewGrid(crew, onPerson)
-                            }
                         }
-                        if (split && crew.isNotEmpty()) Column(Modifier.weight(1f).padding(top = 8.dp)) { CrewGrid(crew, onPerson) }
                         }
                         }
                     }
                     val ex = state.extras
-                    if (ex != null && ex.cast.isNotEmpty()) item("cast") {
+                    // Director and writers first, then the cast, in one row you swipe sideways.
+                    val people = run {
+                        val crew = if (ex != null && ex.crew.isNotEmpty()) {
+                            ex.crew.groupBy { it.id }.values.map { jobs -> CrewItem(jobs.mapNotNull { it.role }.distinct().joinToString(" · "), jobs.first().name, jobs.first().id, jobs.firstNotNullOfOrNull { it.photo }) }
+                        } else {
+                            d.directors.map { CrewItem("Director", it, null) } + d.writers.take(4).map { CrewItem("Writer", it, null) }
+                        }
+                        val cast = if (ex != null && ex.cast.isNotEmpty()) ex.cast.take(20).map { CrewItem(it.role.orEmpty(), it.name, it.id, it.photo, cast = true) }
+                            else d.cast.take(8).map { CrewItem("", it, null, cast = true) }
+                        crew + cast
+                    }
+                    if (people.isNotEmpty()) item("people") {
                         Column(Modifier.padding(top = s.section)) {
-                            SectionHeader("Cast")
-                            Box(Modifier.padding(horizontal = s.screen)) {
-                                CrewGrid(ex.cast.take(12).map { CrewItem(it.role.orEmpty(), it.name, it.id, it.photo, cast = true) }, onPerson)
-                            }
+                            SectionHeader("Cast & crew")
+                            PeopleRow(people, onPerson)
                         }
                     }
                     if (d.episodes.isNotEmpty()) item("episodes") {
@@ -592,50 +589,34 @@ private fun ratingStyle(r: ExternalRating): RatingStyle = when (r.source) {
 
 private data class CrewItem(val role: String, val name: String, val personId: Int?, val photo: String? = null, val cast: Boolean = false)
 
-/** Crew in neat outlined boxes, two (or more on wide screens) to a row; with TMDB, each opens the person's page. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Cast and crew as photo boxes in one row that scrolls sideways; with TMDB, each opens the person's page. */
 @Composable
-private fun CrewGrid(items: List<CrewItem>, onPerson: (Int) -> Unit) {
+private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = 10.dp
-        // At least two boxes a row on a phone, up to four on a tablet.
-        val columns = (maxWidth / 160.dp).toInt().coerceIn(2, 4)
-        // Fixed rows with equal weights: pixel rounding can never push a box onto its own line.
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-          items.chunked(columns).forEach { rowItems ->
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            rowItems.forEach { item ->
-                val id = item.personId
-                Row(
-                    Modifier.weight(1f).height(if (item.cast) 60.dp else 56.dp).clip(MaterialTheme.shapes.small)
-                        .border(1.dp, c.outline.copy(alpha = 0.7f), MaterialTheme.shapes.small)
-                        .then(if (id != null) Modifier.clickable { onPerson(id) } else Modifier)
-                        .padding(horizontal = if (item.cast) 8.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (item.cast) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
-                            if (item.photo != null) Artwork(item.photo, item.name, Modifier.fillMaxSize(), showFallbackText = false)
-                            else Text(item.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        if (item.cast) {
-                            Text(item.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (item.role.isNotBlank()) Text(item.role, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else {
-                            Text(item.role.uppercase(), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(3.dp))
-                            Text(item.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+    val s = Dipash.spacing
+    LazyRow(Modifier.focusRow().testTag("peopleRow"), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(items.size) { i ->
+            val item = items[i]
+            val id = item.personId
+            Column(
+                Modifier.width(108.dp).clip(MaterialTheme.shapes.small)
+                    .border(1.dp, c.outline.copy(alpha = 0.7f), MaterialTheme.shapes.small)
+                    .then(if (id != null) Modifier.clickable { onPerson(id) } else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .testTag("personBox"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
+                    if (item.photo != null) Artwork(item.photo, item.name, Modifier.fillMaxSize(), showFallbackText = false)
+                    else Text(item.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(item.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (item.role.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(if (item.cast) item.role else item.role.uppercase(), style = MaterialTheme.typography.labelSmall, color = if (item.cast) c.onSurfaceVariant else c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
-            repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-            }
-          }
         }
     }
 }

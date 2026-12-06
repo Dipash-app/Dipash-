@@ -21,6 +21,8 @@ struct PlayerItem: Identifiable {
     let startMs: Int64
     /// A file from the Files app: the player holds access to it while it plays.
     var securityScoped = false
+    /// The add-on stream it came from, so a refused link can be fetched again or replaced.
+    var stream: AddonStream? = nil
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -58,6 +60,55 @@ final class PlayCoordinator: ObservableObject {
         cancel()
         let t = PlayTarget(title: Title(id: key, type: .movie, name: name), episode: nil)
         playing = PlayerItem(target: t, url: url, line: origin, startMs: app.resumeMs(key), securityScoped: origin == "File")
+    }
+
+    /// Sources that failed for each video, so a retry never picks them again.
+    private var failedSources: [String: Set<String>] = [:]
+    private var resumeAt = ResumePoint()
+
+    /// The link stopped working or was refused. First a fresh link for the same source (add-ons are asked again,
+    /// torrents resolved again); if that fails too, the next good source plays by itself; else the list opens.
+    func relink(_ item: PlayerItem, positionMs: Int64, app: AppModel) {
+        guard let last = item.stream else { return }
+        let target = item.target
+        let key = StreamPicker.sourceKey(last)
+        let secondTry = failedSources[target.key]?.contains(key) == true
+        failedSources[target.key, default: []].insert(key)
+        resumeAt.set(target.key, positionMs)
+        playing = nil
+        cancel()
+        finding = target
+        status = secondTry ? "Finding another source…" : "Getting a fresh link…"
+        task = Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            let addons = app.streamAddons(type: target.title.type, videoId: target.videoId)
+            var fresh: [AddonStreams] = []
+            await withTaskGroup(of: AddonStreams.self) { g in
+                for a in addons { g.addTask { await Addons.streams(from: a, type: target.title.type, videoId: target.videoId) } }
+                for await r in g { fresh.append(r) }
+            }
+            if Task.isCancelled { return }
+            groups = fresh
+            if !secondTry, let again = fresh.flatMap({ $0.streams }).first(where: { StreamPicker.sourceKey($0) == key }),
+               again.url == nil || again.url != last.url {
+                await start(again, info: again.info, target: target, app: app)
+                return
+            }
+            let failed = failedSources[target.key] ?? []
+            let left = fresh.map { g -> AddonStreams in var c = g; c.streams = g.streams.filter { !failed.contains(StreamPicker.sourceKey($0)) }; return c }
+            if let tb = app.torBoxConnected ? app.torBox : nil {
+                let hashes = left.flatMap { $0.streams }.compactMap { $0.infoHash }
+                if !hashes.isEmpty, let c = await tb.cachedHashes(hashes) { cached = (cached ?? []).union(c) }
+            }
+            if let c = StreamPicker.best(left, cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs) {
+                status = "\(last.addonName) couldn't serve that file · trying \(StreamPicker.describe(c.info, addonName: c.stream.addonName))"
+                await start(c.stream, info: c.info, target: target, app: app)
+            } else {
+                finding = nil
+                sourcesFor = target
+                app.alert = "That source stopped working and no other good one was found. Pick a stream to carry on."
+            }
+        }
     }
 
     /// After an episode ends: close the player, then find the next one the usual way.
@@ -144,7 +195,7 @@ final class PlayCoordinator: ObservableObject {
         let resume = app.resumeMs(target.key)
         if let u = s.url, let url = URL(string: u) {
             finding = nil; sourcesFor = nil
-            playing = PlayerItem(target: target, url: url, line: line, startMs: resume)
+            playing = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
             return
         }
         guard let hash = s.infoHash else {
@@ -175,7 +226,7 @@ final class PlayCoordinator: ObservableObject {
             }
             guard !Task.isCancelled, let url = URL(string: link) else { return }
             finding = nil
-            playing = PlayerItem(target: target, url: url, line: line, startMs: resume)
+            playing = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
         } catch {
             finding = nil
             if !(error is CancellationError) { app.alert = error.localizedDescription }
@@ -185,6 +236,18 @@ final class PlayCoordinator: ObservableObject {
     func choose(_ s: AddonStream, target: PlayTarget, app: AppModel) {
         task?.cancel()
         task = Task { await start(s, info: s.info, target: target, app: app) }
+    }
+}
+
+/// Where to carry on after a fresh link, used once.
+struct ResumePoint {
+    private var key: String?
+    private var ms: Int64 = 0
+    mutating func set(_ k: String, _ v: Int64) { key = k; ms = v }
+    mutating func take(_ k: String) -> Int64? {
+        guard key == k else { return nil }
+        key = nil
+        return ms > 0 ? ms : nil
     }
 }
 

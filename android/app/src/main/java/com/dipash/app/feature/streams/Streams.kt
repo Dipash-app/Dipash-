@@ -159,6 +159,10 @@ sealed interface StreamEvent {
 
 private const val IDEAL_WAIT_MS = 2_500L
 
+/** The same source across two answers from an add-on, whose links may change: hash and file, or add-on and text. */
+fun sourceKey(s: AddonStream): String =
+    s.infoHash?.let { "h:${it.lowercase()}:${s.fileIdx ?: -1}" } ?: "t:${s.addonName}|${s.name.orEmpty()}|${s.description.orEmpty()}|${s.filename.orEmpty()}"
+
 /** Video id one-tap Play is starting, for Play buttons that live deep in a screen (Home's hero). */
 val LocalStartingId = androidx.compose.runtime.compositionLocalOf<String?> { null }
 
@@ -369,20 +373,55 @@ class StreamsViewModel(
      * The player's link stopped working (expired debrid link): ask the same source for a fresh one and
      * resume at [positionMs]. If that happened moments ago too, the source is refusing: show the list.
      */
+    /** Sources that failed for this video, so a retry never picks them again. */
+    private val failedSources = mutableMapOf<String, MutableSet<String>>()
+
+    /**
+     * The link stopped working mid-way or was refused. First a fresh link for the same source: a torrent is
+     * resolved again; an add-on link (AIOStreams and the like) is asked for again, since re-opening the same
+     * link gets the same answer. If that fails too, the next good source plays by itself; only when there's
+     * none does the list open.
+     */
     fun relink(target: StreamTarget, positionMs: Long, now: Long = System.currentTimeMillis()) {
         val last = lastPlayed?.takeIf { it.first == target.videoId }?.second
         attach(target)
-        if (last == null || now - lastRelink < 120_000) {
-            viewModelScope.launch {
-                _state.value = _state.value.copy(notice = "The link stopped working. Pick a stream to carry on.")
-                _events.send(StreamEvent.ShowList)
-            }
-            return
-        }
-        lastRelink = now
         resumeAt = target.videoId to positionMs
         _state.value = _state.value.copy(starting = target.videoId)
-        pick(last, quiet = true, note = null)
+        val failed = failedSources.getOrPut(target.videoId) { mutableSetOf() }
+        val secondTry = last != null && now - lastRelink < 120_000 && sourceKey(last) in failed
+        lastRelink = now
+        if (last != null) failed += sourceKey(last)
+        autoJob?.cancel()
+        autoJob = viewModelScope.launch {
+            if (last != null && !secondTry) {
+                if (last.url == null) { pick(last, quiet = true, note = null); return@launch }
+                val fresh = freshResult(target)
+                val again = fresh.groups.asSequence().flatMap { it.streams }.firstOrNull { sourceKey(it) == sourceKey(last) }
+                if (again?.url != null && again.url != last.url) {
+                    play(target, again, again.url, "Fresh link from ${again.addonName}")
+                    return@launch
+                }
+            }
+            val r = if (secondTry || last == null) freshResult(target) else prefetch.get(target.type, target.videoId).value
+            val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
+            val tag = when (r.debridName) { "TorBox" -> "TB"; "Real-Debrid" -> "RD"; else -> null }
+            val next = StreamPicker.best(left, r.cached, r.debridConnected, deviceSupportsDolbyVision, tag)
+            if (next != null) {
+                val who = last?.addonName ?: "The source"
+                pick(next.stream, quiet = true, note = "$who couldn't serve that file · playing ${StreamPicker.describe(next)}")
+            } else {
+                _state.value = _state.value.copy(starting = null, notice = "That source stopped working and no other good one was found. Pick a stream to carry on.")
+                _events.send(StreamEvent.ShowList)
+            }
+        }
+    }
+
+    /** Asks every add-on again (fresh links) and waits for them, up to 20 seconds. */
+    private suspend fun freshResult(target: StreamTarget): com.dipash.app.core.data.addons.StreamPrefetch.Result {
+        attach(target, refresh = true)
+        _state.value = _state.value.copy(starting = target.videoId)
+        val flow = prefetch.get(target.type, target.videoId)
+        return kotlinx.coroutines.withTimeoutOrNull(20_000) { flow.first { it.done } } ?: flow.value
     }
 
     private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null) {

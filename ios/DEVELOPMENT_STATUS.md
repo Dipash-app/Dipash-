@@ -1,5 +1,12 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.2.1 — refused links
+
+- When a stream from an add-on or debrid service fails to play, Dipash fetches a fresh link for the same source
+  (add-ons are asked again, which matters for AIOStreams), and if that fails, plays the next good source by itself.
+  Failed sources aren't picked again for that video; when none is left the sources list opens. VLC doesn't report
+  the server's answer, so this applies to any failed link, not only 400. Core checks: 63 of 63.
+
 ## 0.2.0 — Android layout, Discover, Watch, TMDB, all settings sections
 
 ### Changed after testing 0.1.0 on iPad

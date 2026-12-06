@@ -69,6 +69,12 @@ enum StreamPicker {
         return t.contains("download") && !t.contains("⚡") && !t.contains("instant") && !t.contains("cached")
     }
 
+    /// The same source across two answers from an add-on, whose links may change (AIOStreams gives a new one each time).
+    static func sourceKey(_ s: AddonStream) -> String {
+        if let h = s.infoHash { return "h:\(h.lowercased()):\(s.fileIdx ?? -1)" }
+        return "t:\(s.addonName)|\(s.name ?? "")|\(s.description ?? "")|\(s.filename ?? "")"
+    }
+
     /// "1080p · BluRay · 4.2 GB · TorBox"
     static func describe(_ info: StreamInfo, addonName: String) -> String {
         [info.resolution.map { $0 == "2160p" ? "4K" : $0 }, info.source, info.size, StreamInfo.debridName(info.debrid) ?? addonName]

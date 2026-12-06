@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: v2.1.0 (your speeds, sleep at the credits, swipe-down, buffer, Invisible Assistant, Universe Navigator)._
+_Last updated: v2.1.1 (refused links get a fresh link or the next source; one swipeable Cast & crew row)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
@@ -28,6 +28,17 @@ _Last updated: v2.1.0 (your speeds, sleep at the credits, swipe-down, buffer, In
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## v2.1.1: refused links, Cast & crew row
+
+- Error 400 (an add-on such as AIOStreams refusing its own playback link, usually because the debrid service
+  couldn't hand over the file) is now treated like an expired link. Dipash first asks the add-ons again for a fresh
+  link to the same source (re-opening the same link gets the same answer), and if that fails too, plays the next good
+  source by itself, saying why. Sources that failed aren't picked again for that video. Only when nothing good is
+  left does the list open. Works for 400, 403, 404, 410 and missing files.
+- Details: director, writers and cast are one row of photo boxes you swipe sideways ("Cast & crew"), instead of a
+  crew grid and a separate cast grid. On tablets the row runs full width under the story.
+- Tests: 279 (new: Release211Test). Not tested on a device: the real AIOStreams failure; the logic is unit-tested.
 
 ## v2.1.0: player items, Invisible Assistant, Universe Navigator
 - **Your speeds**: Speed page → "Save 1.25× as one of your speeds" (up to 3, never 1×). They show first on the Speed
