@@ -306,6 +306,7 @@ fun SettingsContent(
                 NavRow("Add-ons", if (addonCount == 0) "Stremio & Nuvio compatible · none installed" else "$addonCount installed", onAddons)
             }
         }
+        item { com.dipash.app.feature.downloads.DownloadsSettingsSection("Downloads" in open) { toggle("Downloads") } }
         item {
             Section("Language", "Audio and subtitle languages") {
                 val langs = state.audioLanguages

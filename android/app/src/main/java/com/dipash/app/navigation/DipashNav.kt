@@ -197,7 +197,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by this entry so the stream page (pushed on top) shares it, as from a title page.
-                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch) }
+                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 val homeStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting) {
@@ -239,7 +239,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val vm = viewModel { LibraryViewModel(container.library) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Moments play through one-tap Play (a fresh link) at their exact place; files and server videos directly.
-                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch) }
+                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
                 val moments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
@@ -346,7 +346,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val vm = viewModel { DetailsViewModel(container.metadata, container.library, type, id, container.addons, container.tmdb, container.playback, container.mdbList, container.traktSync) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by the details entry so the stream page (pushed on top) can share it.
-                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch) }
+                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 val appSettings by container.settings.settings.collectAsStateWithLifecycle(null)
                 val detailStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
@@ -459,7 +459,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             screen("streams") { e ->
                 val owner = remember(e) { nav.previousBackStackEntry }
                 if (owner == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return@screen }
-                val streamsVm = viewModel(owner) { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch) }
+                val streamsVm = viewModel(owner) { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 streamsVm.deviceSupportsDolbyVision = DolbyVisionFallbackRenderer.deviceSupportsDolbyVision
                 val streams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = {})
@@ -471,6 +471,12 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onManageAddons = { nav.navigate("addons") },
                     onConnectDebrid = { nav.navigate("debrid") },
                     deviceSupportsDolbyVision = DolbyVisionFallbackRenderer.deviceSupportsDolbyVision,
+                    onDownload = { s ->
+                        streams.target?.let { t ->
+                            val why = container.downloads.add(s, com.dipash.app.core.data.downloads.DownloadManager.target(t, null))
+                            streamsVm.setNotice(why ?: "Downloading ${com.dipash.app.feature.streams.StreamPicker.describe(s.info(), s.addonName)}. It's in Library → Downloads.")
+                        }
+                    },
                 )
             }
             screen("addons") {
@@ -525,7 +531,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     }
     // Screen Handoff: another device asked this one to continue a title.
     val handoff by container.connect.incoming.collectAsStateWithLifecycle()
-    val handoffVm = viewModel(key = "handoff") { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch) }
+    val handoffVm = viewModel(key = "handoff") { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
     StreamHost(handoffVm, onShowList = {
         handoffVm.state.value.target?.let { t -> nav.navigate(detailsRoute(Title(t.videoId.substringBefore(':'), t.type, t.showName ?: t.title))) }
     })

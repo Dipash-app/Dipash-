@@ -386,6 +386,7 @@ fun DetailsContent(
                                     }
                                 }
                                 if (playTarget != null) RoundIcon(Icons.AutoMirrored.Filled.List, "All sources") { onSources(playTarget) }
+                                if (playTarget != null) com.dipash.app.feature.downloads.DownloadButton(playTarget, t, onSources)
                                 val inList = state.entry?.watchlist == true
                                 RoundIcon(
                                     if (inList) Icons.Filled.Check else Icons.Filled.Add,

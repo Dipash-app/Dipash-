@@ -28,6 +28,7 @@ import com.dipash.app.core.data.addons.BadgeKind
 import com.dipash.app.core.data.addons.StreamInfo
 import com.dipash.app.core.design.components.Artwork
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -171,6 +172,8 @@ class StreamsViewModel(
     private val debrid: DebridRegistry,
     private val settings: SettingsRepository,
     private val prefetch: com.dipash.app.core.data.addons.StreamPrefetch,
+    /** Offline downloads: a finished one plays from the phone instead of streaming. */
+    private val downloads: com.dipash.app.core.data.downloads.DownloadManager? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamsState())
     val state: StateFlow<StreamsState> = _state
@@ -198,6 +201,16 @@ class StreamsViewModel(
         autoJob?.cancel()
         resolveJob?.cancel()
         attach(target)
+        // Downloaded: play the file on this phone at once (works with no internet). "All sources" still streams.
+        downloads?.playable(
+            target.videoId, startMs, nextLabel = target.next()?.episode?.let { (s, e) -> "S$s E$e" }, canSwitch = true,
+            ageRating = target.rating?.let { com.dipash.app.core.player.AgeRating.encode(it.code, it.reasons) },
+            creditScenes = target.creditScenes?.encode(),
+        )?.let { local ->
+            _state.value = _state.value.copy(starting = null)
+            viewModelScope.launch { _events.send(StreamEvent.Play(local)) }
+            return
+        }
         // A saved moment starts at its exact place instead of the saved progress.
         resumeAt = startMs?.let { target.videoId to it }
         _state.value = _state.value.copy(starting = target.videoId)
@@ -266,6 +279,9 @@ class StreamsViewModel(
             }
         }
     }
+
+    /** A line at the top of the source list (e.g. a download was added from it). */
+    fun setNotice(text: String?) { _state.value = _state.value.copy(notice = text) }
 
     fun setFilter(addon: String?) { _state.value = _state.value.copy(filter = addon) }
 
@@ -467,6 +483,8 @@ fun StreamsContent(
     onManageAddons: () -> Unit,
     onConnectDebrid: () -> Unit,
     deviceSupportsDolbyVision: Boolean = false,
+    /** Long-press a source → Download (debrid sources only; the reason is shown otherwise). Null hides it. */
+    onDownload: ((AddonStream) -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val target = state.target ?: return
@@ -547,7 +565,7 @@ fun StreamsContent(
                 if (state.languages.isEmpty()) list
                 else list.sortedBy { it.info().languageRank(state.languages) }
             }
-            items(ordered) { s -> StreamCard(s, state, deviceSupportsDolbyVision) { pick(s) } }
+            items(ordered) { s -> StreamCard(s, state, deviceSupportsDolbyVision, onDownload = onDownload?.let { d -> { d(s) } }) { pick(s) } }
             if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + g.addonName + it }) { StreamSkeleton() }
         }
     }
@@ -596,14 +614,19 @@ private fun heading(s: AddonStream, info: StreamInfo, state: StreamsState): Stri
     return listOfNotNull(info.resolution, via).joinToString(" · ").ifEmpty { s.label }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyVision: Boolean, onClick: () -> Unit) {
+private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyVision: Boolean, onDownload: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val info = remember(s) { s.info() }
+    val menu = remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+    com.dipash.app.feature.downloads.StreamDownloadMenu(menu.value, onDismiss = { menu.value = false }, onDownload = { menu.value = false; onDownload?.invoke() })
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium)
-            .background(c.surface).clickable(onClick = onClick).padding(16.dp),
+            .background(c.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onDownload?.let { { menu.value = true } })
+            .padding(16.dp),
     ) {
         Text(heading(s, info, state), style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val details = s.description?.trim()?.ifEmpty { null } ?: s.name?.replace('\n', ' ')
@@ -617,6 +640,7 @@ private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyV
                 badges.forEach { BadgeChip(it) }
             }
         }
+    }
     }
 }
 

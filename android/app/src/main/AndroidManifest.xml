@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android TV, Google TV and Fire TV: no touchscreen needed; the TV launcher lists the app. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -9,6 +10,9 @@
     <!-- Media controls (notification, lock screen, Bluetooth, watches) while the player is open. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Offline downloads: the transfer runs as a foreground job with a progress notification (asked for on the first Download). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".DipashApp"
@@ -52,6 +56,11 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <!-- Offline downloads: WorkManager's foreground service, declared as a data transfer. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
         <!-- Shares frames saved from Frame Explorer with other apps; only files in the app's own cache folder. -->
         <provider
             android:name="androidx.core.content.FileProvider"
