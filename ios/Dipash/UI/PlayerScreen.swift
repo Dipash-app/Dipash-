@@ -1,5 +1,5 @@
 import SwiftUI
-import MobileVLCKit
+import VLCKit
 
 /// The video player: VLC underneath, Android's gestures, controls and Cinema Tools on top.
 /// The work is in PlayerModel; the pieces are PlayerControls.swift, PlayerTools.swift, PlayerGestures.swift,

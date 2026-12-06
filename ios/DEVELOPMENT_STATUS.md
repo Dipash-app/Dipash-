@@ -1,5 +1,18 @@
 # Dipash for iPhone and iPad — development status
 
+## PiP test build (branch ios-pip-test)
+
+A separate test build with real Picture in Picture for every file VLC plays (MKV included), not only the links Apple's player can open. Not for the App Store build yet; not tested on a device.
+
+What changed:
+- Player library: MobileVLCKit 3.6 → VLCKit 4.0.0a26 (Podfile `pod 'VLCKit', '4.0.0a26'`, `import VLCKit`). VLCKit 4 is pre-release (alpha): expect rough edges, and check playback, subtitles and sound before trusting it.
+- The video view is VLC's picture-in-picture drawable. Once the first frame is on screen, the PiP button in the player starts VLC's own PiP (tap again to bring it back); the Apple player hand-off is only offered while VLC's PiP isn't ready. Leaving the app while a video plays moves it into PiP by itself (VLC turns on iOS's automatic PiP; the view asks for it too). PiP has play/pause, ±skip and a timeline.
+- Player code ported to VLCKit 4: tracks are VLC 4 track objects (picked by position in the list, language added to the name when VLC's name doesn't say it), the equaliser is VLC 4's equaliser object, Fill uses VLC 4's "fit the larger side" instead of a crop string, Playback info reads the selected tracks and VLC 4's statistics, and the end of a file is detected from VLC 4's Stopped state (VLC 4 has no Ended state). Subtitle size moved from the removed relative font size to VLC 4's subtitle text scale (same four sizes).
+
+Dropped or changed:
+- Nothing user-visible is removed. Frame capture is skipped when there is no picture (VLCKit 4 would otherwise crash).
+- Core (the Linux-tested logic) is unchanged.
+
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
 
 Built from the iOS-vs-Android checklist (ios/PARITY.md). Not yet tested on a real device. Core logic is covered by 509 Linux tests; the screens are only checked by the Codemagic build.

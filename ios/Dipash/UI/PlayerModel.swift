@@ -990,6 +990,16 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
 
     func setStatsOverlay(_ on: Bool) { updateSettings { $0.statsOverlay = on }; stats = statsText() }
 
+    // ---------- Picture in picture (VLCKit 4) ----------
+
+    /// Moves the video into VLC's picture-in-picture window, or back. The controls hide so the screen is clear on return.
+    func togglePiP() {
+        if vlc.pipActive { vlc.stopPiP(); return }
+        save()
+        vlc.startPiP()
+        showControls = false
+    }
+
     // ---------- Apple player hand-off ----------
 
     func openApple() {

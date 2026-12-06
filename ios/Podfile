@@ -2,7 +2,8 @@ platform :ios, '17.0'
 use_frameworks!
 
 target 'Dipash' do
-  pod 'MobileVLCKit', '~> 3.6.0'
+  # VLCKit 4 is pre-release; it brings real picture in picture (test build, branch ios-pip-test).
+  pod 'VLCKit', '4.0.0a26'
 end
 
 post_install do |installer|

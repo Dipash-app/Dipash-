@@ -132,7 +132,10 @@ struct PlayerControlsView: View {
             action("waveform", "Audio") { model.open(.audio) }
             if m.showsSpeed {
                 action("aspectratio", model.picture.short, long: { model.open(.picture) }) { model.cyclePicture() }
-                if ApplePlayback.canPlay(url: model.item.url, filename: model.item.stream?.filename) {
+                if vlc.pipReady {
+                    // VLC's own picture in picture (VLCKit 4): any file VLC plays, MKV included.
+                    action(vlc.pipActive ? "pip.exit" : "pip.enter", "PiP") { model.togglePiP() }
+                } else if ApplePlayback.canPlay(url: model.item.url, filename: model.item.stream?.filename) {
                     action("pip.enter", "PiP") { model.openApple() }
                 }
             }
