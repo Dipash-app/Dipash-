@@ -30,6 +30,30 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## 2.3.0 (unreleased, in progress)
+
+- **Encrypted DNS is checked before it's used, with fallback** (ported from iOS 0.7.0). At start, after changing the
+  choice and when the phone moves to another network, Dipash keeps using the phone's own DNS while it asks the chosen
+  service a real DNS question (example.com, RFC 8484, 4 s timeout, one retry, reached at its fixed addresses). Only a
+  proper DNS answer counts (HTTP 200, a DNS response to that question, not a server failure or refusal). If the chosen
+  service doesn't answer, Cloudflare, Google and OpenDNS are tried in that order; if none answers, the phone's DNS stays.
+  Lookups never wait on the check. Settings → Network shows "In use now: …" (it updates while the screen is open) and a
+  note when a fallback is in use. The default is still OpenDNS. Unit-tested with a fake probe (order, fallback, a
+  choice changed mid-check, the network-change rule, answer acceptance); the real network probe and the
+  ConnectivityManager callback have not been tried on a device or on a network that blocks OpenDNS.
+- **Start-time breakdown** in Playback info (new "Start" section) and the stats overlay: "Streams 2.6 s · Link 1.1 s
+  · Video 3.4 s · Total 7.1 s", the slowest step when the start took over 5 s, and each add-on's answer time (✕ = no
+  answer). Streams is the wait from the one-tap tap until a stream was chosen (about 0 when the answers were
+  prefetched, 0 for a stream picked from the list); Link is the debrid resolve of a torrent; Video is from the player
+  screen opening until the first frame. Sources that don't come from a title's streams (Watch tab, servers, Continue
+  watching) show only the Video time. Relinks after an expired link don't carry the earlier breakdown. Unit-tested
+  (wording, add-on order, passing to the player, the prefetch's answer times); not checked on a device.
+- **Backups include the one-tap order settings**: `oneTapOrder` (list of step codes such as "TB:1080p"; empty means
+  the default order), `oneTapRemux`, `oneTap4K`, `oneTapWebOnRd`, inside "settings". The names are the iPhone's
+  setting names; the iPhone's portable backup doesn't read or write these fields yet, but it passes settings it
+  doesn't know through unchanged. Older backups without them leave the device's choices alone. Because the sync file's
+  key vault reuses the backup's settings, they travel there too. Unit-tested.
+
 ## v2.2.0: set up from another device, key vault
 
 - **Set up from another device** (Settings → Sync & backup): on the new device it shows a 6-digit code; on a device

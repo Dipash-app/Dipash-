@@ -88,6 +88,10 @@ class Backup(
                 put("subSize", s.subtitles.size.name); put("subColor", s.subtitles.color.name); put("subEdge", s.subtitles.edge.name)
                 put("debrid", s.preferredDebrid); put("region", s.watchRegion); put("languages", s.audioLanguages.joinToString(","))
                 put("autoSubtitles", s.autoSubtitles)
+                // One-tap order and its rules, named like the iPhone's settings (oneTapOrder is a list of step
+                // codes such as "TB:1080p"; empty means the default order).
+                putJsonArray("oneTapOrder") { s.oneTapOrder.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
+                put("oneTapRemux", s.oneTapRemux); put("oneTap4K", s.oneTap4K); put("oneTapWebOnRd", s.oneTapWebOnRd)
             }
         }
         if (includeAddresses) {
@@ -139,6 +143,16 @@ class Backup(
             s.s("region")?.let { repo.setWatchRegion(it) }
             s.s("languages")?.split(',')?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.let { repo.setAudioLanguages(it) }
             (s["autoSubtitles"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setAutoSubtitles(it) }
+            // One-tap order: a list of step codes (or a comma-separated string); unknown codes are dropped, and a
+            // backup without these fields (older files) leaves this device's choices alone.
+            when (val order = s["oneTapOrder"]) {
+                is JsonArray -> order.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                is JsonPrimitive -> order.contentOrNull?.split(',')
+                else -> null
+            }?.let { codes -> repo.setOneTapOrder(codes.mapNotNull { com.dipash.app.feature.streams.StreamPicker.Step.parse(it)?.code }) }
+            (s["oneTapRemux"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setOneTapRemux(it) }
+            (s["oneTap4K"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setOneTap4K(it) }
+            (s["oneTapWebOnRd"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setOneTapWebOnRd(it) }
             restoredSettings = true
         } }
         var ok = 0; var failed = 0

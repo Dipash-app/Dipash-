@@ -69,6 +69,7 @@ import com.dipash.app.core.data.settings.SettingsRepository
 import com.dipash.app.core.data.debrid.ResolveProgress
 import com.dipash.app.core.model.TitleType
 import com.dipash.app.core.player.Playable
+import com.dipash.app.core.player.StartTiming
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -201,6 +202,7 @@ class StreamsViewModel(
         // A saved moment starts at its exact place instead of the saved progress.
         resumeAt = startMs?.let { target.videoId to it }
         _state.value = _state.value.copy(starting = target.videoId)
+        val tapped = nowMs()
         autoJob = viewModelScope.launch {
             val flow = prefetch.get(target.type, target.videoId)
             val dv = deviceSupportsDolbyVision
@@ -226,9 +228,16 @@ class StreamsViewModel(
                 _events.send(StreamEvent.ShowList)
                 return@launch
             }
-            pick(choice.stream, quiet = true, note = StreamPicker.describe(choice))
+            val timing = StartTiming(
+                streams = StartTiming.seconds(nowMs() - tapped),
+                addons = StartTiming.sortedAddons(flow.value.answerTimes),
+            )
+            pick(choice.stream, quiet = true, note = StreamPicker.describe(choice), timing = timing)
         }
     }
+
+    /** Monotonic clock for the start-time breakdown. */
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000
 
     /** Stops one-tap Play (the user tapped again or left). */
     fun cancelAuto() {
@@ -260,6 +269,7 @@ class StreamsViewModel(
             val langs = settings.settings.first().audioLanguages
             _state.value = _state.value.copy(languages = langs)
             flow.collect { r ->
+                answerTimes = r.answerTimes
                 _state.value = _state.value.copy(
                     groups = r.groups, cached = r.cached, hasStreamAddons = r.hasStreamAddons, debridName = r.debridName,
                 )
@@ -276,15 +286,19 @@ class StreamsViewModel(
         _state.value = StreamsState()
     }
 
-    fun pick(stream: AddonStream) = pick(stream, quiet = false, note = null)
+    /** Each add-on's answer time for the video on screen, for the start-time breakdown of a hand-picked stream. */
+    private var answerTimes: Map<String, Pair<Long, Boolean>> = emptyMap()
+
+    /** Hand-picked from the list: no wait for a stream to count (0 s), only the link and the player. */
+    fun pick(stream: AddonStream) = pick(stream, quiet = false, note = null, timing = StartTiming(streams = 0.0, addons = StartTiming.sortedAddons(answerTimes)))
 
     /** [quiet]: one-tap Play, where progress shows on the Play button and a failure opens the list. */
-    private fun pick(stream: AddonStream, quiet: Boolean, note: String?) {
+    private fun pick(stream: AddonStream, quiet: Boolean, note: String?, timing: StartTiming? = null) {
         val target = _state.value.target ?: return
         when {
             stream.isAction -> runAction(target, stream)
-            stream.url != null -> play(target, stream, stream.url, note)
-            stream.infoHash != null -> resolveTorrent(target, stream, quiet, note)
+            stream.url != null -> play(target, stream, stream.url, note, timing)
+            stream.infoHash != null -> resolveTorrent(target, stream, quiet, note, timing)
             stream.ytId != null -> viewModelScope.launch { _events.send(StreamEvent.Open("https://www.youtube.com/watch?v=${stream.ytId}")) }
             stream.externalUrl != null -> viewModelScope.launch { _events.send(StreamEvent.Open(stream.externalUrl)) }
         }
@@ -320,14 +334,16 @@ class StreamsViewModel(
         }
     }
 
-    private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null) {
+    private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null, timing: StartTiming? = null) {
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch {
             val svc = service()
+            val linkStart = nowMs()
+            fun withLink() = timing?.copy(link = StartTiming.seconds(nowMs() - linkStart))
             if (quiet) {
                 try {
                     val url = svc?.resolveTorrent(stream.infoHash!!, stream.fileIdx, stream.filename, target.episode) {} ?: error("No debrid account connected")
-                    play(target, stream, url, note)
+                    play(target, stream, url, note, withLink())
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -356,7 +372,7 @@ class StreamsViewModel(
                     )
                 }
                 _state.value = _state.value.copy(resolve = null)
-                play(target, stream, url)
+                play(target, stream, url, timing = withLink())
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -425,7 +441,7 @@ class StreamsViewModel(
         return kotlinx.coroutines.withTimeoutOrNull(20_000) { flow.first { it.done } } ?: flow.value
     }
 
-    private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null) {
+    private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null, timing: StartTiming? = null) {
         _state.value = _state.value.copy(starting = null)
         lastPlayed = target.videoId to stream
         val start = resumeAt?.takeIf { it.first == target.videoId }?.second
@@ -443,6 +459,7 @@ class StreamsViewModel(
                         release = stream.filename ?: stream.description?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim(),
                         ageRating = target.rating?.let { com.dipash.app.core.player.AgeRating.encode(it.code, it.reasons) },
                         creditScenes = target.creditScenes?.encode(),
+                        timing = timing,
                     )
                 )
             )

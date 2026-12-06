@@ -255,7 +255,10 @@ class ScreenshotTest {
 
     @Test fun settingsNetwork() = shot("settings_network") {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.wrapContentHeight(androidx.compose.ui.Alignment.Top, unbounded = true).requiredHeight(1500.dp).offset(y = (-560).dp)) {
-            SettingsContent(AppSettings(), "Cinemeta", "1.9.2", pad, {}, {}, {}, openSections = setOf("Network"))
+            SettingsContent(
+                AppSettings(), "Cinemeta", "1.9.2", pad, {}, {}, {}, openSections = setOf("Network"),
+                dnsStatus = com.dipash.app.core.network.DnsStatus(com.dipash.app.core.network.DnsChoice.OpenDns, com.dipash.app.core.network.DnsChoice.Cloudflare, false),
+            )
         }
     }
 

@@ -33,6 +33,8 @@ class StreamPrefetch(
         val done: Boolean = false,
         val hasStreamAddons: Boolean = true,
         val debridName: String? = null,
+        /** How long each add-on took to answer (ms since the request started) and whether it failed, by add-on name. */
+        val answerTimes: Map<String, Pair<Long, Boolean>> = emptyMap(),
     ) {
         val debridConnected get() = debridName != null
     }
@@ -64,8 +66,13 @@ class StreamPrefetch(
         val checked = HashSet<String>()
         val lock = Mutex()
         val checks = mutableListOf<Job>()
+        val started = clock()
         addons.streams(type, videoId).collect { g ->
-            flow.value = flow.value.copy(groups = g)
+            // Note each add-on's answer time once, when it stops loading (for Playback info → Start).
+            val times = flow.value.answerTimes
+            val answered = g.filter { !it.loading && it.addonName !in times }
+            val newTimes = if (answered.isEmpty()) times else times + answered.associate { it.addonName to ((clock() - started) to (it.error != null)) }
+            lock.withLock { flow.value = flow.value.copy(groups = g, answerTimes = newTimes) }
             if (svc == null) return@collect
             val fresh = g.flatMap { it.streams }.filter { it.url == null }.mapNotNull { it.infoHash?.lowercase() }.filter { it !in checked }
             if (fresh.isEmpty()) return@collect
