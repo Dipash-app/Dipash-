@@ -584,17 +584,23 @@ struct BackdropCard: View {
     }
 }
 
-/// The average colour of a piece of artwork, for the soft glow behind Home and title pages. Reads an 8×8 copy.
+/// Two colours from a piece of artwork (its upper and lower half), for the coloured wash behind Home and title
+/// pages. Reads a 12×12 copy; vivid pixels count more than grey ones, so the wash takes the picture's real colour.
+struct ArtworkGlow: Equatable {
+    var top: UIColor
+    var bottom: UIColor
+}
+
 @MainActor
 enum ArtworkTint {
-    private static var memo: [String: UIColor] = [:]
+    private static var memo: [String: ArtworkGlow] = [:]
 
-    static func tint(_ url: String?) async -> Color? {
+    static func glow(_ url: String?) async -> ArtworkGlow? {
         guard let s = url else { return nil }
-        if let m = memo[s] { return Color(uiColor: m) }
+        if let m = memo[s] { return m }
         let sized = ImageUrls.sized(s, 342) ?? s
         guard case .image(let img) = await ImageLoader.fetch(sized, maxPixels: 600), let cg = img.cgImage else { return nil }
-        let w = 8, h = 8
+        let w = 12, h = 12
         var px = [UInt8](repeating: 0, count: w * h * 4)
         let drawn: Bool = px.withUnsafeMutableBytes { buf in
             guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -603,38 +609,67 @@ enum ArtworkTint {
             return true
         }
         guard drawn else { return nil }
-        var r = 0, g = 0, b = 0, n = 0
-        for i in stride(from: 0, to: px.count, by: 4) {
-            let pr = Int(px[i]), pg = Int(px[i + 1]), pb = Int(px[i + 2])
-            let mx = max(pr, pg, pb), mn = min(pr, pg, pb)
-            if mx < 24 || mn > 235 { continue }
-            r += pr; g += pg; b += pb; n += 1
+        // Row 0 of the buffer is the top of the picture.
+        func average(rows: Range<Int>) -> UIColor? {
+            var r = 0.0, g = 0.0, b = 0.0, n = 0.0
+            for y in rows {
+                for x in 0..<w {
+                    let i = (y * w + x) * 4
+                    let pr = Double(px[i]), pg = Double(px[i + 1]), pb = Double(px[i + 2])
+                    let mx = max(pr, pg, pb), mn = min(pr, pg, pb)
+                    if mx < 20 || mn > 240 { continue }
+                    let weight = 0.15 + (mx - mn) / 255   // colourful pixels lead
+                    r += pr * weight; g += pg * weight; b += pb * weight; n += weight
+                }
+            }
+            guard n > 0 else { return nil }
+            return UIColor(red: r / n / 255, green: g / n / 255, blue: b / n / 255, alpha: 1)
         }
-        guard n > 0 else { return nil }
-        // Lift a muddy average into a glow: a readable hue, never neon.
-        var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alpha: CGFloat = 0
-        UIColor(red: CGFloat(r / n) / 255, green: CGFloat(g / n) / 255, blue: CGFloat(b / n) / 255, alpha: 1)
-            .getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
-        let glow = UIColor(hue: hue, saturation: min(0.75, max(0.38, sat)), brightness: min(0.85, max(0.45, bri)), alpha: 1)
+        guard let top = average(rows: 0..<(h / 2)) ?? average(rows: 0..<h) else { return nil }
+        let bottom = average(rows: (h / 2)..<h) ?? top
+        let glow = ArtworkGlow(top: top, bottom: bottom)
         if memo.count > 64 { memo.removeAll() }
         memo[s] = glow
-        return Color(uiColor: glow)
+        return glow
     }
 }
 
-/// Two soft, still pools of light in the artwork's colour behind a page. It doesn't move, so once drawn it costs
-/// nothing (Android drifts it slowly at 10 fps; holding still is the battery-friendly version).
+extension UIColor {
+    /// The same hue, set to a saturation and brightness range: a deep, rich shade that white text reads well on.
+    func shade(sat: ClosedRange<CGFloat>, bri: ClosedRange<CGFloat>) -> Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return Color(uiColor: UIColor(hue: h, saturation: min(sat.upperBound, max(sat.lowerBound, s * 1.25)),
+                                      brightness: min(bri.upperBound, max(bri.lowerBound, b * 0.6)), alpha: 1))
+    }
+}
+
+/// The page's background in the artwork's colours (dark theme): a deep wash from the picture's upper colour to its
+/// lower one, with a soft brighter glow near the top where the picture fades in. It changes with the cover, easing
+/// over a second. Still, so once drawn it costs nothing. Light theme: two pale pools of the colour.
 struct AmbientGlow: View {
-    let tint: Color?
+    let glow: ArtworkGlow?
     var body: some View {
         GeometryReader { g in
             ZStack {
-                if let c = tint {
-                    RadialGradient(colors: [c.opacity(Theme.isDark ? 0.22 : 0.14), .clear], center: UnitPoint(x: 0.2, y: 0.12), startRadius: 0, endRadius: g.size.width * 0.9)
-                    RadialGradient(colors: [c.opacity(Theme.isDark ? 0.16 : 0.10), .clear], center: UnitPoint(x: 0.85, y: 0.45), startRadius: 0, endRadius: g.size.width * 0.8)
+                if let c = glow {
+                    if Theme.isDark {
+                        let top = c.top.shade(sat: 0.45...0.8, bri: 0.26...0.4)
+                        let bottom = c.bottom.shade(sat: 0.45...0.8, bri: 0.2...0.32)
+                        LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.85), location: 0.35),
+                                               .init(color: bottom.opacity(0.8), location: 0.75), .init(color: bottom.opacity(0.6), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                        RadialGradient(colors: [c.top.shade(sat: 0.4...0.75, bri: 0.5...0.65).opacity(0.35), .clear],
+                                       center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: g.size.width * 0.9)
+                        RadialGradient(colors: [c.bottom.shade(sat: 0.4...0.75, bri: 0.45...0.6).opacity(0.22), .clear],
+                                       center: UnitPoint(x: 0.9, y: 0.75), startRadius: 0, endRadius: g.size.width * 0.8)
+                    } else {
+                        RadialGradient(colors: [Color(uiColor: c.top).opacity(0.16), .clear], center: UnitPoint(x: 0.2, y: 0.12), startRadius: 0, endRadius: g.size.width * 0.9)
+                        RadialGradient(colors: [Color(uiColor: c.bottom).opacity(0.12), .clear], center: UnitPoint(x: 0.85, y: 0.45), startRadius: 0, endRadius: g.size.width * 0.8)
+                    }
                 }
             }
-            .animation(.easeInOut(duration: 0.9), value: tint)
+            .animation(.easeInOut(duration: 0.9), value: glow)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

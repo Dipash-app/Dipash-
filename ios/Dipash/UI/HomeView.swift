@@ -5,7 +5,7 @@ struct HomeView: View {
     @EnvironmentObject var play: PlayCoordinator
     @StateObject private var model = HomeModel()
     @State private var heroArt: String?
-    @State private var glow: Color?
+    @State private var glow: ArtworkGlow?
 
     /// Top padding for the DIPASH mark (16 pt tall). When the safe area reaches well below the status bar, the tab bar
     /// is up there (iPad): centre the mark in that band so it shares the row with Home / Discover / Watch.
@@ -51,7 +51,7 @@ struct HomeView: View {
             .background {
                 ZStack {
                     Theme.background
-                    AmbientGlow(tint: glow)
+                    AmbientGlow(glow: glow)
                 }
                 .ignoresSafeArea()
             }
@@ -63,7 +63,7 @@ struct HomeView: View {
             .task(id: progressKey) { await model.refreshUpNext(app) }
             .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)") { await model.refreshBecause(app) }
             .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
-            .task(id: heroArt) { if let a = heroArt { glow = await ArtworkTint.tint(a) } }
+            .task(id: heroArt) { if let a = heroArt { glow = await ArtworkTint.glow(a) } }
             .refreshable { await model.load(app) }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -230,11 +230,12 @@ struct Hero: View {
             LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom)
             if wide {
                 // Wide screens: the words sit at the lower left on a soft shade, so the picture stays open.
-                LinearGradient(stops: [.init(color: Theme.background.opacity(0.8), location: 0), .init(color: Theme.background.opacity(0.35), location: 0.4),
+                // Black, not the page colour, so the shade melts into the coloured wash behind instead of greying it.
+                LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .black.opacity(0.25), location: 0.4),
                                        .init(color: .clear, location: 0.65)], startPoint: .leading, endPoint: .trailing)
-                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.background.opacity(0.7), location: 1)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.35), location: 1)], startPoint: .top, endPoint: .bottom)
             } else {
-                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.background.opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.4), location: 1)], startPoint: .top, endPoint: .bottom)
             }
             VStack(alignment: wide ? .leading : .center, spacing: 0) {
                 HeroLogo(title: title, alignment: wide ? .leading : .center, maxWidth: wide ? 320 : 240, maxHeight: wide ? 96 : 72)

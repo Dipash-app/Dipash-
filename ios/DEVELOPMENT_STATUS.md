@@ -44,6 +44,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 - Home on iPad: the dark band under the tab bar. Its colour changed with each picture, so it was the background showing through: the slide strip (a page TabView) kept its pictures below the top safe area. The banner now slides in a paging scroll view, which does run under the tab bar and status bar. iOS 26's top scroll-edge shade is also turned off on Home. Built in 0.7.1.
 - Title page: the gold "Scene after the credits" badge is gone (owner); the synopsis follows the buttons directly. The player still offers its small "stay for the scene" note when the credits start. Built in 0.7.1.
 
+- After 0.7.1 (owner: "colours too dull", with another app's title page as the example). Home and title pages now sit on a coloured wash taken from the cover: the picture's upper colour at the top easing into its lower colour further down, with a soft brighter glow where the picture fades in. Colourful pixels count more than grey ones, so the wash takes the picture's real colour. The colours are deep (white text stays easy to read) and change with the cover over about a second. The shades under the banner text are now black, so they blend into the wash instead of greying it. Title pages take the colour from the background picture (it was the poster) and the picture is a little taller (480 pt on phones, 540 on iPad). Light theme keeps two pale pools of colour. Not yet built.
+
 Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

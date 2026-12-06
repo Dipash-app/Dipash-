@@ -18,7 +18,7 @@ struct DetailsView: View {
     @State private var universe: Universe?
     @State private var scores: [ExternalRating] = []
     @State private var scoreNote: String?
-    @State private var glow: Color?
+    @State private var glow: ArtworkGlow?
 
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
@@ -48,7 +48,7 @@ struct DetailsView: View {
         .background {
             ZStack {
                 Theme.background
-                AmbientGlow(tint: glow)
+                AmbientGlow(glow: glow)
             }
             .ignoresSafeArea()
         }
@@ -63,14 +63,14 @@ struct DetailsView: View {
             // Streams are looked up as soon as the Play target is known, so Play starts at once.
             if let p = playTarget { play.prefetch(p, app: app) }
         }
-        .task(id: t.poster ?? "") { glow = await ArtworkTint.tint(t.poster ?? t.background) }
+        .task(id: t.background ?? t.poster ?? "") { glow = await ArtworkTint.glow(t.background ?? t.poster) }
     }
 
     // ---------- Header ----------
 
     private func backdrop(top topInset: CGFloat) -> some View {
         Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
-            .frame(height: (phone ? 420 : 520) + topInset)
+            .frame(height: (phone ? 480 : 540) + topInset)
             .frame(maxWidth: .infinity)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
