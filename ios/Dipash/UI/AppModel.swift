@@ -7,12 +7,18 @@ final class AppModel: ObservableObject, PortableHost {
     let torBox: TorBox
     let realDebrid: RealDebrid
     let tmdb: Tmdb
+    let allDebrid: AllDebrid
+    let premiumize: Premiumize
+    let mdbList: MdbList
 
     @Published private(set) var addons: [Addon] = []
     @Published private(set) var library: LibraryData
     @Published var torBoxConnected = false
     @Published var realDebridConnected = false
     @Published var tmdbConnected = false
+    @Published var allDebridConnected = false
+    @Published var premiumizeConnected = false
+    @Published var mdbListConnected = false
     @Published var settings: AppSettings { didSet { if settings != oldValue { settings.save(settingsFile) } } }
     @Published var alert: String?
 
@@ -44,12 +50,19 @@ final class AppModel: ObservableObject, PortableHost {
         torBox = tb
         realDebrid = rd
         tmdb = md
+        allDebrid = AllDebrid(secrets: store)
+        premiumize = Premiumize(secrets: store)
+        let caches = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
+        mdbList = MdbList(secrets: store, dir: caches.appendingPathComponent("ratings", isDirectory: true))
         settings = AppSettings.load(base.appendingPathComponent("settings.json"))
         library = LibraryData.load(base.appendingPathComponent("library.json"))
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons.json")) { addons = Addons.decodeList(d) }
         torBoxConnected = tb.isConnected
         realDebridConnected = rd.isConnected
         tmdbConnected = md.isConnected
+        allDebridConnected = allDebrid.isConnected
+        premiumizeConnected = premiumize.isConnected
+        mdbListConnected = mdbList.isConnected
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off.json")), let a = try? JSONDecoder().decode([String].self, from: d) { addonsOff = a }
         if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
     }
@@ -134,17 +147,31 @@ final class AppModel: ObservableObject, PortableHost {
 
     // ---------- Debrid ----------
 
-    /// The service that turns torrents into links: TorBox first (the user's order), then Real-Debrid.
+    /// The service that turns torrents into links: TorBox first (the user's order), then Real-Debrid,
+    /// then AllDebrid, then Premiumize.
     var torrentService: DebridService? {
         if torBoxConnected { return torBox }
         if realDebridConnected { return realDebrid }
+        if allDebridConnected { return allDebrid }
+        if premiumizeConnected { return premiumize }
         return nil
     }
+
+    /// A connected service that can say which torrents it already holds (TorBox, else Premiumize).
+    var cacheService: DebridService? {
+        if torBoxConnected { return torBox }
+        if premiumizeConnected { return premiumize }
+        return nil
+    }
+
+    var debridConnected: Bool { torrentService != nil }
 
     func service(for tag: String?) -> DebridService? {
         switch tag {
         case "TB": return torBoxConnected ? torBox : nil
         case "RD": return realDebridConnected ? realDebrid : nil
+        case "AD": return allDebridConnected ? allDebrid : nil
+        case "PM": return premiumizeConnected ? premiumize : nil
         default: return torrentService
         }
     }
@@ -153,6 +180,9 @@ final class AppModel: ObservableObject, PortableHost {
         torBoxConnected = torBox.isConnected
         realDebridConnected = realDebrid.isConnected
         tmdbConnected = tmdb.isConnected
+        allDebridConnected = allDebrid.isConnected
+        premiumizeConnected = premiumize.isConnected
+        mdbListConnected = mdbList.isConnected
     }
 
     /// One-tap's size limit and language order, from Settings.

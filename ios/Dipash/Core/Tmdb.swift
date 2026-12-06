@@ -19,6 +19,22 @@ struct TmdbRef: Identifiable, Hashable {
     var id: String { "\(type.rawValue):\(tmdbId)" }
 }
 
+/// An official age rating: "UA 16+" (IN), "R" (US), "TV-MA", "15" (GB)… with the board's reasons where given.
+struct ContentRating: Hashable {
+    var code: String
+    var country: String
+    var reasons: [String] = []
+    var reasonLine: String? { reasons.isEmpty ? nil : reasons.joined(separator: " · ") }
+}
+
+/// What the title page adds from TMDB in one request.
+struct TmdbExtras {
+    var cast: [Person] = []
+    var directors: [Person] = []
+    var rating: ContentRating?
+    var creditScenes: CreditScenes?
+}
+
 struct PersonDetails: Hashable {
     var person: Person
     var biography: String?
@@ -71,9 +87,58 @@ final class Tmdb {
 
     /// Cast with photos and directors (creators for series).
     func credits(imdb: String, type: TitleType) async throws -> (cast: [Person], directors: [Person]) {
-        guard let id = try await tmdbId(imdb: imdb, type: type) else { return ([], []) }
-        let root = try await get("\(Tmdb.path(type))/\(id)", ["append_to_response": "credits"])
-        return Tmdb.parseCredits(root, type)
+        let e = try await extras(imdb: imdb, type: type)
+        return (e.cast, e.directors)
+    }
+
+    /// Cast, makers, the age rating and (films) after-credits scenes, in one request.
+    func extras(imdb: String, type: TitleType) async throws -> TmdbExtras {
+        guard let id = try await tmdbId(imdb: imdb, type: type) else { return TmdbExtras() }
+        let more = type == .movie ? "credits,release_dates,keywords" : "credits,content_ratings"
+        let root = try await get("\(Tmdb.path(type))/\(id)", ["append_to_response": more])
+        let c = Tmdb.parseCredits(root, type)
+        return TmdbExtras(cast: c.cast, directors: c.directors, rating: Tmdb.contentRating(root), creditScenes: Tmdb.creditScenes(root))
+    }
+
+    /// For a player started without the title page: the age rating and after-credits scenes.
+    func playerFacts(imdb: String, type: TitleType) async throws -> (rating: ContentRating?, scenes: CreditScenes?) {
+        guard let id = try await tmdbId(imdb: imdb, type: type) else { return (nil, nil) }
+        let more = type == .movie ? "release_dates,keywords" : "content_ratings"
+        let root = try await get("\(Tmdb.path(type))/\(id)", ["append_to_response": more])
+        return (Tmdb.contentRating(root), Tmdb.creditScenes(root))
+    }
+
+    static let ratingCountries = ["IN", "US", "GB"]
+
+    static func creditScenes(_ root: JSONObject) -> CreditScenes? {
+        CreditScenes.from(keywordIds: (root.obj("keywords") ?? [:]).objs("keywords").compactMap { $0.int("id") })
+    }
+
+    /// India first, then the US, then the UK. Films prefer the theatrical release's rating.
+    static func contentRating(_ root: JSONObject) -> ContentRating? {
+        func clean(_ s: String?) -> String? { s.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 } }
+        func reasons(_ o: JSONObject) -> [String] { ((o["descriptors"] as? [Any]) ?? []).compactMap { clean($0 as? String) } }
+        var candidates: [ContentRating] = []
+        // 3 theatrical, 4 digital, 5 physical, 6 TV, 2 limited, 1 premiere.
+        let typeOrder = [3, 4, 5, 6, 2, 1]
+        for c in (root.obj("release_dates") ?? [:]).objs("results") {
+            guard let country = clean(c.str("iso_3166_1")) else { continue }
+            let dates = c.objs("release_dates").filter { clean($0.str("certification")) != nil }
+            let rank: (JSONObject) -> Int = { typeOrder.firstIndex(of: $0.int("type") ?? 1) ?? 9 }
+            guard let best = dates.min(by: { rank($0) < rank($1) }), let code = clean(best.str("certification")) else { continue }
+            candidates.append(ContentRating(code: code, country: country, reasons: reasons(best)))
+        }
+        for c in (root.obj("content_ratings") ?? [:]).objs("results") {
+            guard let code = clean(c.str("rating")), let country = clean(c.str("iso_3166_1")) else { continue }
+            candidates.append(ContentRating(code: code, country: country, reasons: reasons(c)))
+        }
+        guard var chosen = ratingCountries.lazy.compactMap({ k in candidates.first { $0.country == k } }).first else { return nil }
+        // Many boards (US TV especially) list no reasons on TMDB: borrow the warnings another country gives.
+        if chosen.reasons.isEmpty {
+            let pool = ratingCountries.compactMap { k in candidates.first { $0.country == k } } + candidates
+            if let b = pool.first(where: { !$0.reasons.isEmpty }) { chosen.reasons = b.reasons }
+        }
+        return chosen
     }
 
     static func parseCredits(_ root: JSONObject, _ type: TitleType) -> (cast: [Person], directors: [Person]) {

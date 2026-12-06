@@ -1,5 +1,40 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.4.0 — batch 1: encrypted DNS, AllDebrid and Premiumize, PiP and AirPlay, skip intro, ratings
+
+- **Encrypted DNS** (Settings → Network): OpenDNS (default, as on Android), Cloudflare, Google or the phone's own.
+  Applied app-wide with iOS's privacy context (`requireEncryptedNameResolution` with a DNS-over-HTTPS fallback
+  resolver and its fixed addresses), so add-ons, debrid services, TMDB, MDBList and artwork are looked up over HTTPS.
+  Limits, stated plainly: if the iPhone already has an encrypted DNS profile, iOS keeps using that one; and the video
+  player (VLC) makes its own connections, which may still use the phone's DNS for the video itself.
+- **AllDebrid** (API key, or sign in with a PIN approved on alldebrid.com) and **Premiumize** (API key), in
+  Settings → Streaming, kept in the Keychain under the same names as Android (`ad_key`, `pm_key`). Torrents go
+  TorBox → Real-Debrid → AllDebrid → Premiumize; streams an add-on labels [AD]/[PM] use that service. Premiumize
+  answers which torrents it already holds, so it counts for "ready now" when TorBox isn't connected. Diagnostics checks
+  both. One-tap Play's order is unchanged (TorBox, then Real-Debrid; never REMUX, 4K or over 10 GB).
+- **AirPlay**: an AirPlay button in the player sends the sound to AirPlay speakers and TVs.
+- **Picture-in-picture**: VLC 3 (MobileVLCKit) has no picture-in-picture, so for links Apple's player can open
+  (MP4, MOV, M4V, HLS) the player shows a PiP button that continues the video in Apple's player at the same spot,
+  with picture-in-picture (also when you leave the app) and full AirPlay video. Closing it hands the spot back to
+  VLC. MKV and AVI files can't be opened by Apple's player, so the button isn't shown for them.
+- **Skip intro / recap / credits / preview**: read from the video file's own chapter names (Intro, Opening, OP,
+  Recap, Credits, Ending, Preview…), only where they make sense (intros near the start, credits near the end).
+  Files without such chapters show no button: nothing is guessed. (Android also reads Jellyfin and Plex markers;
+  those servers aren't on iPhone yet.)
+- **After-credits alert**: with a TMDB key, films TMDB marks with a scene during or after the credits show
+  "★ Stay · scene after the credits" near the end (at a "Credits" chapter, else 6 % before the end, 3–9 minutes),
+  and the title page says so too.
+- **MDBList ratings** (Settings → Metadata → MDBList, your own key): IMDb, TMDB, Rotten Tomatoes, Audience,
+  Metacritic, Letterboxd, Trakt and MyAnimeList scores in a row on title pages, formatted as on Android. Scores (never
+  the request, which carries the key) are kept on the iPhone for 7 days; the key is never shown in errors.
+- **Age ratings** with a TMDB key: India first, then the US, then the UK (films prefer the theatrical rating), with
+  the board's reasons, borrowed from another country when the chosen board lists none. Fetched in the same TMDB
+  request as the cast, so no extra request.
+- Checks: core tests 148 of 148 on Linux (MDBList parsing and formats, age-rating choice, after-credits keywords and
+  timing, chapter-based skip segments, which links Apple's player can open, DNS setting defaults, AllDebrid's file
+  tree). Not yet tried on a real iPhone: the DNS switch, the AllDebrid PIN, the Apple player hand-off, AirPlay, VLC's
+  chapter list.
+
 ## 0.3.0 — set up from another device, key vault, Directors & makers / Cast
 
 - **Dipash Connect on iPhone and iPad**, compatible with Dipash for Android: the same pairing (6-digit code, P-256,

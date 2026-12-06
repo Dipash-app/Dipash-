@@ -20,6 +20,7 @@ struct DipashApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.gold)
                 .onChange(of: phase) { _, p in if p == .active { Task { await app.syncIfDue() } } }
+                .onChange(of: app.settings.dns, initial: true) { _, d in EncryptedDns.apply(d) }
         }
     }
 }

@@ -68,6 +68,17 @@ final class VLCController: ObservableObject {
         timeMs = ms
     }
     func setRate(_ r: Float) { player.rate = r; rate = r }
+    func pause() { player.pause(); playing = false }
+    func resume() { player.play(); playing = true }
+
+    /// The file's own named chapters (VLC lists them once the file is open).
+    var chapters: [Chapter] {
+        let list = player.chapterDescriptions(ofTitle: player.currentTitleIndex) ?? []
+        return list.compactMap { e -> Chapter? in
+            guard let d = e as? [AnyHashable: Any], let off = (d[VLCChapterDescriptionTimeOffset] as? NSNumber)?.int64Value else { return nil }
+            return Chapter(startMs: off, title: (d[VLCChapterDescriptionName] as? String) ?? "")
+        }
+    }
     func stop() { timer?.invalidate(); timer = nil; player.stop() }
 
     var audioTracks: [MediaTrack] { tracks(player.audioTrackIndexes, player.audioTrackNames) }
@@ -113,6 +124,11 @@ struct PlayerScreen: View {
     @State private var nextEpisode: Episode?
     @State private var upNext: Int?          // seconds left on the countdown
     @State private var scoped = false
+    @State private var markers = PlaybackMarkers(chapters: [], durationMs: 0)
+    @State private var creditScenes: CreditScenes?
+    @State private var creditsShown = false
+    @State private var creditsPill: String?
+    @State private var apple: Int64?            // the spot handed to Apple's player while it's open
 
     init(item: PlayerItem, settings: AppSettings) {
         self.item = item
@@ -141,6 +157,30 @@ struct PlayerScreen: View {
                     .allowsHitTesting(false).transition(.opacity)
             }
             if let left = upNext, let e = nextEpisode { upNextCard(e, left) }
+            if upNext == nil, let seg = markers.segmentAt(vlc.timeMs), !scrubbing { skipButton(seg) }
+            if let c = creditsPill {
+                Text(c).font(.subheadline.weight(.semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Theme.gold, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 70).padding(.trailing, 20)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { apple != nil }, set: { if !$0 { apple = nil } })) {
+            ZStack(alignment: .topLeading) {
+                ApplePlayerView(url: item.url, startMs: apple ?? 0) { ms in
+                    if ms > 0 { vlc.seek(ms) }
+                    vlc.resume()
+                }
+                .ignoresSafeArea()
+                Button { apple = nil } label: {
+                    Label("Back", systemImage: "chevron.down").font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 9).background(.black.opacity(0.6), in: Capsule())
+                }
+                .foregroundStyle(.white).padding(.leading, 16).padding(.top, 8)
+            }
+            .background(Color.black)
         }
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)
@@ -157,10 +197,16 @@ struct PlayerScreen: View {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .task { await loadNext() }
-        .onChange(of: vlc.timeMs) { _, _ in
+        .task { await loadCreditScenes() }
+        .onChange(of: vlc.timeMs) { _, t in
             if Date().timeIntervalSince(lastSave) > 5 { save() }
+            checkCredits(t)
         }
-        .onChange(of: vlc.tracksReady) { _, ready in if ready { applyTracks() } }
+        .onChange(of: vlc.tracksReady) { _, ready in
+            guard ready else { return }
+            applyTracks()
+            markers = PlaybackMarkers(chapters: vlc.chapters, durationMs: vlc.lengthMs)
+        }
         .onChange(of: vlc.ended) { _, done in
             guard done else { return }
             save(finished: true)
@@ -224,6 +270,11 @@ struct PlayerScreen: View {
                             .font(.caption).foregroundStyle(Theme.gold).lineLimit(1)
                     }
                     Spacer()
+                    if ApplePlayback.canPlay(url: item.url, filename: item.stream?.filename) {
+                        Button { openApple() } label: { Image(systemName: "pip.enter").font(.title3).frame(width: 44, height: 44) }
+                            .accessibilityLabel("Picture in picture (Apple player)")
+                    }
+                    AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
                     speedMenu
                     trackMenu("waveform", "Audio", vlc.audioTracks, vlc.currentAudio) { pickAudio($0) }
                     trackMenu("captions.bubble", "Subtitles", vlc.subtitleTracks, vlc.currentSubtitle) { pickSubtitle($0) }
@@ -311,6 +362,47 @@ struct PlayerScreen: View {
         .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .padding(24)
+    }
+
+    private func skipButton(_ seg: Segment) -> some View {
+        Button {
+            vlc.seek(seg.endMs)
+            flash(seg.kind.skipLabel.replacingOccurrences(of: "Skip", with: "Skipped"))
+        } label: {
+            Label(seg.kind.skipLabel, systemImage: "forward.fill").font(.subheadline.weight(.bold))
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.white, in: Capsule()).foregroundStyle(.black)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.trailing, 24).padding(.bottom, showControls ? 70 : 30)
+        .transition(.opacity)
+    }
+
+    // ---------- Picture-in-picture (Apple player) ----------
+
+    private func openApple() {
+        save()
+        vlc.pause()
+        apple = max(1, vlc.timeMs)
+    }
+
+    // ---------- After-credits alert ----------
+
+    private func loadCreditScenes() async {
+        guard item.target.title.type == .movie, item.target.title.isImdb, app.tmdbConnected else { return }
+        creditScenes = try? await app.tmdb.playerFacts(imdb: item.target.title.id, type: .movie).scenes
+    }
+
+    private func checkCredits(_ t: Int64) {
+        guard let cs = creditScenes, !creditsShown,
+              CreditsCue.due(positionMs: t, durationMs: vlc.lengthMs, chapters: markers.chapters) else { return }
+        creditsShown = true
+        let line = cs.line.prefix(1).lowercased() + cs.line.dropFirst()
+        withAnimation { creditsPill = "★  Stay · \(line)" }
+        Task {
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            withAnimation { creditsPill = nil }
+        }
     }
 
     // ---------- Tracks ----------

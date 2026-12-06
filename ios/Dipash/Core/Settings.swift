@@ -29,6 +29,8 @@ struct AppSettings: Codable, Equatable {
     var resume = true
     var autoplayNext = true
     var largeBuffer = false
+    // Network
+    var dns = DnsChoice.openDns
     // Remembered per film or series (by IMDb id): audio language code and subtitle language code ("off" for none).
     var showAudio: [String: String] = [:]
     var showSubtitle: [String: String] = [:]
@@ -65,6 +67,7 @@ struct AppSettings: Codable, Equatable {
         resume = v(.resume, d.resume)
         autoplayNext = v(.autoplayNext, d.autoplayNext)
         largeBuffer = v(.largeBuffer, d.largeBuffer)
+        dns = v(.dns, d.dns)
         showAudio = v(.showAudio, d.showAudio)
         showSubtitle = v(.showSubtitle, d.showSubtitle)
     }
@@ -92,6 +95,41 @@ struct AppSettings: Codable, Equatable {
     }
 
     var networkCachingMs: Int { largeBuffer ? 10_000 : 3_000 }
+}
+
+/// Which encrypted DNS (DNS over HTTPS) the app asks for names. The same choices as Dipash for Android.
+enum DnsChoice: String, Codable, CaseIterable, Identifiable {
+    case openDns = "OpenDns", cloudflare = "Cloudflare", google = "Google", system = "System"
+    var id: String { rawValue }
+    var label: String {
+        switch self { case .openDns: return "OpenDNS"; case .cloudflare: return "Cloudflare"; case .google: return "Google"; case .system: return "Phone's own" }
+    }
+    var line: String {
+        switch self {
+        case .openDns: return "Cisco's OpenDNS, encrypted"
+        case .cloudflare: return "Cloudflare 1.1.1.1, encrypted"
+        case .google: return "Google Public DNS, encrypted"
+        case .system: return "Whatever your Wi-Fi or carrier uses"
+        }
+    }
+    /// The DNS-over-HTTPS address, or nil for the phone's own.
+    var url: String? {
+        switch self {
+        case .openDns: return "https://doh.opendns.com/dns-query"
+        case .cloudflare: return "https://cloudflare-dns.com/dns-query"
+        case .google: return "https://dns.google/dns-query"
+        case .system: return nil
+        }
+    }
+    /// Fixed addresses of the resolver itself, so finding it needs no plain DNS.
+    var servers: [String] {
+        switch self {
+        case .openDns: return ["146.112.41.2", "2620:119:fc::2"]
+        case .cloudflare: return ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111"]
+        case .google: return ["8.8.8.8", "8.8.4.4", "2001:4860:4860::8888"]
+        case .system: return []
+        }
+    }
 }
 
 enum SubSize: String, Codable, CaseIterable, Identifiable {

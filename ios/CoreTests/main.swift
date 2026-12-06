@@ -180,6 +180,7 @@ let aio2 = AddonStream(addonName: "AIOStreams", name: "1080p", description: "Fil
 check(StreamPicker.sourceKey(aio1) == StreamPicker.sourceKey(aio2), "same source, new link")
 check(StreamPicker.sourceKey(AddonStream(addonName: "T", infoHash: "ABC")) == StreamPicker.sourceKey(AddonStream(addonName: "X", infoHash: "abc")), "hash key")
 
+runBatch1Tests()
 await runConnectTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")

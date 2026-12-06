@@ -9,6 +9,10 @@ struct DetailsView: View {
     @State private var season = 1
     @State private var cast: [Person] = []
     @State private var directors: [Person] = []
+    @State private var ageRating: ContentRating?
+    @State private var creditScenes: CreditScenes?
+    @State private var scores: [ExternalRating] = []
+    @State private var scoreNote: String?
 
     private var t: Title { details?.title ?? title }
 
@@ -17,6 +21,12 @@ struct DetailsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 actions.padding(.horizontal, 20)
+                if !scores.isEmpty { scoreRow }
+                else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.horizontal, 20) }
+                if let r = ageRating { ageLine(r).padding(.horizontal, 20) }
+                if let cs = creditScenes, t.type == .movie {
+                    Label(cs.line, systemImage: "star.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.gold).padding(.horizontal, 20)
+                }
                 if let o = t.overview { Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9)).padding(.horizontal, 20) }
                 if !t.genres.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -44,6 +54,7 @@ struct DetailsView: View {
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .task(id: app.tmdbConnected) { await loadPeople() }
+        .task(id: app.mdbListConnected) { await loadScores() }
     }
 
     private var header: some View {
@@ -183,10 +194,48 @@ struct DetailsView: View {
 
     private func loadPeople() async {
         guard app.tmdbConnected, title.isImdb, cast.isEmpty else { return }
-        if let c = try? await app.tmdb.credits(imdb: title.id, type: title.type) {
-            cast = c.cast
-            directors = c.directors
+        if let e = try? await app.tmdb.extras(imdb: title.id, type: title.type) {
+            cast = e.cast
+            directors = e.directors
+            ageRating = e.rating
+            creditScenes = e.creditScenes
         }
+    }
+
+    private func loadScores() async {
+        guard app.mdbListConnected, title.isImdb, scores.isEmpty else { return }
+        do { scores = try await app.mdbList.ratings(title.type, title.id); scoreNote = nil }
+        catch { scoreNote = error.localizedDescription.contains("daily limit") ? error.localizedDescription : nil }
+    }
+
+    /// Scores from the rating sites, one row that swipes sideways.
+    private var scoreRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(scores, id: \.source) { r in
+                    VStack(spacing: 2) {
+                        Text(r.display).font(.subheadline.weight(.bold)).foregroundStyle(Theme.text)
+                        Text(r.source.short).font(.caption2).foregroundStyle(Theme.secondary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.secondary.opacity(0.35), lineWidth: 1))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(r.source.label) \(r.display)")
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func ageLine(_ r: ContentRating) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(r.code).font(.caption.weight(.heavy)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.text.opacity(0.7), lineWidth: 1.2))
+            Text([r.country, r.reasonLine].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Rated \(r.code) in \(r.country)" + (r.reasonLine.map { ", \($0)" } ?? ""))
     }
 
     private func load() async {

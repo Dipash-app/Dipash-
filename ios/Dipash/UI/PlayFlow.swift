@@ -96,7 +96,7 @@ final class PlayCoordinator: ObservableObject {
             }
             let failed = failedSources[target.key] ?? []
             let left = fresh.map { g -> AddonStreams in var c = g; c.streams = g.streams.filter { !failed.contains(StreamPicker.sourceKey($0)) }; return c }
-            if let tb = app.torBoxConnected ? app.torBox : nil {
+            if let tb = app.cacheService {
                 let hashes = left.flatMap { $0.streams }.compactMap { $0.infoHash }
                 if !hashes.isEmpty, let c = await tb.cachedHashes(hashes) { cached = (cached ?? []).union(c) }
             }
@@ -138,7 +138,7 @@ final class PlayCoordinator: ObservableObject {
         }
         groups = addons.map { AddonStreams(addonUrl: $0.url, addonName: $0.manifest.name, loading: true) }
         cached = nil
-        let tb = app.torBoxConnected ? app.torBox : nil
+        let tb = app.cacheService
         let torrentTag = app.torrentService?.id
         let debrid = app.torrentService != nil
         let prefs = app.pickerPrefs
@@ -205,11 +205,11 @@ final class PlayCoordinator: ObservableObject {
         }
         var service: DebridService? = info.debrid.flatMap { app.service(for: $0) }
         if service == nil {
-            if cached?.contains(hash) == true && app.torBoxConnected { service = app.torBox } else { service = app.torrentService }
+            if cached?.contains(hash) == true, let c = app.cacheService { service = c } else { service = app.torrentService }
         }
         guard let svc = service else {
             finding = nil
-            app.alert = "This is a torrent. Connect TorBox or Real-Debrid in Settings to play it."
+            app.alert = "This is a torrent. Connect TorBox, Real-Debrid, AllDebrid or Premiumize in Settings to play it."
             return
         }
         finding = target

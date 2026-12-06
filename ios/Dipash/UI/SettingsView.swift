@@ -15,7 +15,8 @@ struct SettingsView: View {
                     link("captions.bubble.fill", "Subtitles", "Size, colour and box") { SubtitleSettings() }
                     link("speaker.wave.2.fill", "Sound", "Loudness boost, night mode, remember tracks") { SoundSettings() }
                     link("play.rectangle.fill", "Player", "Seek step, gestures, resume, next episode, buffer") { PlayerSettings() }
-                    link("photo.on.rectangle", "Metadata", app.tmdbConnected ? "TMDB connected · cast photos and people" : "Add a TMDB key for cast photos and people") { TmdbView() }
+                    link("photo.on.rectangle", "Metadata", metadataSummary) { MetadataSettings() }
+                    link("network", "Network", "Encrypted DNS · \(app.settings.dns.label)") { NetworkSettings() }
                     link("arrow.triangle.2.circlepath", "Sync & backup", "Set up from another device, key vault, backup") { BackupSettings() }
                     link("hand.raised.fill", "Privacy", "Clear history, watchlist and cache") { PrivacySettings() }
                     link("stethoscope", "Diagnostics", "Check add-ons and services") { DiagnosticsView() }
@@ -37,8 +38,15 @@ struct SettingsView: View {
         var parts: [String] = []
         if app.torBoxConnected { parts.append("TorBox") }
         if app.realDebridConnected { parts.append("Real-Debrid") }
+        if app.allDebridConnected { parts.append("AllDebrid") }
+        if app.premiumizeConnected { parts.append("Premiumize") }
         parts.append(app.addons.isEmpty ? "no add-ons" : "\(app.addons.count) add-on\(app.addons.count == 1 ? "" : "s")")
         return parts.joined(separator: " · ")
+    }
+
+    private var metadataSummary: String {
+        let on = [app.tmdbConnected ? "TMDB" : nil, app.mdbListConnected ? "MDBList" : nil].compactMap { $0 }
+        return on.isEmpty ? "Add keys for cast photos, age ratings and more scores" : on.joined(separator: " · ") + " connected"
     }
 
     private var deviceLine: String { "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)" }
@@ -94,7 +102,9 @@ struct StreamingSettings: View {
             Section {
                 NavigationLink { TorBoxView() } label: { LabeledContent("TorBox", value: app.torBoxConnected ? "Connected" : "Not connected") }
                 NavigationLink { RealDebridView() } label: { LabeledContent("Real-Debrid", value: app.realDebridConnected ? "Connected" : "Not connected") }
-            } header: { Text("Debrid services") } footer: { Text("Torrents go through TorBox first, then Real-Debrid.") }
+                NavigationLink { AllDebridView() } label: { LabeledContent("AllDebrid", value: app.allDebridConnected ? "Connected" : "Not connected") }
+                NavigationLink { PremiumizeView() } label: { LabeledContent("Premiumize", value: app.premiumizeConnected ? "Connected" : "Not connected") }
+            } header: { Text("Debrid services") } footer: { Text("Torrents go through TorBox first, then Real-Debrid, then AllDebrid, then Premiumize. Streams an add-on already labels with a service use that service.") }
             Section {
                 Toggle("One-tap Play", isOn: $app.settings.oneTap)
                 Picker("Largest file", selection: $app.settings.maxSizeGb) {
@@ -355,7 +365,10 @@ struct DiagnosticsView: View {
         for a in app.addons { checks.append((a.manifest.name, { _ = try await Addons.fetchManifest(a.url) })) }
         if app.torBoxConnected { checks.append(("TorBox", { _ = try await app.torBox.user() })) }
         if app.realDebridConnected { checks.append(("Real-Debrid", { _ = try await app.realDebrid.user() })) }
+        if app.allDebridConnected { checks.append(("AllDebrid", { _ = try await app.allDebrid.user() })) }
+        if app.premiumizeConnected { checks.append(("Premiumize", { _ = try await app.premiumize.user() })) }
         if app.tmdbConnected { checks.append(("TMDB", { _ = try await app.tmdb.credits(imdb: "tt0111161", type: .movie) })) }
+        if app.mdbListConnected { checks.append(("MDBList", { _ = try await app.mdbList.ratings(.movie, "tt0133093") })) }
         rows = checks.map { Row(name: $0.0) }
         for (i, c) in checks.enumerated() {
             let start = Date()
@@ -469,6 +482,8 @@ struct KeySignInView: View {
     let connect: @MainActor (String) async throws -> DebridUser
     let loadUser: @MainActor () async throws -> DebridUser
     let signOut: @MainActor () -> Void
+    /// Another way to sign in, shown under the key field (AllDebrid's PIN).
+    var extra: AnyView? = nil
 
     @State private var key = ""
     @State private var busy = false
@@ -504,6 +519,7 @@ struct KeySignInView: View {
                         Link("Open \(link.host ?? service)", destination: link)
                     }
                 }
+                if let e = extra { e }
             }
         }
         .scrollContentBackground(.hidden)
@@ -552,5 +568,172 @@ struct RealDebridView: View {
             loadUser: { try await app.realDebrid.user() },
             signOut: { app.realDebrid.signOut(); app.refreshAccounts() }
         )
+    }
+}
+
+struct AllDebridView: View {
+    @EnvironmentObject var app: AppModel
+    var body: some View {
+        KeySignInView(
+            service: "AllDebrid", keyLabel: "API key",
+            help: "Create an API key on alldebrid.com under API keys, or sign in with a PIN below. It is checked with AllDebrid, then stored in this iPhone's Keychain.",
+            link: URL(string: "https://alldebrid.com/apikeys/")!,
+            connected: app.allDebridConnected,
+            connect: { k in let u = try await app.allDebrid.connect(k); app.refreshAccounts(); return u },
+            loadUser: { try await app.allDebrid.user() },
+            signOut: { app.allDebrid.signOut(); app.refreshAccounts() },
+            extra: AnyView(AllDebridPinSection())
+        )
+    }
+}
+
+/// AllDebrid's PIN sign-in: the code is shown here, the user approves it on alldebrid.com, and the key arrives by itself.
+struct AllDebridPinSection: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.openURL) private var openURL
+    @State private var pin: AllDebrid.Pin?
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            if let p = pin {
+                LabeledContent("Your code", value: p.pin).font(.title3.monospaced().bold())
+                Button("Open alldebrid.com to approve") { openURL(p.userUrl) }
+                HStack { ProgressView(); Text("Waiting for approval…").foregroundStyle(Theme.secondary) }
+                Button("Cancel", role: .cancel) { pin = nil }
+            } else {
+                Button { Task { await start() } } label: { busy ? AnyView(ProgressView()) : AnyView(Text("Sign in with a PIN")) }.disabled(busy)
+            }
+            if let m = message { Text(m).font(.footnote).foregroundStyle(.red) }
+        } header: { Text("Or with a PIN") } footer: { Text("No key to copy: approve the code while signed in to AllDebrid in your browser.") }
+        .task(id: pin?.check) { await poll() }
+    }
+
+    private func start() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let p = try await app.allDebrid.startPin()
+            message = nil
+            pin = p
+            openURL(p.userUrl)
+        } catch { message = error.localizedDescription }
+    }
+
+    private func poll() async {
+        guard let p = pin else { return }
+        let until = Date().addingTimeInterval(TimeInterval(max(60, p.expiresIn)))
+        while !Task.isCancelled, pin?.check == p.check, Date() < until {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if Task.isCancelled || pin?.check != p.check { return }
+            do {
+                if try await app.allDebrid.checkPin(p) { pin = nil; app.refreshAccounts(); return }
+            } catch { message = error.localizedDescription; pin = nil; return }
+        }
+        if pin?.check == p.check { pin = nil; message = "The code expired. Start again." }
+    }
+}
+
+struct PremiumizeView: View {
+    @EnvironmentObject var app: AppModel
+    var body: some View {
+        KeySignInView(
+            service: "Premiumize", keyLabel: "API key",
+            help: "Your API key is on premiumize.me/account (signed in). It is checked with Premiumize, then stored in this iPhone's Keychain.",
+            link: URL(string: "https://www.premiumize.me/account")!,
+            connected: app.premiumizeConnected,
+            connect: { k in let u = try await app.premiumize.connect(k); app.refreshAccounts(); return u },
+            loadUser: { try await app.premiumize.user() },
+            signOut: { app.premiumize.signOut(); app.refreshAccounts() }
+        )
+    }
+}
+
+struct MetadataSettings: View {
+    @EnvironmentObject var app: AppModel
+    var body: some View {
+        SettingsPage(title: "Metadata") {
+            Section {
+                NavigationLink { TmdbView() } label: { LabeledContent("TMDB", value: app.tmdbConnected ? "Connected" : "Not connected") }
+            } footer: { Text("Cast photos, people pages, age ratings and after-credits scene alerts.") }
+            Section {
+                NavigationLink { MdbListView() } label: { LabeledContent("MDBList", value: app.mdbListConnected ? "Connected" : "Not connected") }
+            } footer: { Text("Scores from Rotten Tomatoes, Metacritic, Letterboxd, Trakt and MyAnimeList on title pages.") }
+        }
+    }
+}
+
+struct MdbListView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var key = ""
+    @State private var busy = false
+    @State private var message: String?
+    @State private var good: String?
+
+    var body: some View {
+        SettingsPage(title: "MDBList") {
+            if app.mdbListConnected {
+                Section {
+                    Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Button { Task { await test() } } label: { busy ? AnyView(ProgressView()) : AnyView(Text("Test key")) }.disabled(busy)
+                    if let g = good { Text(g).font(.footnote).foregroundStyle(.green) }
+                    if let m = message { Text(m).font(.footnote).foregroundStyle(.red) }
+                    Button("Remove key", role: .destructive) { app.mdbList.signOut(); app.refreshAccounts(); good = nil; message = nil }
+                } footer: { Text("Title pages show scores from Rotten Tomatoes, Metacritic, Letterboxd, Trakt and MyAnimeList where they exist. Scores are kept on this iPhone for 7 days.") }
+            } else {
+                Section {
+                    SecureField("MDBList API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    HStack {
+                        Button("Paste") { if let s = UIPasteboard.general.string { key = s } }
+                        Spacer()
+                        Button { Task { await connect() } } label: { busy ? AnyView(ProgressView()) : AnyView(Text("Connect").bold()) }
+                            .disabled(key.isEmpty || busy)
+                    }
+                    if let m = message { Text(m).font(.footnote).foregroundStyle(.red) }
+                } header: { Text("Your MDBList key") } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Sign in at mdblist.com (free), open Preferences and copy your API key. It's checked with MDBList, then kept in this device's Keychain. The free plan allows a limited number of lookups a day. Dipash is not affiliated with MDBList or the rating sites.")
+                        Link("Open mdblist.com", destination: URL(string: "https://mdblist.com/preferences/")!)
+                    }
+                }
+            }
+        }
+    }
+
+    private func connect() async {
+        busy = true
+        defer { busy = false }
+        do { try await app.mdbList.connect(key); key = ""; message = nil; app.refreshAccounts() }
+        catch { message = error.localizedDescription }
+    }
+
+    private func test() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let r = try await app.mdbList.ratings(.movie, "tt0133093")
+            good = r.isEmpty ? "The key works" : "The key works: " + r.map { "\($0.source.short) \($0.display)" }.joined(separator: " · ")
+            message = nil
+        } catch { message = error.localizedDescription; good = nil }
+    }
+}
+
+struct NetworkSettings: View {
+    @EnvironmentObject var app: AppModel
+    var body: some View {
+        SettingsPage(title: "Network") {
+            Section {
+                Picker("Encrypted DNS", selection: $app.settings.dns) {
+                    ForEach(DnsChoice.allCases) { c in
+                        VStack(alignment: .leading) { Text(c.label); Text(c.line).font(.caption).foregroundStyle(Theme.secondary) }.tag(c)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } header: { Text("Encrypted DNS") } footer: {
+                Text("Dipash looks up add-ons, debrid services, TMDB and artwork through this resolver over HTTPS, so your network can't read or change those lookups. If this iPhone already has an encrypted DNS profile, iOS keeps using that. The video player (VLC) makes its own connections and may still use the phone's DNS for the video itself.")
+            }
+        }
     }
 }
