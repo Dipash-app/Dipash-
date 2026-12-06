@@ -31,6 +31,7 @@ struct PersonView: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .seeThroughTopBar()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) {
             guard details == nil else { return }
@@ -147,8 +148,15 @@ struct CreditRow: View {
     let thisYear: Int
     var body: some View {
         HStack(spacing: 12) {
-            Text(PersonFacts.yearLabel(credit.year, thisYear: thisYear)).font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Theme.gold).frame(width: 44, alignment: .leading)
+            // One line, and as wide as the widest label ("2026" / "Soon") at the current text size, so years line up.
+            ZStack(alignment: .leading) {
+                Text("0000").hidden()
+                Text("Soon").hidden()
+                Text(PersonFacts.yearLabel(credit.year, thisYear: thisYear)).foregroundStyle(Theme.gold)
+            }
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .lineLimit(1)
+            .fixedSize()
             Artwork(url: credit.title.poster, fallback: credit.title.name, requestWidth: 154, maxPixels: 120)
                 .frame(width: 40, height: 60)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

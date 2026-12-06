@@ -23,6 +23,9 @@ struct DetailsView: View {
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
 
+    /// Height of the status bar and top bar: the backdrop reaches up under them instead of starting below them.
+    @State private var topInset: CGFloat = 0
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -48,8 +51,11 @@ struct DetailsView: View {
             }
             .ignoresSafeArea()
         }
+        .background(GeometryReader { g in Color.clear.onAppear { topInset = g.safeAreaInsets.top }
+            .onChange(of: g.safeAreaInsets.top) { _, v in topInset = v } })
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .seeThroughTopBar()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) { await load() }
         .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
@@ -65,12 +71,13 @@ struct DetailsView: View {
 
     private var backdrop: some View {
         Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
-            .frame(height: phone ? 420 : 520)
+            .frame(height: (phone ? 420 : 520) + topInset)
             .frame(maxWidth: .infinity)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.25)], startPoint: .top, endPoint: .bottom))
             .padding(.bottom, -90)
+            .padding(.top, -topInset)
     }
 
     private var metaLine: String {

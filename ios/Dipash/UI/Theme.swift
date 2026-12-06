@@ -640,3 +640,16 @@ struct AmbientGlow: View {
         .accessibilityHidden(true)
     }
 }
+
+extension View {
+    /// Pages whose artwork runs to the top edge (title and person pages): the top bar stays see-through even while
+    /// scrolling, so no dark band sits above the picture. Only the round back button is drawn there.
+    @ViewBuilder func seeThroughTopBar() -> some View {
+        let v = self.toolbarBackground(.hidden, for: .navigationBar)
+        if #available(iOS 26.0, *) {
+            v.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            v
+        }
+    }
+}
