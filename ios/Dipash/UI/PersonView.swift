@@ -11,6 +11,9 @@ struct PersonView: View {
     @State private var bioOpen = false
     @State private var tab: String?
 
+    /// The page's width, measured (it follows rotation; containerRelativeFrame kept the portrait width on iPad).
+    @State private var pageWidth: CGFloat = 0
+
     private var thisYear: Int { Calendar(identifier: .gregorian).component(.year, from: Date()) }
 
     var body: some View {
@@ -27,9 +30,12 @@ struct PersonView: View {
                 }
             }
             .padding(.bottom, 40)
-            .containerRelativeFrame(.horizontal)
+            .frame(width: pageWidth > 0 ? pageWidth : nil)
         }
         .background(Theme.background.ignoresSafeArea())
+        .background(GeometryReader { g in Color.clear
+            .onAppear { pageWidth = g.size.width }
+            .onChange(of: g.size.width) { _, w in pageWidth = w } })
         .navigationBarTitleDisplayMode(.inline)
         .seeThroughTopBar()
         .toolbar(.hidden, for: .tabBar)

@@ -25,6 +25,8 @@ struct DetailsView: View {
 
     /// Height of the status bar and top bar: the backdrop reaches up under them instead of starting below them.
     @State private var topInset: CGFloat = 0
+    /// The page's width, measured (it follows rotation; containerRelativeFrame kept the portrait width on iPad).
+    @State private var pageWidth: CGFloat = 0
 
     var body: some View {
         ScrollView {
@@ -41,7 +43,7 @@ struct DetailsView: View {
             }
             .padding(.bottom, 40)
             // Exactly as wide as the screen: a wide picture or row can never push text off the right edge.
-            .containerRelativeFrame(.horizontal)
+            .frame(width: pageWidth > 0 ? pageWidth : nil)
             .clipped()
         }
         .background {
@@ -51,8 +53,10 @@ struct DetailsView: View {
             }
             .ignoresSafeArea()
         }
-        .background(GeometryReader { g in Color.clear.onAppear { topInset = g.safeAreaInsets.top }
-            .onChange(of: g.safeAreaInsets.top) { _, v in topInset = v } })
+        .background(GeometryReader { g in Color.clear
+            .onAppear { topInset = g.safeAreaInsets.top; pageWidth = g.size.width }
+            .onChange(of: g.safeAreaInsets.top) { _, v in topInset = v }
+            .onChange(of: g.size.width) { _, w in pageWidth = w } })
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
         .seeThroughTopBar()
