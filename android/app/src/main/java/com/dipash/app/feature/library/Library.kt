@@ -95,6 +95,8 @@ fun LibraryContent(
                     Pill("All", state.filter == null, { onFilter(null) })
                     TitleType.entries.forEach { t -> Pill(t.label, state.filter == t, { onFilter(t) }) }
                 }
+                // Offline downloads (shown only when there are some), above the shelf.
+                if (state.shelf != Shelf.Moments) com.dipash.app.feature.downloads.DownloadsSection(state.filter, Modifier.padding(top = s.lg))
             }
         }
         if (state.shelf == Shelf.Moments) {

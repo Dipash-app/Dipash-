@@ -406,6 +406,9 @@ fun DetailsContent(
                                         tint = if (inList) c.primary else c.onBackground,
                                     ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist() }
                                 }
+                                if (playTarget != null) LabelledAction("Download", Modifier.weight(1f)) {
+                                    com.dipash.app.feature.downloads.DownloadButton(playTarget, t, onSources)
+                                }
                                 if (playTarget != null) LabelledAction("Sources", Modifier.weight(1f)) {
                                     RoundIcon(Icons.AutoMirrored.Filled.List, "All sources") { onSources(playTarget) }
                                 }

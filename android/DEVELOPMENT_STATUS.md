@@ -30,7 +30,7 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## 2.3.0 (unreleased, in progress)
+## 2.3.0
 
 - **Encrypted DNS is checked before it's used, with fallback** (ported from iOS 0.7.0). At start, after changing the
   choice and when the phone moves to another network, Dipash keeps using the phone's own DNS while it asks the chosen
@@ -53,6 +53,33 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   setting names; the iPhone's portable backup doesn't read or write these fields yet, but it passes settings it
   doesn't know through unchanged. Older backups without them leave the device's choices alone. Because the sync file's
   key vault reuses the backup's settings, they travel there too. Unit-tested.
+- **Offline downloads** (same rules as Dipash for iPhone 0.7): a ↓ button on the title page (next to All sources)
+  downloads the stream one-tap Play would pick, but only among debrid sources (TorBox, Real-Debrid, AllDebrid,
+  Premiumize; torrents need a connected debrid account). Plain add-on links, YouTube, web links and add-on actions
+  are refused with the reason. When no debrid source fits, the source list opens, and long-pressing a source there
+  offers Download. Nothing downloads unless the user taps Download. Each download is a WorkManager job in the
+  foreground (dataSync, progress notification; notification permission asked once, on the first Download), two at a
+  time; Settings → Downloads has **Download on Wi-Fi only** (on by default; waits for an unmetered network) and the
+  space used. Partial files carry on with HTTP Range after pause, a lost connection or an app restart; a link
+  answering 401/403/404/410/451 gets one fresh link (torrent resolved again, or the add-on asked again). Files are
+  kept in the app's own folder (no storage permission; removed with the app). Library → Downloads (above the shelf,
+  following the All/Movies/Series filter) shows progress, pause / carry on, delete with a confirmation, and the space
+  used; tapping a finished one plays it. Play on a downloaded film or episode plays the file on the phone (from the
+  saved place) instead of looking for streams; the player's Sources still streams. Rules tested in DownloadsTest
+  (check, pick, file names, fresh-link answers, status lines, the saved list).
+  Not yet tried on a real phone: the transfer itself, the notification, Wi-Fi waiting and resume after restart were
+  only compiled and unit-tested (no emulator in the build sandbox). There is no Download item on episode rows yet
+  (use the episode's files button → long-press a source); the Wi-Fi-only setting is kept on the device and isn't in
+  backups or the sync file.
+- **Colours and title page restyle** (owner: "colours too dull", with another app's title page as the example). Home
+  and title pages sit on a coloured wash taken from the artwork: its upper colour at the top easing into its lower
+  colour, with a soft brighter glow that drifts very slowly (same battery rules as before). Colourful pixels count more
+  than grey ones; the shades stay deep so white text reads well. The title page: logo and genres over the bottom of a
+  taller picture, a wide white Play button with ⋯ (all sources, favourite, trailer), a row of labelled round buttons
+  (My List, Download, Sources, Trailer, Favourite), bold facts (year, length, seasons, age rating), scores, director,
+  the story cut to three lines with Show more, then genre pills. The after-credits badge is gone (as on iPhone). Once
+  the picture scrolls away, a bar shows the logo in the middle, back on the left, My List on the right, in the page's
+  colour. Light theme keeps two pale pools of colour. Compiled and unit-tested only; not checked on a device.
 
 ## v2.2.0: set up from another device, key vault
 

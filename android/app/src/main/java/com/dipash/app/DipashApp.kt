@@ -97,6 +97,8 @@ class AppContainer(context: Context) {
     val syncFile by lazy { com.dipash.app.core.data.sync.SyncFile(http, secrets) { backup } }
     /** Stream answers shared by title pages, one-tap Play and the source list. */
     val streamPrefetch by lazy { com.dipash.app.core.data.addons.StreamPrefetch(addons, debrid, settings, appScope) }
+    /** Offline downloads (only ever started by the user tapping Download); files stay in the app's own folder. */
+    val downloads by lazy { com.dipash.app.core.data.downloads.DownloadManager(context.applicationContext, { debrid }, settings, { streamPrefetch }, appScope) }
 }
 
 class DipashApp : Application(), SingletonImageLoader.Factory {
@@ -131,6 +133,8 @@ class DipashApp : Application(), SingletonImageLoader.Factory {
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
+        // Downloads the user started that hadn't finished when the app was closed carry on (nothing new is started).
+        container.appScope.launch { runCatching { container.downloads.restore() } }
         // Trakt history and watchlist, at most every six hours, only when signed in.
         container.appScope.launch { container.traktSync.importIfDue() }
     }
