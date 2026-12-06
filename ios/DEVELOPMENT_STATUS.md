@@ -40,6 +40,9 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Home on iPad: the DIPASH mark now sits on the same row as the top tab bar (Home / Discover / Watch / Library / Settings), centred in the band below the status bar, instead of just under it. On iPhone (tabs at the bottom) it stays just under the status bar. Not yet built.
 
+- Home banner redesign (owner: the title and text covered the whole picture). On iPad the logo, the year/genre line, two lines of the story and the buttons now sit at the lower left on a soft shade, at most 440 pt wide, so the picture stays open; the logo is left-aligned and a bit larger with a light shadow. On iPhone the layout stays centred, with a smaller logo (240 × 72). Watch now no longer gets the system's dark halo behind it. Some backgrounds come with the film's title already printed on them (from metahub); those can still show their own text behind the logo. Not yet built.
+- Home on iPad: the dark band under the tab bar. Its colour changed with each picture, so it was the background showing through: the slide strip (a page TabView) kept its pictures below the top safe area. The banner now slides in a paging scroll view, which does run under the tab bar and status bar. iOS 26's top scroll-edge shade is also turned off on Home. Not yet built.
+
 Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

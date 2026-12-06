@@ -684,3 +684,15 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
         viewControllers.count > 1
     }
 }
+
+extension View {
+    /// iOS 26 darkens/blurs the top of a scroll view under a top tab bar (iPad). Home's banner runs under the bar,
+    /// so that effect showed as a dark strip above the picture; it is turned off there.
+    @ViewBuilder func noTopScrollEdgeEffect() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) } else { self }
+        #else
+        self
+        #endif
+    }
+}

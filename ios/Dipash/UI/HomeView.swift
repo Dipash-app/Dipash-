@@ -56,6 +56,7 @@ struct HomeView: View {
                 .ignoresSafeArea()
             }
             .ignoresSafeArea(edges: .top)
+            .noTopScrollEdgeEffect()
           }
             .titleDestinations()
             .task { if model.featured.isEmpty { await model.load(app) } }
@@ -146,8 +147,11 @@ struct HeroCarousel: View {
     /// Status bar height: the picture runs under it, the words stay below it.
     var topInset: CGFloat = 0
     var onArtwork: (String?) -> Void = { _ in }
-    @State private var index = 0
+    /// The slide showing (a paging scroll view, not a page TabView: that one kept its pictures out of the top
+    /// safe area on iPad, leaving a dark band under the tab bar).
+    @State private var pos: Int? = 0
     @State private var autoMoved = false
+    private var index: Int { pos ?? 0 }
 
     /// Android: phones 1.28 × width (440–600), wide screens 0.5 × width (380–560).
     static func height(_ width: CGFloat) -> CGFloat {
@@ -156,12 +160,20 @@ struct HeroCarousel: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TabView(selection: $index) {
-                ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
-                    Hero(title: t, wide: width > 600).tag(i).ignoresSafeArea()
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
+                        Hero(title: t, wide: width > 600)
+                            .frame(width: width, height: Self.height(width) + topInset)
+                            .id(i)
+                    }
                 }
+                .scrollTargetLayout()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $pos)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .ignoresSafeArea(edges: .top)
             if titles.count > 1 {
                 HStack(spacing: 5) {
                     ForEach(titles.indices, id: \.self) { i in
@@ -181,7 +193,8 @@ struct HeroCarousel: View {
             onArtwork(titles.first?.background)
             prefetch(index)
         }
-        .onChange(of: index) { _, i in
+        .onChange(of: pos) { _, p in
+            let i = p ?? 0
             onArtwork(titles.indices.contains(i) ? titles[i].background : nil)
             // Streams are looked up ahead only for the first slide and for slides the user swipes to, one at a time.
             if autoMoved { autoMoved = false } else { prefetch(i) }
@@ -191,7 +204,7 @@ struct HeroCarousel: View {
             try? await Task.sleep(nanoseconds: 7_000_000_000)
             if Task.isCancelled { return }
             autoMoved = true
-            withAnimation(.easeInOut(duration: 0.6)) { index = (index + 1) % titles.count }
+            withAnimation(.easeInOut(duration: 0.6)) { pos = (index + 1) % titles.count }
         }
     }
 
@@ -208,25 +221,35 @@ struct Hero: View {
     var wide = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: wide ? .bottomLeading : .bottom) {
             Artwork(url: title.background, alt: title.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
-            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom)
-            LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: Theme.background.opacity(0.55), location: 1)], startPoint: .top, endPoint: .bottom)
-            VStack(spacing: 0) {
-                HeroLogo(title: title)
-                Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.78))
-                    .lineLimit(1).multilineTextAlignment(.center).padding(.top, 12)
-                if wide, let o = title.overview {
-                    Text(o).font(.subheadline).foregroundStyle(Theme.text.opacity(0.85)).lineLimit(3).multilineTextAlignment(.center).padding(.top, 8)
-                }
-                buttons.padding(.top, 18)
+            // A light shade under the status bar / tab bar so they stay readable on bright pictures.
+            LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom)
+            if wide {
+                // Wide screens: the words sit at the lower left on a soft shade, so the picture stays open.
+                LinearGradient(stops: [.init(color: Theme.background.opacity(0.8), location: 0), .init(color: Theme.background.opacity(0.35), location: 0.4),
+                                       .init(color: .clear, location: 0.65)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.background.opacity(0.7), location: 1)], startPoint: .top, endPoint: .bottom)
+            } else {
+                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: Theme.background.opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom)
             }
-            .frame(maxWidth: wide ? 560 : .infinity)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 26)
+            VStack(alignment: wide ? .leading : .center, spacing: 0) {
+                HeroLogo(title: title, alignment: wide ? .leading : .center, maxWidth: wide ? 320 : 240, maxHeight: wide ? 96 : 72)
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 2)
+                Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.75))
+                    .lineLimit(1).padding(.top, 12)
+                if wide, let o = title.overview {
+                    Text(o).font(.subheadline).foregroundStyle(Theme.text.opacity(0.78)).lineLimit(2)
+                        .multilineTextAlignment(.leading).padding(.top, 6)
+                }
+                buttons.padding(.top, 16)
+            }
+            .frame(maxWidth: wide ? 440 : .infinity, alignment: wide ? .leading : .center)
+            .padding(.horizontal, wide ? 32 : 20)
+            .padding(.bottom, wide ? 34 : 24)
         }
         .clipped()
     }
@@ -246,8 +269,9 @@ struct Hero: View {
                 } label: {
                     mainLabel(starting ? "Starting…" : "Watch now", spinning: starting)
                 }
+                .buttonStyle(PressableStyle())
             } else {
-                NavigationLink(value: title) { mainLabel("Episodes", spinning: false) }
+                NavigationLink(value: title) { mainLabel("Episodes", spinning: false) }.buttonStyle(PressableStyle())
             }
             let listed = app.inWatchlist(title)
             Button { Haptics.tap(); app.toggleWatchlist(title) } label: { RoundIcon(systemImage: listed ? "checkmark" : "plus") }
@@ -275,10 +299,13 @@ struct Hero: View {
 struct HeroLogo: View {
     let title: Title
     var size: CGFloat = 34
+    var alignment: HorizontalAlignment = .center
+    var maxWidth: CGFloat = 280
+    var maxHeight: CGFloat = 84
     var body: some View {
         if let logo = title.logo {
-            RemoteImage(url: logo, contentMode: .fit, alignment: .bottom, maxPixels: 700, keepPlaceholder: false) { name }
-                .frame(maxWidth: 280, maxHeight: 84)
+            RemoteImage(url: logo, contentMode: .fit, alignment: alignment == .leading ? .bottomLeading : .bottom, maxPixels: 700, keepPlaceholder: false) { name }
+                .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment == .leading ? .bottomLeading : .bottom)
                 .accessibilityLabel(title.name)
         } else {
             name
@@ -287,8 +314,8 @@ struct HeroLogo: View {
 
     private var name: some View {
         Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.text)
-            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(alignment == .leading ? .leading : .center).lineLimit(2).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
     }
 }
 
