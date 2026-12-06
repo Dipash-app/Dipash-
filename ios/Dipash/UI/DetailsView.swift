@@ -108,16 +108,6 @@ struct DetailsView: View {
                 actions(d).padding(.top, 20)
             }
             .frame(maxWidth: .infinity)
-            if let cs = extras?.creditScenes {
-                HStack(spacing: 6) {
-                    Text("★")
-                    Text(cs.line)
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Theme.gold.opacity(0.14), in: Capsule())
-                .padding(.top, 14)
-            }
             if let o = t.overview, !o.isEmpty {
                 Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9)).padding(.top, 18)
             }
