@@ -2,6 +2,12 @@
 
 ## PiP test build (branch ios-pip-test)
 
+### 0.6.91: fix attempt after device test
+- Owner's test of 0.6.90 on a device: no PiP at all (no PiP button, and leaving the app didn't start PiP). That means VLC never handed the app its PiP window. The cause isn't known yet: the code matched VLC's design when read side by side with VLC's source.
+- Change: the drawable given to VLC is now a plain object that puts VLC's video view into the player's view, the same shape as VLCKit's own PiP example and VLC for iOS (0.6.90 gave VLC the SwiftUI-hosted view itself).
+- Diagnostic (test build only): the PiP button is always shown on the VLC player. When VLC hasn't set PiP up, tapping it shows a report (device PiP support, whether VLC added its video view, and VLC's log lines about the video output it picked) with "Copy report", plus "Open in Apple player" when that player can play the file. VLC logs at debug level only for the first 90 seconds of a video, then warnings only.
+- Not tested on a device.
+
 A separate test build with real Picture in Picture for every file VLC plays (MKV included), not only the links Apple's player can open. Not for the App Store build yet; not tested on a device.
 
 What changed:
