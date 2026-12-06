@@ -134,6 +134,11 @@ extension AppSettings {
         if base["accent"] == nil || AccentChoice.parse(base.str("accent")) != accent { o["accent"] = accent.rawValue }
         if !watchRegion.isEmpty { o["region"] = watchRegion }
         if !preferredDebrid.isEmpty { o["debrid"] = preferredDebrid }
+        // One-tap order and its rules, under the same names Android uses (an empty order means the default).
+        o["oneTapOrder"] = oneTapOrder
+        o["oneTapRemux"] = oneTapRemux
+        o["oneTap4K"] = oneTap4K
+        o["oneTapWebOnRd"] = oneTapWebOnRd
         return o
     }
 
@@ -154,6 +159,16 @@ extension AppSettings {
         if let ac = o.str("accent") { accent = AccentChoice.parse(ac) }
         if let r = o.str("region"), r.count == 2 { watchRegion = r.uppercased() }
         if let d = o.str("debrid"), ["tb", "rd", "ad", "pm"].contains(d.lowercased()) { preferredDebrid = d.lowercased() }
+        // One-tap: a list of step codes ("TB:1080p"), or the same comma-separated; unknown codes are dropped.
+        if o["oneTapOrder"] != nil {
+            let raw: [String] = (o["oneTapOrder"] as? [Any])?.compactMap { $0 as? String }
+                ?? o.str("oneTapOrder").map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } } ?? []
+            let codes = raw.compactMap(StreamPicker.Step.init(code:)).map(\.code)
+            oneTapOrder = codes.isEmpty || codes == StreamPicker.defaultOrder.map(\.code) ? [] : codes
+        }
+        if let v = o.bool("oneTapRemux") { oneTapRemux = v }
+        if let v = o.bool("oneTap4K") { oneTap4K = v }
+        if let v = o.bool("oneTapWebOnRd") { oneTapWebOnRd = v }
     }
 }
 

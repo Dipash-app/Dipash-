@@ -131,4 +131,14 @@ func runBatch2Tests() {
     check(p.subBox == .dark, "Android box edge")
     p.apply(portable: ["subEdge": "None"])
     check(p.subEdge == .none && p.subBox == .off, "Android none edge")
+    // One-tap settings travel in backups under Android's names (list or comma-separated; unknown codes dropped).
+    var o = AppSettings(); o.oneTapOrder = ["RD:1080p", "TB:720p"]; o.oneTapRemux = true
+    let out = o.portable(base: [:])
+    check((out["oneTapOrder"] as? [String]) == ["RD:1080p", "TB:720p"] && out.bool("oneTapRemux") == true, "one-tap to backup")
+    var q = AppSettings(); q.apply(portable: out)
+    check(q.oneTapOrder == ["RD:1080p", "TB:720p"] && q.oneTapRemux, "one-tap from backup")
+    q.apply(portable: ["oneTapOrder": "TB:1080p, XX:999, RD:720p", "oneTap4K": true])
+    check(q.oneTapOrder == ["TB:1080p", "RD:720p"] && q.oneTap4K, "one-tap comma list, unknown dropped")
+    q.apply(portable: ["subColor": "White"])
+    check(q.oneTapOrder == ["TB:1080p", "RD:720p"], "backup without one-tap keeps the order")
 }

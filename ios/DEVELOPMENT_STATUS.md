@@ -48,7 +48,9 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Title page restyled after the owner's example app: the logo (larger, with a soft shadow) and the genres sit over the bottom of the picture; a wide white Play button with a ⋯ menu (all sources, favourite, mark watched, trailer); a row of labelled round buttons (My List, Download, Sources, Trailer, Favourite); then bold facts (year, length, seasons, age rating), the scores, the director and the story cut to three lines with Show more. Once the picture scrolls away a slim bar shows the logo in the middle and My List on the right, over a blurred band in the page's colour. Home's Watch now is white to match. The colour wash is a little brighter. Not yet built.
 
-Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
+- Backups (sync file, setup from another device) now carry the one-tap order and its rules under Android's names (oneTapOrder, oneTapRemux, oneTap4K, oneTapWebOnRd), both ways; unknown steps are dropped and a backup without them leaves the order alone. Not yet built.
+
+Core: 541 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
 
