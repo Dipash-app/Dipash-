@@ -38,6 +38,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Fix after the 0.7.0 device test: in iPad landscape the title page still had dark strips at both sides (Home didn't). The page kept a width measured earlier (the portrait width, 768 pt). Title and person pages now read the width straight from the screen on every layout, the way Home does, with nothing stored. Not yet built.
 
+- Home on iPad: the DIPASH mark now sits on the same row as the top tab bar (Home / Discover / Watch / Library / Settings), centred in the band below the status bar, instead of just under it. On iPhone (tabs at the bottom) it stays just under the status bar. Not yet built.
+
 Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

@@ -7,6 +7,16 @@ struct HomeView: View {
     @State private var heroArt: String?
     @State private var glow: Color?
 
+    /// Top padding for the DIPASH mark (16 pt tall). When the safe area reaches well below the status bar, the tab bar
+    /// is up there (iPad): centre the mark in that band so it shares the row with Home / Discover / Watch.
+    @MainActor static func brandTop(safeTop: CGFloat) -> CGFloat {
+        let bar = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first?.statusBarManager?.statusBarFrame.height ?? 0
+        let band = safeTop - bar
+        guard band >= 30 else { return safeTop + 12 }
+        return bar + (band - 16) / 2
+    }
+
     var body: some View {
         NavigationStack {
           GeometryReader { geo in
@@ -20,10 +30,13 @@ struct HomeView: View {
                         } else {
                             Color.clear.frame(height: geo.safeAreaInsets.top + 44)
                         }
-                        // Brand mark, small and spaced like Android's, kept clear of the status bar.
+                        // Brand mark, small and spaced like Android's. On iPad the tab bar sits at the top, inside the
+                        // safe area: the mark is centred on that row. On iPhone (tabs at the bottom) it sits just under
+                        // the status bar.
                         Text("DIPASH").font(.caption.weight(.semibold)).kerning(4).foregroundStyle(Color.white.opacity(0.85))
                             .shadow(color: .black.opacity(0.4), radius: 4)
-                            .padding(.leading, 20).padding(.top, geo.safeAreaInsets.top + 12)
+                            .frame(height: 16)
+                            .padding(.leading, 20).padding(.top, Self.brandTop(safeTop: geo.safeAreaInsets.top))
                             .accessibilityAddTraits(.isHeader)
                     }
                     if let e = model.error, model.featured.isEmpty {
