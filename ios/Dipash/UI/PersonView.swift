@@ -36,8 +36,7 @@ struct PersonView: View {
         .background(GeometryReader { g in Color.clear
             .onAppear { pageWidth = g.size.width }
             .onChange(of: g.size.width) { _, w in pageWidth = w } })
-        .navigationBarTitleDisplayMode(.inline)
-        .seeThroughTopBar()
+        .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) {
             guard details == nil else { return }
@@ -64,7 +63,8 @@ struct PersonView: View {
             }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 24)
+        // Room for the floating back button (there's no system top bar on this page).
+        .padding(.top, 64)
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity)
         .background(LinearGradient(colors: [Theme.gold.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top))

@@ -642,14 +642,45 @@ struct AmbientGlow: View {
 }
 
 extension View {
-    /// Pages whose artwork runs to the top edge (title and person pages): the top bar stays see-through even while
-    /// scrolling, so no dark band sits above the picture. Only the round back button is drawn there.
-    @ViewBuilder func seeThroughTopBar() -> some View {
-        let v = self.toolbarBackground(.hidden, for: .navigationBar)
-        if #available(iOS 26.0, *) {
-            v.scrollEdgeEffectHidden(true, for: .top)
-        } else {
-            v
-        }
+    /// Pages whose artwork runs to the top edge (title and person pages): no system top bar (it drew a dark band
+    /// above the picture), and a round back button floating over the page instead. Swiping back from the edge
+    /// still works (see the navigation controller extension below).
+    func floatingBackButton() -> some View { modifier(FloatingBackButton()) }
+}
+
+struct FloatingBackButton: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                        .environment(\.colorScheme, .dark)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 16)
+                .padding(.top, 6)
+                .accessibilityLabel("Back")
+            }
+    }
+}
+
+/// With the system top bar hidden, iOS turns off the swipe-from-the-edge back gesture; this keeps it working
+/// whenever there is a page to go back to.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
     }
 }

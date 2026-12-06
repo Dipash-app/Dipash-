@@ -23,12 +23,14 @@ struct DetailsView: View {
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
 
-    /// Height of the status bar and top bar: the backdrop reaches up under them instead of starting below them.
+    /// Height of the status bar, measured outside the scroll view (like Home): the backdrop reaches up under it.
     @State private var topInset: CGFloat = 0
     /// The page's width, measured (it follows rotation; containerRelativeFrame kept the portrait width on iPad).
     @State private var pageWidth: CGFloat = 0
 
     var body: some View {
+        // No system top bar here (it left a dark band above the picture); a round back button floats instead.
+        GeometryReader { geo in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 backdrop
@@ -53,13 +55,12 @@ struct DetailsView: View {
             }
             .ignoresSafeArea()
         }
-        .background(GeometryReader { g in Color.clear
-            .onAppear { topInset = g.safeAreaInsets.top; pageWidth = g.size.width }
-            .onChange(of: g.safeAreaInsets.top) { _, v in topInset = v }
-            .onChange(of: g.size.width) { _, w in pageWidth = w } })
         .ignoresSafeArea(edges: .top)
-        .navigationBarTitleDisplayMode(.inline)
-        .seeThroughTopBar()
+        .onAppear { topInset = geo.safeAreaInsets.top; pageWidth = geo.size.width }
+        .onChange(of: geo.safeAreaInsets.top) { _, v in topInset = v }
+        .onChange(of: geo.size.width) { _, w in pageWidth = w }
+        }
+        .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) { await load() }
         .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
@@ -81,7 +82,6 @@ struct DetailsView: View {
                                  startPoint: .top, endPoint: .bottom))
             .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.25)], startPoint: .top, endPoint: .bottom))
             .padding(.bottom, -90)
-            .padding(.top, -topInset)
     }
 
     private var metaLine: String {
