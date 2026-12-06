@@ -25,6 +25,8 @@ struct PlayerItem: Identifiable {
     var stream: AddonStream? = nil
     /// Request headers the add-on asked for (Referer, User-Agent…); the player must send them.
     var headers: [String: String] = [:]
+    /// Where the wait went before the player opened (finding a stream, getting the link); the player adds its part.
+    var timing = StartTiming()
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -52,12 +54,60 @@ final class PlayCoordinator: ObservableObject {
     }
 
     func play(_ target: PlayTarget, app: AppModel) {
+        // Downloaded: play the file on this device at once (works with no internet). "All sources" still streams.
+        if let file = app.downloads.localFile(target.key) {
+            cancel()
+            let d = app.downloads.item(target.key)
+            var item = PlayerItem(target: target, url: file, line: ["Downloaded", d?.line].compactMap { $0 }.joined(separator: " · "),
+                                  startMs: resumeAt.take(target.key) ?? app.resumeMs(target.key))
+            item.timing.offline = true
+            playing = item
+            return
+        }
         // One-tap Play off in Settings: always choose by hand.
         if !app.settings.oneTap { showSources(target, app: app); return }
         cancel()
         finding = target
         status = ""
         task = Task { await run(target, app: app, pick: true) }
+    }
+
+    /// Download: the stream one-tap would pick among the debrid ones (same size limit and order). With none, the
+    /// source list opens so one can be chosen there (long-press a source → Download).
+    @Published var downloadingFor: String?
+
+    func download(_ target: PlayTarget, app: AppModel) {
+        if let existing = app.downloads.item(target.key) {
+            app.alert = existing.state == .done ? "Already downloaded. It's in Library → Downloads." : "Already in Library → Downloads."
+            return
+        }
+        guard app.torrentService != nil || app.connectedDebrid.count > 0 else {
+            app.alert = DownloadCheck.needsDebrid.message
+            return
+        }
+        guard let l = lookup(for: target, app: app, fresh: false) else {
+            app.alert = "No add-on has streams for this. Add one in Settings → Add-ons."
+            return
+        }
+        downloadingFor = target.key
+        Task {
+            let began = Date()
+            while !l.done && Date().timeIntervalSince(began) < longestWait {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            downloadingFor = nil
+            let prefs = app.pickerPrefs
+            if let c = Downloads.pick(l.groups, cached: l.cached, debridConnected: app.torrentService != nil,
+                                      torrentService: app.torrentService?.id, prefs: prefs) {
+                if let why = app.downloads.add(c.stream, target: target) { app.alert = why }
+                else { app.alert = "Downloading \(target.episode.map { "\(target.title.name) · \($0.label)" } ?? target.title.name) (\(StreamPicker.describe(c.info, addonName: c.stream.addonName))). It's in Library → Downloads." }
+            } else {
+                listNotice = "No debrid source fits the download rules. Long-press a TorBox, Real-Debrid, AllDebrid or Premiumize source and choose Download."
+                groups = l.groups
+                cached = l.cached
+                sourcesFor = target
+            }
+        }
     }
 
     func showSources(_ target: PlayTarget, app: AppModel) {
@@ -159,6 +209,8 @@ final class PlayCoordinator: ObservableObject {
         var version = 0
         var done: Bool { pending == 0 && checks == 0 }
         var anyAnswer: Bool { groups.contains { !$0.loading } }
+        /// Each add-on's answer time (seconds from the start of the lookup) and whether it failed, for Playback info.
+        var times: [String: (Double, Bool)] = [:]
         init(groups: [AddonStreams]) { self.groups = groups; pending = groups.count }
     }
 
@@ -187,6 +239,7 @@ final class PlayCoordinator: ObservableObject {
                 let r = await Addons.streams(from: a, type: type, videoId: videoId)
                 guard let l else { return }
                 if let i = l.groups.firstIndex(where: { $0.addonUrl == r.addonUrl }) { l.groups[i] = r }
+                l.times[r.addonName] = (Date().timeIntervalSince(l.started), r.error != nil)
                 l.pending -= 1
                 l.version += 1
                 // The ready-now check runs beside the other add-ons, never in their way.
@@ -254,16 +307,21 @@ final class PlayCoordinator: ObservableObject {
             sourcesFor = target
             return
         }
-        await start(c.stream, info: c.info, target: target, app: app)
+        var timing = StartTiming()
+        timing.streams = Date().timeIntervalSince(tapped)
+        timing.addons = StartTiming.sortedAddons(l.times)
+        await start(c.stream, info: c.info, target: target, app: app, timing: timing)
     }
 
     /// Plays one stream: a direct link at once, a torrent through the debrid service first.
-    func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel) async {
+    func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel, timing: StartTiming = StartTiming()) async {
         let line = StreamPicker.describe(info, addonName: s.addonName)
         let resume = app.resumeMs(target.key)
         if let u = s.url, let url = URL(string: u) {
             finding = nil; sourcesFor = nil
-            playing = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            item.timing = timing
+            playing = item
             return
         }
         guard let hash = s.infoHash else {
@@ -283,6 +341,7 @@ final class PlayCoordinator: ObservableObject {
         finding = target
         sourcesFor = nil
         status = "\(svc.name): getting the file…"
+        let linkStart = Date()
         do {
             let link = try await svc.resolve(infoHash: hash, fileIdx: s.fileIdx, filename: s.filename, episode: target.episode.map { ($0.season, $0.number) }) { p in
                 Task { @MainActor in
@@ -294,7 +353,10 @@ final class PlayCoordinator: ObservableObject {
             }
             guard !Task.isCancelled, let url = URL(string: link) else { return }
             finding = nil
-            playing = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            item.timing = timing
+            item.timing.link = Date().timeIntervalSince(linkStart)
+            playing = item
         } catch {
             finding = nil
             // Like Android: say why, and open the list so another stream can be picked.

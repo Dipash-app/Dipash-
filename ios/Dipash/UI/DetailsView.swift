@@ -181,6 +181,7 @@ struct DetailsView: View {
                 }
                 Button { play.showSources(target, app: app) } label: { RoundIcon(systemImage: "list.bullet") }
                     .buttonStyle(.plain).accessibilityLabel("All sources")
+                DownloadButton(target: target)
             }
             let listed = app.inWatchlist(t)
             Button { Haptics.tap(); app.toggleWatchlist(t) } label: { RoundIcon(systemImage: listed ? "checkmark" : "plus", tint: listed ? Theme.gold : nil) }
@@ -307,6 +308,11 @@ struct DetailsView: View {
                     .contextMenu {
                         Button { play.showSources(target, app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
                         Button { play.play(target, app: app) } label: { Label("Play", systemImage: "play.fill") }
+                        if let d = app.downloads.item(key) {
+                            Label(Downloads.status(d), systemImage: "arrow.down.circle")
+                        } else {
+                            Button { play.download(target, app: app) } label: { Label("Download", systemImage: "arrow.down.circle") }
+                        }
                         Button { app.setWatched(key: key, title: t, episodeLine: "\(e.label) · \(e.name)", watched: !seen) } label: {
                             Label(seen ? "Mark as not watched" : "Mark as watched", systemImage: seen ? "eye.slash" : "checkmark.circle")
                         }

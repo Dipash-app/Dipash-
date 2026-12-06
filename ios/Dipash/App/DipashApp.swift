@@ -3,6 +3,7 @@ import AVFoundation
 
 @main
 struct DipashApp: App {
+    @UIApplicationDelegateAdaptor(DipashAppDelegate.self) private var appDelegate
     @StateObject private var app = AppModel()
     @StateObject private var play = PlayCoordinator()
     @Environment(\.scenePhase) private var phase
@@ -17,6 +18,7 @@ struct DipashApp: App {
             RootView()
                 .environmentObject(app)
                 .environmentObject(play)
+                .environmentObject(app.downloads)
                 .preferredColorScheme(app.settings.theme.forcedDark.map { $0 ? ColorScheme.dark : ColorScheme.light })
                 .tint(Theme.gold)
                 .onChange(of: phase) { _, p in

@@ -14,13 +14,25 @@ Player library: MobileVLCKit 3.6 → VLCKit 4.0.0a26 (Podfile `pod 'VLCKit', '4.
 - Nothing user-visible is removed. Frame capture is skipped when there is no picture (VLCKit 4 would otherwise crash). Core (the Linux-tested logic) is unchanged by the player move.
 
 Fixes from the owner's screenshots (built in 0.6.91; whether each one looks right on the device hasn't been confirmed yet):
-- Encrypted DNS (owner saw "OpenDNS couldn't be reached" and ~30 s stream starts): before, encrypted DNS was switched on first and then checked, so for up to ~14 s every add-on, debrid and artwork lookup waited on a resolver that wasn't answering. Now the phone's own DNS stays on while the resolver is asked a real DNS question, and encrypted DNS is switched on only once it answers. The check runs again when the network changes. Whether this removes all of the 30 s isn't measured: slow add-ons and the debrid resolve may add to it. Not done yet: trying Cloudflare/Google automatically when the chosen resolver fails, and a timing breakdown in Playback info.
+- Encrypted DNS (owner saw "OpenDNS couldn't be reached" and ~30 s stream starts): before, encrypted DNS was switched on first and then checked, so for up to ~14 s every add-on, debrid and artwork lookup waited on a resolver that wasn't answering. Now the phone's own DNS stays on while the resolver is asked a real DNS question, and encrypted DNS is switched on only once it answers. The check runs again when the network changes.
 - Title logo: the text name (the logo's stand-in while it loads) stayed under the see-through logo; it now goes away once the logo has loaded (title page and Home banner).
 - Person page: filmography years wrapped ("202" / "6"); the year column is now one line, sized to "2026"/"Soon" at the current text size, so rows line up.
 - Title and person pages: no dark band at the top (see-through top bar, iOS 26 edge blur off); the title page backdrop reaches up under the status bar and back button.
 - iPad landscape: title and person pages kept the portrait width after rotating (centred column, dark sides); their width is now measured and follows rotation.
 
-Not done: offline downloads (requested; neither app has them; planned separately, waiting for the owner to confirm).
+Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending list; nothing below has been tested on a device):
+- **Offline downloads (iOS only for now; Android not started).**
+  - Start one with the ↓ button on a title page (the film, or the next episode), "Download" in an episode's long-press menu, or long-press a source in the source list → Download (that exact source).
+  - Only debrid sources: torrents through TorBox / Real-Debrid / AllDebrid / Premiumize, or an add-on's debrid link. Other add-on links are refused with the reason. The ↓ button picks the stream one-tap would pick among those (same size limit and order); when none fits, the source list opens.
+  - iOS background download (URLSession background session): keeps going with the app closed; two at a time, the rest wait. Pause keeps what has arrived; carry on resumes from there. A link that expires (401/403/404/410/451) gets one fresh link automatically (the torrent is resolved again, or the add-on's address asked again).
+  - Library → Downloads: progress, pause / carry on / try again, delete (with confirmation), space used. Tap a finished one to play it.
+  - Play on a downloaded film or episode plays the file on the device at once, with no internet, resuming from your place; "All sources" still streams.
+  - Settings → Play: "Download on Wi-Fi only" (on by default) and space used. Files live in Application Support/Dipash/Downloads, left out of iCloud backups.
+  - Not done: Android; download quality choice beyond the one-tap rules; a cap on total space; auto-delete after watching.
+- **Encrypted DNS fallback:** if the chosen service doesn't answer, Cloudflare, Google and OpenDNS are tried in turn (all encrypted) before the phone's own DNS. Settings → Network shows which one is in use now and says when it switched. The default stays OpenDNS.
+- **Start-time breakdown:** Playback info has a new Start section: time to find a stream, to get the link from the debrid service, and for the player to show a moving picture, plus the total; when a start takes over 5 s it names the slowest step (and the slowest add-on); each add-on's answer time is listed. Measured on the device for each start; nothing is sent anywhere.
+
+Core: 537 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
 

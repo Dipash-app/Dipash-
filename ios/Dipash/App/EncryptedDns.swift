@@ -6,6 +6,9 @@ import Network
 /// If the phone already has an encrypted DNS profile, iOS keeps using that one.
 /// VLC's own video connections don't go through Apple's networking, so they may still use the phone's DNS.
 ///
+/// If the chosen resolver doesn't answer, Cloudflare, Google and OpenDNS are tried in turn (all encrypted) before
+/// the phone's own DNS.
+///
 /// Check first, then switch: the app keeps the phone's own DNS while the resolver is tested with a real DNS
 /// question, and only turns encrypted DNS on once it answers. So a resolver the network blocks never holds up
 /// add-ons, debrid or artwork (before, every lookup waited on it during the check). The check runs again when
@@ -15,6 +18,8 @@ import Network
 enum EncryptedDns {
     /// Shown in Settings → Network when the phone's own DNS is in use instead of the chosen resolver.
     static var note: String?
+    /// The encrypted resolver in use right now (nil: the phone's own DNS).
+    static var inUse: DnsChoice?
     private static var generation = 0
     private static var choice: DnsChoice = .system
     private static var monitor: NWPathMonitor?
@@ -32,18 +37,27 @@ enum EncryptedDns {
         let ctx = NWParameters.PrivacyContext.default
         // The phone's own DNS while checking, so nothing waits on a resolver that may not answer.
         ctx.requireEncryptedNameResolution(false, fallbackResolver: nil)
-        let current = choice
-        guard let s = current.url, let url = URL(string: s) else { note = nil; return }
-        let servers = current.servers.map { NWEndpoint.hostPort(host: NWEndpoint.Host($0), port: 443) }
+        let wanted = choice
+        let order = wanted.tryOrder
+        guard !order.isEmpty else { note = nil; inUse = nil; return }
         Task {
-            let ok = await answers(url)
-            guard mine == generation else { return }
-            if ok {
-                ctx.requireEncryptedNameResolution(true, fallbackResolver: .https(url, serverAddresses: servers))
-                note = nil
-            } else {
-                note = "\(current.label) couldn't be reached on this network, so Dipash is using the phone's own DNS. It tries \(current.label) again when the network changes."
+            // The chosen resolver first, then the other encrypted ones, so lookups stay encrypted on a network that
+            // blocks just one of them. The phone's own DNS only when none answers.
+            for candidate in order {
+                guard let s = candidate.url, let url = URL(string: s) else { continue }
+                let ok = await answers(url)
+                guard mine == generation else { return }
+                if ok {
+                    let servers = candidate.servers.map { NWEndpoint.hostPort(host: NWEndpoint.Host($0), port: 443) }
+                    ctx.requireEncryptedNameResolution(true, fallbackResolver: .https(url, serverAddresses: servers))
+                    inUse = candidate
+                    note = candidate == wanted ? nil
+                        : "\(wanted.label) couldn't be reached on this network, so Dipash is using \(candidate.label) (also encrypted). It tries \(wanted.label) again when the network changes."
+                    return
+                }
             }
+            inUse = nil
+            note = "None of the encrypted DNS services could be reached on this network, so Dipash is using the phone's own DNS. It tries again when the network changes."
         }
     }
 

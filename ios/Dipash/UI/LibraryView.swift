@@ -19,6 +19,7 @@ struct LibraryView: View {
                     Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented).padding(.horizontal, 20)
                     NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
+                    DownloadsSection(keeps: kind.keeps)
                     let cont = app.library.continueWatching.filter { kind.keeps($0.title) }
                     if !cont.isEmpty { ContinueRow(items: cont) }
                     let favs = app.library.favourites.filter(kind.keeps)

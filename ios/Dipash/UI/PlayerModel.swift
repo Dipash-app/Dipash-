@@ -94,6 +94,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private var wasFailed = false
     private var tracksApplied = false
     private var pictureUp = false
+    /// Where the wait went before the picture moved (Playback info → Start).
+    private(set) var timing: StartTiming
+    private var openedAt = Date()
     private var watchedMs: Int64 = 0
     private var hideTask: Task<Void, Never>?
     private var noteTask: Task<Void, Never>?
@@ -135,6 +138,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     init(item: PlayerItem, settings: AppSettings) {
         self.item = item
         self.settings = settings
+        timing = item.timing
         vlc = VLCController(options: settings.vlcOptions, volume: Int32(100 + settings.boost))
         picture = settings.pictureMode == .custom ? .fit : settings.pictureMode
         bookmarks = settings.bookmarks[item.target.key] ?? []
@@ -190,6 +194,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         startingSpeed()
         startingDelay()
         vlc.onTick = { [weak self] in self?.tick() }
+        openedAt = Date()
         // Watch tab hook (media sources worker): VLC can't send the Jellyfin/Emby/Plex token or WebDAV login headers,
         // so for those servers the same login goes in the address handed to VLC (in memory only; item.url stays clean).
         vlc.open(MediaSources.isSourceKey(item.target.key) ? SourceLoginURL.embedded(item.url, headers: item.headers) : item.url,
@@ -250,7 +255,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             watchedMs += 500
             if watchedMs >= WatchTrail.stepMs { watchedMs = 0; trail.sample(t) }
         }
-        if !pictureUp && t > 0 && vlc.hasPicture { pictureUp = true; refreshAge() }
+        if !pictureUp && t > 0 && vlc.hasPicture { pictureUp = true; timing.video = Date().timeIntervalSince(openedAt); refreshAge() }
         if let target = ab.loopTarget(t) { vlc.seek(target) }
         checkCredits(t)
         tickSleep()
@@ -969,7 +974,11 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if !item.line.isEmpty { stream.insert(("Source", item.line), at: 0) }
         let unsent = PlayerHeaders.unsupported(item.headers)
         if !unsent.isEmpty { stream.append(("Not sent", unsent.joined(separator: ", ") + " (the player can't send these)")) }
+        var start: [(String, String)] = [("Time to start", timing.line)]
+        if let w = timing.slowest { start.append(("Why", w)) }
+        if let a = timing.addonLine { start.append(("Add-ons", a)) }
         return [
+            (section: "Start", rows: start),
             (section: "Video", rows: [("Picture", "\(size) · \(f.videoCodec)"), ("Frame rate", PlayerDiagnostics.fps(f.fps)),
                        ("Dropped frames", PlayerDiagnostics.dropped(drop.lost, drop.shown)), ("Picture mode", picture.label)]),
             (section: "Audio", rows: [("Format", audio.isEmpty ? "—" : audio), ("Speed", PlayerSpeed.label(speed))]),

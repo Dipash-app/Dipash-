@@ -119,6 +119,12 @@ struct StreamingSettings: View {
                      ? "Play picks a stream for you: " + StreamPicker.order(from: app.settings.oneTapOrder).map(\.label).joined(separator: ", then ") + ". Change the order and the rules in Order."
                      : "Play always opens the list of sources so you choose.")
             }
+            Section {
+                Toggle("Download on Wi-Fi only", isOn: $app.settings.downloadWifiOnly)
+                LabeledContent("Space used", value: Downloads.bytes(app.downloads.storageUsed))
+            } header: { Text("Downloads") } footer: {
+                Text("Download a film or episode from its page (the ↓ button) or from the source list (long-press a source). Only debrid sources can be downloaded. Files stay on this device, aren't backed up to iCloud, and play with no internet. Manage them in Library → Downloads. The Wi-Fi setting applies to downloads you start after changing it.")
+            }
         }
     }
 }
@@ -657,6 +663,7 @@ struct MdbListView: View {
 struct NetworkSettings: View {
     @EnvironmentObject var app: AppModel
     @State private var note: String?
+    @State private var using: String?
     var body: some View {
         SettingsPage(title: "Network") {
             Section {
@@ -668,14 +675,18 @@ struct NetworkSettings: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
                 .task(id: app.settings.dns) {
-                    note = EncryptedDns.note
-                    try? await Task.sleep(nanoseconds: 9_000_000_000)
-                    note = EncryptedDns.note
+                    // The check can try up to three services; follow it while the page is open.
+                    for _ in 0..<20 {
+                        note = EncryptedDns.note
+                        using = EncryptedDns.inUse?.label
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    }
                 }
             } header: { Text("Encrypted DNS") } footer: {
                 VStack(alignment: .leading, spacing: 8) {
+                    if app.settings.dns != .system { Text("In use now: \(using ?? "the phone's own DNS")").foregroundStyle(Theme.text) }
                     if let n = note { Text(n).foregroundStyle(Theme.gold) }
-                    Text("Dipash looks up add-ons, debrid services, TMDB and artwork through this resolver over HTTPS, so your network can't read or change those lookups. If the resolver can't be reached, Dipash uses the phone's own DNS instead. Names only your home network knows (like a media server called nas.lan) can't be found this way: use the server's IP address or choose Phone's own. If this iPhone already has an encrypted DNS profile, iOS keeps using that. The video player (VLC) makes its own connections and may still use the phone's DNS for the video itself.")
+                    Text("Dipash looks up add-ons, debrid services, TMDB and artwork through this resolver over HTTPS, so your network can't read or change those lookups. It is checked before it's used; if it can't be reached, Dipash tries the other encrypted services (Cloudflare, Google, OpenDNS), and only if none answers uses the phone's own DNS. Nothing waits while this is checked. Names only your home network knows (like a media server called nas.lan) can't be found this way: use the server's IP address or choose Phone's own. If this iPhone already has an encrypted DNS profile, iOS keeps using that. The video player (VLC) makes its own connections and may still use the phone's DNS for the video itself.")
                 }
             }
         }

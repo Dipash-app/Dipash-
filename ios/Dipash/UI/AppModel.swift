@@ -13,6 +13,8 @@ final class AppModel: ObservableObject, PortableHost {
     let trakt: Trakt
     let openSubtitles: OpenSubtitles
     let moments: MomentStore
+    /// Offline downloads (background transfers; files kept on this device only).
+    let downloads: DownloadManager
 
     @Published private(set) var addons: [Addon] = []
     @Published private(set) var library: LibraryData
@@ -71,6 +73,7 @@ final class AppModel: ObservableObject, PortableHost {
         trakt = Trakt(secrets: store)
         openSubtitles = OpenSubtitles(secrets: store)
         moments = MomentStore(dir: base.appendingPathComponent("moments", isDirectory: true))
+        downloads = DownloadManager(dir: base)
         settings = AppSettings.load(base.appendingPathComponent("settings.json"))
         library = LibraryData.load(base.appendingPathComponent("library.json"))
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons.json")) { addons = Addons.decodeList(d) }
@@ -86,6 +89,7 @@ final class AppModel: ObservableObject, PortableHost {
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off.json")), let a = try? JSONDecoder().decode([String].self, from: d) { addonsOff = a }
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off-manifests.json")) { offAddons = Addons.decodeList(d) }
         if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
+        downloads.attach(self)
     }
 
     // ---------- Moving between devices (PortableHost) ----------

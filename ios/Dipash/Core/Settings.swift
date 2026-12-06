@@ -69,6 +69,8 @@ struct AppSettings: Codable, Equatable {
     var bookmarks: [String: [Int64]] = [:]
     // Network
     var dns = DnsChoice.openDns
+    // Downloads: only over Wi-Fi (on by default, so a film never uses mobile data unless you say so).
+    var downloadWifiOnly = true
     // Devices (Dipash Connect): listen for paired devices while the app is open.
     var connectOn = false
     // Discover: streaming-service region ("" = the phone's country). Android's `watchRegion`.
@@ -101,6 +103,7 @@ struct AppSettings: Codable, Equatable {
         oneTapRemux = v(.oneTapRemux, d.oneTapRemux)
         oneTap4K = v(.oneTap4K, d.oneTap4K)
         oneTapWebOnRd = v(.oneTapWebOnRd, d.oneTapWebOnRd)
+        downloadWifiOnly = v(.downloadWifiOnly, d.downloadWifiOnly)
         preferredAudio = v(.preferredAudio, d.preferredAudio)
         fallbackAudio = v(.fallbackAudio, d.fallbackAudio)
         subtitleLanguage = v(.subtitleLanguage, d.subtitleLanguage)
@@ -313,5 +316,14 @@ enum Languages {
             if let t = tracks.first(where: { matches($0.name, code) }) { return t.id }
         }
         return nil
+    }
+}
+
+extension DnsChoice {
+    /// The resolvers tried in turn when the chosen one doesn't answer: the chosen one, then the other encrypted
+    /// ones (Cloudflare, Google, OpenDNS); empty for the phone's own. Only after all of them fail does the app use
+    /// the phone's own DNS.
+    var tryOrder: [DnsChoice] {
+        self == .system ? [] : [self] + [DnsChoice.cloudflare, .google, .openDns].filter { $0 != self }
     }
 }

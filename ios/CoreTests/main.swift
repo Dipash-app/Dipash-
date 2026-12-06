@@ -188,6 +188,7 @@ runBatch3HomeTests()
 await runBatch3DiscoverTests()
 runBatch3MediaTests()
 await runConnectTests()
+runDownloadsTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")
 exit(Tally.failures == 0 ? 0 : 1)

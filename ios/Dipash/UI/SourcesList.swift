@@ -156,6 +156,10 @@ struct SourcesView: View {
             // A tap gesture rather than a Button, so the Cancel button inside a card being prepared still works.
             card(s)
                 .onTapGesture { tap(s) }
+                .contextMenu {
+                    Button { tap(s) } label: { Label("Play", systemImage: "play.fill") }
+                    Button { downloadThis(s) } label: { Label("Download", systemImage: "arrow.down.circle") }
+                }
                 .accessibilityAddTraits(.isButton)
                 .padding(.horizontal, 16).padding(.vertical, 6)
         }
@@ -221,6 +225,12 @@ struct SourcesView: View {
     private var errorColor: Color { Color(hex: Theme.isDark ? 0xEF7F7A : 0xB3403A) }
 
     // ---------- Actions ----------
+
+    /// Long-press → Download: this exact source (debrid ones only; the reason is shown on the card otherwise).
+    private func downloadThis(_ s: AddonStream) {
+        if let why = app.downloads.add(s, target: target) { rowErrors[s.id] = why }
+        else { play.listNotice = "Downloading \(StreamPicker.describe(s.info, addonName: s.addonName)). It's in Library → Downloads." }
+    }
 
     private func tap(_ s: AddonStream) {
         if resolvingId == s.id { return }
