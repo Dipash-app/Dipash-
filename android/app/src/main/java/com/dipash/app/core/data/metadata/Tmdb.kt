@@ -49,7 +49,15 @@ data class TmdbExtras(
     val certification: ContentRating? = null,
     /** Films only, and only when TMDB marks it: scenes during and/or after the credits. */
     val creditScenes: CreditScenes? = null,
+    /** YouTube trailers and teasers, trailers first, official ones first, newest first. */
+    val videos: List<TmdbVideo> = emptyList(),
 )
+
+/** A trailer or teaser on YouTube. */
+data class TmdbVideo(val key: String, val name: String, val type: String, val official: Boolean, val published: String?) {
+    /** 16:9 picture from YouTube (no black bars). */
+    val thumbnail: String get() = "https://i.ytimg.com/vi/$key/mqdefault.jpg"
+}
 
 /** TMDB's "during credits stinger" / "after credits stinger" keywords. Absence means unknown, not "none". */
 data class CreditScenes(val during: Boolean, val after: Boolean) {
@@ -179,7 +187,8 @@ class Tmdb(
     suspend fun extras(type: TitleType, tmdbId: Int): TmdbExtras {
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"
         val keywords = if (type == TitleType.Movie) ",keywords" else ""
-        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,$ratings$keywords")
+        // Trailers in English, Hindi or with no language set (TMDB otherwise lists only the request language's).
+        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,videos,$ratings$keywords", "include_video_language" to "en,hi,null")
         val recs = root.obj("recommendations")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }.filter { it.poster != null }
         val credits = root.obj("credits")
         val cast = credits?.arr("cast").orEmpty().mapNotNull { (it as? JsonObject)?.toPerson("character") }.take(20)
@@ -201,6 +210,7 @@ class Tmdb(
             collection = collection,
             rating = root.ratingOrNull(),
             certification = contentRating(root),
+            videos = videos(root),
             creditScenes = if (type == TitleType.Movie) creditScenesOf(root) else null,
             seasons = root.arr("seasons").mapNotNull { it as? JsonObject }.map { s ->
                 SeasonInfo(
@@ -504,6 +514,21 @@ class Tmdb(
         fun tmdbTitleId(type: TitleType, id: Int) = "tmdb:${type.key}:$id"
 
         /** (type, TMDB id) from a "tmdb:movie:603" id, or null for other ids. */
+        /** Trailers and teasers on YouTube from a "videos" answer: trailers first, then official, then newest; at most 20. */
+        fun videos(root: JsonObject): List<TmdbVideo> {
+            fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            val list = ((root["videos"] as? JsonObject)?.get("results") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            return list.mapNotNull { v ->
+                val key = v.s("key") ?: return@mapNotNull null
+                val type = v.s("type")?.takeIf { it == "Trailer" || it == "Teaser" } ?: return@mapNotNull null
+                if (v.s("site") != "YouTube") return@mapNotNull null
+                TmdbVideo(key, v.s("name") ?: type, type, v.s("official") == "true", v.s("published_at"))
+            }
+                .distinctBy { it.key }
+                .sortedWith(compareBy<TmdbVideo>({ if (it.type == "Trailer") 0 else 1 }, { if (it.official) 0 else 1 }).thenByDescending { it.published.orEmpty() })
+                .take(20)
+        }
+
         fun parseTitleId(id: String): Pair<TitleType, Int>? {
             val p = id.split(':')
             if (p.size != 3 || p[0] != "tmdb") return null

@@ -36,6 +36,13 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   Remove from My List, favourites, Mark as watched (films) and Share (IMDb or TMDB link). Titles from TMDB lists are
   looked up to their IMDb id first (with the user's TMDB key), so the title page shows the same state; Trakt hears
   about list and watched changes when connected. Compiles; 323 unit tests pass; not tried on a phone.
+- **Trailers & teasers** on title pages (owner): every YouTube trailer and teaser TMDB lists (English, Hindi or no
+  language), trailers first, official ones first, newest first, at most 20, as 16:9 pictures with a play mark and a
+  TRAILER/TEASER tag; a tap opens the video on YouTube. Needs the TMDB key (no key: no row). Tested: ordering and
+  filtering (TmdbVideosTest); 325 tests pass.
+- **Faces no longer cut** in cast and crew photos and the person page (owner): TMDB's portraits are tall with the face
+  in the upper third, and the round crop was taken from the middle, cutting off the top of the head; the crop now
+  stays near the top.
 
 ## 2.3.1
 Built and signed (by the session with the key); not tested on a phone yet.

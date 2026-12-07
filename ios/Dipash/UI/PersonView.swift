@@ -43,7 +43,7 @@ struct PersonView: View {
 
     private var header: some View {
         VStack(spacing: 8) {
-            Artwork(url: details?.photo ?? person.photo, fallback: ImageUrls.initials(person.name), requestWidth: 342, maxPixels: 500)
+            Artwork(url: details?.photo ?? person.photo, fallback: ImageUrls.initials(person.name), alignment: .top, requestWidth: 342, maxPixels: 500)
                 .frame(width: 164, height: 164)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Theme.gold.opacity(0.7), lineWidth: 2))

@@ -56,6 +56,10 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Long-press menu on every cover (owner: "long pressing covers does nothing"): Play (films), Add to / Remove from My List, favourites, Mark as watched (films) and Share (IMDb or TMDB link). Titles from TMDB lists are looked up to their IMDb id first, so the title page shows the same state. Library's covers use the same menu (it includes the removal they had). Not built yet; not compiled on Linux (SwiftUI).
 
+- Trailers & teasers on title pages (owner): every YouTube trailer and teaser TMDB lists (English, Hindi or no language), trailers first, official first, newest first, at most 20, as 16:9 pictures with a play mark and a TRAILER/TEASER tag; a tap opens YouTube. Needs the TMDB key. Parsing tested on Linux (547 Core tests pass); the row itself not built yet.
+
+- Faces no longer cut in cast and crew photos and on the person page (owner): the crop keeps the top of the tall TMDB portrait in view instead of the middle. Not built yet.
+
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

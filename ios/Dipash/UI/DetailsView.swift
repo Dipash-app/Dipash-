@@ -302,6 +302,7 @@ struct DetailsView: View {
             if !makers.isEmpty { people("Directors & makers", makers, crew: true, hint: true) }
             if !cast.isEmpty { people("Cast", cast, crew: false, hint: makers.isEmpty) }
             if !d.episodes.isEmpty { episodes(d) }
+            if let v = extras?.videos, !v.isEmpty { videos(v) }
             if let u = universe { UniverseRow(universe: u) }
             else if let col = extras?.collection, col.parts.count > 1 { PosterRow(title: col.name, titles: col.parts, subtitle: "\(col.parts.count) films") }
             if let r = extras?.recommendations, !r.isEmpty { PosterRow(title: "Recommendations", titles: r) }
@@ -324,6 +325,44 @@ struct DetailsView: View {
     }
 
     /// People as boxes in a row that swipes sideways; with a TMDB key they have photos and open the person's page.
+    /// Trailers and teasers as 16:9 pictures with a play mark; a tap opens the video on YouTube.
+    private func videos(_ list: [TmdbVideo]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(text: "Trailers & teasers", subtitle: list.count > 1 ? "\(list.count) videos" : nil)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(list) { v in
+                        Button { if let u = v.url { openURL(u) } } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ZStack {
+                                    Artwork(url: v.thumbnail, fallback: v.name, maxPixels: 480)
+                                    LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+                                    Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
+                                        .frame(width: 44, height: 44).background(.black.opacity(0.5), in: Circle())
+                                }
+                                .frame(width: 236, height: 133)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(alignment: .topLeading) {
+                                    let trailer = v.type == "Trailer"
+                                    Text(v.type.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(trailer ? Theme.onGold : .white)
+                                        .padding(.horizontal, 7).padding(.vertical, 2)
+                                        .background(trailer ? Theme.gold : Color.black.opacity(0.55), in: Capsule())
+                                        .padding(8)
+                                }
+                                Text(v.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                                    .multilineTextAlignment(.leading).frame(width: 236, alignment: .leading)
+                                if let y = v.published?.prefix(4) { Text(String(y)).font(.caption2).foregroundStyle(Theme.secondary) }
+                            }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityLabel("Play \(v.type.lowercased()): \(v.name)")
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
     private func people(_ heading: String, _ list: [Person], crew: Bool, hint: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {

@@ -2,6 +2,7 @@ import Foundation
 
 @MainActor
 func runBatch3LeadTests() {
+    testParseVideos()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -50,4 +51,22 @@ func runBatch3LeadTests() {
     check(cs.portable(base: ["subColor": "Cream"]).str("subColor") == "Cream", "Cream goes back to Android unchanged")
     var gr = AppSettings(); gr.subColor = .green
     check(gr.portable(base: ["subColor": "Cream"]).str("subColor") == "Cream", "iPhone-only green never overwrites Android's colour")
+}
+
+// Trailers & teasers: only YouTube trailers and teasers, trailers first, official first, newest first.
+func testParseVideos() {
+    func v(_ key: String, _ type: String, official: Bool = true, date: String = "2024-01-01", site: String = "YouTube") -> JSONObject {
+        ["key": key, "name": "\(key) name", "type": type, "official": official, "published_at": "\(date)T10:00:00.000Z", "site": site]
+    }
+    let root: JSONObject = ["videos": ["results": [
+        v("teaser1", "Teaser", date: "2024-05-01"), v("clip", "Clip"), v("vimeo", "Trailer", site: "Vimeo"),
+        v("fan", "Trailer", official: false, date: "2024-09-01"), v("old", "Trailer", date: "2023-01-01"),
+        v("new", "Trailer", date: "2024-03-01"), v("new", "Trailer", date: "2024-03-01"),
+    ]]]
+    let list = Tmdb.parseVideos(root)
+    check(list.map(\.key) == ["new", "old", "fan", "teaser1"], "videos order \(list.map(\.key))")
+    check(list.first?.thumbnail == "https://i.ytimg.com/vi/new/mqdefault.jpg", "video thumbnail")
+    check(Tmdb.parseVideos([:]).isEmpty, "no videos")
+    let many: JSONObject = ["videos": ["results": (0..<30).map { v("k\($0)", "Trailer") }]]
+    check(Tmdb.parseVideos(many).count == 20, "at most 20 videos")
 }

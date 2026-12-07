@@ -43,6 +43,8 @@ fun Artwork(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     showFallbackText: Boolean = true,
+    /** Which part of a cropped picture stays in view ([FaceAlignment] for people's photos). */
+    alignment: Alignment = Alignment.Center,
     /** Pixel width to request from hosts that can resize, 0 for as-is. */
     requestWidth: Int = 0,
 ) {
@@ -72,6 +74,7 @@ fun Artwork(
                 model = model,
                 contentDescription = null,
                 contentScale = contentScale,
+                alignment = alignment,
                 modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
                 onSuccess = { shown = true },
                 onError = { e ->
@@ -92,6 +95,12 @@ fun Artwork(
         }
     }
 }
+
+/**
+ * For people's photos cropped to a circle or square: TMDB's are tall portraits with the face in the upper third, so a
+ * centred crop cut off the top of the head. This keeps the crop near the top, so the whole face shows.
+ */
+val FaceAlignment: Alignment = androidx.compose.ui.BiasAlignment(0f, -0.7f)
 
 /** Deterministic per-title gradient so placeholders feel intentional rather than empty. */
 private fun placeholderBrush(seed: String): Brush {

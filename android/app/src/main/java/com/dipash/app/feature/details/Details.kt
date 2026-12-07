@@ -34,6 +34,7 @@ import com.dipash.app.core.data.playback.PlaybackRepository
 
 
 import com.dipash.app.core.design.components.PosterRow
+import com.dipash.app.core.design.components.pressable
 import com.dipash.app.core.design.components.SectionHeader
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -508,6 +509,12 @@ fun DetailsContent(
                             onFiles = { onSources(StreamTarget.forEpisode(t, it, d.episodes).copy(rating = ex?.certification)) },
                         )
                     }
+                    if (ex != null && ex.videos.isNotEmpty()) item("videos") {
+                        Column(Modifier.padding(top = s.section)) {
+                            SectionHeader("Trailers & teasers", subtitle = if (ex.videos.size > 1) "${ex.videos.size} videos" else null)
+                            VideoRow(ex.videos, onTrailer)
+                        }
+                    }
                     val universe = state.universe
                     if (universe != null) item("collection") { com.dipash.app.feature.universe.UniverseRow(universe, onOpen) }
                     else ex?.collection?.takeIf { it.parts.size > 1 }?.let { col ->
@@ -669,7 +676,7 @@ private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit, tag: Strin
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
-                    if (item.photo != null) Artwork(item.photo, item.name, Modifier.fillMaxSize(), showFallbackText = false)
+                    if (item.photo != null) Artwork(item.photo, item.name, Modifier.fillMaxSize(), showFallbackText = false, alignment = com.dipash.app.core.design.components.FaceAlignment)
                     else Text(item.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -678,6 +685,34 @@ private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit, tag: Strin
                     Spacer(Modifier.height(2.dp))
                     Text(if (item.cast) item.role else item.role.uppercase(), style = MaterialTheme.typography.labelSmall, color = if (item.cast) c.onSurfaceVariant else c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
+            }
+        }
+    }
+}
+
+/** Trailers and teasers as 16:9 pictures with a play mark; a tap opens the video on YouTube. */
+@Composable
+private fun VideoRow(videos: List<com.dipash.app.core.data.metadata.TmdbVideo>, onTrailer: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val s = Dipash.spacing
+    LazyRow(Modifier.focusRow().testTag("videosRow"), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(videos.size) { i ->
+            val v = videos[i]
+            Column(Modifier.width(236.dp).pressable { onTrailer(v.key) }) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
+                    Artwork(v.thumbnail, v.name, Modifier.fillMaxSize(), showFallbackText = false)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)))))
+                    Box(Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.PlayArrow, "Play ${v.type.lowercase()}", tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
+                    Text(
+                        v.type.uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White,
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(CircleShape)
+                            .background(if (v.type == "Trailer") c.primary.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.55f)).padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                Text(v.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                v.published?.take(10)?.let { d -> Text(d.take(4), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant) }
             }
         }
     }

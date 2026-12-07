@@ -288,7 +288,8 @@ struct PersonCard: View {
                 Circle().fill(Theme.surfaceHigh)
                 Text(ImageUrls.initials(person.name)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
                 if let p = person.photo {
-                    RemoteImage(url: p, requestWidth: 185, maxPixels: 260) { Color.clear }
+                    // Tall portraits with the face in the upper third: keep the top in view so the whole face shows.
+                    RemoteImage(url: p, alignment: .top, requestWidth: 185, maxPixels: 260) { Color.clear }
                 }
             }
             .frame(width: 64, height: 64)

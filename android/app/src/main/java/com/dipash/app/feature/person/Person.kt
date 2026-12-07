@@ -163,7 +163,7 @@ fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () 
                         Box(
                             Modifier.size(164.dp).clip(CircleShape).background(c.surfaceVariant)
                                 .border(BorderStroke(2.dp, c.primary.copy(alpha = 0.5f)), CircleShape),
-                        ) { if (p != null) Artwork(p.photo, p.name, Modifier.fillMaxSize()) else Shimmer(Modifier.fillMaxSize()) }
+                        ) { if (p != null) Artwork(p.photo, p.name, Modifier.fillMaxSize(), alignment = com.dipash.app.core.design.components.FaceAlignment) else Shimmer(Modifier.fillMaxSize()) }
                         Spacer(Modifier.height(16.dp))
                         if (p == null) { Shimmer(Modifier.size(180.dp, 28.dp)); return@Column }
                         Text(p.name, style = MaterialTheme.typography.headlineMedium, color = c.onBackground, textAlign = TextAlign.Center)
