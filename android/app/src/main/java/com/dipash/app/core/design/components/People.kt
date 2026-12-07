@@ -27,9 +27,9 @@ import com.dipash.app.core.design.Dipash
 fun PersonCard(name: String, role: String?, photo: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Column(modifier.width(96.dp).pressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(84.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(84.dp).clip(CircleShape).background(personBrush(name)), contentAlignment = Alignment.Center) {
+            Text(name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleLarge, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.92f))
             if (photo != null) Artwork(photo, name, Modifier.size(84.dp), showFallbackText = false, alignment = FaceAlignment)
-            else Text(name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant)
         }
         Text(name, style = MaterialTheme.typography.labelLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         if (!role.isNullOrBlank()) {

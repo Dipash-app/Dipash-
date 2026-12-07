@@ -260,6 +260,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** True while the GPU colour pipeline runs (set up before prepare, so switching it needs a quick restart). */
     private var effectsRunning = false
     private var colorBlocked = false
+    /** True while the video track is switched off and on to add the colour stage (not a "no picture" problem). */
+    private var addingColorStage = false
     /** Colour was switched off for this video because the phone failed to play it through the GPU pipeline. */
     private var colorFailed = false
     private var videoDecoder: String? = null
@@ -1006,7 +1008,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 val vf = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
                 if (effectsRunning && !ColorAdjust.supported(vf)) { colorBlocked = true; handler.post { restartPlayer(); flashNote("Colour is off for HDR video") } }
                 val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-                if (video.isEmpty() || video.any { it.isSelected } || noPictureShown) return
+                if (video.isEmpty() || video.any { it.isSelected } || noPictureShown || addingColorStage) return
                 noPictureShown = true
                 exo.pause()
                 val f = video.first().getTrackFormat(0)
@@ -1015,7 +1017,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             }
         })
         effectsRunning = false
-        if (color.active && !colorBlocked) effectsRunning = runCatching { exo.setVideoEffects(colorEffects()) }.isSuccess
+        addingColorStage = false
+        // While "Adjust colour" is on, the colour stage is set up from the start (even at 0), so sliders change the
+        // picture live: media3 can only add the stage when the video starts, and adding it later meant a restart.
+        if (color.on && !colorBlocked) effectsRunning = runCatching { exo.setVideoEffects(colorEffects()) }.isSuccess
         exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { videoDecoder = decoderName }
             override fun onAudioDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { audioDecoder = decoderName }
@@ -1536,27 +1541,61 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun saveBookmarks() { val k = playable.key; val list = bookmarks; container.appScope.launch { container.settings.setBookmarks(k, list) } }
 
+    /** The colour stage's effects; at 0 (or with colour off) a do-nothing brightness, so the stage stays in place. */
     private fun colorEffects(): List<androidx.media3.common.Effect> = buildList {
-        if (color.brightness != 0) add(androidx.media3.effect.Brightness(color.brightnessEffect))
-        if (color.contrast != 0) add(androidx.media3.effect.Contrast(color.contrastEffect))
-        if (color.saturation != 0) add(androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(color.saturationEffect).build())
+        if (color.on) {
+            if (color.brightness != 0) add(androidx.media3.effect.Brightness(color.brightnessEffect))
+            if (color.contrast != 0) add(androidx.media3.effect.Contrast(color.contrastEffect))
+            if (color.saturation != 0) add(androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(color.saturationEffect).build())
+        }
+        if (isEmpty()) add(androidx.media3.effect.Brightness(0f))
     }
 
     private fun applyColorLive() {
         val p = player ?: return
         if (effectsRunning && runCatching { p.setVideoEffects(colorEffects()) }.isSuccess) return
-        restartPlayer()
+        addColorStage()
     }
 
-    /** The pipeline costs GPU time, so it only exists while colour is on and changed; switching it costs a one-second restart. */
+    /**
+     * Adds the colour stage to a video that started without it, without reopening the stream: media3 builds the
+     * stage only when the video part starts, so the video track is switched off and on again (sound and the
+     * downloaded part carry on; the picture pauses for a moment). Falls back to a full restart if that fails.
+     */
+    private fun addColorStage() {
+        val p = player ?: return
+        if (colorBlocked || p.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }) return
+        val params = p.trackSelectionParameters
+        val ok = runCatching {
+            p.setVideoEffects(colorEffects())
+            p.trackSelectionParameters = params.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        }.isSuccess
+        if (!ok) { restartPlayer(); return }
+        effectsRunning = true
+        addingColorStage = true
+        // Switch the video back on once it has actually gone off (two quick changes could cancel out).
+        p.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }) return
+                p.removeListener(this)
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+                handler.postDelayed({ addingColorStage = false }, 1_500)
+            }
+        })
+    }
+
+    /**
+     * Colour changes never stop the video: once the stage is in place, changes (back to 0, Reset, colour off) apply
+     * live and the stage stays until the next video. Turning colour on for a video that started without it adds the
+     * stage with a moment's pause of the picture ([addColorStage]). The stage uses the graphics chip while in place.
+     */
     private fun changeColor(updated: ColorAdjust) {
         color = updated
         savePlayerPrefs(prefs.copy(color = updated.encode()))
         handler.removeCallbacks(applyColorSoon)
         when {
-            !updated.active -> if (effectsRunning) restartPlayer()
             effectsRunning -> handler.postDelayed(applyColorSoon, 120)
-            else -> handler.postDelayed({ if (color.active && !effectsRunning) restartPlayer() }, 400)
+            updated.on -> handler.postDelayed({ if (color.on && !effectsRunning) addColorStage() }, 300)
         }
     }
 

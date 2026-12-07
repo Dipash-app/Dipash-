@@ -102,6 +102,20 @@ fun Artwork(
  */
 val FaceAlignment: Alignment = androidx.compose.ui.BiasAlignment(0f, -0.7f)
 
+/** A soft gradient for a person without a photo, always the same for the same name. */
+fun personBrush(name: String): Brush {
+    val hues = listOf(
+        Color(0xFF6B5B95) to Color(0xFF3E3560),
+        Color(0xFF4F7C8A) to Color(0xFF2B4752),
+        Color(0xFF8A6A4F) to Color(0xFF52392B),
+        Color(0xFF5B7F5E) to Color(0xFF334A36),
+        Color(0xFF8A4F6E) to Color(0xFF522B40),
+        Color(0xFF4F5F8A) to Color(0xFF2B3552),
+    )
+    val (a, b) = hues[(name.hashCode() and 0x7fffffff) % hues.size]
+    return Brush.linearGradient(listOf(a, b))
+}
+
 /** Deterministic per-title gradient so placeholders feel intentional rather than empty. */
 private fun placeholderBrush(seed: String): Brush {
     val hues = listOf(

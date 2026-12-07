@@ -60,6 +60,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Faces no longer cut in cast and crew photos and on the person page (owner): the crop keeps the top of the tall TMDB portrait in view instead of the middle. Cast and crew photos are larger (88 pt) with no box around each person (owner). Built in 0.7.4.
 
+- People without a photo (owner: "these missed covers look bad"): cast and crew with a photo come first (directors stay first); the rest show their initials on a soft colour picked from the name instead of a flat dark circle. Not built yet.
+
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

@@ -489,16 +489,18 @@ fun DetailsContent(
                     }
                     val cast = if (ex != null && ex.cast.isNotEmpty()) ex.cast.take(20).map { CrewItem(it.role.orEmpty(), it.name, it.id, it.photo, cast = true) }
                         else d.cast.take(8).map { CrewItem("", it, null, cast = true) }
+                    // People with a photo first (owner: photo-less circles in front looked bad); directors stay first.
+                    fun photosFirst(list: List<CrewItem>) = list.sortedBy { if (it.role.contains("Director")) 0 else if (it.photo != null) 1 else 2 }
                     if (makers.isNotEmpty()) item("makers") {
                         Column(Modifier.padding(top = s.section)) {
                             SectionHeader("Directors & makers")
-                            PeopleRow(makers, onPerson, "makersRow")
+                            PeopleRow(photosFirst(makers), onPerson, "makersRow")
                         }
                     }
                     if (cast.isNotEmpty()) item("cast") {
                         Column(Modifier.padding(top = s.section)) {
                             SectionHeader("Cast")
-                            PeopleRow(cast, onPerson, "castRow")
+                            PeopleRow(photosFirst(cast), onPerson, "castRow")
                         }
                     }
                     if (d.episodes.isNotEmpty()) item("episodes") {
@@ -675,9 +677,10 @@ private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit, tag: Strin
                     .testTag("personBox"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(88.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(88.dp).clip(CircleShape).background(com.dipash.app.core.design.components.personBrush(item.name)), contentAlignment = Alignment.Center) {
+                    // No photo: a soft colour picked from the name with the initials, instead of a flat dark circle.
+                    Text(item.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleLarge, color = Color.White.copy(alpha = 0.92f))
                     if (item.photo != null) Artwork(item.photo, item.name, Modifier.fillMaxSize(), showFallbackText = false, alignment = com.dipash.app.core.design.components.FaceAlignment)
-                    else Text(item.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(item.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)

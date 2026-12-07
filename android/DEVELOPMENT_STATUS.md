@@ -30,8 +30,19 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Next (not built yet)
+- **Colour changes no longer stop the video** (owner). media3 can add the colour stage only when the video starts, so
+  the first slider move, going back to 0, Reset and turning colour off each released the player and reopened the
+  stream. Now, while "Adjust colour" is on, the stage is set up from the start (a do-nothing brightness at 0) and every
+  change applies live; turning colour off keeps the stage, doing nothing, until the next video (it uses the graphics chip
+  while there). Turning colour on during a video adds the stage by switching only the video track off and on (sound and
+  the downloaded part carry on; the picture pauses for a moment), with a full restart only if that fails. HDR/Dolby
+  Vision still turn colour off (one restart at the start if colour is on). Compiles; not tried on a phone.
+- **People without a photo** (owner: "these missed covers look bad"): cast and crew with a photo come first (directors
+  stay first), and the rest show their initials on a soft colour picked from the name instead of a flat dark circle.
+
 ## 2.3.2
-Not tested on a phone.
+Built and signed (by the session with the key); not tested on a phone yet.
 
 - **Long-press menu on every cover** (owner: "long pressing covers does nothing"), with a little buzz: Play (films,
   on Home, title pages and My List, which can start one-tap Play; other screens show Open instead), Open, Add to /
