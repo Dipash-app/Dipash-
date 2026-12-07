@@ -184,7 +184,7 @@ struct AppSettings: Codable, Equatable {
         return o
     }
 
-    var networkCachingMs: Int { largeBuffer ? 8_000 : 1_500 }
+    var networkCachingMs: Int { largeBuffer ? 8_000 : 1_000 }
 }
 
 /// Which encrypted DNS (DNS over HTTPS) the app asks for names. The same choices as Dipash for Android.
