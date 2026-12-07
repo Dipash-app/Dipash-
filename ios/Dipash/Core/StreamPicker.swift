@@ -102,6 +102,14 @@ enum StreamPicker {
             .min { ($0.sizeKnown ? 0 : 1, $0.index) < ($1.sizeKnown ? 0 : 1, $1.index) }?.choice
     }
 
+    /// The first [n] choices in the order `best` uses (for preparing links ahead).
+    static func top(_ n: Int, _ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs()) -> [Choice] {
+        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs).sorted { a, b in
+            (a.choice.instant ? 0 : 1, a.englishOk ? 0 : 1, a.rank, a.sizeKnown ? 0 : 1, a.index) <
+            (b.choice.instant ? 0 : 1, b.englishOk ? 0 : 1, b.rank, b.sizeKnown ? 0 : 1, b.index)
+        }.prefix(max(0, n)).map(\.choice)
+    }
+
     /// Best of what has arrived: ready first, English first, then the order above, known size, add-on order.
     static func best(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs()) -> Choice? {
         candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs).min { a, b in

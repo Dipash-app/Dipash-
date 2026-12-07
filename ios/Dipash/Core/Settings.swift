@@ -17,6 +17,11 @@ struct AppSettings: Codable, Equatable {
     var oneTapRemux = false
     var oneTap4K = false
     var oneTapWebOnRd = false
+    /// Get the playable link for the top cached choices while the title page is open, so Play starts at once.
+    /// It can add the torrent to the debrid account before Play is tapped (nothing is downloaded to the phone).
+    var prepareLinks = true
+    /// How many of the top choices to prepare (1–3).
+    var prepareCount = 2
     // Language
     var preferredAudio = "en"
     var fallbackAudio = ""
@@ -103,6 +108,8 @@ struct AppSettings: Codable, Equatable {
         oneTapRemux = v(.oneTapRemux, d.oneTapRemux)
         oneTap4K = v(.oneTap4K, d.oneTap4K)
         oneTapWebOnRd = v(.oneTapWebOnRd, d.oneTapWebOnRd)
+        prepareLinks = v(.prepareLinks, d.prepareLinks)
+        prepareCount = min(3, max(1, v(.prepareCount, d.prepareCount)))
         downloadWifiOnly = v(.downloadWifiOnly, d.downloadWifiOnly)
         preferredAudio = v(.preferredAudio, d.preferredAudio)
         fallbackAudio = v(.fallbackAudio, d.fallbackAudio)
@@ -184,7 +191,7 @@ struct AppSettings: Codable, Equatable {
         return o
     }
 
-    var networkCachingMs: Int { largeBuffer ? 8_000 : 1_500 }
+    var networkCachingMs: Int { largeBuffer ? 8_000 : 1_000 }
 }
 
 /// Which encrypted DNS (DNS over HTTPS) the app asks for names. The same choices as Dipash for Android.

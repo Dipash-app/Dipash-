@@ -219,9 +219,57 @@ final class PlayCoordinator: ObservableObject {
     private let lookupLife: TimeInterval = 600
 
     /// Starts asking the add-ons for a video in the background; does nothing if a fresh lookup exists.
-    /// Only asks for stream lists: nothing is added to a debrid account and nothing plays.
+    /// With Prepare links on (Settings → Faster start), it then gets the playable link for the top ready-to-play
+    /// choices, so Play starts at once. Nothing plays and nothing is downloaded to the phone.
     func prefetch(_ target: PlayTarget, app: AppModel) {
-        _ = lookup(for: target, app: app, fresh: false)
+        guard let l = lookup(for: target, app: app, fresh: false) else { return }
+        prepareLinks(target, lookup: l, app: app)
+    }
+
+    /// Links made ready ahead: "hash|fileIdx" → link and when it was made. Debrid links last hours; 20 minutes is
+    /// kept well inside that, and a link that is refused anyway gets a fresh one (the player's relink).
+    private var prepared: [String: (url: String, at: Date)] = [:]
+    private var preparingFor: [String: Date] = [:]
+    private let preparedLife: TimeInterval = 20 * 60
+
+    private static func prepKey(_ hash: String, _ fileIdx: Int?) -> String { "\(hash.lowercased())|\(fileIdx ?? -1)" }
+
+    private func preparedLink(_ hash: String, _ fileIdx: Int?) -> URL? {
+        guard let p = prepared[Self.prepKey(hash, fileIdx)], Date().timeIntervalSince(p.at) < preparedLife else { return nil }
+        return URL(string: p.url)
+    }
+
+    private func prepareLinks(_ target: PlayTarget, lookup l: Lookup, app: AppModel) {
+        guard app.settings.prepareLinks, app.torrentService != nil || app.cacheService != nil else { return }
+        let id = target.key
+        if let t = preparingFor[id], Date().timeIntervalSince(t) < preparedLife { return }
+        preparingFor[id] = Date()
+        let count = app.settings.prepareCount
+        Task { [weak self] in
+            // Wait for the answers the choice would use: the first choice, or everything, at most 8 s.
+            let start = Date()
+            let tag = app.torrentService?.id, debrid = app.torrentService != nil, prefs = app.pickerPrefs
+            while Date().timeIntervalSince(start) < 8 && !l.done {
+                if l.checks == 0, StreamPicker.ideal(l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs) != nil { break }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            let picks = StreamPicker.top(count, l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs)
+            // Only torrents the service already has (instant): an uncached one would start a download on the service.
+            for c in picks where c.instant && c.stream.url == nil {
+                guard let self, self.playing == nil else { return }
+                await self.prepare(c, target: target, app: app)
+            }
+        }
+    }
+
+    private func prepare(_ c: StreamPicker.Choice, target: PlayTarget, app: AppModel) async {
+        guard let hash = c.stream.infoHash, preparedLink(hash, c.stream.fileIdx) == nil else { return }
+        // Same service choice as Play: the add-on's tag, else the one that reported it ready, else the torrent service.
+        guard let svc = c.info.debrid.flatMap({ app.service(for: $0) }) ?? (c.instant ? app.cacheService : nil) ?? app.torrentService else { return }
+        guard let link = try? await svc.resolve(infoHash: hash, fileIdx: c.stream.fileIdx, filename: c.stream.filename,
+                                                episode: target.episode.map { ($0.season, $0.number) }, progress: { _ in }) else { return }
+        prepared = prepared.filter { Date().timeIntervalSince($0.value.at) < preparedLife }
+        prepared[Self.prepKey(hash, c.stream.fileIdx)] = (link, Date())
     }
 
     private func lookup(for target: PlayTarget, app: AppModel, fresh: Bool) -> Lookup? {
@@ -256,9 +304,9 @@ final class PlayCoordinator: ObservableObject {
         return l
     }
 
-    /// After the tap: take the first-choice stream the moment it is known; otherwise the best one 2.5 s after the
+    /// After the tap: take the first-choice stream the moment it is known; otherwise the best one 1.5 s after the
     /// tap (most answers are in by then thanks to prefetch); with nothing usable yet, keep waiting up to 25 s.
-    private let settleAfterTap: TimeInterval = 2.5
+    private let settleAfterTap: TimeInterval = 1.5
     private let longestWait: TimeInterval = 25
 
     private func run(_ target: PlayTarget, app: AppModel, pick: Bool) async {
@@ -327,6 +375,15 @@ final class PlayCoordinator: ObservableObject {
         guard let hash = s.infoHash else {
             finding = nil
             app.alert = "This source can't be played in Dipash."
+            return
+        }
+        // Made ready while the page was open (Prepare links): play at once.
+        if let url = preparedLink(hash, s.fileIdx) {
+            finding = nil; sourcesFor = nil
+            var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            item.timing = timing
+            item.timing.link = 0
+            playing = item
             return
         }
         var service: DebridService? = info.debrid.flatMap { app.service(for: $0) }

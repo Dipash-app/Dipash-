@@ -17,6 +17,14 @@ func runBatch3LeadTests() {
     check(StreamPicker.Step(code: "ANY:2160p")?.label == "Any source 4K", "step label")
     // Default: TorBox 720p beats Real-Debrid 1080p.
     check(StreamPicker.best(g, cached: nil, debridConnected: true)?.info.resolution == "720p", "default order TB 720p first")
+    // Prepare links: the top choices in Play's order; the first is the one Play would pick.
+    let top = StreamPicker.top(2, g, cached: nil, debridConnected: true)
+    check(top.count == 2 && top.first?.stream.name == StreamPicker.best(g, cached: nil, debridConnected: true)?.stream.name, "top starts with best")
+    check(StreamPicker.top(0, g, cached: nil, debridConnected: true).isEmpty, "top 0 is empty")
+    let fresh = try! JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+    check(fresh.prepareLinks && fresh.prepareCount == 2, "prepare links on, 2 links, for older settings")
+    let silly = try! JSONDecoder().decode(AppSettings.self, from: Data(#"{"prepareCount": 9}"#.utf8))
+    check(silly.prepareCount == 3, "prepare count capped at 3")
     // Owner puts Real-Debrid first.
     var p = StreamPicker.Prefs(); p.order = StreamPicker.order(from: ["RD:1080p", "TB:720p"])
     let rd = StreamPicker.best(g, cached: nil, debridConnected: true, prefs: p)
