@@ -200,7 +200,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 val homeStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
-                CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting) {
+                CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                     HomeContent(
                         state, padding, open, vm::toggleWatchlist, vm::refresh, onPlay = { play(it.toPlayable()) },
                         onUpNext = { streamsVm.autoPlay(it.target) },
@@ -244,6 +244,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val moments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
                 val scope = rememberCoroutineScope()
+                CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                 LibraryContent(
                     state, padding, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
                     moments = moments,
@@ -261,6 +262,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
                     onPassport = { nav.navigate("passport") },
                 )
+                }
             }
             screen("passport") {
                 val vm = viewModel { com.dipash.app.feature.passport.PassportViewModel(container.playback, container.passport, container.tmdb.isConnected) }
@@ -353,6 +355,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val appSettings by container.settings.settings.collectAsStateWithLifecycle(null)
                 val detailStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
+                CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                 DetailsContent(
                     state, padding, onBack = { nav.popBackStack() }, onRetry = vm::load,
                     onToggleWatchlist = vm::toggleWatchlist, onToggleFavourite = vm::toggleFavourite,
@@ -367,6 +370,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onToggleWatched = vm::toggleWatched,
                     sharedKey = SharedArt.key(id),
                 )
+                }
             }
             screen("person/{id}") { e ->
                 val pid = e.arguments?.getString("id")?.toIntOrNull() ?: 0

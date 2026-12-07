@@ -339,6 +339,8 @@ struct PosterCard: View {
             MetaLine(year: title.year, rating: title.rating)
         }
         .frame(width: width, alignment: .leading)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .titleMenu(title)
     }
 }
 

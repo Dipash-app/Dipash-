@@ -30,8 +30,15 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Next (not built yet)
+- **Long-press menu on every cover** (owner: "long pressing covers does nothing"), with a little buzz: Play (films,
+  on Home, title pages and My List, which can start one-tap Play; other screens show Open instead), Open, Add to /
+  Remove from My List, favourites, Mark as watched (films) and Share (IMDb or TMDB link). Titles from TMDB lists are
+  looked up to their IMDb id first (with the user's TMDB key), so the title page shows the same state; Trakt hears
+  about list and watched changes when connected. Compiles; 323 unit tests pass; not tried on a phone.
+
 ## 2.3.1
-Not built into an APK and not tested on a phone: unit tests and compilation only (323 tests pass).
+Built and signed (by the session with the key); not tested on a phone yet.
 
 - **Prepare links (always on, no setting).** While a title page is open, after the add-on answers that one-tap Play's
   choice would use are in (the first choice, or every answer, at most 8 s), Dipash asks the debrid service Play would

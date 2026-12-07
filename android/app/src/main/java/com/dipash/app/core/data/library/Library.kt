@@ -100,6 +100,7 @@ class LibraryRepository(private val dao: LibraryDao) {
     val watchlist: Flow<List<Title>> = dao.watchlist().map { list -> list.map { it.toTitle() } }
     val favourites: Flow<List<Title>> = dao.favourites().map { list -> list.map { it.toTitle() } }
     fun state(id: String): Flow<LibraryEntry?> = dao.observe(id)
+    suspend fun get(id: String): LibraryEntry? = dao.get(id)
 
     suspend fun toggleWatchlist(title: Title) = update(title) { it.copy(watchlist = !it.watchlist) }
     suspend fun toggleFavourite(title: Title) = update(title) { it.copy(favourite = !it.favourite) }

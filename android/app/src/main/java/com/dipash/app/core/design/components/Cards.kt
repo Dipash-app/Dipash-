@@ -30,6 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,8 +76,12 @@ fun Modifier.pressable(onClick: () -> Unit, onLongClick: (() -> Unit)?): Modifie
 @Composable
 fun PosterCard(title: Title, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp? = null) {
     val instance = rememberCardInstance()
+    var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val open = { SharedArt.tapped = instance; onClick() }
+    Box(if (width != null) modifier.width(width) else modifier.fillMaxWidth()) {
     Column(
-        (if (width != null) modifier.width(width) else modifier.fillMaxWidth()).pressable { SharedArt.tapped = instance; onClick() },
+        Modifier.fillMaxWidth().pressable(open) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
     ) {
         Artwork(
             url = title.poster,
@@ -94,6 +102,8 @@ fun PosterCard(title: Title, onClick: () -> Unit, modifier: Modifier = Modifier,
             overflow = TextOverflow.Ellipsis,
         )
         MetaLine(title, Modifier.padding(top = 2.dp))
+    }
+    TitleMenu(title, menu, { menu = false }, open)
     }
 }
 
