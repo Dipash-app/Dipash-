@@ -663,19 +663,19 @@ private data class CrewItem(val role: String, val name: String, val personId: In
 private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit, tag: String) {
     val c = MaterialTheme.colorScheme
     val s = Dipash.spacing
-    LazyRow(Modifier.focusRow().testTag(tag), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(Modifier.focusRow().testTag(tag), contentPadding = PaddingValues(horizontal = s.screen - 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(items.size) { i ->
             val item = items[i]
             val id = item.personId
             Column(
-                Modifier.width(108.dp).clip(MaterialTheme.shapes.small)
-                    .border(1.dp, c.outline.copy(alpha = 0.7f), MaterialTheme.shapes.small)
+                // No box around each person (owner): a larger photo with the name under it.
+                Modifier.width(104.dp).clip(MaterialTheme.shapes.small)
                     .then(if (id != null) Modifier.clickable { onPerson(id) } else Modifier)
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .padding(horizontal = 2.dp, vertical = 6.dp)
                     .testTag("personBox"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(64.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(88.dp).clip(CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
                     if (item.photo != null) Artwork(item.photo, item.name, Modifier.fillMaxSize(), showFallbackText = false, alignment = com.dipash.app.core.design.components.FaceAlignment)
                     else Text(item.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant)
                 }

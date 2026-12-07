@@ -30,7 +30,9 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## Next (not built yet)
+## 2.3.2
+Not tested on a phone.
+
 - **Long-press menu on every cover** (owner: "long pressing covers does nothing"), with a little buzz: Play (films,
   on Home, title pages and My List, which can start one-tap Play; other screens show Open instead), Open, Add to /
   Remove from My List, favourites, Mark as watched (films) and Share (IMDb or TMDB link). Titles from TMDB lists are
@@ -42,7 +44,7 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   filtering (TmdbVideosTest); 325 tests pass.
 - **Faces no longer cut** in cast and crew photos and the person page (owner): TMDB's portraits are tall with the face
   in the upper third, and the round crop was taken from the middle, cutting off the top of the head; the crop now
-  stays near the top.
+  stays near the top. Cast and crew photos are larger (88 dp) with no box around each person (owner).
 
 ## 2.3.1
 Built and signed (by the session with the key); not tested on a phone yet.

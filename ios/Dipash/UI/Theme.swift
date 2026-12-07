@@ -276,8 +276,8 @@ struct TitleLink<Label: View>: View {
     }
 }
 
-/// A round photo with a name under it, for cast and crew (Android `PeopleRow` box): a 64 pt photo with the
-/// person's initials underneath, so a slow or missing photo still shows who it is.
+/// A round photo with a name under it, for cast and crew (as Android's `PeopleRow`): an 88 pt photo, no box around
+/// it (owner), with the person's initials underneath, so a slow or missing photo still shows who it is.
 struct PersonCard: View {
     let person: Person
     /// Crew jobs are shown in capitals in the accent colour; characters in quiet text.
@@ -292,7 +292,7 @@ struct PersonCard: View {
                     RemoteImage(url: p, alignment: .top, requestWidth: 185, maxPixels: 260) { Color.clear }
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 88, height: 88)
             .clipShape(Circle())
             Text(person.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.center)
             if let r = person.role, !r.isEmpty {
@@ -300,9 +300,8 @@ struct PersonCard: View {
                     .foregroundStyle(crew ? Theme.gold : Theme.secondary).lineLimit(1).multilineTextAlignment(.center)
             }
         }
-        .frame(width: 92)
-        .padding(.horizontal, 8).padding(.vertical, 10)
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.divider.opacity(0.7), lineWidth: 1))
+        .frame(width: 100)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
 }
