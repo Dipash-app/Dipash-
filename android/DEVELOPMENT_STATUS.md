@@ -30,7 +30,7 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## 2.3.1 (unreleased)
+## 2.3.1
 Not built into an APK and not tested on a phone: unit tests and compilation only (323 tests pass).
 
 - **Prepare links (always on, no setting).** While a title page is open, after the add-on answers that one-tap Play's
