@@ -1,8 +1,11 @@
 name: Dipash Android APK
 
 on:
+  # Only main publishes. Work in progress lives on the android-local branch, which the window holding the release
+  # key fetches and builds itself; pushing that branch must not start a build here.
   push:
-    paths: ['android/**', '.github/workflows/android.yml', '.github/pages/**']
+    branches: [main]
+    paths: ['android/**', '.github/pages/**']
   workflow_dispatch:
 
 permissions:
