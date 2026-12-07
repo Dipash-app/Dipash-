@@ -30,6 +30,30 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## 2.3.1 (unreleased)
+Not built into an APK and not tested on a phone: unit tests and compilation only (323 tests pass).
+
+- **Prepare links (always on, no setting).** While a title page is open, after the add-on answers that one-tap Play's
+  choice would use are in (the first choice, or every answer, at most 8 s), Dipash asks the debrid service Play would
+  use (the preferred connected one, as in Play's own torrent resolve) for the playable link of one-tap Play's top 2
+  choices. Only torrents the service reports as already cached are prepared; an uncached torrent is never sent.
+  **Honest note: preparing can add those torrents to the user's TorBox or Real-Debrid account before Play is tapped,
+  because that is how the service hands out a link. Nothing is downloaded to the phone.** This note is in the code
+  (`PreparedLinks`, `StreamsViewModel.prepareLinks`), not on screen, by the owner's choice.
+  - Links are kept in memory for 20 minutes, by info hash (lowercase) and file index, and are never logged or saved.
+    Each video is prepared at most once per 20 minutes, and preparing stops once a video starts playing.
+  - One-tap Play and a source picked from the list play a fresh prepared link straight away; Playback info → Start
+    shows Link 0 s. A prepared link that is refused goes through the usual expired-link relink, which drops it and
+    asks the service for a fresh one.
+  - Limits: with Real-Debrid alone (it doesn't report what's cached) nothing is prepared, since Dipash can't tell a
+    cached torrent from an uncached one. Plain links from add-ons (they already are links) aren't touched. Preparing
+    runs while the title page is open; leaving the page stops it. Not measured on a device: how much faster Play
+    starts, and how a debrid account looks with the extra torrents added.
+- **Shorter one-tap settle:** when the first choice isn't in yet, the best stream so far now plays 1.5 s after the
+  tap (was 2.5 s), as on iOS.
+- **Player start buffer unchanged:** playback already starts after 1 s is buffered (4 s after a stall), so nothing
+  was changed there.
+
 ## 2.3.0
 
 - **Encrypted DNS is checked before it's used, with fallback** (ported from iOS 0.7.0). At start, after changing the
