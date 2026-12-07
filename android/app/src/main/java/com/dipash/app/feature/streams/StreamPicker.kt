@@ -97,9 +97,9 @@ object StreamPicker {
         return if (i >= 0) i else rules.order.size + res
     }
 
-    private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int)
+    private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean)
 
-    private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?, rules: Rules): List<Candidate> =
+    private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?, rules: Rules, like: BingeMatch.Like?): List<Candidate> =
         groups.flatMap { it.streams }.withIndex().mapNotNull { (index, s) ->
             if (s.isAction || s.ytId != null || s.externalUrl != null) return@mapNotNull null
             val info = s.info()
@@ -115,28 +115,32 @@ object StreamPicker {
             val unknown = s.url == null && cached == null && debridConnected
             if (!instant && !unknown) return@mapNotNull null
             val englishOk = info.languages.isEmpty() || "en" in info.languages || info.multiAudio
-            Candidate(Choice(s, info, instant), englishOk, rank, info.size != null, index)
+            Candidate(Choice(s, info, instant), englishOk, rank, info.size != null, index, BingeMatch.same(s, like))
         }
 
-    /** Taken straight away: the first step of the order (TorBox 1080p by default), ready at once, English. */
-    fun ideal(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): Choice? =
-        candidates(groups, cached, debridConnected, dv, torrentService, rules)
+    /**
+     * Taken straight away: the first step of the order (TorBox 1080p by default), ready at once, English.
+     * [like]: the release of the show's last episode ([BingeMatch]); among equals, the same release comes first.
+     */
+    fun ideal(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules(), like: BingeMatch.Like? = null): Choice? =
+        candidates(groups, cached, debridConnected, dv, torrentService, rules, like)
             .filter { it.choice.instant && it.rank == 0 && it.englishOk }
-            .minWithOrNull(compareBy({ if (it.sizeKnown) 0 else 1 }, { it.index }))?.choice
+            .minWithOrNull(compareBy({ if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index }))?.choice
 
     /**
      * Best of what has arrived, once the short wait is over: ready-at-once first, English first, then the
-     * order above; within a step, streams with a known size first, then the add-ons' own order.
+     * order above; within a step, the same release as the show's last episode ([like]) first, then streams with a
+     * known size, then the add-ons' own order.
      */
-    fun best(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): Choice? =
-        top(1, groups, cached, debridConnected, dv, torrentService, rules).firstOrNull()
+    fun best(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules(), like: BingeMatch.Like? = null): Choice? =
+        top(1, groups, cached, debridConnected, dv, torrentService, rules, like).firstOrNull()
 
     /** The first [n] choices in exactly the order [best] uses (for Prepare links); the first is [best]'s. */
-    fun top(n: Int, groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): List<Choice> =
+    fun top(n: Int, groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules(), like: BingeMatch.Like? = null): List<Choice> =
         if (n <= 0) emptyList()
-        else candidates(groups, cached, debridConnected, dv, torrentService, rules).sortedWith(BEST_ORDER).take(n).map { it.choice }
+        else candidates(groups, cached, debridConnected, dv, torrentService, rules, like).sortedWith(BEST_ORDER).take(n).map { it.choice }
 
-    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.sizeKnown) 0 else 1 }, { it.index })
+    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index })
 
     /** Debrid links from add-ons that say the file still has to be downloaded. */
     private fun hasUncachedHint(s: AddonStream): Boolean {

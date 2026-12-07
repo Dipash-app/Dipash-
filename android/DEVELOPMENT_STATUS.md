@@ -41,6 +41,19 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
 - **People without a photo** (owner: "these missed covers look bad"): cast and crew with a photo come first (directors
   stay first), and the rest show their initials on a soft colour picked from the name instead of a flat dark circle.
 - **Streams for another title** (owner: "Werewolf by Night" and a 1977 Hulk TV film listed for The Incredible Hulk, 2008; add-ons match torrents by name and sometimes accept a loose match). A stream is treated as probably another title when its file name or description names a different IMDb id, or (with a file name to judge by) for films names a year more than one off (years in the title itself don't count), or has none of the title's words. One-tap Play, Prepare links, the expired-link retry and Download never pick these, unless every stream looks like that (e.g. files under another name); the source list puts them last with "Probably another title · reason". Tested with the owner's examples and false-alarm cases (1917, Blade Runner 2049, accents, series, no file name, non-Latin titles). StreamMatchTest; 328 tests pass.
+- **Start watchdog** (owner: "build on those two": starts fast, and says why when it doesn't). When one-tap Play
+  picked the stream and no picture has appeared after 15 s while the player is still trying (not paused, no panel
+  open, not in picture-in-picture), the player closes and the next best source plays by itself, once, opening with
+  "Comet took over 15 s to start · playing 1080p · WEB-DL · TorBox". The slow source is set aside for that video. A
+  stream picked by hand is never switched. When nothing else fits, the list opens and says why.
+- **Binge match**: the next episode of a show prefers the same release as the one before (same release group, read
+  from the file name, e.g. "-NTb", "-FLUX", "[SubsPlease]"; same quality), so audio, subtitles and picture stay the
+  same. Only a tie-break: ready-at-once, English, the one-tap order and its rules always come first. Remembered per
+  show while the app runs. Used by one-tap Play, Prepare links and the retries.
+- **Start-time memory**: Playback info → Start has a new "Usually starts" line: how long each add-on's streams take to
+  show a picture once chosen (link + video, the middle of the last 8 starts on this phone), quickest first, e.g.
+  "Comet | TB 2.4 s (this one), AIOStreams 6.1 s". Helps decide the add-on order. Kept on the phone only.
+  BingeAndStartTest; 333 tests pass. Not tried on a phone.
 
 ## 2.3.2
 Built and signed (by the session with the key); not tested on a phone yet.

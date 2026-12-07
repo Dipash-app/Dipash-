@@ -94,6 +94,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private var wasFailed = false
     private var tracksApplied = false
     private var pictureUp = false
+    /// The start watchdog has fired (or can no longer): once per opening.
+    private var watchdogDone = false
     /// Where the wait went before the picture moved (Playback info → Start).
     private(set) var timing: StartTiming
     private var openedAt = Date()
@@ -211,6 +213,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         appObservers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.restoreBrightness(); self?.save() }
         })
+        if let n = item.note { flash(n) }
         loadTasks.append(Task { [weak self] in await self?.loadNext() })
         loadTasks.append(Task { [weak self] in await self?.loadFacts() })
     }
@@ -255,7 +258,21 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             watchedMs += 500
             if watchedMs >= WatchTrail.stepMs { watchedMs = 0; trail.sample(t) }
         }
-        if !pictureUp && t > 0 && vlc.hasPicture { pictureUp = true; timing.video = Date().timeIntervalSince(openedAt); refreshAge() }
+        if !pictureUp && t > 0 && vlc.hasPicture {
+            pictureUp = true
+            timing.video = Date().timeIntervalSince(openedAt)
+            refreshAge()
+            // From a title's streams: remember how long this add-on took (link + video), for Playback info.
+            if let s = item.stream { StartMemory.record(s.addonName, (timing.link ?? 0) + (timing.video ?? 0)) }
+        }
+        if item.watchdog, !watchdogDone, item.stream != nil, let app,
+           StartWatchdog.shouldSwitch(pictureUp: pictureUp, waited: Date().timeIntervalSince(openedAt), userBusy: !panel.isEmpty || apple != nil, ended: vlc.ended) {
+            watchdogDone = true
+            leaving = true
+            save()
+            play?.slowStart(item, app: app)
+            return
+        }
         if let target = ab.loopTarget(t) { vlc.seek(target) }
         checkCredits(t)
         tickSleep()
@@ -977,6 +994,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         var start: [(String, String)] = [("Time to start", timing.line)]
         if let w = timing.slowest { start.append(("Why", w)) }
         if let a = timing.addonLine { start.append(("Add-ons", a)) }
+        if let u = StartMemory.line(StartMemory.load(), current: item.stream?.addonName) { start.append(("Usually starts", u)) }
         return [
             (section: "Start", rows: start),
             (section: "Video", rows: [("Picture", "\(size) · \(f.videoCodec)"), ("Frame rate", PlayerDiagnostics.fps(f.fps)),

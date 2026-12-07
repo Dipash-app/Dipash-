@@ -71,6 +71,7 @@ import com.dipash.app.core.data.debrid.ResolveProgress
 import com.dipash.app.core.model.TitleType
 import com.dipash.app.core.player.Playable
 import com.dipash.app.core.player.StartTiming
+import com.dipash.app.core.player.StartWatchdog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +100,9 @@ data class StreamTarget(
     /** The film's or show's year, to spot streams for another title (StreamMatch). */
     val year: String? = null,
 ) {
+    /** The show an episode belongs to (its IMDb id), for [BingeMatch]; null for films. */
+    val showId: String? get() = if (type == TitleType.Series) videoId.substringBefore(':').ifEmpty { series?.title?.id } else null
+
     /** The following episode in viewing order, or null for films and season finales of the last season. */
     fun next(): StreamTarget? {
         val ctx = series ?: return null
@@ -221,12 +225,13 @@ class StreamsViewModel(
             val dv = deviceSupportsDolbyVision
             val rules = StreamPicker.rules(settings.settings.first())
             val match = StreamMatch.expected(target)
+            val like = BingeMatch.likeFor(target.showId)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
             kotlinx.coroutines.withTimeoutOrNull(com.dipash.app.core.data.addons.PreparedLinks.WAIT_MS) {
-                flow.first { it.done || StreamPicker.ideal(StreamMatch.screen(it.groups, match), it.cached, it.debridConnected, dv, tag(it), rules) != null }
+                flow.first { it.done || StreamPicker.ideal(StreamMatch.screen(it.groups, match), it.cached, it.debridConnected, dv, tag(it), rules, like) != null }
             }
             val r = flow.value
-            val picks = StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules)
+            val picks = StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
             for (c in picks) {
                 val hash = c.stream.infoHash ?: continue
                 // Only a torrent the service reported cached (instant), with no direct link of its own.
@@ -274,8 +279,9 @@ class StreamsViewModel(
             val rules = StreamPicker.rules(settings.settings.first())
             val match = StreamMatch.expected(target)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
-            fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules)
-            fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules)
+            val like = BingeMatch.likeFor(target.showId)
+            fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
+            fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
             var choice = kotlinx.coroutines.withTimeoutOrNull(IDEAL_WAIT_MS) { flow.first { ideal(it) != null || it.done }.let(::ideal) }
             if (choice == null) choice = best(flow.value)
             if (choice == null) {
@@ -298,7 +304,7 @@ class StreamsViewModel(
                 streams = StartTiming.seconds(nowMs() - tapped),
                 addons = StartTiming.sortedAddons(flow.value.answerTimes),
             )
-            pick(choice.stream, quiet = true, note = StreamPicker.describe(choice), timing = timing)
+            pick(choice.stream, quiet = true, note = StreamPicker.describe(choice), timing = timing, watchdog = true)
         }
     }
 
@@ -362,12 +368,12 @@ class StreamsViewModel(
     fun pick(stream: AddonStream) = pick(stream, quiet = false, note = null, timing = StartTiming(streams = 0.0, addons = StartTiming.sortedAddons(answerTimes)))
 
     /** [quiet]: one-tap Play, where progress shows on the Play button and a failure opens the list. */
-    private fun pick(stream: AddonStream, quiet: Boolean, note: String?, timing: StartTiming? = null) {
+    private fun pick(stream: AddonStream, quiet: Boolean, note: String?, timing: StartTiming? = null, watchdog: Boolean = false) {
         val target = _state.value.target ?: return
         when {
             stream.isAction -> runAction(target, stream)
-            stream.url != null -> play(target, stream, stream.url, note, timing)
-            stream.infoHash != null -> resolveTorrent(target, stream, quiet, note, timing)
+            stream.url != null -> play(target, stream, stream.url, note, timing, watchdog)
+            stream.infoHash != null -> resolveTorrent(target, stream, quiet, note, timing, watchdog)
             stream.ytId != null -> viewModelScope.launch { _events.send(StreamEvent.Open("https://www.youtube.com/watch?v=${stream.ytId}")) }
             stream.externalUrl != null -> viewModelScope.launch { _events.send(StreamEvent.Open(stream.externalUrl)) }
         }
@@ -403,12 +409,12 @@ class StreamsViewModel(
         }
     }
 
-    private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null, timing: StartTiming? = null) {
+    private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null, timing: StartTiming? = null, watchdog: Boolean = false) {
         resolveJob?.cancel()
         // Made ready while the title page was open (Prepare links): play at once, no time spent on the link.
         prefetch.prepared.get(stream.infoHash!!, stream.fileIdx)?.let { url ->
             _state.value = _state.value.copy(resolve = null)
-            play(target, stream, url, note, timing?.copy(link = 0.0))
+            play(target, stream, url, note, timing?.copy(link = 0.0), watchdog)
             return
         }
         resolveJob = viewModelScope.launch {
@@ -418,7 +424,7 @@ class StreamsViewModel(
             if (quiet) {
                 try {
                     val url = svc?.resolveTorrent(stream.infoHash!!, stream.fileIdx, stream.filename, target.episode) {} ?: error("No debrid account connected")
-                    play(target, stream, url, note, withLink())
+                    play(target, stream, url, note, withLink(), watchdog)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -501,12 +507,41 @@ class StreamsViewModel(
             val r = if (secondTry || last == null) freshResult(target) else prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
             val tag = StreamPicker.serviceTag(r.debridName)
-            val next = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, StreamPicker.rules(settings.settings.first()))
+            val next = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, StreamPicker.rules(settings.settings.first()), BingeMatch.likeFor(target.showId))
             if (next != null) {
                 val who = last?.addonName ?: "The source"
                 pick(next.stream, quiet = true, note = "$who couldn't serve that file · playing ${StreamPicker.describe(next)}")
             } else {
                 _state.value = _state.value.copy(starting = null, notice = "That source stopped working and no other good one was found. Pick a stream to carry on.")
+                _events.send(StreamEvent.ShowList)
+            }
+        }
+    }
+
+    /**
+     * [StartWatchdog]: one-tap Play's stream showed no picture in time. That source is set aside for this video and
+     * the next best one plays, with a line saying why. Once only: the stream it moves to has no watchdog. When
+     * nothing else fits, the list opens.
+     */
+    fun slowStart(target: StreamTarget, positionMs: Long) {
+        val last = lastPlayed?.takeIf { it.first == target.videoId }?.second
+        attach(target)
+        resumeAt = target.videoId to positionMs
+        _state.value = _state.value.copy(starting = target.videoId)
+        val failed = failedSources.getOrPut(target.videoId) { mutableSetOf() }
+        if (last != null) failed += sourceKey(last)
+        autoJob?.cancel()
+        autoJob = viewModelScope.launch {
+            val r = prefetch.get(target.type, target.videoId).value
+            val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
+            val next = StreamPicker.best(
+                StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision,
+                StreamPicker.serviceTag(r.debridName), StreamPicker.rules(settings.settings.first()), BingeMatch.likeFor(target.showId),
+            )
+            if (next != null) {
+                pick(next.stream, quiet = true, note = StartWatchdog.note(last?.addonName ?: "That source", StreamPicker.describe(next)))
+            } else {
+                _state.value = _state.value.copy(starting = null, notice = "${last?.addonName ?: "That source"} took too long to start and no other good one was found. Pick a stream.")
                 _events.send(StreamEvent.ShowList)
             }
         }
@@ -520,10 +555,11 @@ class StreamsViewModel(
         return kotlinx.coroutines.withTimeoutOrNull(20_000) { flow.first { it.done } } ?: flow.value
     }
 
-    private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null, timing: StartTiming? = null) {
+    private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null, timing: StartTiming? = null, watchdog: Boolean = false) {
         _state.value = _state.value.copy(starting = null)
         prefetch.prepared.notePlayStarted()
         lastPlayed = target.videoId to stream
+        BingeMatch.played(target.showId, stream)
         val start = resumeAt?.takeIf { it.first == target.videoId }?.second
         resumeAt = null
         viewModelScope.launch {
@@ -540,6 +576,7 @@ class StreamsViewModel(
                         ageRating = target.rating?.let { com.dipash.app.core.player.AgeRating.encode(it.code, it.reasons) },
                         creditScenes = target.creditScenes?.encode(),
                         timing = timing,
+                        watchdog = watchdog,
                     )
                 )
             )

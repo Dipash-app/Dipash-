@@ -66,6 +66,12 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Streams for another title (owner: "Werewolf by Night" and a 1977 Hulk TV film listed for The Incredible Hulk, 2008; add-ons match torrents by name and sometimes accept a loose match). A stream is treated as probably another title when its file name or description names a different IMDb id, or (with a file name to judge by) for films names a year more than one off (years in the title itself don't count), or has none of the title's words. One-tap Play, Prepare links, the expired-link retry and Download never pick these, unless every stream looks like that (e.g. files under another name); the source list puts them last with "Probably another title · reason". Tested with the owner's examples and false-alarm cases (1917, Blade Runner 2049, accents, series, no file name, non-Latin titles). 559 Core tests pass. Not built yet.
 
+- Start watchdog (owner: "build on those two"). When one-tap Play picked the stream and no picture has appeared after 20 s (no panel open, not in Apple's player), the player closes and the next best source plays by itself, once, opening with "Comet took over 20 s to start · playing …". The slow source is set aside for that video. A hand-picked stream is never switched; with nothing else, the list opens and says why. 20 s rather than Android's 15 s because VLC opens files more slowly. Not built yet.
+
+- Binge match: the next episode prefers the same release as the one before (same release group from the file name, same quality), so audio, subtitles and picture stay the same. Only a tie-break after ready-now, language, the one-tap order and its rules. Remembered per show while the app runs; used by one-tap Play, Prepare links and the retries. Not built yet.
+
+- Start-time memory: Playback info → Start shows "Usually starts" per add-on (link + video, the middle of the last 8 starts on this device), quickest first. Kept on the device only. 580 Core tests pass. Not built yet.
+
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

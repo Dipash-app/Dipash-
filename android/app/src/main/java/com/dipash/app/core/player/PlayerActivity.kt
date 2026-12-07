@@ -96,6 +96,8 @@ data class Playable(
     val creditScenes: String? = null,
     /** How long finding the stream and its link took, for Playback info → Start; null when not started from a title's streams. */
     val timing: StartTiming? = null,
+    /** One-tap Play: move on to the next source if no picture appears in time ([StartWatchdog]). */
+    val watchdog: Boolean = false,
 )
 
 /**
@@ -444,6 +446,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
     }
     private val hideIndicator = Runnable { indicator.visibility = View.GONE; seekTotal = 0 }
+
+    /** [StartWatchdog]: no picture in time after one-tap Play, so the app tries the next best source (once). */
+    private val startWatch = Runnable {
+        val p = player ?: return@Runnable
+        if (isFinishing) return@Runnable
+        val busy = isInPictureInPictureMode || (::panel.isInitialized && panel.isOpen)
+        if (!StartWatchdog.shouldSwitch(pictureUp, p.playWhenReady, p.playbackState == Player.STATE_READY, busy)) return@Runnable
+        setResult(RESULT_SLOW_START, Intent().putExtra(EXTRA_POSITION, p.currentPosition))
+        finish()
+    }
     private val hideUnlock = Runnable { unlockButton.visibility = View.GONE }
 
     private val pickSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::addSubtitleFile) }
@@ -468,9 +480,11 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             release = intent.getStringExtra(EXTRA_RELEASE),
             ageRating = intent.getStringExtra(EXTRA_AGE),
             timing = StartTiming.decode(intent.getStringExtra(EXTRA_TIMING)),
+            watchdog = intent.getBooleanExtra(EXTRA_WATCHDOG, false),
         )
         startTiming = playable.timing ?: StartTiming()
         openedAt = android.os.SystemClock.elapsedRealtime()
+        if (playable.watchdog && playable.canSwitch && savedInstanceState == null) handler.postDelayed(startWatch, StartWatchdog.LIMIT_MS)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -959,8 +973,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             }
             override fun onRenderedFirstFrame() {
                 pictureUp = true
+                handler.removeCallbacks(startWatch)
                 // Once per opening: later first frames (after a colour-pipeline restart) aren't the start.
-                if (startTiming.video == null) startTiming = startTiming.copy(video = StartTiming.seconds(android.os.SystemClock.elapsedRealtime() - openedAt))
+                if (startTiming.video == null) {
+                    startTiming = startTiming.copy(video = StartTiming.seconds(android.os.SystemClock.elapsedRealtime() - openedAt))
+                    // Started from a title's streams: remember how long this add-on took (link + video), for Playback info.
+                    if (playable.timing != null && playable.canSwitch) StartMemory.record(applicationContext, playable.origin, (startTiming.link ?: 0.0) + (startTiming.video ?: 0.0))
+                }
                 refreshAge()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1642,6 +1661,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         stat("Time to start", startTiming.line)
         startTiming.slowest?.let { stat("Why", it) }
         startTiming.addonLine?.let { stat("Add-ons", it) }
+        StartMemory.line(StartMemory.load(applicationContext), playable.origin.takeIf { playable.canSwitch })?.let { stat("Usually starts", it) }
         toggle("Stats on screen", "A small live box in the corner", prefs.statsOverlay) { on -> savePlayerPrefs(prefs.copy(statsOverlay = on)); handler.post(statsTick) }
     }
 
@@ -2910,6 +2930,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val EXTRA_RELEASE = "release"
         private const val EXTRA_AGE = "age"
         private const val EXTRA_TIMING = "timing"
+        private const val EXTRA_WATCHDOG = "watchdog"
+        /** Result when one-tap Play's stream showed no picture in time: the app plays the next best source. */
+        const val RESULT_SLOW_START = 5
         /** Result when the link stopped working: the app fetches a fresh one and resumes at [EXTRA_POSITION]. */
         const val RESULT_RELINK = 4
         const val EXTRA_POSITION = "position"
@@ -2933,6 +2956,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     .apply { p.startMs?.let { putExtra(EXTRA_START, it) } }
                     .putExtra(EXTRA_RELEASE, p.release)
                     .putExtra(EXTRA_AGE, p.ageRating)
+                    .putExtra(EXTRA_WATCHDOG, p.watchdog)
                     .putExtra(EXTRA_TIMING, p.timing?.encode())
 
         fun formatTime(ms: Long): String {

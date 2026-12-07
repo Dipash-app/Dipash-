@@ -4,6 +4,7 @@ import Foundation
 func runBatch3LeadTests() {
     testParseVideos()
     testStreamMatch()
+    testBingeAndStart()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -91,4 +92,40 @@ func testStreamMatch() {
     check(StreamMatch.screen(g, hulk).flatMap(\.streams).map(\.filename) == [good.filename], "screen drops other title")
     let only = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad])]
     check(StreamMatch.screen(only, hulk).flatMap(\.streams).count == 1, "screen keeps all when all look off")
+}
+
+@MainActor
+func testBingeAndStart() {
+    check(BingeMatch.releaseGroup("Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv") == "NTb", "group NTb")
+    check(BingeMatch.releaseGroup("Show.S01E03.1080p.AMZN.WEB-DL.DDP5.1.H.265-FLUX") == "FLUX", "group FLUX")
+    check(BingeMatch.releaseGroup("[SubsPlease] Show - 05 (1080p) [ABCD1234].mkv") == "SubsPlease", "anime group")
+    check(BingeMatch.releaseGroup("Show.S01E02.1080p.WEB-DL") == nil, "WEB-DL isn't a group")
+    check(BingeMatch.releaseGroup("Show.S01E02.1080p.x264.mkv") == nil, "no group")
+    check(BingeMatch.releaseGroup("A plain sentence about this file - nothing") == nil, "sentence")
+    func s(_ name: String, _ file: String) -> AddonStream { AddonStream(addonName: "Comet", name: name, description: "\(file)\n💾 2.1 GB", url: "https://x/\(file)", filename: file) }
+    let a = s("[TB+] Comet 1080p", "Show.S01E05.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv")
+    let b = s("[TB+] Comet 1080p", "Show.S01E05.1080p.WEB-DL.DDP5.1.H.264-FLUX.mkv")
+    let g = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [a, b])]
+    let like = BingeMatch.Like(group: "FLUX", resolution: "1080p")
+    check(StreamPicker.best(g, cached: nil, debridConnected: true)?.stream.filename == a.filename, "no memory: add-on order")
+    check(StreamPicker.best(g, cached: nil, debridConnected: true, like: like)?.stream.filename == b.filename, "same release first")
+    check(StreamPicker.ideal(g, cached: nil, debridConnected: true, like: like)?.stream.filename == b.filename, "ideal same release")
+    check(StreamPicker.top(2, g, cached: nil, debridConnected: true, like: like).first?.stream.filename == b.filename, "top same release")
+    let c = s("[TB+] Comet 720p", "Show.S01E05.720p.WEB-DL.DDP5.1.H.264-FLUX.mkv")
+    let g2 = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [a, c])]
+    check(StreamPicker.best(g2, cached: nil, debridConnected: true, like: .init(group: "FLUX", resolution: "720p"))?.stream.filename == a.filename, "order beats binge")
+    check(BingeMatch.like(b) == like, "like from stream")
+    check(StartWatchdog.shouldSwitch(pictureUp: false, waited: 21, userBusy: false, ended: false), "watchdog fires")
+    check(!StartWatchdog.shouldSwitch(pictureUp: true, waited: 21, userBusy: false, ended: false), "picture up")
+    check(!StartWatchdog.shouldSwitch(pictureUp: false, waited: 10, userBusy: false, ended: false), "too soon")
+    check(!StartWatchdog.shouldSwitch(pictureUp: false, waited: 21, userBusy: true, ended: false), "user busy")
+    check(StartWatchdog.note(addon: "Comet", next: "1080p · TorBox") == "Comet took over 20 s to start · playing 1080p · TorBox", "watchdog note")
+    var t: [Double] = []
+    for i in 0..<10 { t = StartMemory.add(t, Double(i)) }
+    check(t.count == StartMemory.keep && t.last == 9, "memory keeps last 8")
+    check(StartMemory.usual([1, 3, 40]) == 3 && StartMemory.usual([1, 2, 3, 40]) == 2.5 && StartMemory.usual([]) == nil, "usual is the middle")
+    check(StartMemory.line(["AIO": [6], "Comet | TB": [2]], current: "Comet | TB") == "Comet | TB 2.0 s (this one), AIO 6.0 s", "memory line")
+    let d = UserDefaults(suiteName: "dipash-test-\(UUID().uuidString)")!
+    StartMemory.record("Comet", 3.5, d); StartMemory.record("Comet", 500, d)
+    check(StartMemory.load(d)["Comet"] == [3.5], "record ignores silly times")
 }
