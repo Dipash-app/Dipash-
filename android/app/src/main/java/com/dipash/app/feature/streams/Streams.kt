@@ -159,7 +159,8 @@ sealed interface StreamEvent {
     data object ShowList : StreamEvent
 }
 
-private const val IDEAL_WAIT_MS = 2_500L
+/** One-tap settle: after the tap, the best stream so far plays this long after it unless the first choice came in. */
+private const val IDEAL_WAIT_MS = 1_500L
 
 /** The same source across two answers from an add-on, whose links may change: hash and file, or add-on and text. */
 fun sourceKey(s: AddonStream): String =
@@ -190,8 +191,55 @@ class StreamsViewModel(
     var deviceSupportsDolbyVision = false
     private var autoJob: Job? = null
 
-    /** Asks the add-ons ahead of time (title page open), so Play can start at once. */
-    fun prefetch(target: StreamTarget) { prefetch.get(target.type, target.videoId) }
+    /**
+     * Asks the add-ons ahead of time (title page open), so Play can start at once; then prepares links for the top
+     * ready-to-play choices (see [prepareLinks]).
+     */
+    fun prefetch(target: StreamTarget) {
+        val flow = prefetch.get(target.type, target.videoId)
+        prepareLinks(target, flow)
+    }
+
+    /**
+     * Prepare links (always on): once the answers the choice would use are in (the ideal choice, or every answer,
+     * at most 8 s), gets the playable link of one-tap Play's top 2 choices from the same debrid service Play would
+     * use, so Play starts at once. Only torrents the service already has (cached) are prepared; an uncached one is
+     * never sent, as that would start a download on the service. This can add the torrent to the user's TorBox or
+     * Real-Debrid account before Play is tapped; nothing is downloaded to the phone. Once per video per 20 minutes;
+     * stops if a video starts playing. Links stay in memory and are never logged.
+     */
+    private fun prepareLinks(target: StreamTarget, flow: StateFlow<com.dipash.app.core.data.addons.StreamPrefetch.Result>) {
+        val links = prefetch.prepared
+        viewModelScope.launch {
+            // Same service as Play's torrent resolve ([resolveTorrent]): the preferred connected one.
+            val svc = service() ?: return@launch
+            if (!links.claimRun("${target.type.key}:${target.videoId}")) return@launch
+            val began = links.now()
+            val dv = deviceSupportsDolbyVision
+            val rules = StreamPicker.rules(settings.settings.first())
+            fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
+            kotlinx.coroutines.withTimeoutOrNull(com.dipash.app.core.data.addons.PreparedLinks.WAIT_MS) {
+                flow.first { it.done || StreamPicker.ideal(it.groups, it.cached, it.debridConnected, dv, tag(it), rules) != null }
+            }
+            val r = flow.value
+            val picks = StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, r.groups, r.cached, r.debridConnected, dv, tag(r), rules)
+            for (c in picks) {
+                val hash = c.stream.infoHash ?: continue
+                // Only a torrent the service reported cached (instant), with no direct link of its own.
+                if (!c.instant || c.stream.url != null) continue
+                if (links.lastPlayStart >= began) return@launch
+                if (links.get(hash, c.stream.fileIdx) != null) continue
+                val url = try {
+                    svc.resolveTorrent(hash, c.stream.fileIdx, c.stream.filename, target.episode) {}
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null // Play will simply ask again when tapped.
+                } ?: continue
+                links.put(hash, c.stream.fileIdx, url)
+            }
+        }
+    }
 
     /**
      * One-tap Play, built for speed: no list, no waiting for every add-on. The first stream that is
@@ -352,6 +400,12 @@ class StreamsViewModel(
 
     private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null, timing: StartTiming? = null) {
         resolveJob?.cancel()
+        // Made ready while the title page was open (Prepare links): play at once, no time spent on the link.
+        prefetch.prepared.get(stream.infoHash!!, stream.fileIdx)?.let { url ->
+            _state.value = _state.value.copy(resolve = null)
+            play(target, stream, url, note, timing?.copy(link = 0.0))
+            return
+        }
         resolveJob = viewModelScope.launch {
             val svc = service()
             val linkStart = nowMs()
@@ -427,7 +481,11 @@ class StreamsViewModel(
         autoJob?.cancel()
         autoJob = viewModelScope.launch {
             if (last != null && !secondTry) {
-                if (last.url == null) { pick(last, quiet = true, note = null); return@launch }
+                if (last.url == null) {
+                    // A refused prepared link must not be handed out again: ask the service for a fresh one.
+                    last.infoHash?.let { prefetch.prepared.forget(it, last.fileIdx) }
+                    pick(last, quiet = true, note = null); return@launch
+                }
                 val fresh = freshResult(target)
                 val again = fresh.groups.asSequence().flatMap { it.streams }.firstOrNull { sourceKey(it) == sourceKey(last) }
                 if (again?.url != null && again.url != last.url) {
@@ -459,6 +517,7 @@ class StreamsViewModel(
 
     private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null, timing: StartTiming? = null) {
         _state.value = _state.value.copy(starting = null)
+        prefetch.prepared.notePlayStarted()
         lastPlayed = target.videoId to stream
         val start = resumeAt?.takeIf { it.first == target.videoId }?.second
         resumeAt = null

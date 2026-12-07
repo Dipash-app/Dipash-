@@ -39,6 +39,9 @@ class StreamPrefetch(
         val debridConnected get() = debridName != null
     }
 
+    /** Links made ready ahead (Prepare links), shared by every screen for as long as the app runs. */
+    val prepared = PreparedLinks(clock)
+
     private class Entry(val flow: MutableStateFlow<Result>, val job: Job, val at: Long)
 
     private val entries = LinkedHashMap<String, Entry>()

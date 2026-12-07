@@ -129,9 +129,14 @@ object StreamPicker {
      * order above; within a step, streams with a known size first, then the add-ons' own order.
      */
     fun best(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): Choice? =
-        candidates(groups, cached, debridConnected, dv, torrentService, rules).sortedWith(
-            compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.sizeKnown) 0 else 1 }, { it.index })
-        ).firstOrNull()?.choice
+        top(1, groups, cached, debridConnected, dv, torrentService, rules).firstOrNull()
+
+    /** The first [n] choices in exactly the order [best] uses (for Prepare links); the first is [best]'s. */
+    fun top(n: Int, groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules()): List<Choice> =
+        if (n <= 0) emptyList()
+        else candidates(groups, cached, debridConnected, dv, torrentService, rules).sortedWith(BEST_ORDER).take(n).map { it.choice }
+
+    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.sizeKnown) 0 else 1 }, { it.index })
 
     /** Debrid links from add-ons that say the file still has to be downloaded. */
     private fun hasUncachedHint(s: AddonStream): Boolean {
