@@ -333,7 +333,8 @@ final class PlayCoordinator: ObservableObject {
                     chosen = c; break
                 }
                 let waited = Date().timeIntervalSince(tapped)
-                if waited >= settleAfterTap, l.checks == 0 || waited >= settleAfterTap + 1.5,
+                // As on Android: 1.5 s after the tap, even if the cache check hasn't answered (it waited up to 3 s).
+                if waited >= settleAfterTap,
                    let c = StreamPicker.best(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
                     chosen = c; break
                 }
