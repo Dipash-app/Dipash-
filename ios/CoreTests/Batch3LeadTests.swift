@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 func runBatch3LeadTests() {
     testParseVideos()
+    testStreamMatch()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -69,4 +70,25 @@ func testParseVideos() {
     check(Tmdb.parseVideos([:]).isEmpty, "no videos")
     let many: JSONObject = ["videos": ["results": (0..<30).map { v("k\($0)", "Trailer") }]]
     check(Tmdb.parseVideos(many).count == 20, "at most 20 videos")
+}
+
+// Streams for another title (owner's Incredible Hulk example), as Android's StreamMatchTest.
+func testStreamMatch() {
+    func s(_ file: String, _ desc: String = "") -> AddonStream { AddonStream(addonName: "Comet", name: "Comet 1080p", description: desc, infoHash: "abc", filename: file) }
+    let hulk = StreamMatch.Expected(name: "The Incredible Hulk", year: 2008, imdbId: "tt0800080", movie: true)
+    check(StreamMatch.mismatch(s("The.Incredible.Hulk.2008.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv"), hulk) == nil, "right Hulk kept")
+    check(StreamMatch.mismatch(s("Werewolf by Night (2022) {imdb-tt15318872} [DSNP][WEBDL-2160p].mkv"), hulk) != nil, "werewolf flagged")
+    check(StreamMatch.mismatch(s("The.Incredible.Hulk.Movie.02.The Return.of.the.Incredible.Hulk.1977.1080p.x265.mkv"), hulk) == "From 1977, not 2008", "1977 flagged")
+    check(StreamMatch.mismatch(s("Werewolf.by.Night.WEBDL-2160p.mkv"), hulk) == "The title doesn't match", "title flagged")
+    check(StreamMatch.mismatch(s("", "📄 Werewolf.by.Night.2022.WEBDL-2160p.mkv"), hulk) != nil, "file name in description")
+    check(StreamMatch.mismatch(s("1917.1080p.BluRay.x264.mkv"), .init(name: "1917", year: 2019, imdbId: "tt8579674", movie: true)) == nil, "1917 kept")
+    check(StreamMatch.mismatch(s("Blade.Runner.2049.2017.2160p.mkv"), .init(name: "Blade Runner 2049", year: 2017, imdbId: nil, movie: true)) == nil, "2049 kept")
+    check(StreamMatch.mismatch(s("Amelie.2001.1080p.mkv"), .init(name: "Amélie", year: 2001, imdbId: nil, movie: true)) == nil, "accents")
+    check(StreamMatch.mismatch(s("Show.S01E02.1080p.mkv"), .init(name: "Show", year: 2015, imdbId: "tt1", movie: false)) == nil, "series no year")
+    check(StreamMatch.mismatch(AddonStream(addonName: "AIO", name: "AIO 4K", description: "4K HDR | 12 GB | 2024 remaster", infoHash: "abc"), hulk) == nil, "no file name not judged")
+    let good = s("The.Incredible.Hulk.2008.1080p.mkv"), bad = s("Werewolf.by.Night.2022.mkv")
+    let g = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad, good])]
+    check(StreamMatch.screen(g, hulk).flatMap(\.streams).map(\.filename) == [good.filename], "screen drops other title")
+    let only = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad])]
+    check(StreamMatch.screen(only, hulk).flatMap(\.streams).count == 1, "screen keeps all when all look off")
 }

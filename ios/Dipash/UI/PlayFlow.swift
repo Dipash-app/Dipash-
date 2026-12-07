@@ -97,7 +97,7 @@ final class PlayCoordinator: ObservableObject {
             }
             downloadingFor = nil
             let prefs = app.pickerPrefs
-            if let c = Downloads.pick(l.groups, cached: l.cached, debridConnected: app.torrentService != nil,
+            if let c = Downloads.pick(StreamMatch.screen(l.groups, StreamMatch.expected(title: target.title, episode: target.episode != nil)), cached: l.cached, debridConnected: app.torrentService != nil,
                                       torrentService: app.torrentService?.id, prefs: prefs) {
                 if let why = app.downloads.add(c.stream, target: target) { app.alert = why }
                 else { app.alert = "Downloading \(target.episode.map { "\(target.title.name) · \($0.label)" } ?? target.title.name) (\(StreamPicker.describe(c.info, addonName: c.stream.addonName))). It's in Library → Downloads." }
@@ -293,11 +293,12 @@ final class PlayCoordinator: ObservableObject {
             // Wait for the answers the choice would use: the first choice, or everything, at most 8 s.
             let start = Date()
             let tag = app.torrentService?.id, debrid = app.torrentService != nil, prefs = app.pickerPrefs
+            let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
             while Date().timeIntervalSince(start) < 8 && !l.done {
-                if l.checks == 0, StreamPicker.ideal(l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs) != nil { break }
+                if l.checks == 0, StreamPicker.ideal(StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs) != nil { break }
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            let picks = StreamPicker.top(count, l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs)
+            let picks = StreamPicker.top(count, StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs)
             // Only torrents the service already has (instant): an uncached one would start a download on the service.
             for c in picks where c.instant {
                 guard let self, self.playing == nil else { return }
@@ -375,18 +376,19 @@ final class PlayCoordinator: ObservableObject {
         let torrentTag = app.torrentService?.id
         let debrid = app.torrentService != nil
         let prefs = app.pickerPrefs
+        let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
         var chosen: StreamPicker.Choice?
         var seen = -1
         while !Task.isCancelled {
             if l.version != seen { seen = l.version; groups = l.groups; cached = l.cached }
             if pick {
-                if let c = StreamPicker.ideal(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
+                if let c = StreamPicker.ideal(StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
                     chosen = c; break
                 }
                 let waited = Date().timeIntervalSince(tapped)
                 // As on Android: 1.5 s after the tap, even if the cache check hasn't answered (it waited up to 3 s).
                 if waited >= settleAfterTap,
-                   let c = StreamPicker.best(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
+                   let c = StreamPicker.best(StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
                     chosen = c; break
                 }
                 if waited >= longestWait { break }
@@ -400,7 +402,7 @@ final class PlayCoordinator: ObservableObject {
         if chosen == nil {
             // Anything still loading counts as finished for the choice.
             groups = groups.map { var g = $0; if g.loading { g.loading = false; g.error = g.error ?? "Too slow" }; return g }
-            chosen = StreamPicker.best(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs)
+            chosen = StreamPicker.best(StreamMatch.screen(groups, match), cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs)
         }
         guard let c = chosen else {
             finding = nil

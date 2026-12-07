@@ -96,6 +96,8 @@ data class StreamTarget(
     val rating: com.dipash.app.core.data.metadata.ContentRating? = null,
     /** Films: scenes during or after the credits, when TMDB marks them. */
     val creditScenes: com.dipash.app.core.data.metadata.CreditScenes? = null,
+    /** The film's or show's year, to spot streams for another title (StreamMatch). */
+    val year: String? = null,
 ) {
     /** The following episode in viewing order, or null for films and season finales of the last season. */
     fun next(): StreamTarget? {
@@ -107,7 +109,7 @@ data class StreamTarget(
     }
 
     companion object {
-        fun forMovie(t: Title) = StreamTarget(t.type, t.id, t.name, showName = t.name, backdrop = t.background ?: t.poster)
+        fun forMovie(t: Title) = StreamTarget(t.type, t.id, t.name, showName = t.name, backdrop = t.background ?: t.poster, year = t.year)
 
         /** Cinemeta episode ids are "tt…:season:episode", which is what stream add-ons expect. */
         fun forEpisode(t: Title, e: Episode, episodes: List<Episode>) = StreamTarget(
@@ -118,6 +120,7 @@ data class StreamTarget(
             episodeName = e.name.takeIf { it.isNotBlank() },
             backdrop = e.thumbnail ?: t.background ?: t.poster,
             series = SeriesContext(t, episodes),
+            year = t.year,
         )
     }
 }
@@ -217,12 +220,13 @@ class StreamsViewModel(
             val began = links.now()
             val dv = deviceSupportsDolbyVision
             val rules = StreamPicker.rules(settings.settings.first())
+            val match = StreamMatch.expected(target)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
             kotlinx.coroutines.withTimeoutOrNull(com.dipash.app.core.data.addons.PreparedLinks.WAIT_MS) {
-                flow.first { it.done || StreamPicker.ideal(it.groups, it.cached, it.debridConnected, dv, tag(it), rules) != null }
+                flow.first { it.done || StreamPicker.ideal(StreamMatch.screen(it.groups, match), it.cached, it.debridConnected, dv, tag(it), rules) != null }
             }
             val r = flow.value
-            val picks = StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, r.groups, r.cached, r.debridConnected, dv, tag(r), rules)
+            val picks = StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules)
             for (c in picks) {
                 val hash = c.stream.infoHash ?: continue
                 // Only a torrent the service reported cached (instant), with no direct link of its own.
@@ -268,9 +272,10 @@ class StreamsViewModel(
             val flow = prefetch.get(target.type, target.videoId)
             val dv = deviceSupportsDolbyVision
             val rules = StreamPicker.rules(settings.settings.first())
+            val match = StreamMatch.expected(target)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
-            fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(r.groups, r.cached, r.debridConnected, dv, tag(r), rules)
-            fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(r.groups, r.cached, r.debridConnected, dv, tag(r), rules)
+            fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules)
+            fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules)
             var choice = kotlinx.coroutines.withTimeoutOrNull(IDEAL_WAIT_MS) { flow.first { ideal(it) != null || it.done }.let(::ideal) }
             if (choice == null) choice = best(flow.value)
             if (choice == null) {
@@ -496,7 +501,7 @@ class StreamsViewModel(
             val r = if (secondTry || last == null) freshResult(target) else prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
             val tag = StreamPicker.serviceTag(r.debridName)
-            val next = StreamPicker.best(left, r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, StreamPicker.rules(settings.settings.first()))
+            val next = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, StreamPicker.rules(settings.settings.first()))
             if (next != null) {
                 val who = last?.addonName ?: "The source"
                 pick(next.stream, quiet = true, note = "$who couldn't serve that file · playing ${StreamPicker.describe(next)}")
@@ -564,6 +569,7 @@ fun StreamsContent(
 ) {
     val c = MaterialTheme.colorScheme
     val target = state.target ?: return
+    val match = remember(target) { StreamMatch.expected(target) }
     val groups = state.groups.filter { state.filter == null || it.addonName == state.filter }
     val blocked = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<AddonStream?>(null) }
     // Real-Debrid refuses WEB releases: say so before trying one.
@@ -640,8 +646,8 @@ fun StreamsContent(
             val ordered = g.streams.filter { !it.isAction }.let { list ->
                 if (state.languages.isEmpty()) list
                 else list.sortedBy { it.info().languageRank(state.languages) }
-            }
-            items(ordered) { s -> StreamCard(s, state, deviceSupportsDolbyVision, onDownload = onDownload?.let { d -> { d(s) } }) { pick(s) } }
+            }.sortedBy { StreamMatch.mismatch(it, match) != null } // Probably another title: last.
+            items(ordered) { s -> StreamCard(s, state, deviceSupportsDolbyVision, StreamMatch.mismatch(s, match), onDownload = onDownload?.let { d -> { d(s) } }) { pick(s) } }
             if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + g.addonName + it }) { StreamSkeleton() }
         }
     }
@@ -692,7 +698,7 @@ private fun heading(s: AddonStream, info: StreamInfo, state: StreamsState): Stri
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyVision: Boolean, onDownload: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyVision: Boolean, mismatch: String? = null, onDownload: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val info = remember(s) { s.info() }
     val menu = remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -705,6 +711,8 @@ private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyV
             .padding(16.dp),
     ) {
         Text(heading(s, info, state), style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The add-on matched it loosely: say so (one-tap Play never picks these).
+        if (mismatch != null) Text("Probably another title · $mismatch", style = MaterialTheme.typography.labelMedium, color = c.error, modifier = Modifier.padding(top = 2.dp))
         val details = s.description?.trim()?.ifEmpty { null } ?: s.name?.replace('\n', ' ')
         if (details != null) {
             Text(details, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
