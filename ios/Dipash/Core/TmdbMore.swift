@@ -38,6 +38,21 @@ struct TmdbTitleExtras {
     var score: Double?
     var rating: ContentRating?
     var creditScenes: CreditScenes?
+    /// YouTube trailers and teasers (see `Tmdb.parseVideos`).
+    var videos: [TmdbVideo] = []
+}
+
+/// A trailer or teaser on YouTube.
+struct TmdbVideo: Hashable, Identifiable {
+    var key: String
+    var name: String
+    var type: String
+    var official: Bool
+    var published: String?
+    var id: String { key }
+    /// 16:9 picture from YouTube (no black bars).
+    var thumbnail: String { "https://i.ytimg.com/vi/\(key)/mqdefault.jpg" }
+    var url: URL? { URL(string: "https://www.youtube.com/watch?v=\(key)") }
 }
 
 /// One credit on a person's page.
@@ -144,6 +159,22 @@ extension Tmdb {
         return order.compactMap { byId[$0] }
     }
 
+    /// Trailers and teasers on YouTube from a "videos" answer: trailers first, then official, then newest; at most 20.
+    static func parseVideos(_ root: JSONObject) -> [TmdbVideo] {
+        var seen = Set<String>()
+        let list = (root.obj("videos") ?? [:]).objs("results").compactMap { v -> TmdbVideo? in
+            guard v.str("site") == "YouTube", let key = v.str("key"), !key.isEmpty, let type = v.str("type"),
+                  type == "Trailer" || type == "Teaser", seen.insert(key).inserted else { return nil }
+            return TmdbVideo(key: key, name: v.str("name") ?? type, type: type, official: v.bool("official") ?? false, published: v.str("published_at"))
+        }
+        let sorted = list.sorted { a, b in
+            if (a.type == "Trailer") != (b.type == "Trailer") { return a.type == "Trailer" }
+            if a.official != b.official { return a.official }
+            return (a.published ?? "") > (b.published ?? "")
+        }
+        return Array(sorted.prefix(20))
+    }
+
     static func parseSeasons(_ root: JSONObject) -> [SeasonInfo] {
         root.objs("seasons").map { s in
             SeasonInfo(number: s.int("season_number") ?? 0, name: s.str("name") ?? "Season", poster: image(s.str("poster_path"), "w342"),
@@ -162,8 +193,9 @@ extension Tmdb {
     }
 
     func titleExtras(type: TitleType, tmdbId: Int) async throws -> TmdbTitleExtras {
-        let more = type == .movie ? "credits,recommendations,similar,release_dates,keywords" : "credits,recommendations,similar,content_ratings"
-        let root = try await query("\(Tmdb.kind(type))/\(tmdbId)", ["append_to_response": more])
+        let more = type == .movie ? "credits,recommendations,similar,videos,release_dates,keywords" : "credits,recommendations,similar,videos,content_ratings"
+        // Trailers in English, Hindi or with no language set (TMDB otherwise lists only the request language's).
+        let root = try await query("\(Tmdb.kind(type))/\(tmdbId)", ["append_to_response": more, "include_video_language": "en,hi,null"])
         let cast = Tmdb.parseCredits(root, type).cast
         let recs = (root.obj("recommendations") ?? [:]).objs("results").compactMap { Tmdb.parseTitle($0, type) }.filter { $0.poster != nil }
         let recIds = Set(recs.map(\.id))
@@ -172,7 +204,8 @@ extension Tmdb {
         if type == .movie, let cid = root.obj("belongs_to_collection")?.int("id") { col = try? await collection(cid) }
         return TmdbTitleExtras(tmdbId: tmdbId, cast: cast, crew: Tmdb.parseCrew(root), recommendations: Array(recs.prefix(20)), similar: Array(sim.prefix(20)),
                                collection: col, seasons: Tmdb.parseSeasons(root), score: Tmdb.score(root),
-                               rating: Tmdb.contentRating(root), creditScenes: type == .movie ? Tmdb.creditScenes(root) : nil)
+                               rating: Tmdb.contentRating(root), creditScenes: type == .movie ? Tmdb.creditScenes(root) : nil,
+                               videos: Tmdb.parseVideos(root))
     }
 
     func collection(_ id: Int) async throws -> TitleCollection {

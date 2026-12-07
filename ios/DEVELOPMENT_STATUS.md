@@ -54,6 +54,12 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Faster start (owner, after another app's "Prepare links"): **Prepare links**, always on with no setting (owner's choice): while a title's page is open Dipash asks the debrid service for the playable link of the top two ready-to-play choices, in Play's own order, so Play starts with no Link wait. Only torrents the service already has are prepared (an uncached one would start a download on the service); this can add them to the TorBox/Real-Debrid account before Play is tapped; nothing is downloaded to the phone. Prepared links are used for 20 minutes; a refused one gets a fresh link through the player's relink. Also: Play settles on the best stream 1.5 s after the tap instead of 2.5 s when the first choice isn't in, and the player starts after 1 s of buffered video instead of 1.5 s (large buffer unchanged). Built in 0.7.3.
 
+- Long-press menu on every cover (owner: "long pressing covers does nothing"): Play (films), Add to / Remove from My List, favourites, Mark as watched (films) and Share (IMDb or TMDB link). Titles from TMDB lists are looked up to their IMDb id first, so the title page shows the same state. Library's covers use the same menu (it includes the removal they had). Built in 0.7.4.
+
+- Trailers & teasers on title pages (owner): every YouTube trailer and teaser TMDB lists (English, Hindi or no language), trailers first, official first, newest first, at most 20, as 16:9 pictures with a play mark and a TRAILER/TEASER tag; a tap opens YouTube. Needs the TMDB key. Parsing tested on Linux (547 Core tests pass). Built in 0.7.4.
+
+- Faces no longer cut in cast and crew photos and on the person page (owner): the crop keeps the top of the tall TMDB portrait in view instead of the middle. Cast and crew photos are larger (88 pt) with no box around each person (owner). Built in 0.7.4.
+
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

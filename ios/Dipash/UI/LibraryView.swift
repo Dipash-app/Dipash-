@@ -25,11 +25,11 @@ struct LibraryView: View {
                     let favs = app.library.favourites.filter(kind.keeps)
                     if !favs.isEmpty {
                         SectionTitle(text: "Favourites", subtitle: nil)
-                        grid(favs) { t in Button("Remove from favourites", role: .destructive) { app.toggleFavourite(t) } }
+                        grid(favs)
                     }
                     let list = app.library.watchlist.filter(kind.keeps)
                     SectionTitle(text: "Watchlist", subtitle: list.isEmpty ? "Tap + on any title to keep it here" : nil)
-                    grid(list) { t in Button("Remove from watchlist", role: .destructive) { app.toggleWatchlist(t) } }
+                    grid(list)
                     let moments = app.momentList.filter { m in kind == .all || (kind == .series) == (m.episode != nil) }
                     if !moments.isEmpty { momentsRow(moments) }
                 }
@@ -41,12 +41,12 @@ struct LibraryView: View {
         }
     }
 
-    private func grid<M: View>(_ titles: [Title], @ViewBuilder menu: @escaping (Title) -> M) -> some View {
+    /// Covers; long-press gives the cover menu (TitleMenu), which includes removing from the list.
+    private func grid(_ titles: [Title]) -> some View {
         LazyVGrid(columns: columns, spacing: 18) {
             ForEach(titles) { t in
                 NavigationLink(value: t) { PosterCard(title: t, width: 108) }
                     .buttonStyle(.plain)
-                    .contextMenu { menu(t) }
             }
         }
         .padding(.horizontal, 20)
