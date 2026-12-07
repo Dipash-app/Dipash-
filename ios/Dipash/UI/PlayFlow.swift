@@ -140,6 +140,8 @@ final class PlayCoordinator: ObservableObject {
         let key = StreamPicker.sourceKey(last)
         let secondTry = failedSources[target.key]?.contains(key) == true
         failedSources[target.key, default: []].insert(key)
+        // The followed address expired or was refused: the add-on's link is followed again on the retry.
+        let wasFollowed = last.url.map { resolved.removeValue(forKey: $0) != nil } ?? false
         resumeAt.set(target.key, positionMs)
         playing = nil
         cancel()
@@ -157,7 +159,7 @@ final class PlayCoordinator: ObservableObject {
             if Task.isCancelled { return }
             groups = fresh
             if !secondTry, let again = fresh.flatMap({ $0.streams }).first(where: { StreamPicker.sourceKey($0) == key }),
-               again.url == nil || again.url != last.url {
+               again.url == nil || again.url != last.url || wasFollowed {
                 await start(again, info: again.info, target: target, app: app)
                 return
             }
@@ -240,6 +242,47 @@ final class PlayCoordinator: ObservableObject {
         return URL(string: p.url)
     }
 
+    /// Add-on links already followed to the file's own address (add-on link → final address, and when).
+    private var resolved: [String: (url: URL, at: Date)] = [:]
+
+    private func resolvedLink(_ addonUrl: String) -> URL? {
+        guard let r = resolved[addonUrl], Date().timeIntervalSince(r.at) < preparedLife else { return nil }
+        return r.url
+    }
+
+    private static let redirectSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.timeoutIntervalForRequest = 10
+        return URLSession(configuration: c)
+    }()
+
+    /// Follows an add-on's link to the file's own address, once. Debrid add-ons (Comet, AIOStreams, Torrentio…) hand
+    /// out a link to their own server, which asks the debrid service and forwards the player to the file; VLC asks for
+    /// the file several times while opening it (the start, the end, the start again) and went through that forwarding
+    /// every time, which made the iPad take 10 s or more to start. Only the response headers are read (the request asks
+    /// for one byte and is stopped at once). Any problem keeps the add-on's own link.
+    static func finalURL(_ url: URL, headers: [String: String]) async -> URL {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return url }
+        var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        guard let (bytes, response) = try? await redirectSession.bytes(for: r) else { return url }
+        bytes.task.cancel()
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let final = http.url, final != url else { return url }
+        return final
+    }
+
+    /// The address to give the player for an add-on link: followed ahead (Prepare links) or now.
+    private func playableURL(for s: AddonStream, _ url: URL) async -> (URL, Double) {
+        if let r = resolvedLink(url.absoluteString) { return (r, 0) }
+        let t = Date()
+        let final = await Self.finalURL(url, headers: s.headers)
+        if final != url { resolved[url.absoluteString] = (final, Date()) }
+        return (final, Date().timeIntervalSince(t))
+    }
+
     private func prepareLinks(_ target: PlayTarget, lookup l: Lookup, app: AppModel) {
         guard app.torrentService != nil || app.cacheService != nil else { return }
         let id = target.key
@@ -256,9 +299,17 @@ final class PlayCoordinator: ObservableObject {
             }
             let picks = StreamPicker.top(count, l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs)
             // Only torrents the service already has (instant): an uncached one would start a download on the service.
-            for c in picks where c.instant && c.stream.url == nil {
+            for c in picks where c.instant {
                 guard let self, self.playing == nil else { return }
-                await self.prepare(c, target: target, app: app)
+                if let u = c.stream.url, let url = URL(string: u) {
+                    // An add-on's ready-to-play link: follow it to the file's own address now (see finalURL).
+                    if self.resolvedLink(u) == nil {
+                        let final = await Self.finalURL(url, headers: c.stream.headers)
+                        if final != url { self.resolved[u] = (final, Date()) }
+                    }
+                } else {
+                    await self.prepare(c, target: target, app: app)
+                }
             }
         }
     }
@@ -368,9 +419,14 @@ final class PlayCoordinator: ObservableObject {
         let line = StreamPicker.describe(info, addonName: s.addonName)
         let resume = app.resumeMs(target.key)
         if let u = s.url, let url = URL(string: u) {
-            finding = nil; sourcesFor = nil
-            var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            finding = target; sourcesFor = nil
+            let (final, took) = await playableURL(for: s, url)
+            guard !Task.isCancelled else { return }
+            finding = nil
+            var item = PlayerItem(target: target, url: final, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            item.headers = s.headers
             item.timing = timing
+            item.timing.link = took
             playing = item
             return
         }

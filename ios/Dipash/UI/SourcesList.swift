@@ -245,7 +245,9 @@ struct SourcesView: View {
         case .play:
             cancelResolve()
             guard let u = s.url, let url = URL(string: u) else { rowErrors[s.id] = "This link can't be opened."; return }
-            play.playFromList(s, info: s.info, target: target, url: url, app: app)
+            // Through start(): the add-on's link is followed to the file's own address first (faster VLC start).
+            _ = url
+            play.choose(s, target: target, app: app)
         case .resolve:
             resolve(s)
         case .open(let url):

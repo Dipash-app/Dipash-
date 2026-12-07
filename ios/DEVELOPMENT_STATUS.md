@@ -62,6 +62,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - People without a photo (owner: "these missed covers look bad"): cast and crew with a photo come first (directors stay first); the rest show their initials on a soft colour picked from the name instead of a flat dark circle. Not built yet.
 
+- Faster start on iPad with add-on links (owner: "Streams 0 s · Video 11.5 s" with a Comet | TB link). Debrid add-ons hand out a link to their own server, which asks the debrid service and forwards to the file; VLC asks for the file several times while opening it (start, end, start again) and went through that forwarding each time. Dipash now follows the link once (asking for one byte and reading only the headers) and gives VLC the file's own address: ahead of time for one-tap Play's top two ready-to-play choices while the title page is open (Prepare links, kept 20 minutes), otherwise right after the tap (shown as "Link" in Playback info → Time to start). A refused address is followed again on the retry. The add-on's request headers now go to the player for these links too. Also: one-tap settles on the best stream 1.5 s after the tap even if the cache check hasn't answered (it could wait 3 s; Android waits 1.5 s). Not built yet; not measured on a device.
+
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)
