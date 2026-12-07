@@ -219,8 +219,9 @@ final class PlayCoordinator: ObservableObject {
     private let lookupLife: TimeInterval = 600
 
     /// Starts asking the add-ons for a video in the background; does nothing if a fresh lookup exists.
-    /// With Prepare links on (Settings → Faster start), it then gets the playable link for the top ready-to-play
-    /// choices, so Play starts at once. Nothing plays and nothing is downloaded to the phone.
+    /// It then gets the playable link for the top two ready-to-play choices (always on, owner's choice), so Play starts
+    /// at once. This can add those torrents to the TorBox/Real-Debrid account before Play is tapped; nothing plays and
+    /// nothing is downloaded to the phone. Only torrents the service already has are prepared.
     func prefetch(_ target: PlayTarget, app: AppModel) {
         guard let l = lookup(for: target, app: app, fresh: false) else { return }
         prepareLinks(target, lookup: l, app: app)
@@ -240,11 +241,11 @@ final class PlayCoordinator: ObservableObject {
     }
 
     private func prepareLinks(_ target: PlayTarget, lookup l: Lookup, app: AppModel) {
-        guard app.settings.prepareLinks, app.torrentService != nil || app.cacheService != nil else { return }
+        guard app.torrentService != nil || app.cacheService != nil else { return }
         let id = target.key
         if let t = preparingFor[id], Date().timeIntervalSince(t) < preparedLife { return }
         preparingFor[id] = Date()
-        let count = app.settings.prepareCount
+        let count = 2
         Task { [weak self] in
             // Wait for the answers the choice would use: the first choice, or everything, at most 8 s.
             let start = Date()

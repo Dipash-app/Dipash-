@@ -120,16 +120,6 @@ struct StreamingSettings: View {
                      : "Play always opens the list of sources so you choose.")
             }
             Section {
-                Toggle("Prepare links", isOn: $app.settings.prepareLinks)
-                if app.settings.prepareLinks {
-                    Picker("Links to prepare", selection: $app.settings.prepareCount) {
-                        Text("1 link").tag(1); Text("2 links").tag(2); Text("3 links").tag(3)
-                    }
-                }
-            } header: { Text("Faster start") } footer: {
-                Text("While a title's page is open, Dipash asks your debrid service for the playable link of the top ready-to-play choices, so Play starts at once. Only torrents the service already has are prepared; this can add them to your TorBox or Real-Debrid account before you tap Play. Nothing is downloaded to the phone.")
-            }
-            Section {
                 Toggle("Download on Wi-Fi only", isOn: $app.settings.downloadWifiOnly)
                 LabeledContent("Space used", value: Downloads.bytes(app.downloads.storageUsed))
             } header: { Text("Downloads") } footer: {
