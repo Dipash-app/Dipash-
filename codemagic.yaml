@@ -124,7 +124,7 @@ workflows:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
+            <key>method</key><string>app-store</string>
             <key>signingStyle</key><string>manual</string>
             <key>teamID</key><string>$TEAM</string>
             <key>provisioningProfiles</key><dict><key>$BUNDLE_ID</key><string>$NAME</string></dict>
@@ -142,14 +142,17 @@ workflows:
       - name: Build the app
         working_directory: ios
         script: |
+          cat /tmp/tv-export.plist > /tmp/tv-build.log
           xcode-project build-ipa \
             --workspace "$XCODE_WORKSPACE" \
             --scheme "$XCODE_SCHEME" \
-            --export-options-plist /tmp/tv-export.plist
+            --export-options-plist /tmp/tv-export.plist 2>&1 | tee -a /tmp/tv-build.log
+          exit ${PIPESTATUS[0]}
     artifacts:
       - ios/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
       - /tmp/tv-signing.log
+      - /tmp/tv-build.log
     publishing:
       app_store_connect:
         auth: integration
