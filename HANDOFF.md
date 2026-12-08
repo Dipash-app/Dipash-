@@ -11,6 +11,13 @@
 - **Last pushed:** iOS 0.5.0 (batch 2) plus the + button, commit after `8be0880`. Both Codemagic builds succeeded and went to TestFlight.
 
 ## Owner's rules (keep these)
+- **Dipash's three mottos (owner, Dec 8), like "parampara, pratishtha, anushasan": Speed, Reliability, Battery.**
+  Weigh every feature and change against them, in that spirit:
+  - **Speed:** starts in seconds, instant play, nothing makes the user wait that doesn't have to.
+  - **Reliability:** works every time; when something fails it recovers by itself or says plainly why. No guesses
+    presented as facts.
+  - **Battery:** no wasted work: no polling, no background jobs the user didn't ask for, reuse what's already running.
+  When a feature costs one of them, say so before building it.
 - Don't build until the owner says "Build". Never ask for secrets in chat; use the secure form.
 - Never hardcode credentials or secrets, never log keys, and keep tokens in Keychain or Keystore.
 - Follow provider terms: no scraping, no bypassing access controls, and never auto-download or auto-play without the user asking.

@@ -48,6 +48,7 @@ struct PlayerSettingsView: View {
             Section {
                 Picker("Player buttons", selection: $app.settings.controlMode) { ForEach(ControlMode.allCases) { Text($0.label).tag($0) } }
                 Toggle(isOn: $app.settings.immersive) { label("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes on screen") }
+                Toggle(isOn: $app.settings.showClock) { label("Clock in the player", "The current time at the top. Tap the time by the timeline for when the video ends") }
                 Toggle(isOn: $app.settings.resumeOnHeadphones) { label("Resume when headphones reconnect", "Unplugging pauses; the same video carries on if they come back within 10 minutes") }
                 Toggle(isOn: $app.settings.nextCountdown) { label("Next episode countdown", "At the credits, counts down 10 seconds and then plays the next episode. Off: you choose") }
                 Toggle("Resume where I stopped", isOn: $app.settings.resume)

@@ -324,7 +324,6 @@ struct DetailsView: View {
         return d.cast.prefix(8).enumerated().map { Person(id: -100 - $0.offset, name: $0.element, role: nil, photo: nil) }
     }
 
-    /// People as boxes in a row that swipes sideways; with a TMDB key they have photos and open the person's page.
     /// Trailers and teasers as 16:9 pictures with a play mark; a tap opens the video on YouTube.
     private func videos(_ list: [TmdbVideo]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -363,8 +362,14 @@ struct DetailsView: View {
         }
     }
 
-    private func people(_ heading: String, _ list: [Person], crew: Bool, hint: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    /// People in a row that swipes sideways; with a TMDB key they have photos and open the person's page. People with a
+    /// photo come first (owner: photo-less circles in front looked bad); directors stay first.
+    private func people(_ heading: String, _ all: [Person], crew: Bool, hint: Bool) -> some View {
+        let list = all.enumerated().sorted { a, b in
+            func rank(_ p: Person) -> Int { (p.role ?? "").contains("Director") ? 0 : (p.photo != nil ? 1 : 2) }
+            return (rank(a.element), a.offset) < (rank(b.element), b.offset)
+        }.map(\.element)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
                 Spacer()

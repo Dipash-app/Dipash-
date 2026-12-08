@@ -39,6 +39,12 @@ struct PlayerControlsView: View {
                 }
             }
             Spacer(minLength: 8)
+            if model.settings.showClock {
+                TimelineView(.periodic(from: .now, by: 15)) { ctx in
+                    Text(TimeLabel.clock(ctx.date, use24h: TimeLabel.deviceUses24h)).font(.callout.monospacedDigit()).foregroundStyle(Self.ink.opacity(0.9))
+                }
+                .accessibilityLabel("Current time")
+            }
             if model.hasCast {
                 roundButton("person.2", "Who's in this") { model.open(.people) }
             }
@@ -93,11 +99,11 @@ struct PlayerControlsView: View {
                 )
                 .tint(Theme.gold)
                 .overlay(alignment: .top) { if model.scrubbing { scrubCard } }
-                Button { model.showTotal.toggle() } label: {
-                    Text(model.showTotal ? PlayerMath.clock(vlc.lengthMs) : "−" + PlayerMath.clock(max(0, vlc.lengthMs - (model.scrubbing ? Int64(model.scrubValue) : vlc.timeMs))))
+                Button { model.nextTimeLabel() } label: {
+                    Text(model.settings.timeLabel.text(position: model.scrubbing ? Int64(model.scrubValue) : vlc.timeMs, length: vlc.lengthMs, speed: Double(vlc.rate)))
                         .font(.caption.monospacedDigit())
                 }
-                .accessibilityLabel("Time remaining. Tap for total time")
+                .accessibilityLabel(model.settings.timeLabel.accessibility)
             }
             .padding(.horizontal, 20)
             actions

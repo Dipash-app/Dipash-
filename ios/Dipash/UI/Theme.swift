@@ -285,8 +285,9 @@ struct PersonCard: View {
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
-                Circle().fill(Theme.surfaceHigh)
-                Text(ImageUrls.initials(person.name)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
+                // No photo: a soft colour picked from the name with the initials, instead of a flat dark circle.
+                Circle().fill(PersonCard.tint(person.name))
+                Text(ImageUrls.initials(person.name)).font(.title3.weight(.semibold)).foregroundStyle(.white.opacity(0.92))
                 if let p = person.photo {
                     // Tall portraits with the face in the upper third: keep the top in view so the whole face shows.
                     RemoteImage(url: p, alignment: .top, requestWidth: 185, maxPixels: 260) { Color.clear }
@@ -303,6 +304,16 @@ struct PersonCard: View {
         .frame(width: 100)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
+    }
+
+    /// A soft gradient for a person without a photo, always the same for the same name (as on Android).
+    static func tint(_ name: String) -> LinearGradient {
+        let hues: [(UInt32, UInt32)] = [(0x6B5B95, 0x3E3560), (0x4F7C8A, 0x2B4752), (0x8A6A4F, 0x52392B),
+                                        (0x5B7F5E, 0x334A36), (0x8A4F6E, 0x522B40), (0x4F5F8A, 0x2B3552)]
+        // A stable hash (String.hashValue changes between launches).
+        let h = name.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
+        let (a, b) = hues[Int(h % UInt32(hues.count))]
+        return LinearGradient(colors: [Color(hex: a), Color(hex: b)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 

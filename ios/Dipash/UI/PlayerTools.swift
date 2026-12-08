@@ -100,6 +100,7 @@ struct ToolsPanel: View {
             row("Continue on another device", nil, icon: "rectangle.portrait.and.arrow.right", chevron: false) { model.closePanel(); model.moveTo = true }
         }
         toggle("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes", model.immersive) { on in model.updateSettings { $0.immersive = on } }
+        toggle("Clock", "The current time at the top. Tap the time by the timeline for when the video ends", model.settings.showClock) { on in model.updateSettings { $0.showClock = on } }
         row("Controls", model.mode.label, icon: "square.grid.2x2") { model.push(.controls) }
         section("Expert")
         row("Playback info", nil, icon: "chart.bar.xaxis") { model.push(.info) }
@@ -193,8 +194,13 @@ struct ToolsPanel: View {
         section("Track")
         let tracks = vlc.subtitleTracks.filter { $0.id >= 0 }
         choice("Off", nil, selected: vlc.currentSubtitle < 0) { model.pickSubtitle(-1) }
-        ForEach(tracks) { t in
+        // Only the preferred languages, plus tracks that name none and the one in use; the rest behind "Other languages".
+        let shown = tracks.filter { model.showAllSubLanguages || $0.id == vlc.currentSubtitle || SubtitleLanguages.preferred($0.name, model.subtitleLanguages) }
+        ForEach(shown) { t in
             choice(t.name, nil, selected: t.id == vlc.currentSubtitle) { model.pickSubtitle(t.id) }
+        }
+        if shown.count < tracks.count {
+            row("Other languages", "\(tracks.count - shown.count) more", icon: "captions.bubble", chevron: false) { model.showAllSubLanguages = true }
         }
         section("Add")
         if SubtitleQuery.from(key: model.item.target.key) != nil {

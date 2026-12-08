@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.4"
+    MARKETING_VERSION: "0.7.5"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -56,3 +56,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: Dipash saves frames you choose from Frame Explorer to your Photos.
         NSBonjourServices:
           - _dipash._tcp
+        # Install buttons on add-on setup pages (Stremio's links, and Dipash's own); the app asks before adding.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.dipash.install
+            CFBundleURLSchemes: [dipash, stremio]

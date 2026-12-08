@@ -7,6 +7,8 @@ struct PlayTarget: Identifiable, Hashable {
     let episode: Episode?
     /// The id add-ons are asked for: "tt123" or "tt123:1:2".
     var videoId: String { episode?.id ?? title.id }
+    /// The show an episode belongs to, for `BingeMatch`; nil for films.
+    var showId: String? { episode == nil ? nil : title.id }
     /// The library key, the same as Android's.
     var key: String { episode.map { "\(title.id):\($0.season):\($0.number)" } ?? title.id }
     var episodeLine: String? { episode.map { "\($0.label) · \($0.name)" } }
@@ -27,6 +29,10 @@ struct PlayerItem: Identifiable {
     var headers: [String: String] = [:]
     /// Where the wait went before the player opened (finding a stream, getting the link); the player adds its part.
     var timing = StartTiming()
+    /// One-tap Play: move on to the next source if no picture appears in time (`StartWatchdog`).
+    var watchdog = false
+    /// A line shown as the video opens (why the app moved to this source).
+    var note: String? = nil
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -40,7 +46,16 @@ final class PlayCoordinator: ObservableObject {
     @Published var status = ""
     @Published var groups: [AddonStreams] = []
     @Published var sourcesFor: PlayTarget?
-    @Published var playing: PlayerItem?
+    @Published var playing: PlayerItem? {
+        didSet {
+            // Binge match: remember the release of the episode that started, for the next one.
+            guard let p = playing, let show = p.target.showId, let s = p.stream else { return }
+            binge[show] = BingeMatch.like(s)
+        }
+    }
+    /// The release last played per show, while the app runs (`BingeMatch`).
+    private var binge: [String: BingeMatch.Like] = [:]
+    func like(_ t: PlayTarget) -> BingeMatch.Like? { t.showId.flatMap { binge[$0] } }
     @Published var cached: Set<String>? = nil
     /// A line at the top of the source list saying why it opened (one-tap found nothing, a source stopped working).
     @Published var listNotice: String?
@@ -97,7 +112,7 @@ final class PlayCoordinator: ObservableObject {
             }
             downloadingFor = nil
             let prefs = app.pickerPrefs
-            if let c = Downloads.pick(l.groups, cached: l.cached, debridConnected: app.torrentService != nil,
+            if let c = Downloads.pick(StreamMatch.screen(l.groups, StreamMatch.expected(title: target.title, episode: target.episode != nil)), cached: l.cached, debridConnected: app.torrentService != nil,
                                       torrentService: app.torrentService?.id, prefs: prefs) {
                 if let why = app.downloads.add(c.stream, target: target) { app.alert = why }
                 else { app.alert = "Downloading \(target.episode.map { "\(target.title.name) · \($0.label)" } ?? target.title.name) (\(StreamPicker.describe(c.info, addonName: c.stream.addonName))). It's in Library → Downloads." }
@@ -140,6 +155,8 @@ final class PlayCoordinator: ObservableObject {
         let key = StreamPicker.sourceKey(last)
         let secondTry = failedSources[target.key]?.contains(key) == true
         failedSources[target.key, default: []].insert(key)
+        // The followed address expired or was refused: the add-on's link is followed again on the retry.
+        let wasFollowed = last.url.map { resolved.removeValue(forKey: $0) != nil } ?? false
         resumeAt.set(target.key, positionMs)
         playing = nil
         cancel()
@@ -157,7 +174,7 @@ final class PlayCoordinator: ObservableObject {
             if Task.isCancelled { return }
             groups = fresh
             if !secondTry, let again = fresh.flatMap({ $0.streams }).first(where: { StreamPicker.sourceKey($0) == key }),
-               again.url == nil || again.url != last.url {
+               again.url == nil || again.url != last.url || wasFollowed {
                 await start(again, info: again.info, target: target, app: app)
                 return
             }
@@ -167,12 +184,40 @@ final class PlayCoordinator: ObservableObject {
                 let hashes = left.flatMap { $0.streams }.compactMap { $0.infoHash }
                 if !hashes.isEmpty, let c = await tb.cachedHashes(hashes) { cached = (cached ?? []).union(c) }
             }
-            if let c = StreamPicker.best(left, cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs) {
+            if let c = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(title: target.title, episode: target.episode != nil)), cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs, like: like(target)) {
                 status = "\(last.addonName) couldn't serve that file · trying \(StreamPicker.describe(c.info, addonName: c.stream.addonName))"
                 await start(c.stream, info: c.info, target: target, app: app)
             } else {
                 finding = nil
                 listNotice = "That source stopped working and no other good one was found. Pick a stream to carry on."
+                sourcesFor = target
+            }
+        }
+    }
+
+    /// `StartWatchdog`: one-tap Play's stream showed no picture in time. That source is set aside for this video and
+    /// the next best one plays, once (the stream it moves to has no watchdog). With nothing else, the list opens.
+    func slowStart(_ item: PlayerItem, app: AppModel) {
+        guard let last = item.stream else { return }
+        let target = item.target
+        failedSources[target.key, default: []].insert(StreamPicker.sourceKey(last))
+        if let u = last.url { resolved.removeValue(forKey: u) }
+        playing = nil
+        cancel()
+        finding = target
+        showProgress = true
+        task = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            let failed = failedSources[target.key] ?? []
+            let left = groups.map { g -> AddonStreams in var c = g; c.streams = g.streams.filter { !failed.contains(StreamPicker.sourceKey($0)) }; return c }
+            let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
+            if let c = StreamPicker.best(StreamMatch.screen(left, match), cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs, like: like(target)) {
+                let note = StartWatchdog.note(addon: last.addonName, next: StreamPicker.describe(c.info, addonName: c.stream.addonName))
+                status = note
+                await start(c.stream, info: c.info, target: target, app: app, note: note)
+            } else {
+                finding = nil
+                listNotice = "\(last.addonName) took too long to start and no other good one was found. Pick a stream."
                 sourcesFor = target
             }
         }
@@ -240,6 +285,47 @@ final class PlayCoordinator: ObservableObject {
         return URL(string: p.url)
     }
 
+    /// Add-on links already followed to the file's own address (add-on link → final address, and when).
+    private var resolved: [String: (url: URL, at: Date)] = [:]
+
+    private func resolvedLink(_ addonUrl: String) -> URL? {
+        guard let r = resolved[addonUrl], Date().timeIntervalSince(r.at) < preparedLife else { return nil }
+        return r.url
+    }
+
+    private static let redirectSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.timeoutIntervalForRequest = 10
+        return URLSession(configuration: c)
+    }()
+
+    /// Follows an add-on's link to the file's own address, once. Debrid add-ons (Comet, AIOStreams, Torrentio…) hand
+    /// out a link to their own server, which asks the debrid service and forwards the player to the file; VLC asks for
+    /// the file several times while opening it (the start, the end, the start again) and went through that forwarding
+    /// every time, which made the iPad take 10 s or more to start. Only the response headers are read (the request asks
+    /// for one byte and is stopped at once). Any problem keeps the add-on's own link.
+    static func finalURL(_ url: URL, headers: [String: String]) async -> URL {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return url }
+        var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        guard let (bytes, response) = try? await redirectSession.bytes(for: r) else { return url }
+        bytes.task.cancel()
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let final = http.url, final != url else { return url }
+        return final
+    }
+
+    /// The address to give the player for an add-on link: followed ahead (Prepare links) or now.
+    private func playableURL(for s: AddonStream, _ url: URL) async -> (URL, Double) {
+        if let r = resolvedLink(url.absoluteString) { return (r, 0) }
+        let t = Date()
+        let final = await Self.finalURL(url, headers: s.headers)
+        if final != url { resolved[url.absoluteString] = (final, Date()) }
+        return (final, Date().timeIntervalSince(t))
+    }
+
     private func prepareLinks(_ target: PlayTarget, lookup l: Lookup, app: AppModel) {
         guard app.torrentService != nil || app.cacheService != nil else { return }
         let id = target.key
@@ -250,15 +336,25 @@ final class PlayCoordinator: ObservableObject {
             // Wait for the answers the choice would use: the first choice, or everything, at most 8 s.
             let start = Date()
             let tag = app.torrentService?.id, debrid = app.torrentService != nil, prefs = app.pickerPrefs
+            let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
+            let like = self?.like(target)
             while Date().timeIntervalSince(start) < 8 && !l.done {
-                if l.checks == 0, StreamPicker.ideal(l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs) != nil { break }
+                if l.checks == 0, StreamPicker.ideal(StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs, like: like) != nil { break }
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            let picks = StreamPicker.top(count, l.groups, cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs)
+            let picks = StreamPicker.top(count, StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: tag, prefs: prefs, like: like)
             // Only torrents the service already has (instant): an uncached one would start a download on the service.
-            for c in picks where c.instant && c.stream.url == nil {
+            for c in picks where c.instant {
                 guard let self, self.playing == nil else { return }
-                await self.prepare(c, target: target, app: app)
+                if let u = c.stream.url, let url = URL(string: u) {
+                    // An add-on's ready-to-play link: follow it to the file's own address now (see finalURL).
+                    if self.resolvedLink(u) == nil {
+                        let final = await Self.finalURL(url, headers: c.stream.headers)
+                        if final != url { self.resolved[u] = (final, Date()) }
+                    }
+                } else {
+                    await self.prepare(c, target: target, app: app)
+                }
             }
         }
     }
@@ -324,17 +420,20 @@ final class PlayCoordinator: ObservableObject {
         let torrentTag = app.torrentService?.id
         let debrid = app.torrentService != nil
         let prefs = app.pickerPrefs
+        let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
+        let like = self.like(target)
         var chosen: StreamPicker.Choice?
         var seen = -1
         while !Task.isCancelled {
             if l.version != seen { seen = l.version; groups = l.groups; cached = l.cached }
             if pick {
-                if let c = StreamPicker.ideal(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
+                if let c = StreamPicker.ideal(StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs, like: like) {
                     chosen = c; break
                 }
                 let waited = Date().timeIntervalSince(tapped)
-                if waited >= settleAfterTap, l.checks == 0 || waited >= settleAfterTap + 1.5,
-                   let c = StreamPicker.best(l.groups, cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs) {
+                // As on Android: 1.5 s after the tap, even if the cache check hasn't answered (it waited up to 3 s).
+                if waited >= settleAfterTap,
+                   let c = StreamPicker.best(StreamMatch.screen(l.groups, match), cached: l.cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs, like: like) {
                     chosen = c; break
                 }
                 if waited >= longestWait { break }
@@ -348,7 +447,7 @@ final class PlayCoordinator: ObservableObject {
         if chosen == nil {
             // Anything still loading counts as finished for the choice.
             groups = groups.map { var g = $0; if g.loading { g.loading = false; g.error = g.error ?? "Too slow" }; return g }
-            chosen = StreamPicker.best(groups, cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs)
+            chosen = StreamPicker.best(StreamMatch.screen(groups, match), cached: cached, debridConnected: debrid, torrentService: torrentTag, prefs: prefs, like: like)
         }
         guard let c = chosen else {
             finding = nil
@@ -359,17 +458,25 @@ final class PlayCoordinator: ObservableObject {
         var timing = StartTiming()
         timing.streams = Date().timeIntervalSince(tapped)
         timing.addons = StartTiming.sortedAddons(l.times)
-        await start(c.stream, info: c.info, target: target, app: app, timing: timing)
+        await start(c.stream, info: c.info, target: target, app: app, timing: timing, watchdog: true)
     }
 
     /// Plays one stream: a direct link at once, a torrent through the debrid service first.
-    func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel, timing: StartTiming = StartTiming()) async {
+    func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel, timing: StartTiming = StartTiming(), watchdog: Bool = false, note: String? = nil) async {
+        if let note { status = note }
         let line = StreamPicker.describe(info, addonName: s.addonName)
         let resume = app.resumeMs(target.key)
         if let u = s.url, let url = URL(string: u) {
-            finding = nil; sourcesFor = nil
-            var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            finding = target; sourcesFor = nil
+            let (final, took) = await playableURL(for: s, url)
+            guard !Task.isCancelled else { return }
+            finding = nil
+            var item = PlayerItem(target: target, url: final, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
+            item.headers = s.headers
             item.timing = timing
+            item.watchdog = watchdog
+            item.note = note
+            item.timing.link = took
             playing = item
             return
         }
@@ -383,6 +490,8 @@ final class PlayCoordinator: ObservableObject {
             finding = nil; sourcesFor = nil
             var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
             item.timing = timing
+            item.watchdog = watchdog
+            item.note = note
             item.timing.link = 0
             playing = item
             return
@@ -413,6 +522,8 @@ final class PlayCoordinator: ObservableObject {
             finding = nil
             var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
             item.timing = timing
+            item.watchdog = watchdog
+            item.note = note
             item.timing.link = Date().timeIntervalSince(linkStart)
             playing = item
         } catch {

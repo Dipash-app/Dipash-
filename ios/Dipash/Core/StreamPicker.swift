@@ -62,7 +62,7 @@ enum StreamPicker {
         return prefs.order.count + res
     }
 
-    private struct Candidate { let choice: Choice; let englishOk: Bool; let rank: Int; let sizeKnown: Bool; let index: Int }
+    private struct Candidate { let choice: Choice; let englishOk: Bool; let rank: Int; let sizeKnown: Bool; let index: Int; let same: Bool }
 
     /// The user's settings for one-tap: size limit and language order.
     struct Prefs {
@@ -74,7 +74,7 @@ enum StreamPicker {
         var webOnRealDebrid = false
     }
 
-    private static func candidates(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String?, prefs: Prefs) -> [Candidate] {
+    private static func candidates(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String?, prefs: Prefs, like: BingeMatch.Like?) -> [Candidate] {
         var out: [Candidate] = []
         for (index, s) in groups.flatMap({ $0.streams }).enumerated() {
             if s.isAction || s.ytId != nil || s.externalUrl != nil { continue }
@@ -90,32 +90,36 @@ enum StreamPicker {
             let unknown = s.url == nil && cached == nil && debridConnected
             if !instant && !unknown { continue }
             let englishOk = info.languages.isEmpty || info.multiAudio || prefs.languages.contains { !$0.isEmpty && info.languages.contains($0) }
-            out.append(Candidate(choice: Choice(stream: s, info: info, instant: instant), englishOk: englishOk, rank: r, sizeKnown: info.size != nil, index: index))
+            out.append(Candidate(choice: Choice(stream: s, info: info, instant: instant), englishOk: englishOk, rank: r, sizeKnown: info.size != nil, index: index, same: BingeMatch.same(s, like)))
         }
         return out
     }
 
-    /// Taken at once: the first step of the order (TorBox 1080p by default), ready now, English.
-    static func ideal(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs()) -> Choice? {
-        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs)
+    /// Taken at once: the first step of the order (TorBox 1080p by default), ready now, English. `like`: the
+    /// release of the show's last episode (`BingeMatch`); among equals, the same release comes first.
+    static func ideal(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs(), like: BingeMatch.Like? = nil) -> Choice? {
+        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs, like: like)
             .filter { $0.choice.instant && $0.rank == 0 && $0.englishOk }
-            .min { ($0.sizeKnown ? 0 : 1, $0.index) < ($1.sizeKnown ? 0 : 1, $1.index) }?.choice
+            .min { ($0.same ? 0 : 1, $0.sizeKnown ? 0 : 1, $0.index) < ($1.same ? 0 : 1, $1.sizeKnown ? 0 : 1, $1.index) }?.choice
+    }
+
+    /// One-tap order: ready first, English first, the order's step, the same release as last episode, known size, add-on order.
+    private static func before(_ a: Candidate, _ b: Candidate) -> Bool {
+        let x = (a.choice.instant ? 0 : 1, a.englishOk ? 0 : 1, a.rank, a.same ? 0 : 1, a.sizeKnown ? 0 : 1)
+        let y = (b.choice.instant ? 0 : 1, b.englishOk ? 0 : 1, b.rank, b.same ? 0 : 1, b.sizeKnown ? 0 : 1)
+        return x != y ? x < y : a.index < b.index
     }
 
     /// The first [n] choices in the order `best` uses (for preparing links ahead).
-    static func top(_ n: Int, _ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs()) -> [Choice] {
-        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs).sorted { a, b in
-            (a.choice.instant ? 0 : 1, a.englishOk ? 0 : 1, a.rank, a.sizeKnown ? 0 : 1, a.index) <
-            (b.choice.instant ? 0 : 1, b.englishOk ? 0 : 1, b.rank, b.sizeKnown ? 0 : 1, b.index)
-        }.prefix(max(0, n)).map(\.choice)
+    static func top(_ n: Int, _ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs(), like: BingeMatch.Like? = nil) -> [Choice] {
+        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs, like: like)
+            .sorted(by: before).prefix(max(0, n)).map(\.choice)
     }
 
     /// Best of what has arrived: ready first, English first, then the order above, known size, add-on order.
-    static func best(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs()) -> Choice? {
-        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs).min { a, b in
-            (a.choice.instant ? 0 : 1, a.englishOk ? 0 : 1, a.rank, a.sizeKnown ? 0 : 1, a.index) <
-            (b.choice.instant ? 0 : 1, b.englishOk ? 0 : 1, b.rank, b.sizeKnown ? 0 : 1, b.index)
-        }?.choice
+    static func best(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs(), like: BingeMatch.Like? = nil) -> Choice? {
+        candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs, like: like)
+            .min(by: before)?.choice
     }
 
     private static func hasUncachedHint(_ s: AddonStream) -> Bool {

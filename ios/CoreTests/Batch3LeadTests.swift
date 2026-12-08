@@ -3,6 +3,10 @@ import Foundation
 @MainActor
 func runBatch3LeadTests() {
     testParseVideos()
+    testStreamMatch()
+    testBingeAndStart()
+    testTimeLabelAndSubLanguages()
+    testInstallLink()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -69,4 +73,95 @@ func testParseVideos() {
     check(Tmdb.parseVideos([:]).isEmpty, "no videos")
     let many: JSONObject = ["videos": ["results": (0..<30).map { v("k\($0)", "Trailer") }]]
     check(Tmdb.parseVideos(many).count == 20, "at most 20 videos")
+}
+
+// Streams for another title (owner's Incredible Hulk example), as Android's StreamMatchTest.
+func testStreamMatch() {
+    func s(_ file: String, _ desc: String = "") -> AddonStream { AddonStream(addonName: "Comet", name: "Comet 1080p", description: desc, infoHash: "abc", filename: file) }
+    let hulk = StreamMatch.Expected(name: "The Incredible Hulk", year: 2008, imdbId: "tt0800080", movie: true)
+    check(StreamMatch.mismatch(s("The.Incredible.Hulk.2008.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv"), hulk) == nil, "right Hulk kept")
+    check(StreamMatch.mismatch(s("Werewolf by Night (2022) {imdb-tt15318872} [DSNP][WEBDL-2160p].mkv"), hulk) != nil, "werewolf flagged")
+    check(StreamMatch.mismatch(s("The.Incredible.Hulk.Movie.02.The Return.of.the.Incredible.Hulk.1977.1080p.x265.mkv"), hulk) == "From 1977, not 2008", "1977 flagged")
+    check(StreamMatch.mismatch(s("Werewolf.by.Night.WEBDL-2160p.mkv"), hulk) == "The title doesn't match", "title flagged")
+    check(StreamMatch.mismatch(s("", "📄 Werewolf.by.Night.2022.WEBDL-2160p.mkv"), hulk) != nil, "file name in description")
+    check(StreamMatch.mismatch(s("1917.1080p.BluRay.x264.mkv"), .init(name: "1917", year: 2019, imdbId: "tt8579674", movie: true)) == nil, "1917 kept")
+    check(StreamMatch.mismatch(s("Blade.Runner.2049.2017.2160p.mkv"), .init(name: "Blade Runner 2049", year: 2017, imdbId: nil, movie: true)) == nil, "2049 kept")
+    check(StreamMatch.mismatch(s("Amelie.2001.1080p.mkv"), .init(name: "Amélie", year: 2001, imdbId: nil, movie: true)) == nil, "accents")
+    check(StreamMatch.mismatch(s("Show.S01E02.1080p.mkv"), .init(name: "Show", year: 2015, imdbId: "tt1", movie: false)) == nil, "series no year")
+    check(StreamMatch.mismatch(AddonStream(addonName: "AIO", name: "AIO 4K", description: "4K HDR | 12 GB | 2024 remaster", infoHash: "abc"), hulk) == nil, "no file name not judged")
+    let good = s("The.Incredible.Hulk.2008.1080p.mkv"), bad = s("Werewolf.by.Night.2022.mkv")
+    let g = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad, good])]
+    check(StreamMatch.screen(g, hulk).flatMap(\.streams).map(\.filename) == [good.filename], "screen drops other title")
+    let only = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad])]
+    check(StreamMatch.screen(only, hulk).flatMap(\.streams).count == 1, "screen keeps all when all look off")
+}
+
+@MainActor
+func testBingeAndStart() {
+    check(BingeMatch.releaseGroup("Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv") == "NTb", "group NTb")
+    check(BingeMatch.releaseGroup("Show.S01E03.1080p.AMZN.WEB-DL.DDP5.1.H.265-FLUX") == "FLUX", "group FLUX")
+    check(BingeMatch.releaseGroup("[SubsPlease] Show - 05 (1080p) [ABCD1234].mkv") == "SubsPlease", "anime group")
+    check(BingeMatch.releaseGroup("Show.S01E02.1080p.WEB-DL") == nil, "WEB-DL isn't a group")
+    check(BingeMatch.releaseGroup("Show.S01E02.1080p.x264.mkv") == nil, "no group")
+    check(BingeMatch.releaseGroup("A plain sentence about this file - nothing") == nil, "sentence")
+    func s(_ name: String, _ file: String) -> AddonStream { AddonStream(addonName: "Comet", name: name, description: "\(file)\n💾 2.1 GB", url: "https://x/\(file)", filename: file) }
+    let a = s("[TB+] Comet 1080p", "Show.S01E05.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv")
+    let b = s("[TB+] Comet 1080p", "Show.S01E05.1080p.WEB-DL.DDP5.1.H.264-FLUX.mkv")
+    let g = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [a, b])]
+    let like = BingeMatch.Like(group: "FLUX", resolution: "1080p")
+    check(StreamPicker.best(g, cached: nil, debridConnected: true)?.stream.filename == a.filename, "no memory: add-on order")
+    check(StreamPicker.best(g, cached: nil, debridConnected: true, like: like)?.stream.filename == b.filename, "same release first")
+    check(StreamPicker.ideal(g, cached: nil, debridConnected: true, like: like)?.stream.filename == b.filename, "ideal same release")
+    check(StreamPicker.top(2, g, cached: nil, debridConnected: true, like: like).first?.stream.filename == b.filename, "top same release")
+    let c = s("[TB+] Comet 720p", "Show.S01E05.720p.WEB-DL.DDP5.1.H.264-FLUX.mkv")
+    let g2 = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [a, c])]
+    check(StreamPicker.best(g2, cached: nil, debridConnected: true, like: .init(group: "FLUX", resolution: "720p"))?.stream.filename == a.filename, "order beats binge")
+    check(BingeMatch.like(b) == like, "like from stream")
+    check(StartWatchdog.shouldSwitch(pictureUp: false, waited: 21, userBusy: false, ended: false), "watchdog fires")
+    check(!StartWatchdog.shouldSwitch(pictureUp: true, waited: 21, userBusy: false, ended: false), "picture up")
+    check(!StartWatchdog.shouldSwitch(pictureUp: false, waited: 10, userBusy: false, ended: false), "too soon")
+    check(!StartWatchdog.shouldSwitch(pictureUp: false, waited: 21, userBusy: true, ended: false), "user busy")
+    check(StartWatchdog.note(addon: "Comet", next: "1080p · TorBox") == "Comet took over 20 s to start · playing 1080p · TorBox", "watchdog note")
+    var t: [Double] = []
+    for i in 0..<10 { t = StartMemory.add(t, Double(i)) }
+    check(t.count == StartMemory.keep && t.last == 9, "memory keeps last 8")
+    check(StartMemory.usual([1, 3, 40]) == 3 && StartMemory.usual([1, 2, 3, 40]) == 2.5 && StartMemory.usual([]) == nil, "usual is the middle")
+    check(StartMemory.line(["AIO": [6], "Comet | TB": [2]], current: "Comet | TB") == "Comet | TB 2.0 s (this one), AIO 6.0 s", "memory line")
+    let d = UserDefaults(suiteName: "dipash-test-\(UUID().uuidString)")!
+    StartMemory.record("Comet", 3.5, d); StartMemory.record("Comet", 500, d)
+    check(StartMemory.load(d)["Comet"] == [3.5], "record ignores silly times")
+}
+
+@MainActor
+func testTimeLabelAndSubLanguages() {
+    check(TimeLabel.remaining.next == .total && TimeLabel.total.next == .endsAt && TimeLabel.endsAt.next == .remaining, "time label cycle")
+    check(TimeLabel.leftMs(position: 3_600_000, length: 7_200_000, speed: 2) == 1_800_000, "left at 2x")
+    check(TimeLabel.leftMs(position: 9_000_000, length: 7_200_000, speed: 1) == 0, "past the end")
+    var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+    let d = cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 22, minute: 5))!
+    check(TimeLabel.clock(d, use24h: true, calendar: cal) == "22:05", "24h clock")
+    check(TimeLabel.clock(d, use24h: false, calendar: cal) == "10:05 PM", "12h clock")
+    check(TimeLabel.endsAt(now: d, position: 0, length: 97 * 60_000, speed: 1, use24h: true, calendar: cal) == "Ends 23:42", "ends at")
+    check(TimeLabel.remaining.text(position: 0, length: 3_000, speed: 1).hasPrefix("−"), "remaining text")
+    let pref = ["en", "hi", ""]
+    check(SubtitleLanguages.preferred("English - [English]", pref), "english shown")
+    check(SubtitleLanguages.preferred("Hindi", pref), "hindi shown")
+    check(SubtitleLanguages.preferred("Track 3", pref), "unknown shown")
+    check(!SubtitleLanguages.preferred("French - [fre]", pref), "french hidden")
+    check(SubtitleLanguages.preferred("French", []), "no preference: all")
+}
+
+@MainActor
+func testInstallLink() {
+    check(InstallLink.manifestUrl("stremio://torrentio.strem.fun/sort=qualitysize/manifest.json") == "https://torrentio.strem.fun/sort=qualitysize/manifest.json", "stremio link")
+    check(InstallLink.manifestUrl("stremio://comet.example.com/eyJ0") == "https://comet.example.com/eyJ0/manifest.json", "stremio base")
+    check(InstallLink.manifestUrl("dipash://install?url=https%3A%2F%2Fa.example.com%2Fc%2F1%2Fmanifest.json") == "https://a.example.com/c/1/manifest.json", "dipash url param")
+    check(InstallLink.manifestUrl("dipash://addon?url=stremio%3A%2F%2Fa.example.com%2Fmanifest.json") == "https://a.example.com/manifest.json", "dipash addon stremio param")
+    check(InstallLink.manifestUrl("dipash://install/a.example.com/x/manifest.json") == "https://a.example.com/x/manifest.json", "dipash path")
+    check(InstallLink.manifestUrl("STREMIO://a.example.com/manifest.json#top") == "https://a.example.com/manifest.json", "case and fragment")
+    check(InstallLink.manifestUrl("dipash://settings") == nil, "not install")
+    check(InstallLink.manifestUrl("dipash://install?url=javascript%3Aalert(1)") == nil, "no javascript")
+    check(InstallLink.manifestUrl("https://a.example.com/manifest.json") == nil, "plain web link isn't ours")
+    check(InstallLink.manifestUrl("stremio://") == nil && InstallLink.manifestUrl("stremio://nohost/manifest.json") == nil, "no host")
+    check(InstallLink.host("https://a.example.com/c/1/manifest.json") == "a.example.com", "host")
 }

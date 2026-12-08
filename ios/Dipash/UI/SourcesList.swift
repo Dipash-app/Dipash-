@@ -152,7 +152,12 @@ struct SourcesView: View {
         }
         .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
         let langs = [app.settings.preferredAudio, app.settings.fallbackAudio].filter { !$0.isEmpty }
-        ForEach(StreamList.ordered(g.streams, languages: langs)) { s in
+        // Probably another title (the add-on matched it loosely): last, and marked on the card.
+        let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
+        let ordered = StreamList.ordered(g.streams, languages: langs).enumerated()
+            .sorted { ((StreamMatch.mismatch($0.element, match) == nil ? 0 : 1), $0.offset) < ((StreamMatch.mismatch($1.element, match) == nil ? 0 : 1), $1.offset) }
+            .map(\.element)
+        ForEach(ordered) { s in
             // A tap gesture rather than a Button, so the Cancel button inside a card being prepared still works.
             card(s)
                 .onTapGesture { tap(s) }
@@ -177,6 +182,9 @@ struct SourcesView: View {
                     .font(.headline).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer(minLength: 6)
                 if busy { ProgressView().controlSize(.small).tint(Theme.gold) }
+            }
+            if let why = StreamMatch.mismatch(s, StreamMatch.expected(title: target.title, episode: target.episode != nil)) {
+                Text("Probably another title · \(why)").font(.caption.weight(.semibold)).foregroundStyle(errorColor)
             }
             if let d = StreamList.details(s) {
                 Text(d).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(4).multilineTextAlignment(.leading)
@@ -245,7 +253,9 @@ struct SourcesView: View {
         case .play:
             cancelResolve()
             guard let u = s.url, let url = URL(string: u) else { rowErrors[s.id] = "This link can't be opened."; return }
-            play.playFromList(s, info: s.info, target: target, url: url, app: app)
+            // Through start(): the add-on's link is followed to the file's own address first (faster VLC start).
+            _ = url
+            play.choose(s, target: target, app: app)
         case .resolve:
             resolve(s)
         case .open(let url):

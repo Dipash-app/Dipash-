@@ -27,6 +27,13 @@ struct DipashApp: App {
                 }
                 .onChange(of: app.settings.connectOn) { _, _ in app.connect.enabledChanged() }
                 .onChange(of: app.settings.dns, initial: true) { _, d in EncryptedDns.apply(d) }
+                // An add-on page's Install button: ask before adding (InstallLink).
+                .onOpenURL { url in
+                    if let m = InstallLink.manifestUrl(url.absoluteString) { app.installLink = m }
+                }
+                .sheet(isPresented: Binding(get: { app.installLink != nil }, set: { if !$0 { app.installLink = nil } })) {
+                    if let m = app.installLink { InstallLinkSheet(url: m).environmentObject(app) }
+                }
         }
     }
 }
