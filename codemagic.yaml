@@ -105,7 +105,7 @@ workflows:
         script: |
           set -e
           keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --platform TV_OS --type TVOS_APP_STORE --create 2>&1 | tee /tmp/tv-signing.log
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --platform IOS --type TVOS_APP_STORE --create 2>&1 | tee /tmp/tv-signing.log
           keychain add-certificates
           # The Apple TV App Store profile: its name and team go into the project and the export options.
           for f in "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision; do
