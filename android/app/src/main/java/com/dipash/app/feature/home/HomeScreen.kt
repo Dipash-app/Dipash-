@@ -249,7 +249,9 @@ private fun Hero(
     LaunchedEffect(pager.settledPage, featured) { onArtwork(featured.getOrNull(pager.settledPage)?.background) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth > 600.dp
-        val height = if (wide) (maxWidth * 0.5f).coerceIn(380.dp, 560.dp) else (maxWidth * 1.28f).coerceIn(440.dp, 600.dp)
+        // TV: a lower banner, so the first row already peeks in from the bottom of the screen.
+        val height = if (tv) (maxWidth * 0.42f).coerceIn(300.dp, 440.dp)
+            else if (wide) (maxWidth * 0.5f).coerceIn(380.dp, 560.dp) else (maxWidth * 1.28f).coerceIn(440.dp, 600.dp)
         Box(Modifier.fillMaxWidth().height(height).onFocusChanged { focused = it.hasFocus }) {
             // On TV only the visible page exists, so Left from Watch now goes to the menu, not to a hidden slide.
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = if (tv) 0 else 1, key = { featured[it].id }) { page ->
@@ -268,7 +270,7 @@ private fun Hero(
                 "DIPASH",
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 4.sp),
                 color = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.statusBarsPadding().padding(start = Dipash.spacing.screen, top = 12.dp),
+                modifier = Modifier.statusBarsPadding().padding(start = Dipash.spacing.screen, top = 12.dp + Dipash.spacing.safeTop),
             )
             if (featured.size > 1) {
                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -321,7 +323,7 @@ private fun HeroPage(
             Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onBackground.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (wide && title.overview != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(title.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(title.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = if (com.dipash.app.core.design.components.LocalTv.current) 2 else 3, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(18.dp))
             // Coming back Up from a row always lands on Watch now.

@@ -1,5 +1,7 @@
 package com.dipash.app.feature.debrid
 
+import com.dipash.app.core.design.components.tvAction
+import com.dipash.app.core.design.components.tvSubmit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -102,7 +104,8 @@ fun TorBoxContent(state: DebridScreenState, contentPadding: PaddingValues, onBac
                             key, { key = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text("API key") },
                             visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Done),
+                            keyboardActions = tvSubmit(key.isNotBlank() && !state.busy) { onConnect(key); key = "" },
                         )
                         Spacer(Modifier.height(12.dp))
                         if (state.busy) CircularProgressIndicator(Modifier.size(24.dp))

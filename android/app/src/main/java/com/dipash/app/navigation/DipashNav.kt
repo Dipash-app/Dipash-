@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -173,7 +174,15 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     if (castState == null) castOpen = false
     Box(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-    if (rail && showBar) SideRail(route, nav)
+    // TV: Back from a tab's content goes to the side menu (at the tab you are on); Back from the menu leaves as usual.
+    val tv = com.dipash.app.core.design.components.LocalTv.current
+    val railRequesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
+    var railFocused by remember { mutableStateOf(false) }
+    val currentTab = Tab.entries.firstOrNull { it.route == route }
+    androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && !railFocused && currentTab != null) {
+        currentTab?.let { runCatching { railRequesters.getValue(it).requestFocus() } }
+    }
+    if (rail && showBar) SideRail(route, nav, railRequesters) { railFocused = it }
     Scaffold(
         modifier = Modifier.weight(1f),
         containerColor = MaterialTheme.colorScheme.background,
@@ -615,15 +624,22 @@ const val RAIL_MIN_WIDTH_DP = 720
 
 /** The tab bar as a slim side rail for wide screens: same icons and accent, a marker beside the selected tab. */
 @Composable
-internal fun SideRail(route: String?, nav: NavHostController) {
+internal fun SideRail(
+    route: String?,
+    nav: NavHostController,
+    requesters: Map<Tab, androidx.compose.ui.focus.FocusRequester> = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } },
+    onFocus: (Boolean) -> Unit = {},
+) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxHeight().background(c.background)) {
+    // TVs can cut off the screen's edges: keep the menu in from the left and off the top and bottom.
+    val tv = com.dipash.app.core.design.components.LocalTv.current
+    Row(Modifier.fillMaxHeight().background(c.background).then(if (tv) Modifier.padding(start = 20.dp, top = 27.dp, bottom = 27.dp) else Modifier)) {
         // A remote moving Left into the menu lands on the tab you are on, not the top one.
-        val requesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
         val current = Tab.entries.firstOrNull { it.route == route }
         Column(
             Modifier.fillMaxHeight().width(88.dp)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Start + androidx.compose.foundation.layout.WindowInsetsSides.Vertical))
+                .onFocusChanged { onFocus(it.hasFocus) }
                 .railEnter(current?.let { requesters[it] })
                 .testTag("sideRail"),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),

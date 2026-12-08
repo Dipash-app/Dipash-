@@ -53,6 +53,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.DefaultTimeBar
+import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.media3.ui.SubtitleView
 import com.dipash.app.R
@@ -473,6 +474,14 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private val pickSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::addSubtitleFile) }
 
+    /** On a TV, Back first hides the controls, then leaves (phones keep Back = leave). */
+    private val isTv by lazy {
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    }
+    private val controlsBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { playerView.hideController() }
+    }
+
     private val lockedBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { flashUnlock(); toast("Screen locked: tap the lock to unlock") }
     }
@@ -505,6 +514,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         onBackPressedDispatcher.addCallback(this, lockedBack)
+        onBackPressedDispatcher.addCallback(this, controlsBack)
         onBackPressedDispatcher.addCallback(this, panelBack)
         setContentView(buildViews())
 
@@ -585,7 +595,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         setImageResource(icon)
         contentDescription = description
         // Quiet round glass buttons, in the app's style.
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
+        background = TvFocus.ring(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }, 0f, dp(3), oval = true)
         setColorFilter(Color.WHITE)
         setPadding(dp(11), dp(11), dp(11), dp(11))
         setOnClickListener { onClick(it) }
@@ -660,6 +670,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             controlsShowing = v == View.VISIBLE
+            controlsBack.isEnabled = isTv && controlsShowing && !isLocked
             if (controlsShowing) refreshAge() else handler.postDelayed({ refreshAge() }, 300)
             topBar.visibility = if (isLocked || prefs.immersive) View.GONE else v
             handler.removeCallbacks(progressTick)
@@ -690,7 +701,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
             setPadding(dp(22), dp(13), dp(22), dp(13))
             // Champagne pill: the one accent on screen.
-            background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xFFE6C27A.toInt()) }
+            background = TvFocus.ring(GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xFFE6C27A.toInt()) }, dp(26).toFloat(), dp(3), color = Color.WHITE)
+            isFocusable = true
             visibility = View.GONE
             setOnClickListener { playNext() }
         }
@@ -700,7 +712,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             textSize = 15f
             typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
             setPadding(dp(22), dp(13), dp(22), dp(13))
-            background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xFFE6C27A.toInt()) }
+            background = TvFocus.ring(GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xFFE6C27A.toInt()) }, dp(26).toFloat(), dp(3), color = Color.WHITE)
+            isFocusable = true
             visibility = View.GONE
             setOnClickListener {
                 skipTarget?.let { seg ->
@@ -716,7 +729,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             textSize = 15f
             typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
             setPadding(dp(20), dp(13), dp(20), dp(13))
-            background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xCC101116.toInt()); setStroke(dp(1), 0x40F1EEE7) }
+            background = TvFocus.ring(GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xCC101116.toInt()); setStroke(dp(1), 0x40F1EEE7) }, dp(26).toFloat(), dp(3), color = Color.WHITE)
+            isFocusable = true
             visibility = View.GONE
             setOnClickListener { countdownDismissed = true; resetCountdown() }
         }
@@ -778,7 +792,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             textSize = 14f
             typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
             setPadding(dp(18), dp(10), dp(18), dp(10))
-            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFFE6C27A.toInt()) }
+            background = TvFocus.ring(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFFE6C27A.toInt()) }, dp(22).toFloat(), dp(3), color = Color.WHITE)
+            isFocusable = true
             visibility = View.GONE
             setOnClickListener { visibility = View.GONE; showOnScreen(true) }
         }
@@ -787,7 +802,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             textSize = 14f
             typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
             setPadding(dp(18), dp(10), dp(18), dp(10))
-            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFFE6C27A.toInt()) }
+            background = TvFocus.ring(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFFE6C27A.toInt()) }, dp(22).toFloat(), dp(3), color = Color.WHITE)
+            isFocusable = true
             visibility = View.GONE
             contentDescription = "After-credits scene"
             setOnClickListener { visibility = View.GONE }
@@ -823,6 +839,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             panel = CinemaPanel(this, root).apply {
                 onClosed = {
                     panelBack.isEnabled = false
+                    blockFocusBehindPanel(false)
                     if (samplePreview) { samplePreview = false; playerView.subtitleView?.setCues(player?.currentCues?.cues ?: emptyList()) }
                 }
             }
@@ -1176,7 +1193,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun openPanel(page: CinemaPanel.Page) {
         playerView.hideController()
         panelBack.isEnabled = true
+        blockFocusBehindPanel(true)
         panel.open(page)
+    }
+
+    /** With a remote, keep the focus inside the open panel instead of wandering to the controls behind it. */
+    private fun blockFocusBehindPanel(block: Boolean) {
+        if (!isTv) return
+        val mode = if (block) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
+        playerView.descendantFocusability = mode
+        if (::topBar.isInitialized) (topBar as? ViewGroup)?.descendantFocusability = mode
     }
 
     /** Refreshes the panel shortly after a track change, once the player reports the new selection. */
@@ -1715,7 +1741,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun applyImmersive() {
         if (!::playerView.isInitialized) return
-        playerView.controllerShowTimeoutMs = if (prefs.immersive) 2000 else 3500
+        // Across the room the controls stay a little longer.
+        playerView.controllerShowTimeoutMs = if (prefs.immersive) 2000 else if (isTv) 5000 else 3500
         playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controls_background)?.alpha = if (prefs.immersive) 0.6f else 1f
         if (::topBar.isInitialized) topBar.visibility = if (prefs.immersive || isLocked || !controlsShowing) View.GONE else View.VISIBLE
     }
@@ -2232,12 +2259,26 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     /** TV remotes and keyboards: see [TvKeys]. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val a = TvKeys.action(event.keyCode, controlsShowing, isLocked, ::panel.isInitialized && panel.isOpen)
-        if (a == TvKey.PassThrough) return super.dispatchKeyEvent(event)
+        val prompt = when {
+            ::skipButton.isInitialized && skipButton.visibility == View.VISIBLE -> skipButton
+            ::nextRow.isInitialized && nextRow.visibility == View.VISIBLE && nextButton.visibility == View.VISIBLE -> nextButton
+            else -> null
+        }
+        val a = TvKeys.action(event.keyCode, controlsShowing, isLocked, ::panel.isInitialized && panel.isOpen, promptShowing = prompt != null)
+        if (a == TvKey.PassThrough) {
+            // Holding Left or Right on the seek bar scrubs faster the longer it is held.
+            val bar = currentFocus as? DefaultTimeBar
+            if (bar != null && event.action == KeyEvent.ACTION_DOWN && TvKeys.isScrubKey(event.keyCode)) {
+                val duration = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
+                bar.setKeyTimeIncrement(TvScrub.stepMs(event.repeatCount, duration))
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return true
         val exo = player ?: return true
         when (a) {
             TvKey.TogglePlay -> { if (event.repeatCount == 0) { if (exo.isPlaying) exo.pause() else exo.play(); playerView.showController() } }
+            TvKey.PressPrompt -> { if (event.repeatCount == 0) prompt?.performClick() }
             TvKey.SeekBack -> onDoubleTap(false)
             TvKey.SeekForward -> onDoubleTap(true)
             TvKey.ShowControls -> playerView.showController()
@@ -2486,6 +2527,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         action(R.id.cin_pip) { runCatching { enterPictureInPictureMode(pipParams()) } }
         action(R.id.cin_lock) { lock() }
         action(R.id.cin_tools) { openPanel(toolsPage()) }
+        // On a TV the actions under the seek bar get a gold outline where the remote is.
+        if (isTv) listOf(R.id.cin_speed, R.id.cin_subs, R.id.cin_audio, R.id.cin_fit, R.id.cin_pip, R.id.cin_lock, R.id.cin_chapters, R.id.cin_timer, R.id.cin_ab, R.id.cin_stats, R.id.cin_tools)
+            .forEach { id -> v.findViewById<View>(id)?.background = ContextCompat.getDrawable(this, R.drawable.player_action) }
         remaining.setOnClickListener {
             timeLabel = timeLabel.next
             remaining.contentDescription = timeLabel.description

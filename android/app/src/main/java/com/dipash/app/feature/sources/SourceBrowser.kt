@@ -1,5 +1,7 @@
 package com.dipash.app.feature.sources
 
+import com.dipash.app.core.design.components.tvAction
+import com.dipash.app.core.design.components.tvSubmit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -405,7 +407,8 @@ private fun Field(value: String, onChange: (String) -> Unit, label: String, plac
         value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = when { secret -> KeyboardType.Password; uri -> KeyboardType.Uri; else -> KeyboardType.Text }, autoCorrectEnabled = false),
+        keyboardOptions = KeyboardOptions(keyboardType = when { secret -> KeyboardType.Password; uri -> KeyboardType.Uri; else -> KeyboardType.Text }, autoCorrectEnabled = false)
+            .tvAction(androidx.compose.ui.text.input.ImeAction.Next),
     )
 
 /** A code the user types elsewhere, shown large, with a spinner while waiting. */

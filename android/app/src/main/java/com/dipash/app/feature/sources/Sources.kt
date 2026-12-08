@@ -1,5 +1,7 @@
 package com.dipash.app.feature.sources
 
+import com.dipash.app.core.design.components.tvAction
+import com.dipash.app.core.design.components.tvSubmit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -173,9 +175,11 @@ fun PlaylistsContent(
                             "Paste the address of an M3U or M3U8 playlist you're allowed to use. It's saved encrypted, since addresses can include a login.",
                             style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
                         )
-                        OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Name (optional)") })
+                        OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Name (optional)") },
+                            keyboardOptions = KeyboardOptions().tvAction(androidx.compose.ui.text.input.ImeAction.Next))
                         OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Playlist address") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Done),
+                            keyboardActions = tvSubmit(url.isNotBlank() && !state.busy) { onAdd(name, url); name = ""; url = "" })
                         if (state.busy) CircularProgressIndicator(Modifier.size(24.dp))
                         else Button(onClick = { onAdd(name, url); name = ""; url = "" }, enabled = url.isNotBlank()) { Text("Add playlist") }
                         state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error) }

@@ -39,9 +39,9 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
                 )
             }
-            DipashTheme(settings.themeMode, settings.accent, wide = LocalConfiguration.current.screenWidthDp >= 600) {
-                val config = LocalConfiguration.current
-                val tv = (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+            val config = LocalConfiguration.current
+            val tv = (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+            DipashTheme(settings.themeMode, settings.accent, wide = config.screenWidthDp >= 600, tv = tv) {
                 androidx.compose.runtime.CompositionLocalProvider(com.dipash.app.core.design.components.LocalTv provides tv) {
                     DipashNav(version) { route = it }
                 }

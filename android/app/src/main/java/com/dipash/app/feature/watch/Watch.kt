@@ -1,5 +1,7 @@
 package com.dipash.app.feature.watch
 
+import com.dipash.app.core.design.components.tvAction
+import com.dipash.app.core.design.components.tvSubmit
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -195,7 +197,8 @@ private fun LinkDialog(onDismiss: () -> Unit, onPlay: (Playable) -> Unit) {
                 OutlinedTextField(
                     value = text, onValueChange = { text = it }, singleLine = true,
                     placeholder = { Text("https://…/video.mp4") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri).tvAction(androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = tvSubmit(playable != null) { playable?.let(onPlay) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (text.isNotBlank() && playable == null) {

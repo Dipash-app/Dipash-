@@ -43,7 +43,7 @@ import com.dipash.app.core.design.Dipash
 fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier, inset: Boolean = true) {
     val s = Dipash.spacing
     val h = if (inset) s.screen else 0.dp
-    Column(modifier.statusBarsPadding().padding(start = h, end = h, top = s.lg, bottom = s.md)) {
+    Column(modifier.statusBarsPadding().padding(start = h, end = h, top = s.lg + s.safeTop, bottom = s.md)) {
         Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -207,7 +207,7 @@ fun CollapsibleCard(title: String, summary: String?, expanded: Boolean, onToggle
 @Composable
 fun BackHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Row(
-        modifier.statusBarsPadding().padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier.statusBarsPadding().padding(start = 4.dp + Dipash.spacing.safeTop, top = 4.dp + Dipash.spacing.safeTop, bottom = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         androidx.compose.material3.IconButton(onClick = onBack) {

@@ -53,6 +53,7 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         setColorFilter(TEXT)
         setPadding(dp(10), dp(10), dp(10), dp(10))
         background = ripple()
+        isFocusable = true
         setOnClickListener { back() }
     }
     private val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(content) }
@@ -125,9 +126,38 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         backButton.contentDescription = if (stack.size > 1) "Back" else "Close"
         content.removeAllViews()
         Builder().apply(page.build)
+        focusFirst()
     }
 
-    private fun ripple() = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.WHITE) })
+    private fun ripple(): android.graphics.drawable.Drawable =
+        focusRing(android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.WHITE) }))
+
+    /** A gold outline while the remote is on it (touch never focuses these, so phones look the same). */
+    private fun focusRing(base: android.graphics.drawable.Drawable) = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), android.graphics.drawable.LayerDrawable(arrayOf(base, GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat(); setColor(0x1FE6C27A); setStroke(dp(2), ACCENT)
+        })))
+        addState(intArrayOf(), base)
+    }
+
+    /** With a remote or keyboard, the first option of a new page takes the focus; touch is left alone. */
+    private fun focusFirst() {
+        if (host.isInTouchMode) return
+        content.post {
+            val target = (0 until content.childCount).asSequence().map { content.getChildAt(it) }.firstNotNullOfOrNull { firstFocusable(it) } ?: backButton
+            target.requestFocus()
+        }
+    }
+
+    private fun firstFocusable(v: View): View? {
+        if (v.visibility != View.VISIBLE) return null
+        if (v.isFocusable && v !is ViewGroup) return v
+        if (v is ViewGroup) {
+            if (v.isFocusable) return v
+            for (i in 0 until v.childCount) firstFocusable(v.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
 
     /** Adds rows to the current page. */
     inner class Builder {
@@ -183,7 +213,7 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
             val r = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(50); setPadding(dp(14), dp(6), dp(12), dp(6))
-                background = ripple(); isClickable = true
+                background = ripple(); isClickable = true; isFocusable = true
                 setOnClickListener { onClick() }
                 contentDescription = title + if (selected) ", selected" else ""
             }
@@ -207,7 +237,7 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
             val r = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52); setPadding(dp(14), dp(6), dp(10), dp(6))
-                background = ripple(); isClickable = true
+                background = ripple(); isClickable = true; isFocusable = true
                 setOnClickListener { sw.isChecked = !sw.isChecked; onChange(sw.isChecked) }
                 contentDescription = "$title, ${if (checked) "on" else "off"}"
             }
@@ -227,8 +257,8 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
                 r.addView(text(label, 13.5f, if (on) 0xFF16130E.toInt() else TEXT, bold = on).apply {
                     gravity = Gravity.CENTER; maxLines = 1
                     setPadding(dp(4), dp(10), dp(4), dp(10))
-                    background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(if (on) ACCENT else 0x14FFFFFF) }
-                    isClickable = true
+                    background = focusRing(GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(if (on) ACCENT else 0x14FFFFFF) })
+                    isClickable = true; isFocusable = true
                     contentDescription = label + if (on) ", selected" else ""
                     setOnClickListener { onSelect(i) }
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
