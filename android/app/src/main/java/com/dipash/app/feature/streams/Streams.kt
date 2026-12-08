@@ -265,7 +265,7 @@ class StreamsViewModel(
         // Downloaded: play the file on this phone at once (works with no internet). "All sources" still streams.
         downloads?.playable(
             target.videoId, startMs, nextLabel = target.next()?.episode?.let { (s, e) -> "S$s E$e" }, canSwitch = true,
-            ageRating = target.rating?.let { com.dipash.app.core.player.AgeRating.encode(it.code, it.reasons) },
+            ageRating = target.rating?.encoded(),
             creditScenes = target.creditScenes?.encode(),
         )?.let { local ->
             _state.value = _state.value.copy(starting = null)
@@ -576,7 +576,7 @@ class StreamsViewModel(
                         canSwitch = true,
                         startMs = start,
                         release = stream.filename ?: stream.description?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim(),
-                        ageRating = target.rating?.let { com.dipash.app.core.player.AgeRating.encode(it.code, it.reasons) },
+                        ageRating = target.rating?.encoded(),
                         creditScenes = target.creditScenes?.encode(),
                         timing = timing,
                         watchdog = watchdog,

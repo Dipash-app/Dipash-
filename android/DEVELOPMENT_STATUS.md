@@ -30,7 +30,28 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## 2.4.0 (not built yet: the key window builds and signs it)
+## 2.4.1 (not built yet: the key window builds and signs it)
+Batch A (owner: "Build Batch A"). The other Batch A items (streams looked up when a title page opens, Dolby
+Vision labels, streaming services by region, gesture switches) are iPhone catch-ups; Android already has them.
+- **Content advice in the player's start overlay**: instead of one rating line with the reasons run together, the
+  corner now shows the rating with its board ("UA 16+ · CBFC", "TV-MA · TV Parental Guidelines"), then one line per
+  kind of content: the category in bold ("Language", "Violence", "Frightening", "Sex & nudity", "Drugs & alcohol",
+  "Themes", or the board's own words), and the level in grey only when the board's own text has one ("Violence ·
+  Strong", "Threat" → "Frightening · Mild"). Strongest first, at most five lines, a thin white bar on the left.
+  - **Honest levels:** the only source is the rating board's descriptors that TMDB passes on (free, already
+    fetched with the rating). Levels appear only when those words include very strong, extreme, graphic, intense,
+    strong, moderate or mild. Many boards (US TV especially) give categories without levels, so those titles show
+    categories only. No IMDb parents guide data, nothing scraped, nothing guessed (`ContentAdvice`).
+  - When the code's board listed no reasons and they were borrowed from another country's board, a small line
+    says where they came from ("Warnings from BBFC").
+  - The country now travels with the saved rating ("…|~IN", `AgeRating`); ratings saved by older versions still
+    read the same, just without the board name.
+  - No new network calls, so no cost to speed or battery.
+- Tests: `ContentAdviceTest` (levels, categories incl. Brazil's Portuguese descriptors, one line per category
+  keeping the stronger level, order, five-line cap, boards, the saved form old and new, TMDB's borrowed reasons, a
+  plate render). **Not yet seen on a device.**
+
+## 2.4.0 (built and signed by the key window from android-local 1130fa5)
 Android TV / Google TV / Fire TV, the 10-foot pass (owner: "Build both", with Apple TV on the iOS side). **Not yet
 tested on a real TV or remote**; the build sandbox has no TV emulator. Phones and tablets look and behave as before:
 every change below is behind the TV check (`LocalTv` in Compose, `isTv` in the player) or only shows with remote focus,

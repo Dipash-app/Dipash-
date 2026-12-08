@@ -94,14 +94,14 @@ class Release171Test {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val root = FrameLayout(activity).apply { setBackgroundColor(0xFF2A3440.toInt()) }
         val plate = AgePlate.build(activity, null)
-        AgePlate.bind(plate, AgeRating("UA 16+", listOf("Violence", "Strong language", "Drug use")))
+        AgePlate.bind(plate, AgeRating("UA 16+", listOf("Violence", "Strong language", "Drug use"), "IN"))
         plate.visibility = View.VISIBLE
         val d = activity.resources.displayMetrics.density
         root.addView(plate, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             topMargin = (28 * d).toInt(); marginStart = (36 * d).toInt()
         })
         activity.setContentView(root)
-        assertEquals("Rated UA 16+: Violence · Strong language · Drug use", plate.contentDescription)
+        assertEquals("Rated UA 16+, CBFC. Language, strong. Violence. Drugs & alcohol.", plate.contentDescription)
         root.captureRoboImage("build/outputs/roborazzi/player_age_plate.png")
     }
 

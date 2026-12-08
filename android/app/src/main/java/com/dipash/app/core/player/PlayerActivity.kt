@@ -572,7 +572,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (ageRating == null) lifecycleScope.launch {
                     val type = if (playable.key.count { it == ':' } >= 2) com.dipash.app.core.model.TitleType.Series else com.dipash.app.core.model.TitleType.Movie
                     val found = runCatching { container.tmdb.certificationFor(type, id) }.getOrNull() ?: return@launch
-                    val code = AgeRating.encode(found.code, found.reasons)
+                    val code = found.encoded()
                     container.settings.setAgeRating(id, code)
                     if (ageRating == null) { ageRating = AgeRating.decode(code); refreshAge() }
                 }

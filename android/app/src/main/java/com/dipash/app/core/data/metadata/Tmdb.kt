@@ -83,8 +83,16 @@ data class CreditScenes(val during: Boolean, val after: Boolean) {
 data class TitleFacts(val countries: List<String>, val language: String?, val year: Int?)
 
 /** An official age rating: "UA 16+" (IN), "R" (US), "TV-MA", "15" (GB)… with reasons such as "Violence". */
-data class ContentRating(val code: String, val country: String, val reasons: List<String> = emptyList()) {
+data class ContentRating(
+    val code: String,
+    val country: String,
+    val reasons: List<String> = emptyList(),
+    /** Set when the reasons were borrowed from another country's board (this one listed none). */
+    val reasonsCountry: String? = null,
+) {
     val reasonLine get() = reasons.joinToString(" · ").ifEmpty { null }
+    /** The form the player carries (see [com.dipash.app.core.player.AgeRating]). */
+    fun encoded() = com.dipash.app.core.player.AgeRating.encode(code, reasons, country, reasonsCountry)
 }
 
 /** One credit on a person's page: the title, what they did on it, and when. */
@@ -506,7 +514,7 @@ class Tmdb(
             // Many boards (US TV ratings especially) list no reasons on TMDB: borrow the content warnings another country gives.
             if (chosen.reasons.isNotEmpty()) return chosen
             val borrowed = (RATING_COUNTRIES.mapNotNull { c -> candidates.firstOrNull { it.country == c } } + candidates).firstOrNull { it.reasons.isNotEmpty() }
-            return borrowed?.let { chosen.copy(reasons = it.reasons) } ?: chosen
+            return borrowed?.let { chosen.copy(reasons = it.reasons, reasonsCountry = it.country) } ?: chosen
         }
 
         fun img(path: String?, size: String): String? = path?.let { "https://image.tmdb.org/t/p/$size$it" }
