@@ -8,6 +8,7 @@ func runBatch3LeadTests() {
     testTimeLabelAndSubLanguages()
     testInstallLink()
     testRemoteScrub()
+    testGestureSettingsAndRegion()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -181,4 +182,21 @@ func testRemoteScrub() {
     check(r.press(forward: false, stepMs: step, nowMs: t + 600) == -10_000, "changing direction starts again")
     check(r.press(forward: false, stepMs: step, nowMs: t + 2_000) == -10_000, "a pause starts again")
     check(RemoteScrub.multiplier(1) == 1 && RemoteScrub.multiplier(4) == 3 && RemoteScrub.multiplier(20) == 6, "multiplier steps")
+}
+
+/// Player gesture switches are kept when saved and loaded again; the streaming region travels in setup transfer.
+func testGestureSettingsAndRegion() {
+    var s = AppSettings()
+    s.doubleTapSeek = false; s.swipeSeek = false; s.holdBoost = false; s.brightnessVolume = false
+    s.pinchZoom = false; s.twoFingerPause = false; s.threeFingerSubtitles = false; s.swipeDown = .hide
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent("gestures-\(UUID().uuidString).json")
+    s.save(f)
+    let l = AppSettings.load(f)
+    try? FileManager.default.removeItem(at: f)
+    check(!l.doubleTapSeek && !l.swipeSeek && !l.holdBoost && !l.brightnessVolume, "gesture switches kept (1)")
+    check(!l.pinchZoom && !l.twoFingerPause && !l.threeFingerSubtitles && l.swipeDown == .hide, "gesture switches kept (2)")
+    var r = AppSettings(); r.watchRegion = "IN"
+    var other = AppSettings()
+    other.apply(portable: r.portable(base: [:]))
+    check(other.watchRegion == "IN", "region carried in setup transfer")
 }

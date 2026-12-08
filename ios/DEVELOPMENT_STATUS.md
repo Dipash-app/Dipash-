@@ -1,5 +1,11 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.7.6 — Batch A
+
+- **Dolby Vision labels, streaming services by region in Discover, gesture on/off settings:** checked against Android and already in the iPhone app (built in earlier versions); ios/PARITY.md was out of date and is corrected. DV: "DV P7", "Plays as HDR10", "DV only · colours may be off" (Core/StreamInfo.swift). Discover: TMDB watch providers for the chosen country, with a TMDB key only (Core/Browse.swift, UI/DiscoverView.swift). Gestures: double-tap, swipe seek, hold 2×, brightness/volume, pinch, two- and three-finger taps, swipe-down action (UI/PlayerSettingsViews.swift). Gesture switches stay on each device, as on Android (neither app carries them in setup transfer or backups).
+- Also found already done while checking: New this year, region picker, service/channels/large-size/low-quality badges, Blocked-on-Real-Debrid "Try anyway", VP9/FLAC/Opus, screen lock. Swipe down offers Hide or Close (Android's rotation-lock/PiP choices aren't on iOS).
+- Test added: gesture switches saved and loaded, region carried in setup transfer (614 Core tests pass).
+
 ## Apple TV, first version (0.7.5, target DipashTV)
 
 The owner asked for it ("Build both"). Compiles for tvOS 17 on Codemagic (workflow `tvos-check`); sent to TestFlight with `tvos-testflight`. Nothing here has been tried on an Apple TV yet.
