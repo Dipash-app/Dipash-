@@ -92,6 +92,10 @@ targets:
         CODE_SIGN_STYLE: Manual
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: DipashTV/Info.plist
+        # Filled from the tvos-testflight workflow (the Apple TV App Store profile); empty elsewhere.
+        PROVISIONING_PROFILE_SPECIFIER: "${TV_PROFILE}"
+        DEVELOPMENT_TEAM: "${TV_TEAM}"
+        CODE_SIGN_IDENTITY: "Apple Distribution"
     info:
       path: DipashTV/Info.plist
       properties:
