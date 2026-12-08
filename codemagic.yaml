@@ -52,3 +52,80 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+
+  # Apple TV: a quick compile check for the simulator, no signing and nothing uploaded.
+  tvos-check:
+    name: Dipash Apple TV (compile check)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate the Xcode project
+        working_directory: ios
+        script: xcodegen generate
+      - name: Install VLCKit
+        working_directory: ios
+        script: pod install --repo-update
+      - name: Build for the Apple TV simulator
+        working_directory: ios
+        script: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme DipashTV -configuration Release \
+            -destination 'generic/platform=tvOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee /tmp/tvos-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -150
+    artifacts:
+      - /tmp/tvos-build.log
+
+  # Apple TV to TestFlight. The same app as iPhone and iPad on the App Store (same bundle id), so the Apple TV
+  # platform must first be added to the app in App Store Connect.
+  tvos-testflight:
+    name: Dipash Apple TV
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: CODEMAGIC
+    environment:
+      groups:
+        - dipash_signing
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: com.dipash.app
+        XCODE_WORKSPACE: Dipash.xcworkspace
+        XCODE_SCHEME: DipashTV
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate the Xcode project
+        working_directory: ios
+        script: xcodegen generate
+      - name: Set the build number
+        working_directory: ios
+        script: agvtool new-version -all "${BUILD_NUMBER:-1}"
+      - name: Install VLCKit
+        working_directory: ios
+        script: pod install --repo-update
+      - name: Set up signing
+        working_directory: ios
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --platform TV_OS --type TVOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build the app
+        working_directory: ios
+        script: |
+          xcode-project build-ipa \
+            --workspace "$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - ios/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

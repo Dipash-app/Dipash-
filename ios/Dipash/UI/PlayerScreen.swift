@@ -1,6 +1,7 @@
 import SwiftUI
 import VLCKit
 
+#if os(iOS)
 /// The video player: VLC underneath, Android's gestures, controls and Cinema Tools on top.
 /// The work is in PlayerModel; the pieces are PlayerControls.swift, PlayerTools.swift, PlayerGestures.swift,
 /// NowPlaying.swift and VLCController.swift.
@@ -71,6 +72,8 @@ struct PlayerScreen: View {
     }
 }
 
+#endif
+
 /// What the remote and Handoff see of this player, and how they control it.
 @MainActor
 final class PlayerRemote: RemoteTarget {
@@ -112,6 +115,7 @@ final class PlayerRemote: RemoteTarget {
     }
 }
 
+#if os(iOS)
 /// Choose a paired device on this Wi-Fi to continue the video on.
 struct MoveToDeviceView: View {
     @ObservedObject var connect: ConnectService
@@ -217,3 +221,4 @@ struct SubtitleSearchView: View {
         } catch { message = error.localizedDescription }
     }
 }
+#endif

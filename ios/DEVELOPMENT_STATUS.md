@@ -1,5 +1,16 @@
 # Dipash for iPhone and iPad — development status
 
+## Apple TV, first version (0.7.5, target DipashTV)
+
+The owner asked for it ("Build both"). Compiles for tvOS 17 on Codemagic (workflow `tvos-check`); sent to TestFlight with `tvos-testflight`. Nothing here has been tried on an Apple TV yet.
+- **One app on the App Store:** same bundle id (com.dipash.app) as iPhone and iPad (universal purchase). The Apple TV platform has to be added to the app in App Store Connect before TestFlight accepts a build.
+- **Shared with iPhone:** all of Core, plus AppModel, HomeModel, PlayFlow (one-tap Play, binge match, start watchdog), PlayerModel and VLCController (VLCKit 4 is one framework for iOS and tvOS), ConnectService, Theme. iPhone-only parts (brightness, pinch zoom, the touch gesture layer, haptics, long-press menus, swipe-back) are behind `#if os(iOS)`; nothing on iPhone changed.
+- **TV screens (DipashTV/):** tabs along the top: Home (hero, Continue Watching, Up Next, Cinemeta and add-on rows), Search (TV keyboard, dictation or the iPhone keyboard), Library (Continue Watching, Watchlist, Favourites), Settings. Title page with Play/Resume, Sources and Watchlist; seasons and episodes for series. The source list plays a chosen source (debrid torrents resolved as usual).
+- **Player for the Siri Remote:** click or play/pause pauses; left/right seeks, and keeps pressing goes faster (10 s, then 30 s, then 1 min: `RemoteScrub`, tested in Core); up/down shows the controls; Menu closes a panel, then the controls, then the player. Controls: play/pause, back/forward, Audio, Subtitles (with earlier/later timing), Next episode. Skip intro/credits and the next-episode countdown take focus when they appear, so one click does them. Age rating shows top-left as the video starts.
+- **Setting up:** Settings → Set up from your phone: the TV shows a code, the phone (Settings → Sync & backup → Send my setup) types it and sends add-ons, accounts, settings, library and history over the local network, encrypted. Add-ons can also be added by address. Dipash Connect on the TV lets a paired phone be the remote and move what it's playing to the TV.
+- **Not on Apple TV yet:** Cinema Tools (speed, picture modes, equaliser, frame explorer, A-B repeat…), downloads, the Watch tab (Jellyfin/Plex/WebDAV/IPTV), Discover, person pages, typing debrid keys on the TV (bring them from the phone), subtitle search, picture in picture.
+- **Icon:** layered Apple TV icon and top-shelf images made from the iPhone icon (gold D on the dark background).
+
 ## 0.7.0 — real Picture in Picture (VLCKit 4) and fixes from device testing
 
 Merged from the PiP test branch (`ios-pip-test`, test builds 0.6.90 and 0.6.91).

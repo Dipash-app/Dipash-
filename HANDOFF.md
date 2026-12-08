@@ -173,3 +173,12 @@ iOS version is already bumped to **0.6.0** in `ios/project.yml`.
   - Android: offline downloads (WorkManager), DNS check-first with Cloudflare/Google fallback, start-time breakdown.
 - Untested on devices: everything above, especially Android downloads in the background and after restart.
 - Open: Real-Debrid client id on Android (X3UL5NL4I3OLA vs iOS X245A4XAIBGVM); Android Download item on episode rows; Android Wi-Fi-only setting isn't in backups; `Playable.creditScenes` isn't put in the player intent on Android (TMDB fallback covers it).
+
+## TV (owner said "Build both", 8 Dec 2026)
+- **Android 2.4.0:** the 10-foot TV pass, built and signed by the key window from android-local 1130fa5 (348 tests).
+- **Apple TV:** new XcodeGen target `DipashTV` (tvOS 17, same bundle id com.dipash.app). It shares Core and the model and player files, with its own screens in `ios/DipashTV/`. Details are in ios/DEVELOPMENT_STATUS.md.
+- **Codemagic workflows:**
+  - `tvos-check`: simulator compile with no signing. Start it on any branch to test a change.
+  - `tvos-testflight`: signs with a TVOS_APP_STORE profile and uploads.
+- **Owner action:** TestFlight needs the Apple TV platform added to the Dipash app in App Store Connect.
+- **Codemagic minutes:** builds can sit in "waiting" for a while, so start only the builds that are needed.

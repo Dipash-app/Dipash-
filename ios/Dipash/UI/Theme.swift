@@ -64,7 +64,11 @@ enum Theme {
 
 /// Light taps where Android uses them (watchlist and favourite toggles).
 enum Haptics {
-    static func tap() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+    static func tap() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
+    }
 }
 
 // ---------- Images ----------
@@ -350,8 +354,10 @@ struct PosterCard: View {
             MetaLine(year: title.year, rating: title.rating)
         }
         .frame(width: width, alignment: .leading)
+        #if os(iOS)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         .titleMenu(title)
+        #endif
     }
 }
 
@@ -722,6 +728,7 @@ struct FloatingBackButton: ViewModifier {
 
 /// With the system top bar hidden, iOS turns off the swipe-from-the-edge back gesture; this keeps it working
 /// whenever there is a page to go back to.
+#if os(iOS)
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     override open func viewDidLoad() {
         super.viewDidLoad()
@@ -732,13 +739,14 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
         viewControllers.count > 1
     }
 }
+#endif
 
 extension View {
     /// iOS 26 darkens/blurs the top of a scroll view under a top tab bar (iPad). Home's banner runs under the bar,
     /// so that effect showed as a dark strip above the picture; it is turned off there.
     @ViewBuilder func noTopScrollEdgeEffect() -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) } else { self }
+        if #available(iOS 26.0, tvOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) } else { self }
         #else
         self
         #endif
