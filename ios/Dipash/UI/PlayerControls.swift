@@ -244,15 +244,23 @@ struct PlayerOverlays: View {
         }
     }
 
-    /// The rating as the video starts: a champagne rule, the rating and the board's reasons.
+    /// The rating as the video starts: a white rule, the rating and its board, then the board's warnings one per
+    /// line ("Violence · Strong"); a level only where the board's own words give one (ContentAdvice).
     private func agePlate(_ r: ContentRating) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Rectangle().fill(Theme.gold).frame(width: 3)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(r.code).font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
-                if let line = r.reasonLine {
-                    Text(line).font(.system(size: 13)).foregroundStyle(Color(red: 0.945, green: 0.933, blue: 0.906).opacity(0.9))
-                        .frame(maxWidth: 320, alignment: .leading)
+        let cream = Color(red: 0.945, green: 0.933, blue: 0.906)
+        return HStack(alignment: .top, spacing: 12) {
+            Rectangle().fill(.white).frame(width: 3)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(r.code).font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                    if let b = r.board { Text("· \(b)").font(.system(size: 13)).foregroundStyle(cream.opacity(0.6)) }
+                }
+                ForEach(Array(r.advice.enumerated()), id: \.offset) { _, item in
+                    (Text(item.category).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
+                     + Text(item.level.map { " · \($0)" } ?? "").font(.system(size: 14)).foregroundColor(cream.opacity(0.6)))
+                }
+                if let src = r.adviceSource, !r.advice.isEmpty {
+                    Text("Warnings from \(src)").font(.system(size: 11)).foregroundStyle(cream.opacity(0.5))
                 }
             }
             .shadow(color: .black.opacity(0.6), radius: 6)

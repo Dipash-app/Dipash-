@@ -207,8 +207,17 @@ struct TVPlayerOverlays: View {
         ZStack {
             if model.ageVisible, let r = model.ageRating {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(r.code).font(.title3.bold())
-                    if let line = r.reasonLine { Text(line).font(.callout).foregroundStyle(.white.opacity(0.8)) }
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(r.code).font(.title3.bold())
+                        if let b = r.board { Text("· \(b)").font(.callout).foregroundStyle(.white.opacity(0.55)) }
+                    }
+                    ForEach(Array(r.advice.enumerated()), id: \.offset) { _, item in
+                        (Text(item.category).font(.callout.weight(.semibold)).foregroundColor(.white)
+                         + Text(item.level.map { " · \($0)" } ?? "").font(.callout).foregroundColor(.white.opacity(0.55)))
+                    }
+                    if let src = r.adviceSource, !r.advice.isEmpty {
+                        Text("Warnings from \(src)").font(.caption2).foregroundStyle(.white.opacity(0.5))
+                    }
                 }
                 .padding(.leading, 20)
                 .overlay(alignment: .leading) { Rectangle().fill(.white).frame(width: 4) }
