@@ -5,6 +5,7 @@ func runBatch3LeadTests() {
     testParseVideos()
     testStreamMatch()
     testBingeAndStart()
+    testTimeLabelAndSubLanguages()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -128,4 +129,23 @@ func testBingeAndStart() {
     let d = UserDefaults(suiteName: "dipash-test-\(UUID().uuidString)")!
     StartMemory.record("Comet", 3.5, d); StartMemory.record("Comet", 500, d)
     check(StartMemory.load(d)["Comet"] == [3.5], "record ignores silly times")
+}
+
+@MainActor
+func testTimeLabelAndSubLanguages() {
+    check(TimeLabel.remaining.next == .total && TimeLabel.total.next == .endsAt && TimeLabel.endsAt.next == .remaining, "time label cycle")
+    check(TimeLabel.leftMs(position: 3_600_000, length: 7_200_000, speed: 2) == 1_800_000, "left at 2x")
+    check(TimeLabel.leftMs(position: 9_000_000, length: 7_200_000, speed: 1) == 0, "past the end")
+    var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+    let d = cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 22, minute: 5))!
+    check(TimeLabel.clock(d, use24h: true, calendar: cal) == "22:05", "24h clock")
+    check(TimeLabel.clock(d, use24h: false, calendar: cal) == "10:05 PM", "12h clock")
+    check(TimeLabel.endsAt(now: d, position: 0, length: 97 * 60_000, speed: 1, use24h: true, calendar: cal) == "Ends 23:42", "ends at")
+    check(TimeLabel.remaining.text(position: 0, length: 3_000, speed: 1).hasPrefix("−"), "remaining text")
+    let pref = ["en", "hi", ""]
+    check(SubtitleLanguages.preferred("English - [English]", pref), "english shown")
+    check(SubtitleLanguages.preferred("Hindi", pref), "hindi shown")
+    check(SubtitleLanguages.preferred("Track 3", pref), "unknown shown")
+    check(!SubtitleLanguages.preferred("French - [fre]", pref), "french hidden")
+    check(SubtitleLanguages.preferred("French", []), "no preference: all")
 }

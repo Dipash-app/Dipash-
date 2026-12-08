@@ -55,6 +55,10 @@ struct AppSettings: Codable, Equatable {
     var controlMode = ControlMode.cinema
     var immersive = false
     var statsOverlay = false
+    /// The current time in the player's top bar.
+    var showClock = false
+    /// What the time right of the timeline shows (time left, total, when it ends).
+    var timeLabel = TimeLabel.remaining
     var rememberSpeed = true
     var speedPresets: [Double] = []
     var pictureMode = PictureMode.fit
@@ -136,6 +140,8 @@ struct AppSettings: Codable, Equatable {
         controlMode = v(.controlMode, d.controlMode)
         immersive = v(.immersive, d.immersive)
         statsOverlay = v(.statsOverlay, d.statsOverlay)
+        showClock = v(.showClock, d.showClock)
+        timeLabel = v(.timeLabel, d.timeLabel)
         rememberSpeed = v(.rememberSpeed, d.rememberSpeed)
         speedPresets = SpeedPresets.clean(v(.speedPresets, d.speedPresets))
         pictureMode = v(.pictureMode, d.pictureMode)

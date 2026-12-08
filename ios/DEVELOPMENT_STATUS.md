@@ -72,6 +72,12 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Start-time memory: Playback info → Start shows "Usually starts" per add-on (link + video, the middle of the last 8 starts on this device), quickest first. Kept on the device only. 580 Core tests pass. Not built yet.
 
+- When it ends, and a clock (owner): a tap on the time right of the timeline moves from time left to the total length to "Ends 23:42" (allowing for speed, 12/24-hour as the device), kept for every video. A clock at the top of the player, off by default (Tools → Controls, or Settings → Player). Not built yet.
+
+- Subtitle menu shows your languages (owner): only subtitles in the subtitle, audio and fallback languages, plus tracks that name no language and the one in use; the rest under "Other languages · N more". 592 Core tests pass. Not built yet.
+
+- Subtitle auto-sync is Android only for now: it listens to the sound the player decodes, and VLC on iOS doesn't hand that sound to the app. Doing it on iOS means taking over VLC's sound output, a bigger and riskier change. Sync by ear and manual timing remain.
+
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.
 
 ## 0.6.0 — batch 3: parity with Android (bug fixes, player, Home and title pages, Discover, sources, Watch tab)

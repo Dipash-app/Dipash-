@@ -157,6 +157,12 @@ data class PlayerPrefs(
     val buffer: String = "Normal",
     /** Invisible Assistant: learns audio language, speed and intro skipping on this phone. */
     val assistant: Boolean = true,
+    /** Line up added subtitles with the dialogue by themselves (SubtitleAutoSync). */
+    val autoSyncSubtitles: Boolean = true,
+    /** The current time in the player's top bar. */
+    val showClock: Boolean = false,
+    /** What the time right of the timeline shows: TimeLabel name (Remaining, Total or EndsAt). */
+    val timeLabel: String = "Remaining",
 ) {
     companion object { val SEEK_STEPS = listOf(5, 10, 15, 30) }
 }
@@ -217,6 +223,9 @@ class SettingsRepository(private val context: Context) {
     private val swipeDownKey = stringPreferencesKey("player_swipe_down")
     private val bufferKey = stringPreferencesKey("player_buffer")
     private val assistantKey = bool("player_assistant")
+    private val autoSyncKey = bool("player_auto_sync_subs")
+    private val clockKey = bool("player_clock")
+    private val timeLabelKey = stringPreferencesKey("player_time_label")
     private fun bookmarksKey(file: String) = stringPreferencesKey("bookmarks_" + file.hashCode())
     private fun speedKey(show: String) = androidx.datastore.preferences.core.floatPreferencesKey("speed_" + show.trim().lowercase().hashCode())
     private fun delayKey(show: String) = androidx.datastore.preferences.core.longPreferencesKey("sub_delay_" + show.trim().lowercase().hashCode())
@@ -278,6 +287,9 @@ class SettingsRepository(private val context: Context) {
                 swipeDown = p[swipeDownKey] ?: "Off",
                 buffer = p[bufferKey] ?: "Normal",
                 assistant = p[assistantKey] ?: true,
+                autoSyncSubtitles = p[autoSyncKey] ?: true,
+                showClock = p[clockKey] ?: false,
+                timeLabel = p[timeLabelKey] ?: "Remaining",
             ),
         )
     }
@@ -290,6 +302,7 @@ class SettingsRepository(private val context: Context) {
             it[controlsKey] = pp.controls; it[autoNextKey] = pp.autoNext
             it[immersiveKey] = pp.immersive; it[pipLeaveKey] = pp.pipOnLeave; it[headphoneKey] = pp.resumeOnHeadphones; it[secondScreenKey] = pp.secondScreen; it[statsKey] = pp.statsOverlay; it[colorKey] = pp.color
             it[speedPresetsKey] = pp.speedPresets; it[swipeDownKey] = pp.swipeDown; it[bufferKey] = pp.buffer; it[assistantKey] = pp.assistant
+            it[autoSyncKey] = pp.autoSyncSubtitles; it[clockKey] = pp.showClock; it[timeLabelKey] = pp.timeLabel
         }
     }
 

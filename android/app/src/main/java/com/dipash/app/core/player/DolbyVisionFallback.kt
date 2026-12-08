@@ -79,6 +79,7 @@ class DipashRenderersFactory(
     preferSoftware: Boolean = false,
     private val sound: SoundSettings? = null,
     private val look: SubtitleLook? = null,
+    private val meter: SpeechMeter? = null,
 ) : DefaultRenderersFactory(context) {
     init {
         setEnableDecoderFallback(true)
@@ -98,7 +99,7 @@ class DipashRenderersFactory(
         val b = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-        sound?.let { b.setAudioProcessors(arrayOf(SoundProcessor(it))) }
+        sound?.let { b.setAudioProcessors(arrayOf(SoundProcessor(it, meter))) }
         return b.build()
     }
 

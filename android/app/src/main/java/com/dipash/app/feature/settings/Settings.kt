@@ -402,6 +402,8 @@ fun SettingsContent(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 )
                 ToggleRow("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes on screen", pp.immersive) { onPlayer(pp.copy(immersive = it)) }
+                ToggleRow("Clock in the player", "The current time at the top. Tap the time by the timeline for when the video ends", pp.showClock) { onPlayer(pp.copy(showClock = it)) }
+                ToggleRow("Auto-sync added subtitles", "Lines up subtitles from add-ons, online or files with the dialogue, after about 2 minutes of playing", pp.autoSyncSubtitles) { onPlayer(pp.copy(autoSyncSubtitles = it)) }
                 ToggleRow("Picture-in-picture when leaving", "A playing video keeps going in a small window, with back, pause and forward", pp.pipOnLeave) { onPlayer(pp.copy(pipOnLeave = it)) }
                 ToggleRow("Resume when headphones reconnect", "Unplugging pauses; the same video carries on if they come back within 10 minutes", pp.resumeOnHeadphones) { onPlayer(pp.copy(resumeOnHeadphones = it)) }
                 ToggleRow("Offer a connected screen", "With a USB-C or HDMI screen plugged in, offer to show the video there while the phone keeps the controls", pp.secondScreen) { onPlayer(pp.copy(secondScreen = it)) }

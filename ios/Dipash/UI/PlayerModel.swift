@@ -47,7 +47,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     @Published var note: String?
     @Published var scrubbing = false
     @Published var scrubValue: Double = 0
-    @Published var showTotal = false
+    /// Subtitle menu: languages outside the preferred ones are listed too.
+    @Published var showAllSubLanguages = false
     @Published private(set) var picture: PictureMode
     @Published private(set) var customScale: Double = 1
     @Published private(set) var pan: CGSize = .zero
@@ -178,6 +179,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     var viewScale: Double { picture.viewScale(custom: customScale) }
 
     /// Changes a setting here and in the app's saved settings.
+    /// Time left → total length → when it ends; kept for every video.
+    func nextTimeLabel() { updateSettings { $0.timeLabel = $0.timeLabel.next } }
+
+    /// The languages the subtitle menu lists straight away.
+    var subtitleLanguages: [String] { [settings.subtitleLanguage, settings.preferredAudio, settings.fallbackAudio] }
+
     func updateSettings(_ change: (inout AppSettings) -> Void) {
         change(&settings)
         if var s = app?.settings { change(&s); app?.settings = s }

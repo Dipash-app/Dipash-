@@ -36,7 +36,7 @@ class SoundSettings {
  * Works on 16-bit PCM (what Media3 produces by default); anything else passes through untouched.
  */
 @UnstableApi
-class SoundProcessor(private val settings: SoundSettings) : BaseAudioProcessor() {
+class SoundProcessor(private val settings: SoundSettings, private val meter: SpeechMeter? = null) : BaseAudioProcessor() {
     private var inChannels = 0
     private var outChannels = 0
     private var sampleRate = 48_000
@@ -51,6 +51,7 @@ class SoundProcessor(private val settings: SoundSettings) : BaseAudioProcessor()
         outChannels = if (settings.downmix && (inChannels == 6 || inChannels == 8)) 2 else inChannels
         attack = coefficient(5f)
         release = coefficient(250f)
+        meter?.configure(sampleRate)
         return AudioProcessor.AudioFormat(input.sampleRate, outChannels, C.ENCODING_PCM_16BIT)
     }
 
@@ -66,6 +67,8 @@ class SoundProcessor(private val settings: SoundSettings) : BaseAudioProcessor()
         val night = settings.night
         repeat(frames) {
             for (c in 0 until inChannels) frame[c] = inBuf.short / 32768f
+            // Subtitle auto-sync listens to the voices: the centre channel of 5.1/7.1, otherwise the mix.
+            meter?.feed(if (inChannels >= 6) frame[2] else if (inChannels == 2) (frame[0] + frame[1]) * 0.5f else frame[0])
             var l: Float
             var r: Float
             if (outChannels == 2 && inChannels >= 6) {
@@ -114,6 +117,8 @@ class SoundProcessor(private val settings: SoundSettings) : BaseAudioProcessor()
         val makeup = 9f
         return 10f.pow((makeup - reduction).coerceAtMost(makeup) / 20f).coerceAtMost(if (db < -55) 1f else 3f)
     }
+
+    override fun onFlush() { meter?.flush() }
 
     override fun onReset() { envelope = 0f }
 

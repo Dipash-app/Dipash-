@@ -352,7 +352,20 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private lateinit var speedLabel: TextView
     private lateinit var fitLabel: TextView
     private lateinit var remaining: TextView
-    private var showTotal = false
+    /** Time left, total length or when it ends (kept in PlayerPrefs.timeLabel). */
+    private var timeLabel = TimeLabel.Remaining
+    private lateinit var clockView: TextView
+    /** Subtitle auto-sync: dialogue loudness from the sound chain, and what the chosen subtitle showed. */
+    private val speechMeter = SpeechMeter()
+    private val autoSync = AutoSyncSession()
+    /** The added subtitle track being synced (its id), so a change of track starts again. */
+    private var autoSyncTrack: String? = null
+    /** "Listening…", "Moved −2.1 s", "In step", "Couldn't tell", shown in Subtitles → Adjust. */
+    private var autoSyncState: String? = null
+    /** The last automatic move, for Undo. */
+    private var autoSyncMoved: Long? = null
+    /** Subtitle menu: languages outside the preferred ones are listed too. */
+    private var showAllSubtitleLanguages = false
     private var speed = 1f
     private var boostFrom = -1f
     private val seekHistory = SeekHistory()
@@ -627,6 +640,14 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             setPadding(dp(8), dp(10), dp(16), dp(28))
             addView(back, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+            clockView = TextView(this@PlayerActivity).apply {
+                setTextColor(0xE6F1EEE7.toInt())
+                textSize = 15f
+                uiFont?.let { typeface = it }
+                visibility = View.GONE
+                contentDescription = "Current time"
+            }
+            addView(clockView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8); marginEnd = dp(8) })
             // Who's in this, and save this moment: one tap each, without opening a menu.
             if (castAvailable()) addView(iconButton(R.drawable.ic_people, "Who's in this") { openPanel(peoplePage()) }, roundSlot(this))
             addView(iconButton(R.drawable.ic_bookmark, "Save this moment") { saveMoment() }, roundSlot(this))
@@ -863,6 +884,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val lower = playable.uri.lowercase()
         val streamSubs = playable.subtitles.mapIndexed { i, (url, lang) ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                .setId("$ADDED_SUB$i")
                 .setMimeType(PlayerMath.subtitleMime(Uri.parse(url).path.orEmpty()) ?: MimeTypes.APPLICATION_SUBRIP)
                 .setLanguage(lang)
                 .setLabel(lang?.let { "$it ${i + 1}" } ?: "Subtitle ${i + 1}")
@@ -898,7 +920,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val data: androidx.media3.datasource.DataSource.Factory =
             if (playable.uri.startsWith("smb://")) com.dipash.app.core.data.sources.SmbDataSource.Factory(container.smb)
             else DefaultDataSource.Factory(this, http)
-        val exo = ExoPlayer.Builder(this, DipashRenderersFactory(this, subtitleDelay, softwareDecoder, sound, subtitleLook))
+        val exo = ExoPlayer.Builder(this, DipashRenderersFactory(this, subtitleDelay, softwareDecoder, sound, subtitleLook, speechMeter))
             .setMediaSourceFactory(DefaultMediaSourceFactory(data))
             // A deeper buffer than the default rides out slow patches on debrid and server streams. Memory stays
             // capped by the default byte limit, so big REMUX files simply buffer fewer seconds. Playback starts after
@@ -954,6 +976,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             override fun onAudioSessionIdChanged(audioSessionId: Int) { effects.attach(audioSessionId, audioPrefs) }
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 presentation?.subtitles?.setCues(cueGroup.cues)
+                if (autoSyncTrack != null) autoSync.cues(cueGroup.cues.isNotEmpty(), exo.currentPosition)
                 if (cueGroup.cues.isEmpty()) return
                 val pos = exo.currentPosition
                 // Seeking back drops lines after the new position; a new line is one that starts at least 0.4 s later.
@@ -1001,6 +1024,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 }
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                    speechMeter.anchorAt(newPosition.positionMs)
+                    autoSync.seeked(newPosition.positionMs)
+                }
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) { handler.removeCallbacks(nextTick); handler.post(nextTick) }
                 // Going back into an intro the assistant just skipped: the user wants it, so stop skipping it for this show.
                 val seg = autoSkipped
@@ -1015,6 +1042,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             // A video track that no decoder can handle would otherwise play as sound only.
             override fun onTracksChanged(tracks: Tracks) {
                 showPlaying(tracks)
+                autoSyncTrackChanged(tracks)
                 assistantAudio?.let { l ->
                     val sel = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }.firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
                     if (sel != null) {
@@ -1045,6 +1073,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             override fun onAudioDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { audioDecoder = decoderName }
             override fun onBandwidthEstimate(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) { bandwidth = bitrateEstimate }
         })
+        speechMeter.anchorAt(startMs)
         exo.setMediaItem(buildItem(), startMs)
         exo.prepare()
         exo.playWhenReady = true
@@ -1054,6 +1083,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         // The file (quality, size, service) is already under the title at the top; only a resume note shows here.
         if (resumeLine != null && !prefs.immersive) flashNote(resumeLine)
         handler.post(statsTick)
+        handler.removeCallbacks(autoSyncTick)
+        handler.postDelayed(autoSyncTick, AUTO_SYNC_EVERY_MS)
         handler.postDelayed(saveTick, 5000)
         startCreditsWatch()
         handler.post(nextTick)
@@ -1123,6 +1154,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val exo = player ?: return
         extraSubtitles.forEachIndexed { i, s -> extraSubtitles[i] = s.buildUpon().setSelectionFlags(0).build() }
         extraSubtitles += MediaItem.SubtitleConfiguration.Builder(uri)
+            .setId("${ADDED_SUB}x${extraSubtitles.size}")
             .setMimeType(mime)
             .setLabel(label)
             .setLanguage(lang)
@@ -1133,6 +1165,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
+        speechMeter.anchorAt(position)
         exo.setMediaItem(buildItem(), position)
         exo.prepare()
         exo.playWhenReady = wasPlaying
@@ -1710,7 +1743,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             applyPlayerPrefs(updated)
             container.appScope.launch { container.settings.setPlayer(updated) }
         }
-        note("Also in Settings → Player.")
+        toggle("Clock", "The current time at the top", prefs.showClock) { on -> savePlayerPrefs(prefs.copy(showClock = on)); updateClock() }
+        note("Tap the time right of the timeline for time left, total length or when it ends. Also in Settings → Player.")
     }
 
     private fun applyControlMode() {
@@ -1917,7 +1951,14 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             rememberTracks(textOn = false)
             refreshPanelSoon()
         }
-        tracks.forEachIndexed { i, (g, t) ->
+        // Only the preferred languages (Settings → audio languages), plus anything without a language, added files
+        // and the one in use; the rest behind "Other languages".
+        val (shown, hidden) = tracks.withIndex().partition { (_, gt) ->
+            val (g, t) = gt
+            val f = g.getTrackFormat(t)
+            showAllSubtitleLanguages || (!off && g.isTrackSelected(t)) || SubtitleLanguages.preferred(f.language, f.id, audioLanguages)
+        }
+        shown.forEach { (i, gt) -> val (g, t) = gt
             choice(subtitleLabel(g.getTrackFormat(t), i), null, !off && g.isTrackSelected(t)) {
                 val p = player ?: return@choice
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -1927,6 +1968,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 refreshPanelSoon()
             }
         }
+        if (hidden.isNotEmpty()) row("Other languages", "${hidden.size} more", R.drawable.ic_subtitles, chevron = false) { showAllSubtitleLanguages = true; panel.refresh() }
         section("Add")
         if (com.dipash.app.core.data.subtitles.SubtitleQuery.fromKey(playable.key) != null) {
             row("Find online", null, R.drawable.ic_search) { panel.push(onlinePage()); searchOnline() }
@@ -1935,6 +1977,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         section("Adjust")
         val ms = subtitleDelay.us / 1000
         row("Timing", if (ms == 0L) "In sync" else "%+.1f s".format(ms / 1000.0), R.drawable.ic_timer) { panel.push(delayPage()) }
+        toggle("Auto-sync added subtitles", autoSyncState ?: "Lines them up with the dialogue after about 2 minutes", prefs.autoSyncSubtitles) { on ->
+            savePlayerPrefs(prefs.copy(autoSyncSubtitles = on))
+            if (!on && autoSyncState?.startsWith("Listening") == true) autoSyncState = null
+            if (on && autoSyncTrack != null && !autoSync.done) autoSyncState = "Listening to the dialogue…"
+            panel.refresh()
+        }
+        if (autoSyncMoved != null) row("Undo auto-sync", "Put the timing back", R.drawable.ic_replay, chevron = false) { undoAutoSync(); panel.refresh() }
         row("Style", "${subtitleStyle.size.longLabel} · ${subtitleStyle.font.label}", R.drawable.ic_style) { panel.push(subtitleStylePage()) }
         note("Tip: hold the Subtitles button to repeat the last line.")
     }
@@ -1960,6 +2009,53 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private val syncByEar = SyncByEar()
 
+    // ---------- Subtitle auto-sync ----------
+
+    /** The chosen subtitle changed: an added one is listened to afresh; the file's own are left alone (already in step). */
+    private fun autoSyncTrackChanged(tracks: Tracks) {
+        val p = player ?: return
+        val on = !p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val f = if (!on) null else tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+            .firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+        val id = f?.id?.takeIf { ADDED_SUB in it }
+        if (id == autoSyncTrack) return
+        autoSyncTrack = id
+        autoSyncMoved = null
+        if (id == null) { autoSyncState = null; return }
+        autoSync.newTrack(p.currentPosition)
+        autoSyncState = if (prefs.autoSyncSubtitles) "Listening to the dialogue…" else null
+    }
+
+    /** Every few seconds while an added subtitle plays: decide once there's enough dialogue (about 2 minutes). */
+    private val autoSyncTick = object : Runnable {
+        override fun run() {
+            handler.postDelayed(this, AUTO_SYNC_EVERY_MS)
+            val p = player ?: return
+            if (!prefs.autoSyncSubtitles || autoSyncTrack == null || autoSync.done || !p.isPlaying) return
+            val fix = autoSync.decide(speechMeter.snapshot(), p.currentPosition)
+            when {
+                fix == null && autoSync.done -> { autoSyncState = "Couldn't tell from the dialogue · use Sync by ear"; refreshPanelSoon() }
+                fix == null -> {}
+                fix == 0L -> { autoSyncState = "Checked: in step"; refreshPanelSoon() }
+                else -> {
+                    autoSyncMoved = fix
+                    autoSyncState = "Moved %+.1f s".format(fix / 1000.0)
+                    delayForFile = true // this file's subtitle, not the whole series
+                    changeDelay(fix, manual = false)
+                    flashNote("Subtitles synced to the dialogue (%+.1f s)".format(fix / 1000.0))
+                }
+            }
+        }
+    }
+
+    private fun undoAutoSync() {
+        val moved = autoSyncMoved ?: return
+        autoSyncMoved = null
+        autoSyncState = "Undone"
+        changeDelay(-moved)
+        flashNote("Subtitle timing put back")
+    }
+
     /** Once both taps are in: move the subtitles by the difference, for this video, and say so. */
     private fun finishSyncByEar() {
         if (!syncByEar.bothTapped) { panel.refresh(); return }
@@ -1971,7 +2067,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         flashNote(if (fix == 0L) "Already in sync" else "Subtitles moved %+.1f s · kept for this video".format(fix / 1000.0))
     }
 
-    private fun changeDelay(stepMs: Long?) {
+    /** [manual]: the user changed it, so auto-sync stops for this subtitle. */
+    private fun changeDelay(stepMs: Long?, manual: Boolean = true) {
+        if (manual) { player?.let { autoSync.restart(it.currentPosition, manual = true) }; if (autoSyncState?.startsWith("Listening") == true) autoSyncState = null }
         subtitleDelay.us = if (stepMs == null) 0 else (subtitleDelay.us + stepMs * 1000).coerceIn(-30_000_000, 30_000_000)
         player?.let { it.seekTo(it.currentPosition) } // re-pick cues with the new offset
         saveDelay()
@@ -2286,6 +2384,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun applyPlayerPrefs(pp: com.dipash.app.core.data.settings.PlayerPrefs) {
         val stepChanged = pp.seekStepSec != prefs.seekStepSec
         prefs = pp
+        timeLabel = TimeLabel.parse(pp.timeLabel)
+        if (::remaining.isInitialized) { remaining.contentDescription = timeLabel.description; updateTimes() }
         if (::gestures.isInitialized) gestures.config = GestureLayer.Config(
             swipeSeek = pp.swipeSeek, holdBoost = pp.holdBoost, pinchZoom = pp.pinchZoom,
             twoFingerTap = pp.twoFingerPause, threeFingerTap = pp.threeFingerSubtitles, brightnessVolume = pp.brightnessVolume,
@@ -2386,7 +2486,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         action(R.id.cin_pip) { runCatching { enterPictureInPictureMode(pipParams()) } }
         action(R.id.cin_lock) { lock() }
         action(R.id.cin_tools) { openPanel(toolsPage()) }
-        remaining.setOnClickListener { showTotal = !showTotal; updateTimes() }
+        remaining.setOnClickListener {
+            timeLabel = timeLabel.next
+            remaining.contentDescription = timeLabel.description
+            updateTimes()
+            savePlayerPrefs(prefs.copy(timeLabel = timeLabel.name))
+        }
         v.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) { scrubFrom = player?.currentPosition ?: -1; showPreview(timeBar as View, position) }
             override fun onScrubMove(timeBar: androidx.media3.ui.TimeBar, position: Long) { showPreview(timeBar as View, position) }
@@ -2409,11 +2514,23 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         updateTimes()
     }
 
-    /** "−42:10" (or the total, after a tap on it). */
+    /** "−42:10", the total "1:58:30", or "Ends 23:42" (at the current speed); a tap on it moves to the next. */
     private fun updateTimes() {
+        updateClock()
         val p = player ?: return
         val d = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: run { remaining.text = ""; return }
-        remaining.text = if (showTotal) formatTime(d) else "−" + formatTime((d - p.currentPosition).coerceAtLeast(0))
+        remaining.text = when (timeLabel) {
+            TimeLabel.Remaining -> "−" + formatTime((d - p.currentPosition).coerceAtLeast(0))
+            TimeLabel.Total -> formatTime(d)
+            TimeLabel.EndsAt -> TimeLabel.endsAt(System.currentTimeMillis(), p.currentPosition, d, speed, android.text.format.DateFormat.is24HourFormat(this))
+        }
+    }
+
+    /** The clock in the top bar (Settings → Player, or Tools), when it's on. */
+    private fun updateClock() {
+        if (!::clockView.isInitialized) return
+        clockView.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
+        if (prefs.showClock) clockView.text = TimeLabel.clock(System.currentTimeMillis(), android.text.format.DateFormat.is24HourFormat(this))
     }
 
     private fun setSpeed(value: Float) {
@@ -2933,6 +3050,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val EXTRA_WATCHDOG = "watchdog"
         /** Result when one-tap Play's stream showed no picture in time: the app plays the next best source. */
         const val RESULT_SLOW_START = 5
+        /** Id prefix of subtitles added to the video (the add-on's, online, files): only these are auto-synced. */
+        private const val ADDED_SUB = "dipash-sub-"
+        private const val AUTO_SYNC_EVERY_MS = 10_000L
         /** Result when the link stopped working: the app fetches a fresh one and resumes at [EXTRA_POSITION]. */
         const val RESULT_RELINK = 4
         const val EXTRA_POSITION = "position"

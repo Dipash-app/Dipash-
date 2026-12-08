@@ -54,6 +54,22 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   show a picture once chosen (link + video, the middle of the last 8 starts on this phone), quickest first, e.g.
   "Comet | TB 2.4 s (this one), AIOStreams 6.1 s". Helps decide the add-on order. Kept on the phone only.
   BingeAndStartTest; 333 tests pass. Not tried on a phone.
+- **Subtitle auto-sync** (owner, after Stremio's update #92; Stremio keeps it for paying supporters). For subtitles
+  added to a video (the add-on's, Find online, loaded files; never the file's own, which are already in step): while it
+  plays, Dipash listens to the dialogue in the sound the player already decodes (the centre channel on 5.1/7.1, the
+  voice band otherwise; no extra data, no extra decoding) and notes when lines are on screen. After about 2 minutes it
+  slides the subtitle up to 20 s each way to where lines show while people speak, then fine-tunes so lines start as
+  speech starts. If the answer is clear and 0.3 s or more off, it moves the subtitle for this video and says "Subtitles
+  synced to the dialogue (−2.1 s)"; Subtitles → Undo auto-sync puts it back. No clear answer within 8 minutes: it
+  leaves the timing alone ("Couldn't tell · use Sync by ear"). Changing the timing by hand stops it for that subtitle.
+  Not fixed: subtitles made for a different frame rate (they drift; the timing can't fix that). On by default; a switch
+  in Subtitles and Settings → Player. Tested on made-up films (late, early, in step, wrong film, after a seek):
+  SubtitleAutoSyncTest. Not tried on a phone: real soundtracks with music under dialogue are the open question.
+- **When it ends, and a clock** (owner): a tap on the time right of the timeline moves from time left to the total
+  length to "Ends 23:42" (allowing for speed, in the phone's 12/24-hour style), kept for every video. A clock at the
+  top of the player, off by default (Tools → Controls, or Settings → Player).
+- **Subtitle menu shows your languages** (owner): only subtitles in the preferred languages, plus loaded files, tracks
+  with no language and the one in use; the rest under "Other languages · N more". 342 tests pass.
 
 ## 2.3.2
 Built and signed (by the session with the key); not tested on a phone yet.
