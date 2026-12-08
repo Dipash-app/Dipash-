@@ -317,13 +317,13 @@ Status key: **Done** = the same behaviour; **Partly** = it exists but differs (t
 | Swipe sideways to seek (full width = 90 s) | GestureLayer.kt, PlayerLogic.kt `SwipeSeek`, PlayerActivity.kt:2112 | Missing | |
 | Hold for 2× | PlayerActivity.kt:2136 | Missing | VLC `rate` makes it easy. |
 | Brightness swipe (left half) | PlayerActivity.kt:2092 | Missing | Possible with `UIScreen.main.brightness`. |
-| Volume swipe (right half) | PlayerActivity.kt:2102 (system volume) | Missing | System volume is only reachable through the `MPVolumeView` slider workaround; VLC's own volume is possible. |
-| Pinch to zoom and pan | PlayerActivity.kt:2151 | Missing | Possible with VLC `scaleFactor`, or by transforming the drawable view. |
-| Two-finger tap = pause | PlayerActivity.kt:2171 | Missing | |
-| Three-finger tap = subtitles on/off | PlayerActivity.kt:2191 | Missing | |
-| Swipe down in the middle: Hide / lock rotation / PiP (off by default) | PlayerActivity.kt:2178, PlayerLogic.kt `SwipeDownAction` | Missing | Android has no "swipe down to close". iOS closes only with the chevron button. |
-| Gesture on/off settings | Settings.kt:375-380 (6 toggles) | Partly | iOS only has a toggle for double-tap seek. |
-| Screen lock (hides controls, blocks Back, unlock button) | PlayerActivity.kt:2585 `lock` | Missing | |
+| Volume swipe (right half) | PlayerActivity.kt:2102 (system volume) | Done | VLC's own volume (UI/PlayerModel.swift `gestureVolume`), not the system volume. |
+| Pinch to zoom and pan | PlayerActivity.kt:2151 | Done | UI/PlayerGestures.swift, PlayerModel `gesturePinch` (transforms the video view). |
+| Two-finger tap = pause | PlayerActivity.kt:2171 | Done | UI/PlayerGestures.swift |
+| Three-finger tap = subtitles on/off | PlayerActivity.kt:2191 | Done | UI/PlayerGestures.swift |
+| Swipe down in the middle: Hide / lock rotation / PiP (off by default) | PlayerActivity.kt:2178, PlayerLogic.kt `SwipeDownAction` | Partly | `SwipeDownAction` (Core/PlayerLogic.swift), UI/PlayerGestures.swift; off by default. iOS offers Hide controls or Close player (no rotation lock or PiP choice). |
+| Gesture on/off settings | Settings.kt:375-380 (6 toggles) | Done | UI/PlayerSettingsViews.swift: double-tap, swipe seek, hold 2x, brightness/volume, pinch, two-finger, three-finger, swipe-down action. As on Android, these stay on each device (not in setup transfer or backups). |
+| Screen lock (hides controls, blocks Back, unlock button) | PlayerActivity.kt:2585 `lock` | Done | UI/PlayerModel.swift `lock` / `unlock` |
 
 ### 4. Speed
 
@@ -493,9 +493,9 @@ Android paths are under `android/app/src/main/java/com/dipash/app/`. iOS paths a
 |---|---|---|---|
 | Type: Movies / Series | Discover.kt `FilterMenu(state.type.label…)` | Done | Labelled "Films" on iOS |
 | Catalog: Popular, Top Rated | Discover.kt `CatalogChoice.Popular/TopRated` | Done | Core/Browse.swift:26 |
-| Catalog: "New this year" | `CatalogChoice.New`, Browse.kt `Feed.Year(now)` | Missing | |
-| Catalog: streaming services (TMDB watch providers) for a region | Discover.kt `providers`, Browse.kt `byProvider` | Missing | Core/Tmdb.swift has no provider calls. DEVELOPMENT_STATUS lists this as not done. |
-| Streaming region picker (16 countries; default from phone locale; saved as `watchRegion`, also in backups) | Discover.kt `WatchRegions`, `setRegion` | Missing | |
+| Catalog: "New this year" | `CatalogChoice.New`, Browse.kt `Feed.Year(now)` | Done | Core/Browse.swift `CatalogChoice.newThisYear` |
+| Catalog: streaming services (TMDB watch providers) for a region | Discover.kt `providers`, Browse.kt `byProvider` | Done | Core/Browse.swift `Tmdb.providers` / `parseProviders`, `with_watch_providers`; shown in Discover only with a TMDB key. |
+| Streaming region picker (16 countries; default from phone locale; saved as `watchRegion`, also in backups) | Discover.kt `WatchRegions`, `setRegion` | Done | Core/Browse.swift `watchRegions`, UI/DiscoverView.swift; carried as `region` in setup transfer. |
 | Catalog: installed add-ons' catalogs ("Your add-ons", "name · add-on") | Discover.kt `catalogEntries`, core/data/addons/Addons.kt `catalogs` | Done | Core/Browse.swift:30. Differences: iOS also lists catalogs that require a genre, it lists catalogs of add-ons disabled on Android (iOS has no disabled state), and Android only pages add-on catalogs that support `skip`. |
 | Catalog: Moods (Thrilling, Peaceful, Emotional, Extraordinary, Funny, Mysterious). With TMDB: one quality-filtered discover query. Without: rating 6.5+, and titles already watched are left out | Discover.kt `Mood`, Browse.kt `tmdbMood`, `seen` | Missing | |
 | Catalog: Decades (2020s…1960s) | Discover.kt `Decades`, Browse.kt `"decade"` | Missing | |
@@ -543,13 +543,13 @@ Android paths are under `android/app/src/main/java/com/dipash/app/`. iOS paths a
 | Details text up to 4 lines (falls back to the stream name) | Streams.kt `StreamCard` | Partly | 2 lines, description or file name, never the name |
 | Badges as one scrollable line of chips, coloured by kind (accent, DV purple, HDR amber, language teal, warnings red, service green) | Streams.kt `BadgeChip` | Partly | Plain text joined by " · " in one colour |
 | Badges: resolution (4K), size, source, DV, HDR, codec, audio, language | core/data/addons/StreamInfo.kt `badges` | Done | Core/StreamInfo.swift:23 |
-| Files over 10 GB shown with a quieter size badge | `BadgeKind.SizeLarge` | Missing | |
-| Streaming-service badge (Netflix, Prime Video, Disney+, Apple TV+, Max, Hulu, Peacock, Paramount+, JioHotstar) | StreamInfo.kt `service` | Missing | Not parsed on iOS |
-| Audio channels badge (5.1 / 7.1) | StreamInfo.kt `channels` | Missing | |
-| Dolby Vision profile: "DV P7", "Plays as HDR10", warning "DV only · colours may be off" | StreamInfo.kt `dvProfile7`, `dvOnly` | Missing | iOS only has a plain "DV" |
-| "Low quality" warning on CAM/TS | StreamInfo.kt | Missing | |
-| "Blocked on Real-Debrid" badge, and a "Try anyway" dialog before playing a WEB release on RD | StreamInfo.kt `blockedOnRealDebrid`, Streams.kt `blocked` dialog | Missing | iOS has `blockedOnRealDebrid` (StreamInfo.swift:20) but no screen uses it |
-| Detects VP9, FLAC and Opus | StreamInfo.kt | Missing | Small parser gap |
+| Files over 10 GB shown with a quieter size badge | `BadgeKind.SizeLarge` | Done | Core/StreamInfo.swift `badgeList` |
+| Streaming-service badge (Netflix, Prime Video, Disney+, Apple TV+, Max, Hulu, Peacock, Paramount+, JioHotstar) | StreamInfo.kt `service` | Done | Core/StreamInfo.swift `service` |
+| Audio channels badge (5.1 / 7.1) | StreamInfo.kt `channels` | Done | Core/StreamInfo.swift `channels` |
+| Dolby Vision profile: "DV P7", "Plays as HDR10", warning "DV only · colours may be off" | StreamInfo.kt `dvProfile7`, `dvOnly` | Done | Core/StreamInfo.swift `dvProfile7`, `dvOnly`, `badgeList`; one-tap skips DV-only (StreamPicker.swift). Tested in Batch3DiscoverTests. |
+| "Low quality" warning on CAM/TS | StreamInfo.kt | Done | Core/StreamInfo.swift `badgeList` |
+| "Blocked on Real-Debrid" badge, and a "Try anyway" dialog before playing a WEB release on RD | StreamInfo.kt `blockedOnRealDebrid`, Streams.kt `blocked` dialog | Done | UI/SourcesList.swift `blocked` + "Try anyway" |
+| Detects VP9, FLAC and Opus | StreamInfo.kt | Done | Core/StreamInfo.swift |
 | YouTube (`ytId`) and `externalUrl` entries open in YouTube or the browser | Streams.kt `StreamEvent.Open` | Missing | Removed from the list (PlayFlow.swift:302) |
 | Add-on action entries (Comet "Sync library"): run in the background with a "Syncing…" line, then the list refreshes. Also a silent auto-sync at most every 30 min | Streams.kt `runAction`, core/data/addons/StreamPrefetch.kt `syncQuietly` | Missing | Action entries are removed from the list |
 | "Preparing stream" dialog with message, % progress bar and Cancel; the list stays underneath | `ResolveDialogs` | Partly | `FindingOverlay` shows status text with % and Cancel, no bar. The list sheet closes as soon as resolving starts (PlayFlow.swift:222). |
