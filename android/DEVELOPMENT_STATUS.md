@@ -31,7 +31,7 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
 ## 2.3.3
-Sent to the window with the release key to build and sign; not tested on a phone yet.
+Built and signed (by the session with the key, from android-local a65bc85); not tested on a phone yet.
 
 - **Colour changes no longer stop the video** (owner). media3 can add the colour stage only when the video starts, so
   the first slider move, going back to 0, Reset and turning colour off each released the player and reopened the
