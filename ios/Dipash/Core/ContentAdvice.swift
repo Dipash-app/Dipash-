@@ -38,6 +38,8 @@ enum ContentAdvice {
                 }
             }
             let rest = lower.trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
+            // A level word on its own ("Strong") says nothing about what: it is kept as the text, with no level.
+            if rest.isEmpty { level = nil }
             let category = categories.first { keys, _ in keys.contains { rest.contains($0) } }?.1
                 ?? capitalised(rest.isEmpty ? text : rest)
             if let i = items.firstIndex(where: { $0.category == category }) {

@@ -200,6 +200,7 @@ func testContentAdvice() {
     check(ContentAdvice.parse(["Injury detail"]) == [I(category: "Injury detail", level: nil)], "unknown kept as given")
     check(ContentAdvice.parse(["a", "b", "c", "d", "e", "f"]).count == 5, "at most five")
     check(ContentAdvice.parse(["", "  "]).isEmpty, "blank ignored")
+    check(ContentAdvice.parse(["Strong"]) == [I(category: "Strong", level: nil)], "a level word alone has no level")
     check(ContentAdvice.board("IN") == "CBFC" && ContentAdvice.board("GB") == "BBFC" && ContentAdvice.board("US", code: "TV-MA") == "TV Parental Guidelines"
           && ContentAdvice.board("US", code: "R") == "MPA" && ContentAdvice.board("CA") == nil, "boards")
     var r = ContentRating(code: "TV-MA", country: "US", reasons: ["Strong violence"])
@@ -215,6 +216,8 @@ func testContentAdvice() {
         check(c.country == "US" || c.reasonsCountry == nil, "chosen rating")
         if c.country == "US" { check(c.reasonsCountry == "GB" && c.reasons == ["Strong language"], "borrowed from GB") }
     } else { check(false, "content rating parsed") }
+}
+
 /// Player gesture switches are kept when saved and loaded again; the streaming region travels in setup transfer.
 func testGestureSettingsAndRegion() {
     var s = AppSettings()
