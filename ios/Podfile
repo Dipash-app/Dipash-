@@ -1,8 +1,14 @@
-platform :ios, '17.0'
 use_frameworks!
 
 target 'Dipash' do
+  platform :ios, '17.0'
   # VLCKit 4 is pre-release; it brings real picture in picture (test build, branch ios-pip-test).
+  pod 'VLCKit', '4.0.0a26'
+end
+
+# Apple TV: VLCKit 4 is one framework for iOS and tvOS.
+target 'DipashTV' do
+  platform :tvos, '17.0'
   pod 'VLCKit', '4.0.0a26'
 end
 
@@ -10,6 +16,7 @@ post_install do |installer|
   installer.pods_project.targets.each do |t|
     t.build_configurations.each do |c|
       c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
+      c.build_settings['TVOS_DEPLOYMENT_TARGET'] = '17.0'
     end
   end
 end

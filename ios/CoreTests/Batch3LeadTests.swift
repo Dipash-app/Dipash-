@@ -7,6 +7,7 @@ func runBatch3LeadTests() {
     testBingeAndStart()
     testTimeLabelAndSubLanguages()
     testInstallLink()
+    testRemoteScrub()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -164,4 +165,20 @@ func testInstallLink() {
     check(InstallLink.manifestUrl("https://a.example.com/manifest.json") == nil, "plain web link isn't ours")
     check(InstallLink.manifestUrl("stremio://") == nil && InstallLink.manifestUrl("stremio://nohost/manifest.json") == nil, "no host")
     check(InstallLink.host("https://a.example.com/c/1/manifest.json") == "a.example.com", "host")
+}
+
+/// Apple TV remote seeking: steps grow while pressing, reset after a pause or a change of direction.
+func testRemoteScrub() {
+    var r = RemoteScrub()
+    let step: Int64 = 10_000
+    check(r.press(forward: true, stepMs: step, nowMs: 0) == 10_000, "first press is one step")
+    check(r.press(forward: true, stepMs: step, nowMs: 300) == 10_000, "second press")
+    check(r.press(forward: true, stepMs: step, nowMs: 600) == 10_000, "third press")
+    check(r.press(forward: true, stepMs: step, nowMs: 900) == 30_000, "fourth press is 3 steps")
+    var t: Int64 = 900
+    for _ in 0..<4 { t += 300; _ = r.press(forward: true, stepMs: step, nowMs: t) }
+    check(r.press(forward: true, stepMs: step, nowMs: t + 300) == 60_000, "ninth press is 6 steps")
+    check(r.press(forward: false, stepMs: step, nowMs: t + 600) == -10_000, "changing direction starts again")
+    check(r.press(forward: false, stepMs: step, nowMs: t + 2_000) == -10_000, "a pause starts again")
+    check(RemoteScrub.multiplier(1) == 1 && RemoteScrub.multiplier(4) == 3 && RemoteScrub.multiplier(20) == 6, "multiplier steps")
 }

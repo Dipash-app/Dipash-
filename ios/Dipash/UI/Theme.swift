@@ -64,7 +64,11 @@ enum Theme {
 
 /// Light taps where Android uses them (watchlist and favourite toggles).
 enum Haptics {
-    static func tap() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+    static func tap() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
+    }
 }
 
 // ---------- Images ----------
@@ -350,8 +354,10 @@ struct PosterCard: View {
             MetaLine(year: title.year, rating: title.rating)
         }
         .frame(width: width, alignment: .leading)
+        #if os(iOS)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         .titleMenu(title)
+        #endif
     }
 }
 

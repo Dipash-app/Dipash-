@@ -1,0 +1,194 @@
+import SwiftUI
+
+/// Settings on the TV. Typing keys and logins with a remote is slow, so the main way in is bringing the whole
+/// setup over from a phone or tablet that already has Dipash (Dipash Connect, local network, encrypted).
+struct TVSettingsView: View {
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink { TVReceiveSetupView(connect: app.connect) } label: {
+                    Label("Set up from your phone", systemImage: "iphone.and.arrow.forward")
+                }
+            } footer: {
+                Text("Brings your add-ons, debrid accounts, settings, library and history from Dipash on iPhone, iPad or Android, over this Wi-Fi.")
+            }
+            Section("Add-ons") {
+                ForEach(app.addons) { a in
+                    NavigationLink { TVAddonView(addon: a) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(a.manifest.name)
+                            Text(InstallLink.host(a.url)).font(.caption).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                }
+                NavigationLink { TVAddAddonView() } label: { Label("Add an add-on", systemImage: "plus") }
+            }
+            Section("Accounts") {
+                status("Real-Debrid", app.realDebridConnected)
+                status("TorBox", app.torBoxConnected)
+                status("AllDebrid", app.allDebridConnected)
+                status("Premiumize", app.premiumizeConnected)
+                status("TMDB", app.tmdbConnected)
+            }
+            Section {
+                Toggle("One-tap Play", isOn: binding(\.oneTap))
+                Toggle("Resume where you left off", isOn: binding(\.resume))
+            } header: { Text("Playback") } footer: {
+                Text("One-tap Play picks the best source for you; off, the source list opens every time.")
+            }
+            Section {
+                Toggle("Dipash Connect", isOn: binding(\.connectOn))
+                if app.settings.connectOn {
+                    NavigationLink { TVPairView(connect: app.connect) } label: { Text("Pair a phone") }
+                }
+            } header: { Text("Devices") } footer: {
+                Text("Lets a paired phone on this Wi-Fi act as a remote, move what it's playing here, and keep your library in step. Listens only while Dipash is open.")
+            }
+            Section {
+                LabeledContent("Version", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "")
+            }
+        }
+        .navigationTitle("Settings")
+    }
+
+    private func status(_ name: String, _ on: Bool) -> some View {
+        LabeledContent(name, value: on ? "Connected" : "Not connected")
+    }
+
+    private func binding(_ key: WritableKeyPath<AppSettings, Bool>) -> Binding<Bool> {
+        Binding(get: { app.settings[keyPath: key] }, set: { app.settings[keyPath: key] = $0 })
+    }
+}
+
+/// The TV shows a code; the phone (Settings → Sync & backup → Send my setup) types it and sends everything.
+struct TVReceiveSetupView: View {
+    @ObservedObject var connect: ConnectService
+
+    var body: some View {
+        VStack(spacing: 30) {
+            Text("Set up from your phone").font(.title2.bold())
+            content
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 1100)
+        .padding(60)
+        .onAppear { connect.awaitSetup() }
+        .onDisappear { connect.stopAwaitingSetup() }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch (connect.setup, connect.pairing) {
+        case (.receiving(let from), _):
+            Text("Receiving from \(from)…").font(.headline)
+            ProgressView()
+        case (.done(_, let summary), _):
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 80)).foregroundStyle(Theme.gold)
+            Text("All set").font(.title2.bold())
+            Text(summary).foregroundStyle(Theme.secondary)
+        case (.failed(let reason), _):
+            Text(reason).foregroundStyle(.red)
+            Text("Go back and open this screen again to retry.").foregroundStyle(Theme.secondary)
+        case (_, .showCode(let code, let peer)):
+            Text("Type this code on \(peer)").foregroundStyle(Theme.secondary)
+            Text(String(code.prefix(3)) + " " + String(code.suffix(3))).font(.system(size: 110, weight: .bold, design: .rounded)).monospacedDigit()
+            Text("Only set up from devices you own.").font(.caption).foregroundStyle(Theme.secondary)
+        case (_, .paired(let peer)):
+            Text("Paired with \(peer). Waiting for it to send…")
+            ProgressView()
+        default:
+            if case .failed(let r) = connect.pairing { Text(r).foregroundStyle(.red) }
+            Text("On your phone, open Dipash → Settings → Sync & backup → Send my setup to another device, and choose \(connect.identity.name). A code appears here; type it on the phone.")
+                .foregroundStyle(Theme.text)
+            ProgressView()
+            Text(connect.listening ? "Waiting for 10 minutes while this screen is open." : "Getting ready…")
+                .font(.caption).foregroundStyle(Theme.secondary)
+        }
+    }
+}
+
+/// Pairing for the remote and Handoff: the TV shows a code, the phone types it (Settings → Devices).
+struct TVPairView: View {
+    @ObservedObject var connect: ConnectService
+
+    var body: some View {
+        VStack(spacing: 30) {
+            Text("Pair a phone").font(.title2.bold())
+            switch connect.pairing {
+            case .showCode(let code, let peer):
+                Text("Type this code on \(peer)").foregroundStyle(Theme.secondary)
+                Text(String(code.prefix(3)) + " " + String(code.suffix(3))).font(.system(size: 110, weight: .bold, design: .rounded)).monospacedDigit()
+            case .paired(let peer):
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 80)).foregroundStyle(Theme.gold)
+                Text("Paired with \(peer)")
+            case .failed(let r):
+                Text(r).foregroundStyle(.red)
+            default:
+                Text("On your phone, open Dipash → Settings → Devices and choose \(connect.identity.name).")
+                ProgressView()
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 1100)
+        .padding(60)
+        .onAppear { connect.openPairing() }
+        .onDisappear { connect.closePairing() }
+    }
+}
+
+/// Add an add-on by its address (typed with the TV keyboard, dictated, or with the iPhone's keyboard).
+struct TVAddAddonView: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 30) {
+            Text("Add an add-on").font(.title2.bold())
+            TextField("Add-on address (…/manifest.json)", text: $address)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.done)
+                .onSubmit { add() }
+            Button(busy ? "Adding…" : "Add") { add() }.disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
+            if let m = message { Text(m).foregroundStyle(Theme.secondary) }
+            Text("Tip: it's quicker to add add-ons on your phone and bring them over with Set up from your phone.")
+                .font(.caption).foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: 1200, alignment: .leading)
+        .padding(60)
+    }
+
+    private func add() {
+        let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !a.isEmpty, !busy else { return }
+        busy = true
+        message = nil
+        Task {
+            do { let added = try await app.install(InstallLink.manifestUrl(a) ?? a); busy = false; message = "Added \(added.manifest.name)."; dismiss() }
+            catch { busy = false; message = error.localizedDescription }
+        }
+    }
+}
+
+/// One add-on: what it offers, and Remove.
+struct TVAddonView: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let addon: Addon
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text(addon.manifest.name).font(.title2.bold())
+            if let d = addon.manifest.description { Text(d).foregroundStyle(Theme.secondary).lineLimit(6) }
+            Text(InstallLink.host(addon.url)).font(.caption).foregroundStyle(Theme.secondary)
+            Button("Remove", role: .destructive) { app.remove(addon); dismiss() }
+        }
+        .frame(maxWidth: 1200, alignment: .leading)
+        .padding(60)
+    }
+}

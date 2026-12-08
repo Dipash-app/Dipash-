@@ -35,6 +35,7 @@ struct PlayerGestureConfig {
     var swipeDown = false
 }
 
+#if os(iOS)
 /// The touch layer under the controls, as on Android (GestureLayer.kt): tap shows the controls, double-tap left/right
 /// seeks (more taps keep seeking), a sideways swipe scrubs, holding plays at 2×, vertical swipes on the left/right
 /// half change brightness/volume, pinch zooms and pans the picture, a two-finger tap pauses, a three-finger tap
@@ -221,3 +222,4 @@ struct PlayerGestureLayer: UIViewRepresentable {
         }
     }
 }
+#endif

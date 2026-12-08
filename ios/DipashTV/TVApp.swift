@@ -1,0 +1,103 @@
+import SwiftUI
+import AVFoundation
+
+/// Dipash for Apple TV. The same models as the iPhone app (add-ons, accounts, library, one-tap Play, VLC);
+/// the screens are made for the Siri Remote and a TV across the room.
+@main
+struct DipashTVApp: App {
+    @StateObject private var app = AppModel()
+    @StateObject private var play = PlayCoordinator()
+    @Environment(\.scenePhase) private var phase
+
+    init() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        Theme.registerFonts()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            TVRootView()
+                .environmentObject(app)
+                .environmentObject(play)
+                .preferredColorScheme(.dark)
+                .tint(Theme.gold)
+                .onChange(of: phase) { _, p in
+                    if p == .active { Task { await app.syncIfDue() } }
+                    else if p == .background { app.connect.appBackground() }
+                }
+                .onChange(of: app.settings.connectOn) { _, _ in app.connect.enabledChanged() }
+                .onChange(of: app.settings.dns, initial: true) { _, d in EncryptedDns.apply(d) }
+        }
+    }
+}
+
+/// Four tabs along the top, as Apple TV apps have them.
+struct TVRootView: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    @State private var tab = 0
+
+    var body: some View {
+        let _ = Theme.apply(app.settings, systemDark: true)
+        TabView(selection: $tab) {
+            NavigationStack { TVHomeView() }.tabItem { Text("Home") }.tag(0)
+            NavigationStack { TVSearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(1)
+            NavigationStack { TVLibraryView() }.tabItem { Text("Library") }.tag(2)
+            NavigationStack { TVSettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .overlay {
+            if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
+        }
+        .fullScreenCover(item: $play.sourcesFor) { t in TVSourcesView(target: t) }
+        .fullScreenCover(item: $play.playing) { item in TVPlayerScreen(item: item, settings: app.settings) }
+        .modifier(TVHandoffPrompt(connect: app.connect))
+        .alert("Dipash", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } })) {
+            Button("OK", role: .cancel) { app.alert = nil }
+        } message: { Text(app.alert ?? "") }
+    }
+}
+
+/// Another device moved what it was playing here: offer to carry on (the same as the iPhone's prompt).
+struct TVHandoffPrompt: ViewModifier {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    @ObservedObject var connect: ConnectService
+
+    func body(content: Content) -> some View {
+        content.alert(connect.incoming.map { "Continue from \($0.fromName)?" } ?? "", isPresented: Binding(get: { connect.incoming != nil }, set: { if !$0 { connect.incoming = nil } })) {
+            Button("Continue here") { if let h = connect.incoming { start(h.session) }; connect.incoming = nil }
+            Button("Not now", role: .cancel) { connect.incoming = nil }
+        } message: {
+            Text(connect.incoming.map { "\($0.session.title), at \(TVFormat.clock($0.session.positionMs))." } ?? "")
+        }
+    }
+
+    private func start(_ s: PlaybackSession) {
+        guard let imdb = s.imdbId else { return }
+        let parts = s.title.components(separatedBy: " · ")
+        let isEp = s.season != nil
+        let t = Title(id: imdb, type: isEp ? .series : .movie, name: parts.first ?? s.title,
+                      poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                      background: "https://images.metahub.space/background/medium/\(imdb)/img")
+        let ep = isEp ? Episode(id: s.contentId, season: s.season ?? 1, number: s.episode ?? 1, name: parts.count > 2 ? parts[2] : "Episode \(s.episode ?? 1)") : nil
+        play.play(PlayTarget(title: t, episode: ep), app: app)
+    }
+}
+
+enum TVFormat {
+    static func clock(_ ms: Int64) -> String {
+        let s = Int(max(0, ms / 1000))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// A Continue Watching entry as something to play: "tt123:1:2" keys are episodes.
+    static func target(_ p: Progress) -> PlayTarget {
+        let parts = p.key.split(separator: ":")
+        if parts.count == 3, let s = Int(parts[1]), let e = Int(parts[2]) {
+            let name = p.episodeLine?.components(separatedBy: " · ").dropFirst().joined(separator: " · ")
+            return PlayTarget(title: p.title, episode: Episode(id: p.key, season: s, number: e, name: (name?.isEmpty == false ? name : nil) ?? "Episode \(e)"))
+        }
+        return PlayTarget(title: p.title, episode: nil)
+    }
+}

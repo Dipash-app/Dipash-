@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.dipash
   deploymentTarget:
     iOS: "17.0"
+    tvOS: "17.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -60,3 +61,51 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.dipash.install
             CFBundleURLSchemes: [dipash, stremio]
+  # Apple TV: the same models as the iPhone app (Core, accounts, one-tap Play, VLC player logic), its own screens.
+  # Same bundle id, so it is the same app on the App Store (universal purchase).
+  DipashTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Dipash/Core
+      - path: Dipash/Resources
+      - path: Dipash/App/EncryptedDns.swift
+      - path: Dipash/UI/AppModel.swift
+      - path: Dipash/UI/HomeModel.swift
+      - path: Dipash/UI/PlayFlow.swift
+      - path: Dipash/UI/PlayerModel.swift
+      - path: Dipash/UI/PlayerGestures.swift
+      - path: Dipash/UI/PlayerScreen.swift
+      - path: Dipash/UI/VLCController.swift
+      - path: Dipash/UI/ConnectService.swift
+      - path: Dipash/UI/DownloadManager.swift
+      - path: Dipash/UI/NowPlaying.swift
+      - path: Dipash/UI/Theme.swift
+      - path: DipashTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dipash.app
+        PRODUCT_NAME: Dipash
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        ENABLE_BITCODE: NO
+        CODE_SIGN_STYLE: Manual
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: DipashTV/Info.plist
+    info:
+      path: DipashTV/Info.plist
+      properties:
+        CFBundleDisplayName: Dipash
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: ""
+        UIBackgroundModes: [audio]
+        UIUserInterfaceStyle: Dark
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsArbitraryLoadsForMedia: true
+        NSLocalNetworkUsageDescription: Dipash finds your phone on this Wi-Fi to bring your setup over, keep your library in step and let your phone act as a remote.
+        NSBonjourServices:
+          - _dipash._tcp

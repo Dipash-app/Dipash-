@@ -489,10 +489,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     }
 
     func gestureBrightness(_ delta: Double) {
+        #if os(iOS)
         if originalBrightness == nil { originalBrightness = UIScreen.main.brightness }
         let b = min(1, max(0.01, Double(UIScreen.main.brightness) + delta))
         UIScreen.main.brightness = CGFloat(b)
         showIndicator("Brightness \(Int((b * 100).rounded()))%", sticky: true)
+        #endif
     }
 
     func gestureVolume(_ delta: Double) {
@@ -580,7 +582,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     }
 
     private func restoreBrightness() {
+        #if os(iOS)
         if let b = originalBrightness { UIScreen.main.brightness = b; originalBrightness = nil }
+        #endif
     }
 
     // ---------- Speed ----------
