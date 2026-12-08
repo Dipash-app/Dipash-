@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.isSpecified
 import com.dipash.app.R
 import com.dipash.app.core.data.settings.ThemeMode
 
@@ -160,7 +161,27 @@ data class Spacing(
     val screen: Dp = 20.dp,      // horizontal screen margin
     val section: Dp = 36.dp,     // gap between home sections
     val poster: Dp = 120.dp,     // poster card width
+    val safeTop: Dp = 0.dp,      // extra top margin on TVs, whose edges can be cut off (overscan)
 )
+
+/** The 10-foot type scale: every style 12% larger, so text reads from the sofa. */
+fun Typography.forTv(): Typography {
+    fun TextStyle.up() = copy(
+        fontSize = if (fontSize.isSpecified) fontSize * 1.12f else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * 1.12f else lineHeight,
+    )
+    return Typography(
+        displayLarge = displayLarge.up(), displayMedium = displayMedium.up(), displaySmall = displaySmall.up(),
+        headlineLarge = headlineLarge.up(), headlineMedium = headlineMedium.up(), headlineSmall = headlineSmall.up(),
+        titleLarge = titleLarge.up(), titleMedium = titleMedium.up(), titleSmall = titleSmall.up(),
+        bodyLarge = bodyLarge.up(), bodyMedium = bodyMedium.up(), bodySmall = bodySmall.up(),
+        labelLarge = labelLarge.up(), labelMedium = labelMedium.up(), labelSmall = labelSmall.up(),
+    )
+}
+
+/** TV margins: about 5% of a 960 dp wide screen at the sides, larger posters, a little more air. */
+val TvSpacing = Spacing(screen = 48.dp, poster = 168.dp, section = 44.dp, safeTop = 24.dp)
+private val TvTypography = DipashTypography.forTv()
 
 /** small = posters (12), medium = cards (16), large = panels (22); buttons are pills. */
 val DipashShapes = Shapes(
@@ -186,6 +207,7 @@ fun DipashTheme(
     themeMode: ThemeMode = ThemeMode.Obsidian,
     accent: Accent = Accent.Signature,
     wide: Boolean = false,
+    tv: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val palette = paletteFor(themeMode, isSystemInDarkTheme())
@@ -195,9 +217,9 @@ fun DipashTheme(
     val surface by animateColorAsState(target.surface, tween(350), label = "surface")
     val primary by animateColorAsState(target.primary, tween(350), label = "primary")
     val colors = target.copy(background = bg, surface = surface, primary = primary, secondary = primary)
-    val spacing = if (wide) Spacing(screen = 32.dp, poster = 150.dp, section = 40.dp) else Spacing()
+    val spacing = if (tv) TvSpacing else if (wide) Spacing(screen = 32.dp, poster = 150.dp, section = 40.dp) else Spacing()
     CompositionLocalProvider(LocalSpacing provides spacing, LocalPalette provides palette) {
-        MaterialTheme(colorScheme = colors, typography = DipashTypography, shapes = DipashShapes) {
+        MaterialTheme(colorScheme = colors, typography = if (tv) TvTypography else DipashTypography, shapes = DipashShapes) {
             // Every plain clickable shows a gold ring when the remote or a keyboard focuses it.
             val ring = target.primary
             val indication = remember(ring) { com.dipash.app.core.design.components.FocusRingIndication(ring) }

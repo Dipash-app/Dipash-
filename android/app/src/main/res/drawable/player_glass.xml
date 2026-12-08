@@ -1,3 +1,15 @@
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="#33FFFFFF" />
-</shape>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round glass button; a gold ring while the remote is on it (touch never focuses it). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="#4DFFFFFF" />
+            <stroke android:width="3dp" android:color="#FFE6C27A" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#33FFFFFF" />
+        </shape>
+    </item>
+</selector>

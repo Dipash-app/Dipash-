@@ -199,3 +199,18 @@ fun Modifier.sliderKeys(value: Float, range: ClosedFloatingPointRange<Float>, st
         }
     }
 }
+
+/**
+ * TV keyboards often cover the whole screen, so the button under a text field is hard to find. On a TV the
+ * keyboard's action key does the job instead: [ImeAction.Next] moves to the next field, Done submits.
+ * Phones and tablets keep their keyboard exactly as it was.
+ */
+@Composable
+fun androidx.compose.foundation.text.KeyboardOptions.tvAction(action: androidx.compose.ui.text.input.ImeAction): androidx.compose.foundation.text.KeyboardOptions =
+    if (LocalTv.current) copy(imeAction = action) else this
+
+/** On a TV, the keyboard's Done key runs [onSubmit] (only when [enabled]); elsewhere the keyboard behaves as before. */
+@Composable
+fun tvSubmit(enabled: Boolean = true, onSubmit: () -> Unit): androidx.compose.foundation.text.KeyboardActions =
+    if (LocalTv.current) androidx.compose.foundation.text.KeyboardActions(onDone = { if (enabled) onSubmit() })
+    else androidx.compose.foundation.text.KeyboardActions.Default

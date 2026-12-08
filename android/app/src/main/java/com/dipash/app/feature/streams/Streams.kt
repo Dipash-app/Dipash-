@@ -28,6 +28,9 @@ import com.dipash.app.core.data.addons.BadgeKind
 import com.dipash.app.core.data.addons.StreamInfo
 import com.dipash.app.core.design.components.Artwork
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
+import com.dipash.app.core.design.components.initialFocus
+import com.dipash.app.core.design.components.menuKey
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -620,13 +623,20 @@ fun StreamsContent(
             dismissButton = { TextButton(onClick = { blocked.value = null }) { Text("Cancel") } },
         )
     }
+    fun ordered(g: AddonStreams): List<AddonStream> = g.streams.filter { !it.isAction }.let { list ->
+        if (state.languages.isEmpty()) list
+        else list.sortedBy { it.info().languageRank(state.languages) }
+    }.sortedBy { StreamMatch.mismatch(it, match) != null } // Probably another title: last.
+    // TV: the remote starts on the first source, and the list keeps clear of the screen's edges.
+    val firstStream = groups.firstNotNullOfOrNull { ordered(it).firstOrNull() }
+    val tvInset = if (com.dipash.app.core.design.components.LocalTv.current) 32.dp else 0.dp
     LazyColumn(
         Modifier.fillMaxSize().background(c.background),
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
     ) {
         item("header") { Header(target, onBack) }
         item("chips") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp + tvInset, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     FilterChip(selected = false, onClick = onRefresh, label = { Icon(Icons.Filled.Refresh, "Refresh", Modifier.size(18.dp)) })
                 }
@@ -671,7 +681,7 @@ fun StreamsContent(
         }
         groups.forEach { g ->
             item(key = "h-" + g.addonName) {
-                Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(start = 20.dp + tvInset, end = 20.dp + tvInset, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(g.addonName, style = MaterialTheme.typography.titleMedium, color = c.onBackground, modifier = Modifier.weight(1f))
                     when {
                         g.loading -> Text("Searching…", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
@@ -680,11 +690,9 @@ fun StreamsContent(
                     }
                 }
             }
-            val ordered = g.streams.filter { !it.isAction }.let { list ->
-                if (state.languages.isEmpty()) list
-                else list.sortedBy { it.info().languageRank(state.languages) }
-            }.sortedBy { StreamMatch.mismatch(it, match) != null } // Probably another title: last.
-            items(ordered) { s -> StreamCard(s, state, deviceSupportsDolbyVision, StreamMatch.mismatch(s, match), onDownload = onDownload?.let { d -> { d(s) } }) { pick(s) } }
+            items(ordered(g)) { s ->
+                StreamCard(s, state, deviceSupportsDolbyVision, StreamMatch.mismatch(s, match), onDownload = onDownload?.let { d -> { d(s) } }, first = s === firstStream, inset = tvInset) { pick(s) }
+            }
             if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + g.addonName + it }) { StreamSkeleton() }
         }
     }
@@ -735,15 +743,22 @@ private fun heading(s: AddonStream, info: StreamInfo, state: StreamsState): Stri
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun StreamCard(s: AddonStream, state: StreamsState, deviceSupportsDolbyVision: Boolean, mismatch: String? = null, onDownload: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun StreamCard(
+    s: AddonStream, state: StreamsState, deviceSupportsDolbyVision: Boolean, mismatch: String? = null, onDownload: (() -> Unit)? = null,
+    first: Boolean = false, inset: androidx.compose.ui.unit.Dp = 0.dp, onClick: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val info = remember(s) { s.info() }
     val menu = remember { androidx.compose.runtime.mutableStateOf(false) }
     Box {
     com.dipash.app.feature.downloads.StreamDownloadMenu(menu.value, onDismiss = { menu.value = false }, onDownload = { menu.value = false; onDownload?.invoke() })
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        Modifier.padding(horizontal = 16.dp + inset, vertical = 6.dp).fillMaxWidth()
+            .initialFocus(first)
+            .then(if (first) Modifier.testTag("firstSource") else Modifier)
+            .clip(MaterialTheme.shapes.medium)
             .background(c.surface)
+            .menuKey(onDownload?.let { { menu.value = true } })
             .combinedClickable(onClick = onClick, onLongClick = onDownload?.let { { menu.value = true } })
             .padding(16.dp),
     ) {

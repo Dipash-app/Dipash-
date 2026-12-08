@@ -1,5 +1,7 @@
 package com.dipash.app.feature.debrid
 
+import com.dipash.app.core.design.components.tvAction
+import com.dipash.app.core.design.components.tvSubmit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -186,7 +188,8 @@ fun RealDebridContent(
                                 token, { token = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 placeholder = { Text("API token") },
                                 visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Done),
+                            keyboardActions = tvSubmit(token.isNotBlank() && !state.busy) { onUseToken(token); token = "" },
                             )
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(onClick = { onUseToken(token); token = "" }, enabled = token.isNotBlank() && !state.busy) { Text("Save token") }

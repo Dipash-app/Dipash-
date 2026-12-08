@@ -1,5 +1,7 @@
 package com.dipash.app.feature.settings
 
+import com.dipash.app.core.design.components.tvAction
+import com.dipash.app.core.design.components.tvSubmit
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -174,10 +176,11 @@ fun TraktContent(
                             )
                             Spacer(Modifier.height(12.dp))
                             OutlinedTextField(id, { id = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Client ID") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation())
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Next), visualTransformation = PasswordVisualTransformation())
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(secret, { secret = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Client Secret") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation())
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Done),
+                                keyboardActions = tvSubmit(id.isNotBlank() && secret.isNotBlank()) { onSaveApp(id, secret) }, visualTransformation = PasswordVisualTransformation())
                             Spacer(Modifier.height(12.dp))
                             Button(onClick = { onSaveApp(id, secret) }, enabled = id.isNotBlank() && secret.isNotBlank()) { Text("Save") }
                             Feedback(state)

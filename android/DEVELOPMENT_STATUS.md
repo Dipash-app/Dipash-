@@ -24,11 +24,46 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
 
 ## Working rules (from the user)
 - Build and test in the session; commit locally; send the APK and a source zip (with git history) after every build.
-- Push to GitHub only once every 4–5 builds, so CI runs rarely. Focus is phones (Android, then iPhone); TV is paused.
+- Push to GitHub only once every 4–5 builds, so CI runs rarely. Focus is phones (Android, then iPhone); TV resumed in 2.4.0 at the owner's request ("Build both").
 - Signing: from 1.9.2 every APK is signed with one permanent release key (certificate SHA-256 2adb059b…a108, alias
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## 2.4.0 (not built yet: the key window builds and signs it)
+Android TV / Google TV / Fire TV, the 10-foot pass (owner: "Build both", with Apple TV on the iOS side). **Not yet
+tested on a real TV or remote**; the build sandbox has no TV emulator. Phones and tablets look and behave as before:
+every change below is behind the TV check (`LocalTv` in Compose, `isTv` in the player) or only shows with remote focus,
+which touch never gives. No cost to speed or battery (no new work at start, nothing runs in the background).
+
+- **Sizes and margins**: `DipashTheme(tv = true)` uses 48 dp side margins (about 5% of a 960 dp screen), 168 dp posters
+  (about four and a half in view) and every text style 12% larger. Page titles, back headers and the DIPASH mark get 24 dp more
+  at the top, and the side menu sits 20 dp in from the left and 27 dp off the top and bottom, for TVs that cut edges.
+- **Home**: a lower banner on TV (42% of the width, at most 440 dp) so the first row peeks in, and two lines of
+  overview instead of three. Focus still starts on Watch now; rows and Back still return to the card you left (1.9.1).
+- **Back to the side menu**: on a tab, Back moves the focus to the side menu at the tab you are on; Back from the menu
+  does what Back always did (to Home, then out).
+- **Sources page**: the remote starts on the first source; Menu (or holding OK) opens Download where it is offered; the
+  list keeps 48 dp from the screen's edges.
+- **Player**:
+  - Every control shows a gold ring where the remote is: play/pause, skip buttons, the top bar's buttons and the actions
+    under the seek bar. Skip intro, Next episode, Stay and the other pills show a white ring.
+  - OK presses Skip intro or Next episode while one is offered and the controls are hidden (it used to pause, so they
+    couldn't be reached).
+  - Holding Left or Right on the seek bar scrubs faster the longer it is held: 10 s steps, 30 s after about a second,
+    60 s after about two, and never more than a twentieth of a short video (`TvScrub`). OK confirms; the bar seeks after
+    a short pause otherwise (media3's own behaviour).
+  - Back hides the controls first, then leaves. Controls stay 5 s instead of 3.5 s.
+  - Tools, Subtitles, Audio and the other panel pages: every option is reachable (choices, toggles, chips and the back
+    arrow were not focusable before), the first option takes the focus when a page opens, and the focus can't wander
+    to the controls behind the panel.
+- **TV keyboards**: on a TV, the keyboard's action key submits key and address fields (TMDB, TorBox, Real-Debrid token,
+  AllDebrid/Premiumize keys, Trakt, playlists, Play a link) or moves to the next field, so the button behind a
+  full-screen keyboard doesn't have to be found. Phone keyboards are unchanged.
+- **Not done**: a separate TV home (e.g. a Leanback-style "Now playing" row on the launcher), voice search, and
+  checking it on Fire TV's own keyboard and remote.
+- Tests: `Release240Test` (scrub steps, OK on a prompt, TV sizes against phone sizes, first source focused at TV size).
+  348 pass.
 
 ## 2.3.3
 Built and signed (by the session with the key, from android-local a65bc85); not tested on a phone yet.
