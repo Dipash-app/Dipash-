@@ -100,6 +100,36 @@ workflows:
     scripts:
       - name: Install XcodeGen
         script: brew install xcodegen
+      - name: Get the Apple TV signing files
+        working_directory: ios
+        script: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --platform TV_OS --type TVOS_APP_STORE --create 2>&1 | tee /tmp/tv-signing.log
+          keychain add-certificates
+          # The Apple TV App Store profile: its name and team go into the project and the export options.
+          for f in "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision; do
+            [ -f "$f" ] || continue
+            security cms -D -i "$f" > /tmp/p.plist
+            if /usr/libexec/PlistBuddy -c "Print :Platform" /tmp/p.plist | grep -q tvOS; then
+              NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" /tmp/p.plist)
+              TEAM=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" /tmp/p.plist)
+            fi
+          done
+          echo "Apple TV profile: $NAME (team $TEAM)" | tee -a /tmp/tv-signing.log
+          test -n "$NAME"
+          echo "TV_PROFILE=$NAME" >> $CM_ENV
+          echo "TV_TEAM=$TEAM" >> $CM_ENV
+          cat > /tmp/tv-export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>provisioningProfiles</key><dict><key>$BUNDLE_ID</key><string>$NAME</string></dict>
+          </dict></plist>
+          PLIST
       - name: Generate the Xcode project
         working_directory: ios
         script: xcodegen generate
@@ -109,22 +139,17 @@ workflows:
       - name: Install VLCKit
         working_directory: ios
         script: pod install --repo-update
-      - name: Set up signing
-        working_directory: ios
-        script: |
-          keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --platform TV_OS --type TVOS_APP_STORE --create
-          keychain add-certificates
-          xcode-project use-profiles
       - name: Build the app
         working_directory: ios
         script: |
           xcode-project build-ipa \
             --workspace "$XCODE_WORKSPACE" \
-            --scheme "$XCODE_SCHEME"
+            --scheme "$XCODE_SCHEME" \
+            --export-options-plist /tmp/tv-export.plist
     artifacts:
       - ios/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
+      - /tmp/tv-signing.log
     publishing:
       app_store_connect:
         auth: integration
