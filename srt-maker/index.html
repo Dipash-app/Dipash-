@@ -188,14 +188,19 @@ kbd{font:12px 'JetBrains Mono',monospace;border:1px solid var(--line);border-rad
 <div id="toast"><span id="toastT"></span><button id="toastU">Undo</button></div>
 
 <script type="text/worker" id="wsrc">
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
-env.allowLocalModels = false;
+let pipeline, env;
 let asr = null, key = '', stop = false;
 const post = (o, t) => self.postMessage(o, t || []);
 async function load(model, device) {
   const k = model + '|' + device;
   if (asr && key === k) return device;
   asr = null;
+  if (!pipeline) {
+    post({ type: 'note', text: 'Loading the speech library…' });
+    try { ({ pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2')); }
+    catch (e) { throw new Error('Could not load the speech library from cdn.jsdelivr.net (' + (e.message || e) + '). This page needs internet access and must be opened directly in Chrome or Edge, not inside a preview.'); }
+    env.allowLocalModels = false;
+  }
   const progress_callback = p => post({ type: 'progress', p });
   const tries = device === 'webgpu'
     ? [['webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' }], ['webgpu', 'fp32'], ['wasm', 'q8']]
@@ -347,12 +352,15 @@ $('go').onclick = async () => {
   pushHist(); S.words = []; S.cues = []; S.dirty = false; render();
   const t0 = performance.now();
   if (!S.worker) {
-    S.worker = new Worker(URL.createObjectURL(new Blob([$('wsrc').textContent], { type: 'text/javascript' })), { type: 'module' });
-    S.worker.onerror = e => { status('The recogniser failed to start: ' + (e.message || 'check your connection'), true); finish(); };
+    S.worker = new Worker(URL.createObjectURL(new Blob([$('wsrc').textContent], { type: 'text/javascript' })));
+    S.worker.onerror = e => { status('The recogniser could not start here (' + (e.message || 'blocked') + '). Save the file and open it directly in Chrome or Edge on a computer.', true); finish(); };
   }
   status('Loading model…'); bar(0);
+  let heard = false;
+  const dog = setTimeout(() => { if (!heard && S.busy) status('No response after 30 s. If you opened this file inside the Claude app, a file preview or on a phone, save it and open it directly in Chrome or Edge on a computer. Also check that huggingface.co and cdn.jsdelivr.net are not blocked.', true); }, 30000);
   const isEn = /\.en$/.test(model);
   S.worker.onmessage = ({ data: m }) => {
+    if (m.type !== 'note') { heard = true; clearTimeout(dog); }
     if (m.type === 'progress') onProgress(m.p);
     else if (m.type === 'note') status(m.text);
     else if (m.type === 'loaded') { bar(0); status(`Model ready (${m.device === 'webgpu' ? 'graphics card' : 'processor'}). Listening…`); }
