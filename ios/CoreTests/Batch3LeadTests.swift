@@ -8,6 +8,8 @@ func runBatch3LeadTests() {
     testTimeLabelAndSubLanguages()
     testInstallLink()
     testRemoteScrub()
+    testContentAdvice()
+    testGestureSettingsAndRegion()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -181,4 +183,54 @@ func testRemoteScrub() {
     check(r.press(forward: false, stepMs: step, nowMs: t + 600) == -10_000, "changing direction starts again")
     check(r.press(forward: false, stepMs: step, nowMs: t + 2_000) == -10_000, "a pause starts again")
     check(RemoteScrub.multiplier(1) == 1 && RemoteScrub.multiplier(4) == 3 && RemoteScrub.multiplier(20) == 6, "multiplier steps")
+}
+
+/// Content advice from the rating board's own words; levels only where the board gives one.
+func testContentAdvice() {
+    typealias I = ContentAdvice.Item
+    check(ContentAdvice.parse(["Strong violence", "Language", "Moderate threat"]) ==
+          [I(category: "Violence", level: "Strong"), I(category: "Frightening", level: "Moderate"), I(category: "Language", level: nil)],
+          "levels first, strongest first, then the rest")
+    check(ContentAdvice.parse(["very strong language"]) == [I(category: "Language", level: "Very strong")], "very strong read whole")
+    check(ContentAdvice.parse(["Violence", "violent scenes", "Mild violence"]) == [I(category: "Violence", level: "Mild")], "same category once, a level beats none")
+    check(ContentAdvice.parse(["Mild violence", "Strong violence"]) == [I(category: "Violence", level: "Strong")], "stronger level kept")
+    check(ContentAdvice.parse(["Violência", "Drogas", "Linguagem Imprópria", "Conteúdo Sexual"]).map(\.category) == ["Violence", "Drugs & alcohol", "Language", "Sex & nudity"], "Portuguese words")
+    check(ContentAdvice.parse(["Some scary scenes"]) == [I(category: "Frightening", level: nil)], "no invented level")
+    check(ContentAdvice.parse(["Armstrong"]) == [I(category: "Armstrong", level: nil)], "strong inside a word is not a level")
+    check(ContentAdvice.parse(["Injury detail"]) == [I(category: "Injury detail", level: nil)], "unknown kept as given")
+    check(ContentAdvice.parse(["a", "b", "c", "d", "e", "f"]).count == 5, "at most five")
+    check(ContentAdvice.parse(["", "  "]).isEmpty, "blank ignored")
+    check(ContentAdvice.parse(["Strong"]) == [I(category: "Strong", level: nil)], "a level word alone has no level")
+    check(ContentAdvice.board("IN") == "CBFC" && ContentAdvice.board("GB") == "BBFC" && ContentAdvice.board("US", code: "TV-MA") == "TV Parental Guidelines"
+          && ContentAdvice.board("US", code: "R") == "MPA" && ContentAdvice.board("CA") == nil, "boards")
+    var r = ContentRating(code: "TV-MA", country: "US", reasons: ["Strong violence"])
+    check(r.board == "TV Parental Guidelines" && r.adviceSource == nil, "own board")
+    r.reasonsCountry = "GB"
+    check(r.adviceSource == "BBFC", "borrowed warnings name their board")
+    // TMDB parsing marks borrowed reasons.
+    let root: JSONObject = ["content_ratings": ["results": [
+        ["iso_3166_1": "US", "rating": "TV-MA", "descriptors": [String]()],
+        ["iso_3166_1": "GB", "rating": "15", "descriptors": ["Strong language"]],
+    ]]]
+    if let c = Tmdb.contentRating(root) {
+        check(c.country == "US" || c.reasonsCountry == nil, "chosen rating")
+        if c.country == "US" { check(c.reasonsCountry == "GB" && c.reasons == ["Strong language"], "borrowed from GB") }
+    } else { check(false, "content rating parsed") }
+}
+
+/// Player gesture switches are kept when saved and loaded again; the streaming region travels in setup transfer.
+func testGestureSettingsAndRegion() {
+    var s = AppSettings()
+    s.doubleTapSeek = false; s.swipeSeek = false; s.holdBoost = false; s.brightnessVolume = false
+    s.pinchZoom = false; s.twoFingerPause = false; s.threeFingerSubtitles = false; s.swipeDown = .hide
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent("gestures-\(UUID().uuidString).json")
+    s.save(f)
+    let l = AppSettings.load(f)
+    try? FileManager.default.removeItem(at: f)
+    check(!l.doubleTapSeek && !l.swipeSeek && !l.holdBoost && !l.brightnessVolume, "gesture switches kept (1)")
+    check(!l.pinchZoom && !l.twoFingerPause && !l.threeFingerSubtitles && l.swipeDown == .hide, "gesture switches kept (2)")
+    var r = AppSettings(); r.watchRegion = "IN"
+    var other = AppSettings()
+    other.apply(portable: r.portable(base: [:]))
+    check(other.watchRegion == "IN", "region carried in setup transfer")
 }

@@ -24,7 +24,15 @@ struct ContentRating: Hashable {
     var code: String
     var country: String
     var reasons: [String] = []
+    /// Set when the reasons come from another country's board (the rating's own board gave none).
+    var reasonsCountry: String? = nil
     var reasonLine: String? { reasons.isEmpty ? nil : reasons.joined(separator: " · ") }
+    /// "Violence · Strong", "Language"… (ContentAdvice).
+    var advice: [ContentAdvice.Item] { ContentAdvice.parse(reasons) }
+    /// The board that gave the rating: "CBFC", "BBFC", "MPA"…
+    var board: String? { ContentAdvice.board(country, code: code) }
+    /// When the warnings came from another board: its name (or country), so they aren't taken as this board's.
+    var adviceSource: String? { reasonsCountry.flatMap { $0 == country ? nil : (ContentAdvice.board($0) ?? $0) } }
 }
 
 /// What the title page adds from TMDB in one request.
@@ -169,7 +177,7 @@ final class Tmdb {
         // Many boards (US TV especially) list no reasons on TMDB: borrow the warnings another country gives.
         if chosen.reasons.isEmpty {
             let pool = ratingCountries.compactMap { k in candidates.first { $0.country == k } } + candidates
-            if let b = pool.first(where: { !$0.reasons.isEmpty }) { chosen.reasons = b.reasons }
+            if let b = pool.first(where: { !$0.reasons.isEmpty }) { chosen.reasons = b.reasons; chosen.reasonsCountry = b.country }
         }
         return chosen
     }
