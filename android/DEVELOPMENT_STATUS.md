@@ -30,7 +30,9 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## Next (not built yet)
+## 2.3.3
+Sent to the window with the release key to build and sign; not tested on a phone yet.
+
 - **Colour changes no longer stop the video** (owner). media3 can add the colour stage only when the video starts, so
   the first slider move, going back to 0, Reset and turning colour off each released the player and reopened the
   stream. Now, while "Adjust colour" is on, the stage is set up from the start (a do-nothing brightness at 0) and every
