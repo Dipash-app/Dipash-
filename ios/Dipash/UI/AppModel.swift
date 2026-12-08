@@ -31,6 +31,8 @@ final class AppModel: ObservableObject, PortableHost {
     private var lastTraktImport = Date.distantPast
     @Published var settings: AppSettings { didSet { if settings != oldValue { settings.save(settingsFile) } } }
     @Published var alert: String?
+    /// An add-on's install link that opened the app, waiting for the user's yes or no (InstallLink).
+    @Published var installLink: String?
 
     private let dir: URL
     private var libraryFile: URL { dir.appendingPathComponent("library.json") }

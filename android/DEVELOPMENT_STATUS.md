@@ -70,6 +70,12 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   top of the player, off by default (Tools → Controls, or Settings → Player).
 - **Subtitle menu shows your languages** (owner): only subtitles in the preferred languages, plus loaded files, tracks
   with no language and the one in use; the rest under "Other languages · N more". 342 tests pass.
+- **One-tap add-on install links** (owner, after Nuvio's "Install to Nuvio"). The Install button on add-on setup pages
+  (Comet, Torrentio, AIOStreams and others, which open stremio:// links) and dipash://install?url=… links now open a
+  small "Add this add-on?" dialog over the page: name, version, what it offers (streams, catalogs…) and the site it
+  talks to. Nothing is added until Add is tapped; an installed one offers Update. It goes last in the add-on list.
+  The rest of the app, and a playing video, are left as they are. If the Stremio app is also installed, Android asks
+  which app opens stremio:// links. InstallLinkTest; 343 tests pass. Not tried on a phone.
 
 ## 2.3.2
 Built and signed (by the session with the key); not tested on a phone yet.

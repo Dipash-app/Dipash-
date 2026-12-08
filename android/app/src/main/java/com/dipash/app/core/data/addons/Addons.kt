@@ -159,6 +159,14 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
         return u
     }
 
+    /** Fetches the manifest without installing, for the install link's confirmation. True when it's already installed. */
+    suspend fun preview(input: String): Pair<AddonManifest, Boolean> {
+        val url = normalise(input)
+        val text = try { http.getText(url) } catch (e: IOException) { throw IOException("Couldn't reach the add-on (${e.message})") }
+        val manifest = try { parseManifest(text) } catch (e: Exception) { throw IOException("That link isn't a Stremio add-on") }
+        return manifest to (dao.get(url) != null)
+    }
+
     /** Fetches and validates the manifest, then installs (or updates) the add-on. */
     suspend fun install(input: String): AddonManifest {
         val url = normalise(input)

@@ -76,6 +76,8 @@ Added in 0.7.0 after the merge (owner asked for items 2, 5 and 6 of the pending 
 
 - Subtitle menu shows your languages (owner): only subtitles in the subtitle, audio and fallback languages, plus tracks that name no language and the one in use; the rest under "Other languages · N more". 592 Core tests pass. Not built yet.
 
+- One-tap add-on install links (owner, after Nuvio's "Install to Nuvio"): an add-on page's Install button (stremio:// links) or a dipash://install?url=… link opens Dipash with an "Add this add-on?" sheet: name, version, what it offers and the site it talks to. Added only on Add; an installed one offers Update. If the Stremio app is also on the device, iOS may open that instead (iOS picks one app per link type). 603 Core tests pass. Not built yet.
+
 - Subtitle auto-sync is Android only for now: it listens to the sound the player decodes, and VLC on iOS doesn't hand that sound to the app. Doing it on iOS means taking over VLC's sound output, a bigger and riskier change. Sync by ear and manual timing remain.
 
 Core: 545 Linux tests pass (28 new for downloads, start timing and the DNS order). The screens and the download transfer are only checked by the Codemagic build.

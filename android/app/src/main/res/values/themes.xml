@@ -7,4 +7,11 @@
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
     <color name="splash">#0B0B0F</color>
+    <!-- The install-link dialog: see-through, so it sits over the add-on page that opened it. -->
+    <style name="Theme.Dipash.Dialog" parent="Theme.Dipash">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
 </resources>

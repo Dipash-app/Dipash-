@@ -6,6 +6,7 @@ func runBatch3LeadTests() {
     testStreamMatch()
     testBingeAndStart()
     testTimeLabelAndSubLanguages()
+    testInstallLink()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -148,4 +149,19 @@ func testTimeLabelAndSubLanguages() {
     check(SubtitleLanguages.preferred("Track 3", pref), "unknown shown")
     check(!SubtitleLanguages.preferred("French - [fre]", pref), "french hidden")
     check(SubtitleLanguages.preferred("French", []), "no preference: all")
+}
+
+@MainActor
+func testInstallLink() {
+    check(InstallLink.manifestUrl("stremio://torrentio.strem.fun/sort=qualitysize/manifest.json") == "https://torrentio.strem.fun/sort=qualitysize/manifest.json", "stremio link")
+    check(InstallLink.manifestUrl("stremio://comet.example.com/eyJ0") == "https://comet.example.com/eyJ0/manifest.json", "stremio base")
+    check(InstallLink.manifestUrl("dipash://install?url=https%3A%2F%2Fa.example.com%2Fc%2F1%2Fmanifest.json") == "https://a.example.com/c/1/manifest.json", "dipash url param")
+    check(InstallLink.manifestUrl("dipash://addon?url=stremio%3A%2F%2Fa.example.com%2Fmanifest.json") == "https://a.example.com/manifest.json", "dipash addon stremio param")
+    check(InstallLink.manifestUrl("dipash://install/a.example.com/x/manifest.json") == "https://a.example.com/x/manifest.json", "dipash path")
+    check(InstallLink.manifestUrl("STREMIO://a.example.com/manifest.json#top") == "https://a.example.com/manifest.json", "case and fragment")
+    check(InstallLink.manifestUrl("dipash://settings") == nil, "not install")
+    check(InstallLink.manifestUrl("dipash://install?url=javascript%3Aalert(1)") == nil, "no javascript")
+    check(InstallLink.manifestUrl("https://a.example.com/manifest.json") == nil, "plain web link isn't ours")
+    check(InstallLink.manifestUrl("stremio://") == nil && InstallLink.manifestUrl("stremio://nohost/manifest.json") == nil, "no host")
+    check(InstallLink.host("https://a.example.com/c/1/manifest.json") == "a.example.com", "host")
 }

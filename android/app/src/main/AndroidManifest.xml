@@ -35,6 +35,22 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Install buttons on add-on setup pages (Stremio's links, and Dipash's own): a small dialog over the page that
+             asks before adding; the rest of the app (and a playing video) is left as it is. -->
+        <activity
+            android:name=".feature.addons.InstallLinkActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Dipash.Dialog"
+            android:taskAffinity=""
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="stremio" />
+                <data android:scheme="dipash" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".core.player.PlayerActivity"
             android:exported="false"
