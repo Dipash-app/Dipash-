@@ -26,6 +26,10 @@ struct RootView: View {
         .overlay {
             if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
         }
+        #if canImport(GoogleCast)
+        // While casting: a bar above the tabs (CastViews.swift).
+        .overlay(alignment: .bottom) { CastMiniBar().padding(.bottom, 58) }
+        #endif
         .sheet(item: $play.sourcesFor) { t in SourcesView(target: t) }
         .fullScreenCover(item: $play.playing) { item in PlayerScreen(item: item, settings: app.settings) }
         .modifier(HandoffPrompt(connect: app.connect))

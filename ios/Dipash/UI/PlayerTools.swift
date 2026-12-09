@@ -99,6 +99,9 @@ struct ToolsPanel: View {
         if model.item.target.title.isImdb {
             row("Continue on another device", nil, icon: "rectangle.portrait.and.arrow.right", chevron: false) { model.closePanel(); model.moveTo = true }
         }
+        #if canImport(GoogleCast)
+        row("Cast to a TV", nil, icon: "tv", chevron: false) { model.closePanel(); model.castPicker = true }
+        #endif
         toggle("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes", model.immersive) { on in model.updateSettings { $0.immersive = on } }
         toggle("Clock", "The current time at the top. Tap the time by the timeline for when the video ends", model.settings.showClock) { on in model.updateSettings { $0.showClock = on } }
         row("Controls", model.mode.label, icon: "square.grid.2x2") { model.push(.controls) }

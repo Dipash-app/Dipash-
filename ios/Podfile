@@ -4,6 +4,8 @@ target 'Dipash' do
   platform :ios, '17.0'
   # VLCKit 4 is pre-release; it brings real picture in picture (test build, branch ios-pip-test).
   pod 'VLCKit', '4.0.0a26'
+  # Chromecast (iPhone and iPad only; Google's Default Media Receiver, no account).
+  pod 'google-cast-sdk', '~> 4.8.0'
 end
 
 # Apple TV: VLCKit 4 is one framework for iOS and tvOS.

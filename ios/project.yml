@@ -53,10 +53,13 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsArbitraryLoadsForMedia: true
-        NSLocalNetworkUsageDescription: Dipash finds your other devices on this Wi-Fi to set them up and keep your library in step, and plays videos from servers on your own network when you choose one.
+        NSLocalNetworkUsageDescription: Dipash finds your other devices and Chromecasts on this Wi-Fi to set them up, keep your library in step and cast videos to your TV, and plays videos from servers on your own network when you choose one.
         NSPhotoLibraryAddUsageDescription: Dipash saves frames you choose from Frame Explorer to your Photos.
         NSBonjourServices:
           - _dipash._tcp
+          # Chromecast discovery (Google Cast, Default Media Receiver CC1AD845).
+          - _googlecast._tcp
+          - _CC1AD845._googlecast._tcp
         # Install buttons on add-on setup pages (Stremio's links, and Dipash's own); the app asks before adding.
         CFBundleURLTypes:
           - CFBundleURLName: app.dipash.install

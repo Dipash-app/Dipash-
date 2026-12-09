@@ -73,6 +73,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     @Published var apple: Int64?
     @Published var findSubs = false
     @Published var moveTo = false
+    /// Tools → Cast to a TV (iPhone and iPad, with Google Cast).
+    @Published var castPicker = false
     @Published var shareFrame: URL?
     @Published private(set) var stats = ""
     @Published private(set) var dialogue: Bool
