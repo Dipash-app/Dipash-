@@ -8,6 +8,9 @@ plugins {
 
 fun setting(name: String): String? = (project.findProperty(name) as String?) ?: System.getenv(name)
 
+/** The version without Ask the Movie: `./gradlew assembleRelease -PnoAsk`. */
+val noAsk = providers.gradleProperty("noAsk").isPresent
+
 android {
     namespace = "com.dipash.app"
     compileSdk = 35
@@ -17,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (setting("VERSION_CODE") ?: "45").toInt()
-        versionName = setting("VERSION_NAME") ?: "2.6.0"
+        versionName = (setting("VERSION_NAME") ?: "2.6.0") + if (noAsk) "-noai" else ""
     }
 
     val releaseStore = setting("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -41,6 +44,8 @@ android {
     }
 
     buildFeatures { compose = true }
+    // Two builds from one source: with Ask the Movie (default) or without it (-PnoAsk, versionName ends "-noai").
+    sourceSets["main"].java.srcDir(if (noAsk) "src/noask/java" else "src/ask/java")
     // Phones are ARM; the FFmpeg decoder's x86 builds (emulators only) would add 3 MB.
     packaging {
         jniLibs { excludes += listOf("lib/x86/libffmpegJNI.so", "lib/x86_64/libffmpegJNI.so") }
@@ -113,7 +118,8 @@ dependencies {
     implementation("androidx.tvprovider:tvprovider:1.1.0")
     // Ask the Movie: Google's on-device Gemini Nano (ML Kit GenAI Prompt API, through the phone's AICore). Answers are
     // worked out on the phone; nothing is sent anywhere. Unavailable phones and TVs simply don't show the feature.
-    implementation("com.google.mlkit:genai-prompt:1.0.0")
+    // Ask the Movie (on-device Gemini Nano). Left out with -PnoAsk: ML Kit reports usage metrics to Google.
+    if (!noAsk) implementation("com.google.mlkit:genai-prompt:1.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

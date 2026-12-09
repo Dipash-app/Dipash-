@@ -1,6 +1,7 @@
 # Development status
 
 _Last updated: v2.6.0 (Find a line; Ask the Movie on-device with Gemini Nano)._
+- **Two builds of 2.6.0 (owner: "Build both").** The normal build has Ask the Movie. The build made with `./gradlew assembleRelease -PnoAsk` (version name "2.6.0-noai") leaves Ask the Movie and the whole ML Kit library out, so nothing is sent to Google; Find a line is in both. Same package and version code, so either installs over the other. The choice is in `app/src/ask` (real) and `app/src/noask` (no AI); the player only sees `AskStatus`.
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)

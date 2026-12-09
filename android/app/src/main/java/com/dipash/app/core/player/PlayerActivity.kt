@@ -2473,7 +2473,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** The Tools row for Ask the Movie: only when Gemini Nano can run on this device (checked once, quickly). */
     private fun CinemaPanel.Builder.askRow() {
         val st = askStatus
-        if ((st == null || st == com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING) && !askChecking && !askDownloadRunning) {
+        if ((st == null || st == AskStatus.DOWNLOADING) && !askChecking && !askDownloadRunning) {
             askChecking = true
             lifecycleScope.launch {
                 val now = askMovie().status()
@@ -2482,10 +2482,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             }
         }
         when (st) {
-            com.google.mlkit.genai.common.FeatureStatus.AVAILABLE -> row("Ask the Movie", null, R.drawable.ic_subtitles) { panel.push(askPage()) }
-            com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE ->
+            AskStatus.AVAILABLE -> row("Ask the Movie", null, R.drawable.ic_subtitles) { panel.push(askPage()) }
+            AskStatus.DOWNLOADABLE ->
                 row("Ask the Movie", null, R.drawable.ic_download, chevron = false, subtitle = "Download the on-device model (once, over Wi-Fi)") { downloadAskModel() }
-            com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING ->
+            AskStatus.DOWNLOADING ->
                 row("Ask the Movie", null, R.drawable.ic_download, chevron = false, subtitle = "The on-device model is downloading", enabled = false) {}
             else -> Unit
         }
@@ -2496,18 +2496,18 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false) {
             flashNote("Connect to Wi-Fi to download the on-device model"); return
         }
-        askStatus = com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING
+        askStatus = AskStatus.DOWNLOADING
         askDownloadRunning = true
         panel.refresh()
         lifecycleScope.launch {
             try {
                 askMovie().download().collect { s ->
                     when (s) {
-                        is com.google.mlkit.genai.common.DownloadStatus.DownloadCompleted -> {
-                            askStatus = com.google.mlkit.genai.common.FeatureStatus.AVAILABLE
+                        AskDownload.Completed -> {
+                            askStatus = AskStatus.AVAILABLE
                             flashNote("The on-device model is ready"); if (panel.current?.title == TOOLS_TITLE) panel.refresh()
                         }
-                        is com.google.mlkit.genai.common.DownloadStatus.DownloadFailed -> throw s.e
+                        is AskDownload.Failed -> throw s.e
                         else -> Unit
                     }
                 }

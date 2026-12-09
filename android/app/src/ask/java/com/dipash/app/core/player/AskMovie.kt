@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -32,11 +33,24 @@ class AskMovie(private val cacheDir: File) {
     private var loadedFor: String? = null
     private var tokenLimit: Int? = null
 
-    /** [FeatureStatus] value; UNAVAILABLE on phones and TVs without AICore or when anything goes wrong. */
-    suspend fun status(): Int = try { model().checkStatus() } catch (_: Throwable) { FeatureStatus.UNAVAILABLE }
+    /** An [AskStatus] value; UNAVAILABLE on phones and TVs without AICore or when anything goes wrong. */
+    suspend fun status(): Int = try {
+        when (model().checkStatus()) {
+            FeatureStatus.AVAILABLE -> AskStatus.AVAILABLE
+            FeatureStatus.DOWNLOADABLE -> AskStatus.DOWNLOADABLE
+            FeatureStatus.DOWNLOADING -> AskStatus.DOWNLOADING
+            else -> AskStatus.UNAVAILABLE
+        }
+    } catch (_: Throwable) { AskStatus.UNAVAILABLE }
 
     /** Starts the one-time model download; only ever called when the user asks for it. */
-    fun download(): Flow<DownloadStatus> = model().download()
+    fun download(): Flow<AskDownload> = model().download().map { s ->
+        when (s) {
+            is DownloadStatus.DownloadCompleted -> AskDownload.Completed
+            is DownloadStatus.DownloadFailed -> AskDownload.Failed(s.e)
+            else -> AskDownload.Progress
+        }
+    }
 
     /**
      * Answers [question] from the dialogue seen by [nowMs]. [recentOnly]: only the last few minutes (quicker, for
