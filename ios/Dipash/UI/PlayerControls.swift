@@ -111,19 +111,28 @@ struct PlayerControlsView: View {
         .padding(.bottom, 8)
     }
 
-    /// While dragging the timeline: the time and the chapter there.
+    /// While dragging the timeline: the server's picture for that moment (Jellyfin, Plex, when it made them), the
+    /// time and the chapter there.
     private var scrubCard: some View {
         let t = Int64(model.scrubValue)
         let frac = vlc.lengthMs > 0 ? model.scrubValue / Double(vlc.lengthMs) : 0
+        let picture = model.previewImage
+        let half: CGFloat = picture == nil ? 60 : 96
         return GeometryReader { g in
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
+                if let p = picture {
+                    Image(uiImage: p).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: 168, height: 94)
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
                 Text(PlayerMath.clock(t)).font(.subheadline.weight(.bold).monospacedDigit())
-                if let c = model.chapterTitle(at: t) { Text(c).font(.caption).lineLimit(1) }
+                if let c = model.chapterTitle(at: t) { Text(c).font(.caption).lineLimit(1).frame(maxWidth: 168) }
             }
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, picture == nil ? 12 : 8).padding(.vertical, picture == nil ? 7 : 8)
             .background(Color(red: 0.07, green: 0.075, blue: 0.094).opacity(0.92), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .fixedSize()
-            .position(x: min(max(60, g.size.width * frac), max(60, g.size.width - 60)), y: -30)
+            .position(x: min(max(half, g.size.width * frac), max(half, g.size.width - half)), y: picture == nil ? -30 : -84)
         }
         .allowsHitTesting(false)
     }

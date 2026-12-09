@@ -30,6 +30,8 @@ struct AppSettings: Codable, Equatable {
     var subFont = SubFont.sans
     var subEdge = SubEdge.shadow
     var subPosition = SubPosition.low
+    /// Picture colour (Tools → Colour), kept for every video; stays on this device, as on Android.
+    var color = ColorAdjust()
     // Sound
     var boost = 0
     var nightMode = false
@@ -119,6 +121,7 @@ struct AppSettings: Codable, Equatable {
         subFont = v(.subFont, d.subFont)
         subEdge = v(.subEdge, d.subEdge)
         subPosition = v(.subPosition, d.subPosition)
+        color = v(.color, d.color)
         boost = v(.boost, d.boost)
         nightMode = v(.nightMode, d.nightMode)
         dialogueFocus = v(.dialogueFocus, d.dialogueFocus)

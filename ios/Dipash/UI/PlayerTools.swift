@@ -62,6 +62,7 @@ struct ToolsPanel: View {
         case .tools: toolsPage
         case .speed: speedPage
         case .picture: picturePage
+        case .colour: colourPage
         case .sound: soundPage
         case .audio: audioPage
         case .subtitles: subtitlesPage
@@ -82,6 +83,7 @@ struct ToolsPanel: View {
         section("Picture and sound")
         row("Speed", PlayerSpeed.label(model.speed), icon: "speedometer") { model.push(.speed) }
         row("Picture", model.picture.label, icon: "aspectratio") { model.push(.picture) }
+        row("Colour", model.settings.color.summary, icon: "circle.lefthalf.filled") { model.push(.colour) }
         row("Sound", soundSummary, icon: "slider.vertical.3") { model.push(.sound) }
         section("Find your place")
         if model.hasCast { row("Who's in this", nil, icon: "person.2") { model.push(.people) } }
@@ -99,6 +101,9 @@ struct ToolsPanel: View {
         if model.item.target.title.isImdb {
             row("Continue on another device", nil, icon: "rectangle.portrait.and.arrow.right", chevron: false) { model.closePanel(); model.moveTo = true }
         }
+        #if canImport(GoogleCast)
+        row("Cast to a TV", nil, icon: "tv", chevron: false) { model.closePanel(); model.castPicker = true }
+        #endif
         toggle("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes", model.immersive) { on in model.updateSettings { $0.immersive = on } }
         toggle("Clock", "The current time at the top. Tap the time by the timeline for when the video ends", model.settings.showClock) { on in model.updateSettings { $0.showClock = on } }
         row("Controls", model.mode.label, icon: "square.grid.2x2") { model.push(.controls) }
@@ -161,6 +166,20 @@ struct ToolsPanel: View {
         note("Pinch the video to zoom and move it with two fingers. Tap Fit under the timeline to step through Fit, Fill, Zoom and Stretch; hold it for this page.")
     }
 
+    @ViewBuilder private var colourPage: some View {
+        let c = model.settings.color
+        toggle("Colour", "Brightness, contrast and saturation", c.on) { on in var n = c; n.on = on; model.setColor(n) }
+        if c.on {
+            slider("Brightness", value: Double(c.brightness), range: -50...50, step: 5, label: signed) { v in var n = c; n.brightness = Int(v.rounded()); model.setColor(n) }
+            slider("Contrast", value: Double(c.contrast), range: -50...50, step: 5, label: signed) { v in var n = c; n.contrast = Int(v.rounded()); model.setColor(n) }
+            slider("Saturation", value: Double(c.saturation), range: -50...50, step: 5, label: signed) { v in var n = c; n.saturation = Int(v.rounded()); model.setColor(n) }
+            if !c.neutral { row("Reset", nil, icon: "arrow.counterclockwise", chevron: false) { var n = c; n.brightness = 0; n.contrast = 0; n.saturation = 0; model.setColor(n) } }
+        }
+        note("Kept for every video. Uses more battery while it changes the picture, so it's off by default and does nothing when left at 0. HDR and Dolby Vision may look flatter with it on.")
+    }
+
+    private func signed(_ v: Double) -> String { let i = Int(v.rounded()); return i > 0 ? "+\(i)" : "\(i)" }
+
     @ViewBuilder private var soundPage: some View {
         toggle("Dialogue Focus", "Voices lifted over music and effects", model.dialogue) { model.setDialogue($0) }
         section("Equaliser")
@@ -208,7 +227,20 @@ struct ToolsPanel: View {
         }
         section("Adjust")
         row("Timing", model.subDelayMs == 0 ? "In sync" : PlayerMath.delayLabel(model.subDelayMs), icon: "timer") { model.push(.subtitleTiming) }
-        note("Size, colour and font are in Settings → Subtitles; they apply from the next video. Three fingers tap subtitles on and off.")
+        section("Look")
+        let st = model.settings
+        chips(SubSize.allCases.map(\.label), selected: SubSize.allCases.firstIndex(of: st.subSize)) { model.setSubSize(SubSize.allCases[$0]) }
+        chips(SubColor.allCases.map(\.label), selected: SubColor.allCases.firstIndex(of: st.subColor)) { i in model.setLook { $0.subColor = SubColor.allCases[i] } }
+        chips(SubBox.allCases.map { "Box " + $0.label.lowercased() }, selected: SubBox.allCases.firstIndex(of: st.subBox)) { i in model.setLook { $0.subBox = SubBox.allCases[i] } }
+        chips(SubEdge.allCases.map(\.label), selected: SubEdge.allCases.firstIndex(of: st.subEdge)) { i in model.setLook { $0.subEdge = SubEdge.allCases[i] } }
+        chips(SubPosition.allCases.map { $0 == .low ? "Bottom" : $0 == .raised ? "Higher" : "Highest" }, selected: SubPosition.allCases.firstIndex(of: st.subPosition)) { i in
+            model.setLook { $0.subPosition = SubPosition.allCases[i] }
+        }
+        toggle("Bold", nil, st.subBold) { on in model.setLook { $0.subBold = on } }
+        if model.lookPending {
+            row("Apply now", "Reopens the video at this moment (about a second)", icon: "arrow.clockwise", chevron: false) { model.applyLook() }
+        }
+        note("Size changes at once. Colour, box, edge, position and bold need the video to reopen; otherwise they apply from the next video. Three fingers tap subtitles on and off.")
     }
 
     @ViewBuilder private var timingPage: some View {

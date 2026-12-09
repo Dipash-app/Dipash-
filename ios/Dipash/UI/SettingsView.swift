@@ -181,7 +181,7 @@ struct SubtitleSettings: View {
                 Picker("Font", selection: $app.settings.subFont) { ForEach(SubFont.allCases) { Text($0.label).tag($0) } }
                 Picker("Edge", selection: $app.settings.subEdge) { ForEach(SubEdge.allCases) { Text($0.label).tag($0) } }
                 Picker("Position", selection: $app.settings.subPosition) { ForEach(SubPosition.allCases) { Text($0.label).tag($0) } }
-            } footer: { Text("Applies from the next video you start. Subtitles built into the picture can't be changed. (Line spacing, which Android has, isn't offered: the iPhone's video player can't change it.)") }
+            } footer: { Text("Applies from the next video you start; in the player, Tools → Subtitles changes the size at once and can reopen the video to apply the rest. Subtitles built into the picture can't be changed. (Line spacing, which Android has, isn't offered: the iPhone's video player can't change it.)") }
             Section {
                 NavigationLink { OpenSubtitlesView() } label: { LabeledContent("OpenSubtitles", value: app.openSubtitlesConnected ? "Connected" : "Not connected") }
             } header: { Text("Finding subtitles") } footer: {

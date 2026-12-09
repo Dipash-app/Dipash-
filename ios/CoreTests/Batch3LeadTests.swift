@@ -8,8 +8,11 @@ func runBatch3LeadTests() {
     testTimeLabelAndSubLanguages()
     testInstallLink()
     testRemoteScrub()
+    testCastRules()
     testContentAdvice()
+    testColorAndLook()
     testGestureSettingsAndRegion()
+    testTimelinePictures()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
     let g = [AddonStreams(addonUrl: "a", addonName: "T", loading: false, streams: [
@@ -233,4 +236,84 @@ func testGestureSettingsAndRegion() {
     var other = AppSettings()
     other.apply(portable: r.portable(base: [:]))
     check(other.watchRegion == "IN", "region carried in setup transfer")
+}
+
+/// Picture colour (same saved form as Android) and the live subtitle size.
+func testColorAndLook() {
+    let c = ColorAdjust(on: true, brightness: 10, contrast: -20, saturation: 50)
+    check(ColorAdjust.decode(c.encoded) == c, "colour round trip")
+    check(ColorAdjust.decode("1,90,-90,0") == ColorAdjust(on: true, brightness: 50, contrast: -50, saturation: 0), "colour clamped")
+    check(ColorAdjust.decode("bad") == ColorAdjust() && ColorAdjust.decode(nil) == ColorAdjust(), "bad colour is off")
+    check(!ColorAdjust(on: true).active && !ColorAdjust(on: false, brightness: 10).active && c.active, "active only on and changed")
+    check(abs(c.vlcBrightness - 1.05) < 0.001 && abs(c.vlcContrast - 0.8) < 0.001 && abs(c.vlcSaturation - 1.7) < 0.001, "VLC values")
+    check(c.summary == "B +10 · C -20 · S +50" && ColorAdjust().summary == "Off" && ColorAdjust(on: true).summary == "On · unchanged", "summary")
+    check(SubSize.normal.liveScale == 1 && SubSize.huge.liveScale > SubSize.large.liveScale && SubSize.small.liveScale < 1, "live subtitle scale")
+    var s = AppSettings(); s.color = c
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent("color-\(UUID().uuidString).json")
+    s.save(f); let l = AppSettings.load(f); try? FileManager.default.removeItem(at: f)
+    check(l.color == c, "colour saved with settings")
+}
+
+/// Chromecast: only plain web links without logins; content type from the file name.
+func testCastRules() {
+    let u = URL(string: "https://dl.example.com/a/Film.2023.1080p.mkv")!
+    check(CastRules.check(u, headers: [:]) == .yes, "plain link casts")
+    check(CastRules.check(u, headers: ["Authorization": "x"]) == .no("This stream needs a login the Chromecast can't send"), "login refused")
+    check(CastRules.check(URL(fileURLWithPath: "/tmp/a.mp4"), headers: [:]) == .no("Files on this phone can't be cast"), "file refused")
+    check(CastRules.check(u, headers: [:], localFile: true) == .no("Files on this phone can't be cast"), "picked file refused")
+    check(CastRules.check(URL(string: "smb://nas/a.mkv")!, headers: [:]) == .no("Network-folder videos can't be cast"), "smb refused")
+    check(CastRules.check(URL(string: "rtsp://x/a")!, headers: [:]) == .no("This video can't be cast"), "other schemes refused")
+    check(CastRules.mimeType(u) == "video/x-matroska", "mkv type")
+    check(CastRules.mimeType(URL(string: "https://x/live/index.m3u8?t=1")!) == "application/x-mpegURL", "hls type")
+    check(CastRules.mimeType(URL(string: "https://x/a.MPD")!) == "application/dash+xml", "dash type")
+    check(CastRules.mimeType(URL(string: "https://x/a.webm")!) == "video/webm", "webm type")
+    check(CastRules.mimeType(URL(string: "https://x/play?id=3")!) == "video/mp4", "default type")
+    check(CastRules.saveEveryMs == 15_000, "progress every 15 s")
+}
+
+/// Timeline previews: Jellyfin trickplay tiles, Plex BIF pictures, and the chapter at a moment.
+func testTimelinePictures() {
+    let item: JSONObject = ["Trickplay": ["src1": [
+        "160": ["Width": 160, "Height": 90, "TileWidth": 10, "TileHeight": 10, "ThumbnailCount": 500, "Interval": 10000],
+        "320": ["Width": 320, "Height": 180, "TileWidth": 10, "TileHeight": 10, "ThumbnailCount": 250, "Interval": 10000],
+    ]]]
+    guard let t = MarkerParsing.jellyfinTrickplay(item) else { check(false, "trickplay parsed"); return }
+    check(t.width == 320 && t.mediaSourceId == "src1" && t.count == 250 && t.intervalMs == 10000 && t.perSheet == 100, "width nearest 320 chosen")
+    check(MarkerParsing.jellyfinTrickplay(["Name": "x"]) == nil, "no trickplay")
+    let a = t.locate(0)!, b = t.locate(125_000)!, c = t.locate(1_015_000)!, last = t.locate(99_999_999)!
+    check(a.sheet == 0 && a.col == 0 && a.row == 0, "first picture")
+    check(b.sheet == 0 && b.col == 2 && b.row == 1, "picture 12 is column 2, row 1")
+    check(c.sheet == 1 && c.col == 1 && c.row == 0, "picture 101 is on the second sheet")
+    check(last.sheet == 2 && last.col == 9 && last.row == 4, "past the end clamps to the last picture")
+    check(Trickplay(mediaSourceId: "", width: 320, tileWidth: 10, tileHeight: 10, count: 0, intervalMs: 10000, thumbWidth: 0, thumbHeight: 0).locate(5) == nil, "no pictures")
+    let r = t.tileRect(col: 2, row: 1, sheetWidth: 3200, sheetHeight: 1800)!
+    check(r.x == 640 && r.y == 180 && r.w == 320 && r.h == 180, "tile rectangle")
+    // The last sheet is often only partly filled, so shorter: tiles keep the server's picture size.
+    let short = t.tileRect(col: 9, row: 4, sheetWidth: 3200, sheetHeight: 900)!
+    check(short.y == 720 && short.h == 180, "short last sheet keeps the picture size")
+    check(t.tileRect(col: 0, row: 5, sheetWidth: 3200, sheetHeight: 900) == nil, "row past a short sheet")
+    check(t.tileRect(col: 10, row: 0, sheetWidth: 3200, sheetHeight: 1800) == nil, "column outside the sheet")
+    // Sheets scaled differently from the stated picture size are divided by the grid instead.
+    var odd = t; odd.thumbWidth = 640; odd.thumbHeight = 360
+    let d = odd.tileRect(col: 1, row: 1, sheetWidth: 3200, sheetHeight: 1800)!
+    check(d.x == 320 && d.y == 180 && d.w == 320, "grid division when the size doesn't fit")
+    // BIF: magic, version, count 2, step 1000; index (0 -> 80), (5 -> 90), end marker -> 100.
+    var bytes = [UInt8](repeating: 0, count: 100)
+    let magic: [UInt8] = [0x89, 0x42, 0x49, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]
+    for (i, m) in magic.enumerated() { bytes[i] = m }
+    func put(_ v: UInt32, _ at: Int) { for k in 0..<4 { bytes[at + k] = UInt8((v >> (8 * UInt32(k))) & 0xff) } }
+    put(2, 12); put(1000, 16)
+    put(0, 64); put(80, 68); put(5, 72); put(90, 76); put(0xFFFF_FFFF, 80); put(100, 84)
+    let data = Data(bytes)
+    guard let idx = MarkerParsing.bifIndex(data) else { check(false, "bif parsed"); return }
+    check(idx.count == 3 && idx[1].ms == 5000 && idx[1].offset == 90 && idx[2].ms == Int64.max, "bif index")
+    check(MarkerParsing.bifRange(idx, positionMs: 2000, size: data.count) == 80..<90, "first bif picture")
+    check(MarkerParsing.bifRange(idx, positionMs: 7000, size: data.count) == 90..<100, "second bif picture")
+    check(MarkerParsing.bifIndex(Data(repeating: 0, count: 100)) == nil, "not a bif file")
+    // Markers with only pictures still count; the spec survives equality.
+    let spec = ThumbnailSpec.bif(url: "https://plex/x", headers: [:])
+    check(!ServerMarkers(thumbnails: spec).isEmpty && ServerMarkers().isEmpty, "pictures alone are worth keeping")
+    var m = PlaybackMarkers(chapters: [Chapter(startMs: 0, title: "Opening"), Chapter(startMs: 60_000, title: "The heist")], durationMs: 3_600_000)
+    m.chapters.append(Chapter(startMs: 120_000, title: ""))
+    check(m.chapters.last(where: { $0.startMs <= 90_000 && !$0.title.isEmpty })?.title == "The heist", "chapter at a moment")
 }
