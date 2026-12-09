@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: v2.7.0 (Batch E: Connections, Déjà vu, Behind the film, Wikidata photos)._
+_Last updated: v2.8.0 (Batch F: Memory Capsule and Cinema Museum)._
 - **Two builds of 2.6.0 (owner: "Build both").** The normal build has Ask the Movie. The build made with `./gradlew assembleRelease -PnoAsk` (version name "2.6.0-noai") leaves Ask the Movie and the whole ML Kit library out, so nothing is sent to Google; Find a line is in both. Same package and version code, so either installs over the other. The choice is in `app/src/ask` (real) and `app/src/noask` (no AI); the player only sees `AskStatus`.
 
 ## Build status
@@ -30,6 +30,44 @@ _Last updated: v2.7.0 (Batch E: Connections, Déjà vu, Behind the film, Wikidat
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## 2.8.0 (Batch F; not built yet: the key window builds and signs it)
+versionCode 47, versionName "2.8.0" ("2.8.0-noai" with `-PnoAsk`). Compiled and unit-tested only (445 unit tests, all
+passing, 16 of them new in `BatchFTest`; `assembleDebug` passes with and without `-PnoAsk`). **Not tried on a phone or
+TV.** Same spec and wording as iOS 0.10.0; the iPhone-style capsules JSON is tested against a hand-written sample, not
+a file from a real iPhone. Everything is local: no new network calls.
+- **Memory Capsule** (`core/data/capsules/Capsules.kt`, UI in `feature/capsules/`). One capsule per title key (series:
+  the show key), kept in `files/capsules/capsules.json`. Fields exactly as on iOS (`key, title, type, year, poster,
+  createdAt, updatedAt, watchedAt, momentId, momentMs, line, lineMs, feelings, rating, note, sealedUntil`, times in epoch
+  ms). Editor: Favourite moment (this title's saved Moments, or the hint to save one with the player's bookmark /
+  Time Machine → Save this moment), A line to remember (+ **Find the line** only when the title's subtitle lines are on
+  the phone: the player now keeps the lines it already read for Find a line, up to 40 titles in `files/capsules/lines`;
+  nothing is downloaded for this), How it made you feel (12 chips, up to 3), Your rating (1–10, clearable), Note to
+  your future self (1,000 characters), Seal it (a year from now or a date; "Sealing just hides it from you until the
+  date; it isn't encrypted."). Save is enabled once one field is filled. The card: backdrop wash, title · year,
+  "Watched <date>", the moment's picture, the line in quotes with its time (films play from there through one-tap
+  Play; series open the title page), feelings, rating, the note in serif italic, Edit / Delete (with confirmation).
+  Sealed: "Sealed until <date>", contents hidden, tap shows "This capsule opens on <date>.", no Edit.
+  Where: title page ⋯ → **Memory capsule** (titles with any history, or with a capsule). **Prompt**: when playback
+  itself reaches the end (the existing 90% / ended rule; not marking watched by hand, not Trakt imports), the title
+  waits; the title page then shows the small card "Save a memory of <Title>?" (Save a memory / Not now) for a film, or
+  for a series only if the finished episode is the last released episode of the latest season. Home shows it for
+  films too. It is shown once per title (shown = recorded in `capsulePromptsDismissed`, local only). Not shown on TV.
+  **Sync**: "capsules" (array) is in backups, setup transfer, Dipash Connect sync and the sync file, both ways; merged
+  by key, the newer updatedAt wins; unknown fields ignored.
+- **Cinema Museum** (Library → **Museum** shelf). "On this day" card ("A year ago today you watched <Title>" / "3 years
+  ago today …", "…and 2 more"), also on Home (top of the rows, × hides it for the day) only when it exists. One gallery
+  per year, newest first: "<n> films · <m> series · <h> hours" from local history (finished lengths plus unfinished
+  positions; hours left out when nothing recorded a length), posters in a row in finishing order, a star badge on
+  titles with a capsule (a lock when sealed). Tap → capsule, else title page. Tap a year → "Your <year> in film":
+  favourite feelings, highest rated (top 3), first and last film, only lines with data (sealed capsules don't count).
+  Empty: "Your museum fills up as you finish films and series."
+- **TV**: Museum works with the D-pad (cards, year headers and rows are focusable); capsules can be viewed, not made
+  or edited ("Edit on your phone"); no prompt.
+- **Limits, honestly**: a film's finish date is its history entry's last change, so titles imported from Trakt or a
+  backup land in the year they were imported/marked. Most-watched person is left out (no local people data without
+  network). Moments are not synced, so a capsule from another device shows the moment's time on the title's artwork,
+  not the frame. The date picker and the prompt timing have not been tried on a device.
 
 ## 2.7.0 (Batch E; not built yet: the key window builds and signs it)
 versionCode 46, versionName "2.7.0" ("2.7.0-noai" with `-PnoAsk`). Compiled and unit-tested only (429 unit tests, all

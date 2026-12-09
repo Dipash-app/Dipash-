@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dipash.app.core.data.library.LibraryRepository
+import com.dipash.app.feature.capsules.museumItems
 import com.dipash.app.core.design.Dipash
 import com.dipash.app.core.design.components.EmptyState
 import com.dipash.app.core.design.components.Pill
@@ -36,7 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
-enum class Shelf(val label: String) { Watchlist("Watchlist"), Favourites("Favourites"), Moments("Moments") }
+enum class Shelf(val label: String) { Watchlist("Watchlist"), Favourites("Favourites"), Moments("Moments"), Museum("Museum") }
 
 data class LibraryState(
     val shelf: Shelf = Shelf.Watchlist,
@@ -48,7 +49,7 @@ data class LibraryState(
         get() = when (shelf) {
             Shelf.Watchlist -> watchlist
             Shelf.Favourites -> favourites
-            Shelf.Moments -> emptyList()
+            Shelf.Moments, Shelf.Museum -> emptyList()
         }.filter { filter == null || it.type == filter }
 }
 
@@ -77,6 +78,10 @@ fun LibraryContent(
     onMomentNote: (String, String) -> Unit = { _, _ -> },
     onMomentDelete: (String) -> Unit = {},
     onPassport: (() -> Unit)? = null,
+    /** Batch F: the Museum shelf (galleries per year from local history). */
+    museum: com.dipash.app.feature.capsules.MuseumUi = com.dipash.app.feature.capsules.MuseumUi(),
+    onExhibit: (String, TitleType) -> Unit = { _, _ -> },
+    onYear: (com.dipash.app.core.data.capsules.Museum.Gallery) -> Unit = {},
 ) {
     val s = Dipash.spacing
     LazyVerticalGrid(
@@ -91,13 +96,17 @@ fun LibraryContent(
                 ScreenTitle("Library", inset = false)
                 if (onPassport != null) PassportEntry(onPassport, Modifier.padding(bottom = s.md))
                 Segmented(Shelf.entries, state.shelf, { it.label }, onShelf, Modifier.fillMaxWidth())
-                if (state.shelf != Shelf.Moments) Row(Modifier.padding(top = s.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.shelf != Shelf.Moments && state.shelf != Shelf.Museum) Row(Modifier.padding(top = s.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("All", state.filter == null, { onFilter(null) })
                     TitleType.entries.forEach { t -> Pill(t.label, state.filter == t, { onFilter(t) }) }
                 }
                 // Offline downloads (shown only when there are some), above the shelf.
-                if (state.shelf != Shelf.Moments) com.dipash.app.feature.downloads.DownloadsSection(state.filter, Modifier.padding(top = s.lg))
+                if (state.shelf != Shelf.Moments && state.shelf != Shelf.Museum) com.dipash.app.feature.downloads.DownloadsSection(state.filter, Modifier.padding(top = s.lg))
             }
+        }
+        if (state.shelf == Shelf.Museum) {
+            museumItems(museum, System.currentTimeMillis(), onExhibit, onYear)
+            return@LazyVerticalGrid
         }
         if (state.shelf == Shelf.Moments) {
             if (moments.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {

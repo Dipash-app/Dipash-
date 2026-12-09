@@ -2349,6 +2349,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         dialogue = cues
         dialogueShifted = shifted
         dialogueState = DialogueState.Ready
+        // Batch F: kept on the phone so a memory capsule's "Find the line" can search them later (no download of its own).
+        val key = playable.key
+        container.appScope.launch { container.capsules.keepCues(key, cues) }
     }
 
     /** Downloads (or opens) a subtitle file and reads its lines; empty when it can't. At most 5 MB. */

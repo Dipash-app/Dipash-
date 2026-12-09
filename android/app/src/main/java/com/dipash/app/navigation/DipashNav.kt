@@ -164,6 +164,11 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     }
     val uri = LocalUriHandler.current
     val open: (Title) -> Unit = { nav.navigate(detailsRoute(it)) }
+    // Batch F: a capsule's page, or the title page when there's no capsule yet.
+    val openCapsule: (String, TitleType) -> Unit = { key, type -> nav.navigate("capsule/${type.key}/${Uri.encode(key)}") }
+    val openExhibit: (String, TitleType) -> Unit = { id, type ->
+        if (container.capsules.get(id) != null) openCapsule(id, type) else nav.navigate("details/${type.key}/${Uri.encode(id)}")
+    }
     val browse: (BrowseSpec) -> Unit = { nav.navigate(browseRoute(it)) }
     val context = LocalContext.current
     val play: (Playable) -> Unit = { PlayerActivity.start(context, it) }
@@ -224,6 +229,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                             if (homeStreams.starting == t.id) streamsVm.cancelAuto()
                             else streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t))
                         },
+                        topCards = com.dipash.app.feature.capsules.rememberHomeCards(openExhibit, openCapsule),
                     )
                 }
             }
@@ -268,6 +274,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
                 val moments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
+                var yearInFilm by remember { mutableStateOf<com.dipash.app.core.data.capsules.Museum.YearInFilm?>(null) }
                 val scope = rememberCoroutineScope()
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                 LibraryContent(
@@ -286,7 +293,11 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onMomentNote = { id, note -> scope.launch { container.moments.setNote(id, note) } },
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
                     onPassport = { nav.navigate("passport") },
+                    museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
+                    onExhibit = openExhibit,
+                    onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
                 )
+                yearInFilm?.let { y -> com.dipash.app.feature.capsules.YearInFilmDialog(y) { yearInFilm = null } }
                 }
             }
             screen("passport") {
@@ -380,6 +391,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val appSettings by container.settings.settings.collectAsStateWithLifecycle(null)
                 val detailStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
+                val capsule = com.dipash.app.feature.capsules.rememberTitleCapsule(state.details, state.watched, openCapsule)
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                 DetailsContent(
                     state, padding, onBack = { nav.popBackStack() }, onRetry = vm::load,
@@ -399,8 +411,29 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onLinkSearch = vm::searchLink,
                     onLinkPick = vm::pickLink,
                     onLinkReset = vm::resetLink,
+                    capsuleMenu = capsule.menu,
+                    onCapsule = { capsule.key?.let { openCapsule(it, type) } },
+                    capsulePrompt = capsule.prompt,
                 )
                 }
+            }
+            screen("capsule/{type}/{key}") { e ->
+                val type = TitleType.from(e.arguments?.getString("type").orEmpty())
+                val key = e.arguments?.getString("key").orEmpty()
+                val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
+                StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
+                com.dipash.app.feature.capsules.CapsuleScreen(
+                    key, type, padding, onBack = { nav.popBackStack() },
+                    onOpenTitle = { nav.navigate("details/${type.key}/${Uri.encode(key)}") },
+                    // Films play from the line's time through one-tap Play (like a saved moment); series open their page.
+                    onPlayAt = if (type == TitleType.Movie && key.startsWith("tt")) { ms ->
+                        val c = container.capsules.get(key)
+                        streamsVm.autoPlay(
+                            com.dipash.app.feature.streams.StreamTarget(TitleType.Movie, key, c?.title ?: key, null, showName = c?.title, backdrop = "https://images.metahub.space/background/medium/$key/img"),
+                            startMs = ms,
+                        )
+                    } else null,
+                )
             }
             screen("person/{id}") { e ->
                 val pid = e.arguments?.getString("id")?.toIntOrNull() ?: 0

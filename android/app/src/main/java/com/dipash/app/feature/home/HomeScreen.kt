@@ -115,6 +115,8 @@ fun HomeContent(
     onUpNext: (UpNext) -> Unit = {},
     /** Films: open the stream page straight away. */
     onWatch: (Title) -> Unit = onOpen,
+    /** Batch F: small cards at the top of the rows (On this day, Save a memory), only when they exist. */
+    topCards: (@Composable () -> Unit)? = null,
 ) {
     val s = Dipash.spacing
     val f = state.feeds
@@ -140,6 +142,7 @@ fun HomeContent(
                 else -> Spacer(Modifier.statusBarsPadding().height(s.xl))
             }
         }
+        if (topCards != null) item("topCards") { Column(Modifier.padding(start = s.screen, end = s.screen, top = s.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) { topCards() } }
         if (f.error != null) {
             item("error") { ErrorState(f.error, onRetry) }
             return@LazyColumn

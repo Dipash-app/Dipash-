@@ -29,10 +29,11 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 
 /** What a restore changed. */
-data class RestoreResult(val library: Int, val history: Int, val addons: Int, val addonsFailed: Int, val playlists: Int, val settings: Boolean) {
+data class RestoreResult(val library: Int, val history: Int, val addons: Int, val addonsFailed: Int, val playlists: Int, val settings: Boolean, val capsules: Int = 0) {
     fun summary(): String = buildList {
         add("$library library titles")
         add("$history watch-history entries")
+        if (capsules > 0) add("$capsules memory capsule" + if (capsules == 1) "" else "s")
         if (addons + addonsFailed > 0) add("$addons add-ons" + if (addonsFailed > 0) " ($addonsFailed couldn't be reached)" else "")
         if (playlists > 0) add("$playlists playlists")
         if (settings) add("your settings")
@@ -52,6 +53,8 @@ class Backup(
     private val addons: AddonRepository?,
     private val playlists: PlaylistRepository?,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Batch F: memory capsules travel in every kind of file (backup, setup transfer, sync file) as "capsules". */
+    private val capsules: com.dipash.app.core.data.capsules.CapsuleRepository? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -64,6 +67,7 @@ class Backup(
         val prefs = if (includeSettings) settings?.settings?.first() else null
         val addonRows = if (includeAddresses) addons?.addons?.first() else null
         val playlistRows = if (includeAddresses) playlists?.playlists?.value else null
+        val capsuleRows = capsules?.all()
         return buildJsonObject {
         put("app", "Dipash"); put("format", FORMAT); put("exportedAt", clock())
         putJsonArray("library") {
@@ -82,6 +86,7 @@ class Backup(
                 })
             }
         }
+        capsuleRows?.let { put("capsules", com.dipash.app.core.data.capsules.CapsuleJson.encode(it)) }
         prefs?.let { s ->
             putJsonObject("settings") {
                 put("theme", s.themeMode.name); put("accent", s.accent.name)
@@ -172,7 +177,9 @@ class Backup(
             val url = o.s("url") ?: return@forEach
             if (runCatching { playlists?.add(o.s("name").orEmpty(), url) }.isSuccess && playlists != null) pls++
         }
-        return RestoreResult(lib, hist, ok, failed, pls, restoredSettings)
+        // Memory capsules: merged by key, the newer updatedAt wins; files without "capsules" change nothing.
+        val caps = root["capsules"]?.let { e -> capsules?.import(com.dipash.app.core.data.capsules.CapsuleJson.decode(e)) } ?: 0
+        return RestoreResult(lib, hist, ok, failed, pls, restoredSettings, caps)
     }
 
     /** Makes the installed add-ons match [wanted] (address, enabled); with [removeOthers], others are removed. */

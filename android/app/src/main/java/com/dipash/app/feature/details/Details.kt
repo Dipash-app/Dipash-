@@ -425,6 +425,11 @@ fun DetailsContent(
     onLinkSearch: (String) -> Unit = {},
     onLinkPick: (Title) -> Unit = {},
     onLinkReset: () -> Unit = {},
+    /** Batch F: "Memory capsule" in the ⋯ menu (titles finished or with any history). */
+    capsuleMenu: Boolean = false,
+    onCapsule: () -> Unit = {},
+    /** Batch F: the small "Save a memory of <Title>?" card, when it applies. */
+    capsulePrompt: (@Composable () -> Unit)? = null,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -514,9 +519,11 @@ fun DetailsContent(
                                         officialTrailer(state.extras?.videos, d.trailerYoutubeId)?.let { yt -> androidx.compose.material3.DropdownMenuItem(text = { Text("Trailer") }, onClick = { menu = false; onTrailer(yt) }) }
                                         // Batch E: needs TMDB (same condition as the Cast/Makers rows from TMDB).
                                         if (state.extras != null) androidx.compose.material3.DropdownMenuItem(text = { Text("How are these two connected?") }, onClick = { menu = false; onLinkReset(); linkOpen = true })
+                                        if (capsuleMenu) androidx.compose.material3.DropdownMenuItem(text = { Text("Memory capsule") }, onClick = { menu = false; onCapsule() })
                                     }
                                 }
                             }
+                            capsulePrompt?.let { Spacer(Modifier.height(14.dp)); it() }
                             Spacer(Modifier.height(18.dp))
                             // Labelled round buttons.
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {

@@ -81,6 +81,8 @@ class PlaybackRepository(private val dao: PlaybackDao) {
     var listener: PlaybackListener? = null
     /** Told when an item becomes finished (by playing to the end or by hand), e.g. to keep its keywords (Déjà vu). */
     var onFinished: ((key: String, title: String) -> Unit)? = null
+    /** Told only when playback itself reaches the end (not marking by hand or an import), e.g. for the memory prompt. */
+    var onPlayedToEnd: ((key: String) -> Unit)? = null
     val continueWatching = dao.continueWatching()
     val recent = dao.recent()
     suspend fun get(key: String) = dao.get(key)
@@ -117,8 +119,8 @@ class PlaybackRepository(private val dao: PlaybackDao) {
     suspend fun save(key: String, uri: String, title: String, origin: String, positionMs: Long, durationMs: Long, ended: Boolean) {
         if (durationMs <= 0 && positionMs <= 0) return
         val finished = ended || (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION)
-        val wasFinished = finished && onFinished != null && dao.get(key)?.finished == true
+        val wasFinished = finished && (onFinished != null || onPlayedToEnd != null) && dao.get(key)?.finished == true
         dao.upsert(PlaybackEntry(key, uri, title, origin, if (finished) 0 else positionMs, durationMs, finished, System.currentTimeMillis()))
-        if (finished && !wasFinished) onFinished?.invoke(key, title)
+        if (finished && !wasFinished) { onFinished?.invoke(key, title); onPlayedToEnd?.invoke(key) }
     }
 }

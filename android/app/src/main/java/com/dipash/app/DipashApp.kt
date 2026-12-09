@@ -61,6 +61,8 @@ class AppContainer(context: Context) {
             }
             // Déjà vu: a finished title's TMDB keywords are kept (once per title, only with a TMDB key).
             repo.onFinished = { key, title -> appScope.launch { if (tmdb.isConnected) runCatching { keywords.recordFinished(key, title) } } }
+            // Batch F: a film or episode played to the end may ask "Save a memory of <Title>?" once, later.
+            repo.onPlayedToEnd = { key -> appScope.launch { runCatching { capsules.onFinished(key) } } }
         }
     }
     /** The TV home screen's Watch Next row (Android TV / Google TV only; does nothing elsewhere). */
@@ -91,7 +93,7 @@ class AppContainer(context: Context) {
     val openSubtitles by lazy { com.dipash.app.core.data.subtitles.OpenSubtitles(http, secrets, version) }
     val trakt by lazy { com.dipash.app.core.data.sync.Trakt(http, secrets) }
     val traktSync by lazy { com.dipash.app.core.data.sync.TraktSync(trakt, library, playback) }
-    val backup by lazy { com.dipash.app.core.data.sync.Backup(library, playback, settings, addons, playlists) }
+    val backup by lazy { com.dipash.app.core.data.sync.Backup(library, playback, settings, addons, playlists, capsules = capsules) }
     val subtitleFinder by lazy { com.dipash.app.core.data.subtitles.SubtitleFinder(addons, openSubtitles) }
     /** For work that must finish even if the screen that started it closes (e.g. saving playback position). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -103,6 +105,8 @@ class AppContainer(context: Context) {
     val passport by lazy { com.dipash.app.core.data.passport.PassportRepository(context.filesDir.resolve("passport")) { t, id -> tmdb.factsFor(t, id) } }
     /** Saved moments (scene bookmarks), kept on this device. */
     val moments by lazy { com.dipash.app.core.data.moments.MomentsRepository(context.filesDir.resolve("moments")) }
+    /** Batch F: memory capsules (synced) and the prompt state (this device only). */
+    val capsules by lazy { com.dipash.app.core.data.capsules.CapsuleRepository(context.filesDir.resolve("capsules")) }
     val assistant by lazy { com.dipash.app.core.player.AssistantStore(context.filesDir.resolve("assistant/habits.json")) }
     val settings = SettingsRepository(context)
     /** Chromecast; started on first use (main thread). Progress while casting is saved like local playback. */
