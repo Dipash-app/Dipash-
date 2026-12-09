@@ -171,7 +171,11 @@ final class ConnectResponder {
     }
 
     private func respondSession(_ wire: Wire, _ hello: JSONObject) async throws {
-        guard let id = hello.str("id"), let peer = peers.get(id) else { try await wire.sendPlain(["t": "unknown"]); return }
+        guard let id = hello.str("id"), let peer = peers.get(id) else {
+            // Shown on this screen too, so a failed send isn't silent here (owner: TV stuck on "paired").
+            handler?.pairing(.failed("A device tried to connect, but \(identity.name) doesn't have it saved as paired. Pair again."))
+            try await wire.sendPlain(["t": "unknown"]); return
+        }
         let nI = try unb64(hello.str("nonce"))
         let nR = ConnectCrypto.random()
         try await wire.sendPlain(["t": "hello", "id": identity.id, "nonce": b64(nR)])
