@@ -1,5 +1,18 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.7.9 — Apple TV catch-up (owner: "Build remaining TV work")
+
+Nothing here has been tried on an Apple TV; it compiles on Codemagic (`tvos-check`).
+- **Cinema Tools in the TV player (Tools, next to Audio and Subtitles):** speed (left/right in 0.05 steps, presets, your own speeds), picture modes (Fit, Fill, Zoom, Stretch, 16:9, 4:3, Original; these did nothing on TV before because the view size wasn't passed in, now fixed), sound (Dialogue Focus, equaliser, bass, loudness boost, audio delay), colour, subtitle size and timing (with sync by ear), A-B repeat, sleep timer, Time Machine and bookmarks, chapters. Values change with left/right on the remote; a click puts them back to normal. Menu goes back a page, then closes. Left out: touch-only tools (pinch, pan, brightness, Frame Explorer, share frame), Who's in this, Playback info, Cast, and the subtitle look options that reopen the video.
+- **Subtitle search on TV:** Subtitles → Search subtitles online, same search and languages as iPhone (`SubtitleFetch`, Core/RemoteTools.swift).
+- **Watch tab:** Jellyfin and Emby (sign in or Jellyfin Quick Connect), Plex (code at plex.tv/link), WebDAV, IPTV playlists with groups, search and the TV guide, Play a link, Continue Watching and Recently Played. Plays through the same path as iPhone, with the server's headers and resume point. Files that were on the phone are hidden (tvOS has no Files app).
+- **Discover tab:** Popular, Top rated, New this year, genres, your add-ons' lists, moods, decades; with a TMDB key also streaming services by region and languages. Grids load more as you reach the end.
+- **Person pages:** from Cast and "Made by" on a title page (TMDB key): photo, facts, biography, Known for and filmography by department. Title pages also gain Recommendations and More like this.
+- **Accounts on the TV:** TorBox, Real-Debrid (key or device code), AllDebrid (key or PIN), Premiumize and TMDB, typed with the TV keyboard or the iPhone keyboard; saved in the Keychain, never shown. "Use for torrents" when two or more are connected.
+- Repeated requests happen only while a sign-in code is on screen; they stop when the page closes.
+- **Still not on Apple TV:** downloads (tvOS can delete app storage at any time), picture in picture, top-shelf Continue Watching (needs an App Group set up in the Apple Developer account first).
+- 721 Core tests pass.
+
 ## 0.7.8 — Start labels and staggered warnings (iPhone, iPad, Apple TV; Android 2.4.2 the same)
 
 - **Rating warnings come in one after another:** at the start of a video the rating and its board appear first, then each warning line fades and slides up 180 ms after the one above (three warnings take about half a second), then "Warnings from …". With Reduce Motion on, they appear together. One-off animations only. Core: `Stagger`; view modifier `staggerIn` (UI/StartLabel.swift).
@@ -39,7 +52,7 @@ The owner asked for it ("Build both"). Compiles for tvOS 17 on Codemagic (workfl
 - **TV screens (DipashTV/):** tabs along the top: Home (hero, Continue Watching, Up Next, Cinemeta and add-on rows), Search (TV keyboard, dictation or the iPhone keyboard), Library (Continue Watching, Watchlist, Favourites), Settings. Title page with Play/Resume, Sources and Watchlist; seasons and episodes for series. The source list plays a chosen source (debrid torrents resolved as usual).
 - **Player for the Siri Remote:** click or play/pause pauses; left/right seeks, and keeps pressing goes faster (10 s, then 30 s, then 1 min: `RemoteScrub`, tested in Core); up/down shows the controls; Menu closes a panel, then the controls, then the player. Controls: play/pause, back/forward, Audio, Subtitles (with earlier/later timing), Next episode. Skip intro/credits and the next-episode countdown take focus when they appear, so one click does them. Age rating shows top-left as the video starts.
 - **Setting up:** Settings → Set up from your phone: the TV shows a code, the phone (Settings → Sync & backup → Send my setup) types it and sends add-ons, accounts, settings, library and history over the local network, encrypted. Add-ons can also be added by address. Dipash Connect on the TV lets a paired phone be the remote and move what it's playing to the TV.
-- **Not on Apple TV yet:** Cinema Tools (speed, picture modes, equaliser, frame explorer, A-B repeat…), downloads, the Watch tab (Jellyfin/Plex/WebDAV/IPTV), Discover, person pages, typing debrid keys on the TV (bring them from the phone), subtitle search, picture in picture.
+- **Not on Apple TV in this first version:** most of these arrived in 0.7.9 (see above).
 - **Icon:** layered Apple TV icon and top-shelf images made from the iPhone icon (gold D on the dark background).
 
 ## 0.7.0 — real Picture in Picture (VLCKit 4) and fixes from device testing
