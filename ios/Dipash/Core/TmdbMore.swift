@@ -40,6 +40,8 @@ struct TmdbTitleExtras {
     var creditScenes: CreditScenes?
     /// YouTube trailers and teasers (see `Tmdb.parseVideos`).
     var videos: [TmdbVideo] = []
+    /// TMDB keywords (Déjà vu); asked for in the same request.
+    var keywords: [TmdbKeyword] = []
 }
 
 /// A trailer or teaser on YouTube.
@@ -194,7 +196,7 @@ extension Tmdb {
     }
 
     func titleExtras(type: TitleType, tmdbId: Int) async throws -> TmdbTitleExtras {
-        let more = type == .movie ? "credits,recommendations,similar,videos,release_dates,keywords" : "credits,recommendations,similar,videos,content_ratings"
+        let more = type == .movie ? "credits,recommendations,similar,videos,release_dates,keywords" : "credits,recommendations,similar,videos,content_ratings,keywords"
         // Trailers in English, Hindi or with no language set (TMDB otherwise lists only the request language's).
         let root = try await query("\(Tmdb.kind(type))/\(tmdbId)", ["append_to_response": more, "include_video_language": "en,hi,null"])
         let cast = Tmdb.parseCredits(root, type).cast
@@ -206,7 +208,7 @@ extension Tmdb {
         return TmdbTitleExtras(tmdbId: tmdbId, cast: cast, crew: Tmdb.parseCrew(root), recommendations: Array(recs.prefix(20)), similar: Array(sim.prefix(20)),
                                collection: col, seasons: Tmdb.parseSeasons(root), score: Tmdb.score(root),
                                rating: Tmdb.contentRating(root), creditScenes: type == .movie ? Tmdb.creditScenes(root) : nil,
-                               videos: Tmdb.parseVideos(root))
+                               videos: Tmdb.parseVideos(root), keywords: DejaVu.parseKeywords(root))
     }
 
     func collection(_ id: Int) async throws -> TitleCollection {

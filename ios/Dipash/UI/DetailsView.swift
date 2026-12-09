@@ -22,6 +22,11 @@ struct DetailsView: View {
     /// The page has scrolled past the picture: a slim bar with the logo shows at the top.
     @State private var collapsed = false
     @State private var storyOpen = false
+    /// Batch E: photos from Wikidata for people TMDB has none for (TMDB person id → Commons address).
+    @State private var wikiPhotos: [Int: String] = [:]
+    /// Batch E Déjà vu: "Shares … with …, which you finished" (only with real overlap).
+    @State private var dejaVu: String?
+    @State private var connectTwo = false
 
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
@@ -73,6 +78,11 @@ struct DetailsView: View {
             if let p = playTarget { play.prefetch(p, app: app) }
         }
         .task(id: t.background ?? t.poster ?? "") { glow = await ArtworkTint.glow(t.background ?? t.poster) }
+        .sheet(isPresented: $connectTwo) {
+            if let ex = extras {
+                ConnectTwoSheet(a: t, aCast: ex.cast, aCrew: ex.crew, aKey: "\(t.type.rawValue):\(ex.tmdbId)").environmentObject(app)
+            }
+        }
     }
 
     // ---------- Header ----------
@@ -141,6 +151,13 @@ struct DetailsView: View {
             .frame(maxWidth: .infinity)
             actions(d).padding(.top, 18)
             facts.padding(.top, 22)
+            if let r = dejaVu {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Why you might like it").font(.caption.weight(.semibold)).foregroundStyle(Theme.gold)
+                    Text(r).font(.subheadline).foregroundStyle(Theme.text.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 12)
+            }
             if !badges.isEmpty { RatingBadges(scores: badges).padding(.top, 12) }
             else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 12) }
             if !d.directors.isEmpty {
@@ -240,6 +257,9 @@ struct DetailsView: View {
                         }
                     }
                     if let u = trailer { Button { openURL(u) } label: { Label("Trailer", systemImage: "play.rectangle") } }
+                    if app.tmdbConnected, extras != nil {
+                        Button { connectTwo = true } label: { Label("How are these two connected?", systemImage: "point.3.connected.trianglepath.dotted") }
+                    }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
                         .frame(width: 54, height: 54).background(Theme.text.opacity(0.14), in: Circle())
@@ -303,26 +323,42 @@ struct DetailsView: View {
             let cast = castList(d)
             if !makers.isEmpty { people("Directors & makers", makers, crew: true, hint: true) }
             if !cast.isEmpty { people("Cast", cast, crew: false, hint: makers.isEmpty) }
+            if app.tmdbConnected, let ex = extras {
+                let picked = Connections.pickPeople(cast: ex.cast, crew: ex.crew)
+                if picked.count >= 2 {
+                    ConnectionsSection(people: picked, excludeKey: "\(t.type.rawValue):\(ex.tmdbId)", finished: app.finishedRefs(excluding: t.id))
+                }
+            }
             if !d.episodes.isEmpty { episodes(d) }
             if let v = extras?.videos, !v.isEmpty { videos(v) }
             if let u = universe { UniverseRow(universe: u) }
             else if let col = extras?.collection, col.parts.count > 1 { PosterRow(title: col.name, titles: col.parts, subtitle: "\(col.parts.count) films") }
             if let r = extras?.recommendations, !r.isEmpty { PosterRow(title: "Recommendations", titles: r) }
             if let s = extras?.similar, !s.isEmpty { PosterRow(title: "More like this", titles: s) }
+            if t.isImdb { BehindTheFilmRow(imdb: t.id) }
         }
         .padding(.top, 20)
     }
 
     /// TMDB crew (one box per person, jobs joined); without TMDB, the catalog's directors and four writers.
     private func makersList(_ d: TitleDetails) -> [Person] {
-        if let crew = extras?.crew, !crew.isEmpty { return Tmdb.makers(crew) }
+        if let crew = extras?.crew, !crew.isEmpty { return Tmdb.makers(withWikiPhotos(crew)) }
         let dirs = d.directors.enumerated().map { Person(id: -1 - $0.offset, name: $0.element, role: "Director", photo: nil) }
         let writers = d.writers.prefix(4).enumerated().map { Person(id: -50 - $0.offset, name: $0.element, role: "Writer", photo: nil) }
         return dirs + writers
     }
 
+    /// TMDB people without a photo get Wikidata's, when it has one (they then sort with the photos, PeopleOrder).
+    private func withWikiPhotos(_ list: [Person]) -> [Person] {
+        guard !wikiPhotos.isEmpty else { return list }
+        return list.map { p in
+            guard p.photo == nil, let w = wikiPhotos[p.id] else { return p }
+            var c = p; c.photo = w; return c
+        }
+    }
+
     private func castList(_ d: TitleDetails) -> [Person] {
-        if let c = extras?.cast, !c.isEmpty { return Array(c.prefix(20)) }
+        if let c = extras?.cast, !c.isEmpty { return withWikiPhotos(Array(c.prefix(20))) }
         return d.cast.prefix(8).enumerated().map { Person(id: -100 - $0.offset, name: $0.element, role: nil, photo: nil) }
     }
 
@@ -504,8 +540,36 @@ struct DetailsView: View {
         extras = ex
         extrasFor = title.id
         tmdbNote = nil
+        await loadWikiPhotos(ex)
         if title.type == .movie, let col = ex.collection, col.parts.count > 1 { await loadUniverse(col, tmdbId: ex.tmdbId) }
         if title.type == .series, !d.episodes.isEmpty { await mergeSeasons(d, tvId: ex.tmdbId) }
+        await loadDejaVu(ex)
+    }
+
+    /// Batch E: one Wikidata request for the people in Cast and Makers without a TMDB photo (answers cached 30 days).
+    private func loadWikiPhotos(_ ex: TmdbTitleExtras) async {
+        let missing = (ex.cast.prefix(20) + ex.crew).filter { $0.photo == nil && $0.id > 0 }.map(\.id)
+        guard !missing.isEmpty else { return }
+        let found = await app.wikidata.photos(for: missing)
+        if !found.isEmpty { wikiPhotos = found }
+    }
+
+    /// Batch E Déjà vu. A finished title keeps its keywords (from this same TMDB answer, no request). For any other
+    /// title: the reason line when it shares 2+ keywords with something finished. The first time, keywords of up to
+    /// 20 recently finished titles are fetched once (KeywordStore.backfillIfNeeded).
+    private func loadDejaVu(_ ex: TmdbTitleExtras) async {
+        guard title.isImdb else { return }
+        let finished = app.finishedTitles
+        let store = app.keywords
+        if finished.contains(where: { $0.imdbId == title.id }) {
+            if store.entry(title.id) == nil, !ex.keywords.isEmpty {
+                store.put(title.id, KeywordStore.Entry(type: title.type, tmdbId: ex.tmdbId, keywords: ex.keywords))
+            }
+            return
+        }
+        guard !ex.keywords.isEmpty, !finished.isEmpty else { return }
+        if !store.backfilled { await store.backfillIfNeeded(finished: finished, tmdb: app.tmdb) }
+        dejaVu = DejaVu.reason(candidateKey: title.id, keywords: ex.keywords, finished: store.finishedKeywords(finished))
     }
 
     /// Shown at once in release order; watched ticks follow once each film's IMDb id is known.

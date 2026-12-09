@@ -1,5 +1,57 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.9.0 — Batch E (owner: "Build Batch E")
+
+Nothing here has been tried on an iPhone, iPad or Apple TV, and no request has gone to Wikidata from this code: the
+SwiftUI was written without a compiler here (checked by the Codemagic build), and the Wikidata parser was written
+against the documented SPARQL JSON shape and tested with hand-made answers. Free sources only (TMDB with your key,
+Wikidata, Wikimedia Commons, Wikipedia links); nothing about you is sent, only the ids being looked up. Wikimedia
+requests (Wikidata and Commons photos) carry the agent "Dipash/0.9.0 (movie app)".
+- **Connections (title page, TMDB key; under Cast):** "Also together in…" with a **Show connections** button: only
+  when tapped, the TMDB credits (combined_credits) of up to 8 people — the director (creator for series), the top 6
+  cast, then a writer, the composer and the cinematographer — are fetched in parallel (one request each, kept in
+  memory and in Caches for 14 days). Up to 10 cards (poster, title, year, "Christopher Nolan · Michael Caine") for
+  titles where at least two of them worked, most shared people first, then popularity, then votes. This title,
+  talk shows, news and "Self"/"Himself"/"Herself" credits are left out. None: "No other titles where two of these
+  people worked together." **From your history:** "Cillian Murphy was also in Peaky Blinders, which you finished",
+  up to 5 lines, worked out on the phone from finished titles (finished films, series with a finished episode) and
+  credits already fetched (no request of its own); a finished title is matched by its TMDB id when Déjà vu looked it
+  up, else by name, type and year.
+- **How are these two connected? (⋯ menu on the title page, TMDB key; iPhone/iPad only):** search a second title
+  (Cinemeta, films and series), then the people in both with their part in each ("Michael Caine was in both",
+  "Alfred in Batman Begins · Miles in Inception"). If nobody is in both: the top 8 people of each (at most 16 credit
+  requests, cached as above) and up to 5 links through a third title, e.g. "Tom Hardy (Inception) and Charlize Theron
+  (Mad Max: Fury Road) were both in The Italian Job", only when the credits say so. Nothing: "No direct link found
+  between these two." Cost: 2 Cinemeta searches per query (after a 350 ms pause), then 1–2 TMDB requests, plus up to
+  16 when there is no direct link.
+- **Déjà vu (iPhone/iPad, TMDB key):** when a title is finished (player or Mark as watched), its TMDB keywords and id
+  are stored once, for good (2 requests: find and keywords; Application Support/Dipash/keywords.json). Opening a
+  finished title's page stores them from the page's own TMDB answer for free. The title page of a title you haven't
+  finished shows **Why you might like it** under the facts — "Shares time travel and black hole with Interstellar
+  and Tenet, which you finished" — only with 2+ shared keywords with one finished title, the stop list left out
+  (based on novel or book, sequel, duringcreditsstinger, aftercreditsstinger, woman director, remake, biography,
+  3d, anime, live action); the 2 rarest shared keywords that one finished title has both of, and up to 2 finished
+  titles having both, the ones sharing most first. The page's keywords come with its existing TMDB request
+  ("keywords" was already asked for films and is now asked for series too). The first time it's needed, while fewer
+  than 20 finished titles have keywords, keywords for up to 20 most recently finished titles are fetched once (up to
+  40 requests). **Not done:** reason lines under recommendation cards (each card would need its own keywords
+  request); a recommended title shows the line on its own page instead. The Apple TV doesn't show or fetch it.
+- **Behind the film (title page, no key needed):** a collapsed row; opening it makes ONE Wikidata SPARQL request by
+  IMDb id (P345), kept 7 days per id (Caches). Lines only when there is data: "Based on: Dune by Frank Herbert"
+  (P144 with its author P50), "Inspired by:", "Filmed in:", "Set in:", "About:" and "Original language:",
+  up to 5 values each (as on Android); footer "From Wikidata" and **Read on Wikipedia** (English article,
+  opens the browser). Nothing: "Nothing recorded for this title yet." Labels are English first, then a fixed list of
+  other languages (the label service can't pick "the item's own language" itself); unlabelled items are left out.
+- **Photos from Wikidata:** when Cast or Makers have TMDB people without a photo, ONE SPARQL request (P4985 TMDB id →
+  P18 image, at most 30 ids) gives Commons photos (Special:FilePath, 300 px). Answers, including "no photo", are
+  kept 30 days per person (Caches); failed requests aren't. They sort with the photos (PeopleOrder). A person page
+  showing such a photo says "Photo: Wikimedia Commons" (from the cache; no request there).
+- **Apple TV:** Behind the film (no Wikipedia link: tvOS has no browser), Connections "Also together in…" with Show
+  connections, and the photo fallback on the title page; the photo credit on the person page. Not on TV: From your
+  history, How are these two connected? (picking a second title with the remote was awkward), Déjà vu.
+- Core: Core/Connections.swift, Core/DejaVu.swift, Core/Wikidata.swift; screens: UI/ConnectionsViews.swift,
+  DipashTV/TVDetails.swift. 861 Core tests pass (86 new in CoreTests/BatchETests.swift).
+
 ## 0.8.0 — Batch D (owner: "Build D")
 
 Nothing here has been tried on an iPhone, iPad or Apple TV, and Ask the Movie has never run against Apple's model:

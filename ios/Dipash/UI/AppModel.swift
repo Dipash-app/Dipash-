@@ -15,6 +15,12 @@ final class AppModel: ObservableObject, PortableHost {
     let moments: MomentStore
     /// Offline downloads (background transfers; files kept on this device only).
     let downloads: DownloadManager
+    /// Batch E: people's TMDB credits for Connections (Caches, 14 days).
+    let personWorks: PersonWorksStore
+    /// Batch E: keywords of finished titles for Déjà vu (kept for good).
+    let keywords: KeywordStore
+    /// Batch E: Behind the film and photo fallback (Caches; 7 and 30 days).
+    let wikidata: Wikidata
 
     @Published private(set) var addons: [Addon] = []
     @Published private(set) var library: LibraryData
@@ -73,6 +79,10 @@ final class AppModel: ObservableObject, PortableHost {
         let caches = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
         mdbList = MdbList(secrets: store, dir: caches.appendingPathComponent("ratings", isDirectory: true))
         trakt = Trakt(secrets: store)
+        personWorks = PersonWorksStore(dir: caches.appendingPathComponent("connections", isDirectory: true))
+        keywords = KeywordStore(file: base.appendingPathComponent("keywords.json"))
+        wikidata = Wikidata(dir: caches.appendingPathComponent("wikidata", isDirectory: true),
+                            version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")
         openSubtitles = OpenSubtitles(secrets: store)
         moments = MomentStore(dir: base.appendingPathComponent("moments", isDirectory: true))
         downloads = DownloadManager(dir: base)
@@ -296,7 +306,9 @@ final class AppModel: ObservableObject, PortableHost {
 
     /// Marks a film or episode watched or not, by hand; Trakt hears about it when signed in.
     func setWatched(key: String, title: Title, episodeLine: String?, watched: Bool) {
+        let before = library.progress[key]?.finished == true
         library.setWatched(key: key, title: title, episodeLine: episodeLine, watched: watched)
+        noteFinished(key: key, type: title.type, before: before)
         objectWillChange.send()
         library.save(libraryFile)
         if trakt.isConnected { Task { do { try await trakt.setWatched(keys: [key], watched: watched) } catch { traktFailed(error) } } }
@@ -373,9 +385,38 @@ final class AppModel: ObservableObject, PortableHost {
             library.save(libraryFile)
             return
         }
+        let before = library.progress[key]?.finished == true
         library.record(key: key, title: title, episodeLine: episodeLine, position: position, duration: duration)
         objectWillChange.send()
         library.save(libraryFile)
+        noteFinished(key: key, type: title.type, before: before)
+    }
+
+    /// Finished films, and series with a finished episode, newest first (as the Cinema passport counts them).
+    var finishedTitles: [PassportWatched] { PassportMath.watched(Array(library.progress.values)) }
+
+    /// Finished titles for Connections' "From your history" (this title left out): TMDB id when Déjà vu already
+    /// looked it up, else matched by name, type and year.
+    func finishedRefs(excluding imdb: String?) -> [FinishedRef] {
+        var years: [String: String] = [:]
+        for p in library.progress.values where p.finished {
+            let k = String(p.key.split(separator: ":").first ?? "")
+            if years[k] == nil, let y = p.title.year { years[k] = y }
+        }
+        return finishedTitles.filter { $0.imdbId != imdb }
+            .map { FinishedRef(name: $0.name, type: $0.type, year: years[$0.imdbId], tmdbId: keywords.entry($0.imdbId)?.tmdbId) }
+    }
+
+    /// Déjà vu: a title's TMDB keywords the moment it is finished, once per title (TMDB key needed). Only the
+    /// iPhone and iPad show the reason line, so the TV doesn't spend requests on it.
+    private func noteFinished(key: String, type: TitleType, before: Bool) {
+        #if os(iOS)
+        guard !before, library.progress[key]?.finished == true, tmdbConnected else { return }
+        let imdb = String(key.split(separator: ":").first ?? "")
+        guard imdb.hasPrefix("tt"), keywords.entry(imdb) == nil else { return }
+        let store = keywords, tmdb = self.tmdb
+        Task { await store.fetch(imdb: imdb, type: type, tmdb: tmdb) }
+        #endif
     }
 
     static func isWatchKey(_ key: String) -> Bool { key.hasPrefix("link:") || key.hasPrefix("file:") || MediaSources.isSourceKey(key) }

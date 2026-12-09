@@ -13,6 +13,15 @@ struct TVDetailsView: View {
     @State private var error: String?
     @State private var season = 1
     @FocusState private var playFocused: Bool
+    /// Batch E: Wikidata photos for people TMDB has none for; Connections; Behind the film.
+    @State private var wikiPhotos: [Int: String] = [:]
+    @State private var together: [TogetherItem]?
+    @State private var connLoading = false
+    @State private var connNote: String?
+    @State private var behindOpen = false
+    @State private var behind: FilmFacts?
+    @State private var behindLoading = false
+    @State private var behindError: String?
 
     private var t: Title { details?.title ?? resolved ?? title }
 
@@ -28,6 +37,7 @@ struct TVDetailsView: View {
                         header
                         if let d = details, t.type == .series, !d.episodes.isEmpty { episodes(d) }
                         if let e = error, details == nil { Text(e).foregroundStyle(Theme.secondary) }
+                        if t.isImdb, details != nil { behindTheFilm }
                     }
                     .padding(.horizontal, 80)
                     if let ex = extras { more(ex) }
@@ -169,6 +179,11 @@ struct TVDetailsView: View {
             // The same TMDB request the iPhone's title page makes.
             if app.tmdbConnected, base.isImdb, extras == nil {
                 extras = try? await app.tmdb.titleExtras(imdb: base.id, type: base.type)
+                if let ex = extras {
+                    // One Wikidata request for the people without a TMDB photo (cached 30 days).
+                    let missing = (ex.cast.prefix(20) + ex.crew).filter { $0.photo == nil && $0.id > 0 }.map(\.id)
+                    if !missing.isEmpty { wikiPhotos = await app.wikidata.photos(for: missing) }
+                }
             }
         } catch {
             self.error = error.localizedDescription
@@ -179,20 +194,121 @@ struct TVDetailsView: View {
     @ViewBuilder private func more(_ ex: TmdbTitleExtras) -> some View {
         if !ex.cast.isEmpty {
             TVRow(heading: "Cast") {
-                ForEach(Array(ex.cast.prefix(20).enumerated()), id: \.offset) { _, p in TVPersonCard(person: p) }
+                ForEach(Array(withWikiPhotos(Array(ex.cast.prefix(20))).enumerated()), id: \.offset) { _, p in TVPersonCard(person: p) }
             }
         }
-        let makers = Tmdb.makers(ex.crew)
+        let makers = Tmdb.makers(withWikiPhotos(ex.crew))
         if !makers.isEmpty {
             TVRow(heading: "Made by") {
                 ForEach(Array(makers.prefix(12).enumerated()), id: \.offset) { _, p in TVPersonCard(person: p) }
             }
         }
+        connections(ex)
         if !ex.recommendations.isEmpty {
             TVRow(heading: "Recommendations") { ForEach(ex.recommendations) { TVPosterLink(title: $0) } }
         }
         if !ex.similar.isEmpty {
             TVRow(heading: "More like this") { ForEach(ex.similar) { TVPosterLink(title: $0) } }
         }
+    }
+
+    // ---------- Batch E ----------
+
+    private func withWikiPhotos(_ list: [Person]) -> [Person] {
+        guard !wikiPhotos.isEmpty else { return list }
+        return list.map { p in
+            guard p.photo == nil, let w = wikiPhotos[p.id] else { return p }
+            var c = p; c.photo = w; return c
+        }
+    }
+
+    /// "Also together in…": TMDB credits of up to 8 people, fetched only when "Show connections" is clicked.
+    @ViewBuilder private func connections(_ ex: TmdbTitleExtras) -> some View {
+        let picked = Connections.pickPeople(cast: ex.cast, crew: ex.crew)
+        let key = "\(t.type.rawValue):\(ex.tmdbId)"
+        if picked.count >= 2 {
+            if let list = together, !list.isEmpty {
+                TVRow(heading: "Connections · Also together in…") {
+                    ForEach(list, id: \.work.key) { TVTogetherCard(item: $0) }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Connections").font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text)
+                    if together != nil {
+                        Text("No other titles where two of these people worked together.").font(.callout).foregroundStyle(Theme.secondary)
+                    } else {
+                        Button {
+                            Task {
+                                connLoading = true
+                                connNote = nil
+                                let map = await app.personWorks.works(picked, tmdb: app.tmdb)
+                                connLoading = false
+                                if map.isEmpty { connNote = "Couldn’t get credits from TMDB. Try again."; return }
+                                together = Connections.togetherIn(people: picked, works: map, excludeKey: key)
+                            }
+                        } label: {
+                            Label(connLoading ? "Finding connections…" : "Show connections", systemImage: "point.3.connected.trianglepath.dotted")
+                        }
+                        .disabled(connLoading)
+                        if let n = connNote { Text(n).font(.callout).foregroundStyle(Theme.secondary) }
+                    }
+                }
+                .padding(.horizontal, 80)
+                .focusSection()
+            }
+        }
+    }
+
+    /// "Behind the film": one Wikidata request when first opened (cached 7 days). No Wikipedia link: tvOS has no
+    /// browser.
+    private var behindTheFilm: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                let opening = !behindOpen
+                behindOpen = opening
+                if opening, behind == nil, !behindLoading { Task { await loadBehind() } }
+            } label: {
+                Label("Behind the film", systemImage: behindOpen ? "chevron.up" : "chevron.down")
+            }
+            if behindOpen {
+                if behindLoading {
+                    ProgressView()
+                } else if let f = behind {
+                    if f.lines.isEmpty {
+                        Text(WikidataQuery.nothing).font(.callout).foregroundStyle(Theme.secondary)
+                    } else {
+                        ForEach(f.lines, id: \.label) { l in
+                            Text(l.text).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).frame(maxWidth: 1200, alignment: .leading)
+                        }
+                        Text("From Wikidata").font(.caption).foregroundStyle(Theme.secondary)
+                    }
+                } else if let e = behindError {
+                    Text("Couldn’t reach Wikidata: \(e)").font(.callout).foregroundStyle(Theme.secondary)
+                }
+            }
+        }
+        .focusSection()
+    }
+
+    private func loadBehind() async {
+        behindLoading = true
+        behindError = nil
+        do { behind = try await app.wikidata.facts(imdb: t.id) } catch { behindError = error.localizedDescription }
+        behindLoading = false
+    }
+}
+
+/// A title two or more of this title's people were in: poster (opens it), name, year and who.
+struct TVTogetherCard: View {
+    let item: TogetherItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TVPosterLink(title: item.work.title, width: 200)
+            Text(item.work.name).font(.callout.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            if let y = item.work.year { Text(y).font(.caption).foregroundStyle(Theme.secondary) }
+            Text(item.line).font(.caption).foregroundStyle(Theme.gold).lineLimit(2)
+        }
+        .frame(width: 200, alignment: .leading)
     }
 }

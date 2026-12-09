@@ -10,6 +10,8 @@ struct PersonView: View {
     @State private var reload = 0
     @State private var bioOpen = false
     @State private var tab: String?
+    /// Batch E: a Wikidata photo already looked up on a title page (no request here).
+    @State private var wikiPhoto: String?
 
     private var thisYear: Int { Calendar(identifier: .gregorian).component(.year, from: Date()) }
 
@@ -37,17 +39,22 @@ struct PersonView: View {
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) {
             guard details == nil else { return }
+            if person.photo == nil { wikiPhoto = app.wikidata.cachedPhoto(person.id) }
             do { details = try await app.tmdb.personFull(person.id) } catch { self.error = error.localizedDescription }
         }
     }
 
     private var header: some View {
         VStack(spacing: 8) {
-            Artwork(url: details?.photo ?? person.photo, fallback: ImageUrls.initials(person.name), alignment: .top, requestWidth: 342, maxPixels: 500)
+            let photo = details?.photo ?? person.photo ?? wikiPhoto
+            Artwork(url: photo, fallback: ImageUrls.initials(person.name), alignment: .top, requestWidth: 342, maxPixels: 500)
                 .frame(width: 164, height: 164)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Theme.gold.opacity(0.7), lineWidth: 2))
                 .padding(.bottom, 8)
+            if details?.photo == nil, photo?.hasPrefix("https://commons.wikimedia.org/") == true {
+                Text(WikidataQuery.photoCredit).font(.caption2).foregroundStyle(Theme.secondary).padding(.top, -4)
+            }
             Text(details?.name ?? person.name).font(Theme.display(30)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
             if let j = PersonFacts.job(details?.department) {
                 Text(j.uppercased()).font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(Theme.gold)
