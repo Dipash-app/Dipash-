@@ -393,7 +393,7 @@ fun DetailsContent(
                                             text = { Text(if (fav) "Remove from favourites" else "Add to favourites") },
                                             onClick = { menu = false; onToggleFavourite() },
                                         )
-                                        d.trailerYoutubeId?.let { yt -> androidx.compose.material3.DropdownMenuItem(text = { Text("Trailer") }, onClick = { menu = false; onTrailer(yt) }) }
+                                        officialTrailer(state.extras?.videos, d.trailerYoutubeId)?.let { yt -> androidx.compose.material3.DropdownMenuItem(text = { Text("Trailer") }, onClick = { menu = false; onTrailer(yt) }) }
                                     }
                                 }
                             }
@@ -413,7 +413,7 @@ fun DetailsContent(
                                 if (playTarget != null) LabelledAction("Sources", Modifier.weight(1f)) {
                                     RoundIcon(Icons.AutoMirrored.Filled.List, "All sources") { onSources(playTarget) }
                                 }
-                                d.trailerYoutubeId?.let { yt ->
+                                officialTrailer(state.extras?.videos, d.trailerYoutubeId)?.let { yt ->
                                     LabelledAction("Trailer", Modifier.weight(1f)) { RoundIcon(ImageVector.vectorResource(R.drawable.ic_trailer), "Trailer") { onTrailer(yt) } }
                                 }
                                 LabelledAction("Favourite", Modifier.weight(1f)) {
@@ -841,3 +841,7 @@ private fun LabelledAction(label: String, modifier: Modifier = Modifier, content
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** The Trailer button: the studio's own trailer from TMDB when there is one, else the catalogue's trailer. */
+private fun officialTrailer(videos: List<com.dipash.app.core.data.metadata.TmdbVideo>?, fallback: String?): String? =
+    videos?.firstOrNull { it.type == "Trailer" }?.key ?: videos?.firstOrNull()?.key ?: fallback

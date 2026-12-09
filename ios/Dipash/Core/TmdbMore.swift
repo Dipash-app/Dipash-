@@ -159,11 +159,12 @@ extension Tmdb {
         return order.compactMap { byId[$0] }
     }
 
-    /// Trailers and teasers on YouTube from a "videos" answer: trailers first, then official, then newest; at most 20.
+    /// The studio's own trailers and teasers on YouTube from a "videos" answer (TMDB's "official"; fan uploads and
+    /// re-cuts are left out, owner): trailers first, then newest; at most 20. None official: none shown.
     static func parseVideos(_ root: JSONObject) -> [TmdbVideo] {
         var seen = Set<String>()
         let list = (root.obj("videos") ?? [:]).objs("results").compactMap { v -> TmdbVideo? in
-            guard v.str("site") == "YouTube", let key = v.str("key"), !key.isEmpty, let type = v.str("type"),
+            guard v.str("site") == "YouTube", v.bool("official") == true, let key = v.str("key"), !key.isEmpty, let type = v.str("type"),
                   type == "Trailer" || type == "Teaser", seen.insert(key).inserted else { return nil }
             return TmdbVideo(key: key, name: v.str("name") ?? type, type: type, official: v.bool("official") ?? false, published: v.str("published_at"))
         }

@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Trailers & teasers: only YouTube trailers and teasers, trailers first, official first, newest first. */
+/** Trailers & teasers: only the studio's own (official) YouTube trailers and teasers, trailers first, newest first. */
 class TmdbVideosTest {
     private fun root(vararg v: String) = Json.parseToJsonElement("""{"videos":{"results":[${v.joinToString(",")}]}}""").jsonObject
     private fun v(key: String, type: String, official: Boolean = true, date: String = "2024-01-01", site: String = "YouTube") =
@@ -23,9 +23,13 @@ class TmdbVideosTest {
             v("new", "Trailer", date = "2024-03-01"),
             v("new", "Trailer", date = "2024-03-01"),
         ))
-        assertEquals(listOf("new", "old", "fan", "teaser1"), list.map { it.key })
+        assertEquals(listOf("new", "old", "teaser1"), list.map { it.key })
         assertEquals("https://i.ytimg.com/vi/new/mqdefault.jpg", list.first().thumbnail)
         assertEquals("Teaser", list.last().type)
+    }
+
+    @Test fun fanUploadsOnlyShowNothing() {
+        assertTrue(Tmdb.videos(root(v("fan1", "Trailer", official = false), v("fan2", "Teaser", official = false))).isEmpty())
     }
 
     @Test fun emptyOrMissing() {

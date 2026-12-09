@@ -201,7 +201,9 @@ struct DetailsView: View {
     private func actions(_ d: TitleDetails) -> some View {
         let listed = app.inWatchlist(t)
         let fav = app.isFavourite(t)
-        let trailer = d.trailerYoutubeId.flatMap { URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc($0))") }
+        // The studio's own trailer from TMDB when there is one, else the catalogue's.
+        let official = extras?.videos.first(where: { $0.type == "Trailer" })?.key ?? extras?.videos.first?.key
+        let trailer = (official ?? d.trailerYoutubeId).flatMap { URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc($0))") }
         return VStack(spacing: 18) {
             HStack(spacing: 12) {
                 if let target = playTarget {

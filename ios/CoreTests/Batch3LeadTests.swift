@@ -76,7 +76,9 @@ func testParseVideos() {
         v("new", "Trailer", date: "2024-03-01"), v("new", "Trailer", date: "2024-03-01"),
     ]]]
     let list = Tmdb.parseVideos(root)
-    check(list.map(\.key) == ["new", "old", "fan", "teaser1"], "videos order \(list.map(\.key))")
+    check(list.map(\.key) == ["new", "old", "teaser1"], "official only, trailers first, newest first \(list.map(\.key))")
+    let fans: JSONObject = ["videos": ["results": [v("fan1", "Trailer", official: false), v("fan2", "Teaser", official: false)]]]
+    check(Tmdb.parseVideos(fans).isEmpty, "fan uploads only: no videos")
     check(list.first?.thumbnail == "https://i.ytimg.com/vi/new/mqdefault.jpg", "video thumbnail")
     check(Tmdb.parseVideos([:]).isEmpty, "no videos")
     let many: JSONObject = ["videos": ["results": (0..<30).map { v("k\($0)", "Trailer") }]]

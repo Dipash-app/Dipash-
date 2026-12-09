@@ -299,7 +299,7 @@ class Tmdb(
         val title = root.toTitle(type) ?: throw TmdbException("Title not found")
         val runtime = (root.int("runtime") ?: root.arr("episode_run_time").firstOrNull()?.let { (it as? JsonPrimitive)?.intOrNull })?.takeIf { it > 0 }?.let { "$it min" }
         val trailer = root.obj("videos")?.arr("results").orEmpty().mapNotNull { it as? JsonObject }
-            .firstOrNull { it.str("site") == "YouTube" && it.str("type") == "Trailer" }?.str("key")
+            .firstOrNull { it.str("site") == "YouTube" && it.str("type") == "Trailer" && it["official"]?.toString() == "true" }?.str("key")
         return TitleDetails(title, runtime, emptyList(), emptyList(), emptyList(), emptyList(), trailer)
     }
 
@@ -522,18 +522,21 @@ class Tmdb(
         fun tmdbTitleId(type: TitleType, id: Int) = "tmdb:${type.key}:$id"
 
         /** (type, TMDB id) from a "tmdb:movie:603" id, or null for other ids. */
-        /** Trailers and teasers on YouTube from a "videos" answer: trailers first, then official, then newest; at most 20. */
+        /**
+         * The studio's own trailers and teasers on YouTube from a "videos" answer (TMDB's "official"; fan uploads and
+         * re-cuts are left out, owner): trailers first, then newest; at most 20. None official: none shown.
+         */
         fun videos(root: JsonObject): List<TmdbVideo> {
             fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
             val list = ((root["videos"] as? JsonObject)?.get("results") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             return list.mapNotNull { v ->
                 val key = v.s("key") ?: return@mapNotNull null
                 val type = v.s("type")?.takeIf { it == "Trailer" || it == "Teaser" } ?: return@mapNotNull null
-                if (v.s("site") != "YouTube") return@mapNotNull null
-                TmdbVideo(key, v.s("name") ?: type, type, v.s("official") == "true", v.s("published_at"))
+                if (v.s("site") != "YouTube" || v.s("official") != "true") return@mapNotNull null
+                TmdbVideo(key, v.s("name") ?: type, type, true, v.s("published_at"))
             }
                 .distinctBy { it.key }
-                .sortedWith(compareBy<TmdbVideo>({ if (it.type == "Trailer") 0 else 1 }, { if (it.official) 0 else 1 }).thenByDescending { it.published.orEmpty() })
+                .sortedWith(compareBy<TmdbVideo> { if (it.type == "Trailer") 0 else 1 }.thenByDescending { it.published.orEmpty() })
                 .take(20)
         }
 
