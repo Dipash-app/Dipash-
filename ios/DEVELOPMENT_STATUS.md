@@ -1,5 +1,9 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.7.7 — Batch B
+
+- **Timeline preview pictures (iPhone and iPad):** while the timeline is dragged, the card above it (time and chapter, already there) also shows the picture for that moment when the video comes from your own Jellyfin server with trickplay pictures (Jellyfin 10.9+) or a Plex server with timeline pictures (BIF), as on Android. Nothing is generated on the phone and there's no second decoder: the server's pictures are fetched only while dragging, only the newest moment is fetched (moments passed over while one loads are skipped), and up to four Jellyfin sheets are kept while the player is open (the Plex file is downloaded once, the first time the timeline is dragged). Add-on and debrid streams show the time and chapter only, as on Android. The last Jellyfin sheet is often shorter; tiles use the server's own picture size, so it isn't stretched. Core: `Trickplay`, `MarkerParsing.jellyfinTrickplay/bifIndex/bifRange`, `ThumbnailSpec` (Core/MediaServers.swift); loader `TimelinePictures` (UI/PlayerModel.swift). 18 new Core checks. Not tried against a real Jellyfin or Plex server yet.
+
 ## 0.7.6 — Batch A
 
 - **Content advice at the start of a video (iPhone, iPad and Apple TV; Android 2.4.1 the same):** under the age rating, one line per warning from the rating board, e.g. "**Violence** · Strong", "**Language**", with a white bar on the left and the board's name next to the rating ("UA 16+ · CBFC"). A level appears only when the board's own words carry one (mild, moderate, strong, intense, very strong, graphic, extreme); none is made up. When the rating's own board gave no warnings and another country's are shown, a small line says "Warnings from BBFC". Free data only (TMDB passes on each board's descriptors); no new network calls. Core/ContentAdvice.swift, same rules as Android's ContentAdvice.kt.
