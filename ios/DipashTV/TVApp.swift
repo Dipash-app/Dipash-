@@ -31,7 +31,7 @@ struct DipashTVApp: App {
     }
 }
 
-/// Four tabs along the top, as Apple TV apps have them.
+/// Tabs along the top, as Apple TV apps have them.
 struct TVRootView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
@@ -41,9 +41,11 @@ struct TVRootView: View {
         let _ = Theme.apply(app.settings, systemDark: true)
         TabView(selection: $tab) {
             NavigationStack { TVHomeView() }.tabItem { Text("Home") }.tag(0)
-            NavigationStack { TVSearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(1)
-            NavigationStack { TVLibraryView() }.tabItem { Text("Library") }.tag(2)
-            NavigationStack { TVSettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
+            NavigationStack { TVDiscoverView() }.tabItem { Text("Discover") }.tag(1)
+            NavigationStack { TVSearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
+            NavigationStack { TVWatchView() }.tabItem { Text("Watch") }.tag(3)
+            NavigationStack { TVLibraryView() }.tabItem { Text("Library") }.tag(4)
+            NavigationStack { TVSettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(5)
         }
         .background(Theme.background.ignoresSafeArea())
         .overlay {
@@ -86,6 +88,19 @@ struct TVHandoffPrompt: ViewModifier {
         let ep = isEp ? Episode(id: s.contentId, season: s.season ?? 1, number: s.episode ?? 1, name: parts.count > 2 ? parts[2] : "Episode \(s.episode ?? 1)") : nil
         play.play(PlayTarget(title: t, episode: ep), app: app)
     }
+}
+
+/// Title and person pages, pushed from any tab's rows (registered once at each tab's root).
+struct TVDestinations: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: Title.self) { TVDetailsView(title: $0) }
+            .navigationDestination(for: Person.self) { TVPersonView(person: $0) }
+    }
+}
+
+extension View {
+    func tvDestinations() -> some View { modifier(TVDestinations()) }
 }
 
 enum TVFormat {

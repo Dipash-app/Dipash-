@@ -50,7 +50,7 @@ struct TVHomeView: View {
             .padding(.bottom, 60)
         }
         .scrollClipDisabled()
-        .navigationDestination(for: Title.self) { TVDetailsView(title: $0) }
+        .tvDestinations()
         .task { await home.load(app) }
         .task(id: app.library.progress.count) { await home.refreshUpNext(app); await home.refreshBecause(app) }
         .task(id: app.addons.map(\.url)) { await home.refreshAddons(app) }

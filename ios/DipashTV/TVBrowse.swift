@@ -20,7 +20,7 @@ struct TVSearchView: View {
             .padding(.vertical, 30)
         }
         .searchable(text: $query, prompt: "Films and series")
-        .navigationDestination(for: Title.self) { TVDetailsView(title: $0) }
+        .tvDestinations()
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
             guard q.count >= 2 else { movies = []; series = []; return }
@@ -74,7 +74,7 @@ struct TVLibraryView: View {
             }
             .padding(.vertical, 30)
         }
-        .navigationDestination(for: Title.self) { TVDetailsView(title: $0) }
+        .tvDestinations()
     }
 }
 

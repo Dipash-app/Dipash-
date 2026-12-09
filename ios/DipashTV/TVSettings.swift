@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Settings on the TV. Typing keys and logins with a remote is slow, so the main way in is bringing the whole
-/// setup over from a phone or tablet that already has Dipash (Dipash Connect, local network, encrypted).
+/// setup over from a phone or tablet that already has Dipash (Dipash Connect, local network, encrypted); accounts
+/// can also be signed in here (TVAccounts).
 struct TVSettingsView: View {
     @EnvironmentObject var app: AppModel
 
@@ -25,12 +26,18 @@ struct TVSettingsView: View {
                 }
                 NavigationLink { TVAddAddonView() } label: { Label("Add an add-on", systemImage: "plus") }
             }
-            Section("Accounts") {
-                status("Real-Debrid", app.realDebridConnected)
-                status("TorBox", app.torBoxConnected)
-                status("AllDebrid", app.allDebridConnected)
-                status("Premiumize", app.premiumizeConnected)
-                status("TMDB", app.tmdbConnected)
+            Section {
+                ForEach(TVDebridKind.allCases) { k in
+                    NavigationLink { TVDebridAccountView(kind: k) } label: { status(k.name, k.connected(app)) }
+                }
+                if usableDebrid.count >= 2 {
+                    Picker("Use for torrents", selection: Binding(get: { chosenDebrid }, set: { app.settings.preferredDebrid = $0.lowercased() })) {
+                        ForEach(usableDebrid, id: \.self) { tag in Text(StreamInfo.debridName(tag) ?? tag).tag(tag) }
+                    }
+                }
+                NavigationLink { TVTmdbAccountView() } label: { status("TMDB", app.tmdbConnected) }
+            } header: { Text("Accounts") } footer: {
+                Text("Enter a key with the TV keyboard or your iPhone's keyboard, or sign in with a code. TMDB adds cast photos, person pages and streaming services in Discover.")
             }
             Section {
                 Toggle("One-tap Play", isOn: binding(\.oneTap))
@@ -52,6 +59,10 @@ struct TVSettingsView: View {
         }
         .navigationTitle("Settings")
     }
+
+    /// Connected debrid services in menu order, and the one that plays torrents (as the iPhone's "Use for torrents").
+    private var usableDebrid: [String] { DebridChoice.menuOrder.filter { app.connectedDebrid.contains($0) } }
+    private var chosenDebrid: String { DebridChoice.active(preferred: app.settings.preferredDebrid, connected: app.connectedDebrid) ?? "" }
 
     private func status(_ name: String, _ on: Bool) -> some View {
         LabeledContent(name, value: on ? "Connected" : "Not connected")
