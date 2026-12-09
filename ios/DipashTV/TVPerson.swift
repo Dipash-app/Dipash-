@@ -8,6 +8,8 @@ struct TVPersonView: View {
     @State private var details: PersonFull?
     @State private var error: String?
     @State private var reading = false
+    /// Batch E: a Wikidata photo already looked up on a title page (no request here).
+    @State private var wikiPhoto: String?
 
     private var thisYear: Int { Calendar(identifier: .gregorian).component(.year, from: Date()) }
 
@@ -49,9 +51,15 @@ struct TVPersonView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 60) {
-            Artwork(url: details?.photo ?? person.photo, fallback: ImageUrls.initials(person.name), alignment: .top, requestWidth: 500, maxPixels: 700)
-                .frame(width: 300, height: 450)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            let photo = details?.photo ?? person.photo ?? wikiPhoto
+            VStack(alignment: .leading, spacing: 10) {
+                Artwork(url: photo, fallback: ImageUrls.initials(person.name), alignment: .top, requestWidth: 500, maxPixels: 700)
+                    .frame(width: 300, height: 450)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                if details?.photo == nil, photo?.hasPrefix("https://commons.wikimedia.org/") == true {
+                    Text(WikidataQuery.photoCredit).font(.caption2).foregroundStyle(Theme.secondary)
+                }
+            }
             VStack(alignment: .leading, spacing: 16) {
                 Text(details?.name ?? person.name).font(Theme.display(64)).foregroundStyle(Theme.text).lineLimit(2)
                 if let j = PersonFacts.job(details?.department) {
@@ -84,6 +92,7 @@ struct TVPersonView: View {
     }
 
     private func load() async {
+        if person.photo == nil, person.id > 0 { wikiPhoto = app.wikidata.cachedPhoto(person.id) }
         guard details == nil, person.id > 0 else {
             if person.id <= 0 { error = "No page for this person." }
             return

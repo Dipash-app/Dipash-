@@ -6,6 +6,13 @@ import FoundationNetworking
 /// One shared session with a large cache, so artwork and catalogs come back instantly the second time.
 enum HTTP {
     static let userAgent = "Dipash/1.0 (iOS)"
+    /// Wikimedia (Wikidata, Commons photos) asks for a descriptive agent: "Dipash/0.9.0 (movie app)", nothing personal.
+    static let wikimediaUserAgent = WikidataQuery.userAgent(version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")
+
+    static func isWikimedia(_ url: URL) -> Bool {
+        let h = (url.host ?? "").lowercased()
+        return ["wikidata.org", "wikimedia.org", "wikipedia.org"].contains { h == $0 || h.hasSuffix("." + $0) }
+    }
 
     static let config: URLSessionConfiguration = {
         let c = URLSessionConfiguration.default
@@ -28,7 +35,7 @@ enum HTTP {
     static func send(_ url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval = 20, noCache: Bool = false) async throws -> Response {
         var r = URLRequest(url: url, cachePolicy: method == "GET" && !noCache ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         r.httpMethod = method
-        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        r.setValue(isWikimedia(url) ? wikimediaUserAgent : userAgent, forHTTPHeaderField: "User-Agent")
         headers.forEach { r.setValue($0.value, forHTTPHeaderField: $0.key) }
         r.httpBody = body
         return try await withCheckedThrowingContinuation { cont in
