@@ -303,6 +303,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** True while the GPU colour pipeline runs (set up before prepare, so switching it needs a quick restart). */
     private var effectsRunning = false
     private var colorBlocked = false
+    /** The video's format has been checked for colour (once per start). */
+    private var colorChecked = false
     /** True while the video track is switched off and on to add the colour stage (not a "no picture" problem). */
     private var addingColorStage = false
     /** Colour was switched off for this video because the phone failed to play it through the GPU pipeline. */
@@ -1130,9 +1132,15 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     }
                 }
                 if (assistantSpeed && tracks.groups.isNotEmpty()) { assistantSpeed = false; flashNote("Speed ${Speed.label(speed)}, as you usually watch") }
-                // The colour pipeline would flatten HDR to SDR: drop it for HDR and Dolby Vision video.
+                // Colour is decided once the video's format is known, so HDR and Dolby Vision (which the GPU stage
+                // would flatten to SDR) never start through it and never need a restart; nothing is shown for them,
+                // Tools → Colour just says "Off for HDR". SDR with colour changed gets the stage before its first frame.
                 val vf = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
-                if (effectsRunning && !ColorAdjust.supported(vf)) { colorBlocked = true; handler.post { restartPlayer(); flashNote("Colour is off for HDR video") } }
+                if (vf != null && !colorChecked) {
+                    colorChecked = true
+                    if (!ColorAdjust.supported(vf)) colorBlocked = true
+                    else if (color.active && !effectsRunning && !colorBlocked) handler.post { addColorStage() }
+                }
                 val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
                 if (video.isEmpty() || video.any { it.isSelected } || noPictureShown || addingColorStage) return
                 noPictureShown = true
@@ -1144,9 +1152,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         })
         effectsRunning = false
         addingColorStage = false
-        // While "Adjust colour" is on, the colour stage is set up from the start (even at 0), so sliders change the
-        // picture live: media3 can only add the stage when the video starts, and adding it later meant a restart.
-        if (color.on && !colorBlocked) effectsRunning = runCatching { exo.setVideoEffects(colorEffects()) }.isSuccess
+        // No colour stage at the start: it is added once the format is known and only when colour is really changed
+        // (on and not 0), since the GPU stage redraws every frame (owner: playback hanging with colour left on at 0).
+        colorChecked = false
         exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { videoDecoder = decoderName }
             override fun onAudioDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { audioDecoder = decoderName }
@@ -1735,7 +1743,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         handler.removeCallbacks(applyColorSoon)
         when {
             effectsRunning -> handler.postDelayed(applyColorSoon, 120)
-            updated.on -> handler.postDelayed({ if (color.on && !effectsRunning) addColorStage() }, 300)
+            updated.active -> handler.postDelayed({ if (color.active && !effectsRunning) addColorStage() }, 300)
         }
     }
 
