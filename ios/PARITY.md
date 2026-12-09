@@ -296,7 +296,7 @@ Status key: **Done** = the same behaviour; **Partly** = it exists but differs (t
 | Seek step setting | PlayerPrefs.seekStepSec | Done | 5/10/15/30 (Settings.swift:46). |
 | Hold back/forward to keep seeking (speeds up; one seek on release) | PlayerActivity.kt:2254 `holdToSeek`, PlayerLogic.kt `HoldSeek` | Missing | |
 | Timeline scrubbing | Media3 DefaultTimeBar | Done | SwiftUI Slider, seeks on release. |
-| Preview card while scrubbing (time, chapter name, server thumbnail) | PlayerActivity.kt:1673 `showPreview` | Missing | Chapter name is possible (VLC chapters are already read). Thumbnails come only from Jellyfin/Plex on Android anyway. |
+| Preview card while scrubbing (time, chapter name, server thumbnail) | PlayerActivity.kt:1673 `showPreview` | Done | UI/PlayerControls.swift `scrubCard`: time and chapter; the picture from Jellyfin trickplay or Plex BIF (`TimelinePictures` in UI/PlayerModel.swift, parsing in Core/MediaServers.swift), newest request only. |
 | Chapter ticks on the timeline | PlayerActivity.kt `loadMarkers` (`setExtraAdGroupMarkers`) | Missing | |
 | Time left; tap for total | `cin_remaining` | Partly | iOS shows elapsed and time left, with no toggle. |
 | Control levels Simple / Cinema / Power / Expert | NavTools.kt `ControlMode`, PlayerActivity.kt:1621/1639 | Missing | iOS has one fixed set of 8 top icons. |

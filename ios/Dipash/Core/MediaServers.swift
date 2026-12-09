@@ -54,11 +54,55 @@ struct ServerResume: Hashable {
     var playedAtMs: Int64?
 }
 
-/// Intro, recap and credits marked by the server, and named chapters.
+/// Intro, recap and credits marked by the server, named chapters, and the server's timeline pictures.
 struct ServerMarkers: Hashable {
     var segments: [Segment] = []
     var chapters: [Chapter] = []
-    var isEmpty: Bool { segments.isEmpty && chapters.isEmpty }
+    var thumbnails: ThumbnailSpec? = nil
+    var isEmpty: Bool { segments.isEmpty && chapters.isEmpty && thumbnails == nil }
+}
+
+/// Timeline preview pictures the user's own server already made; nothing is generated on the phone.
+enum ThumbnailSpec: Hashable {
+    /// Jellyfin trickplay: tile sheets; `urlTemplate` has "{sheet}" where the sheet number goes.
+    case trickplay(Trickplay, urlTemplate: String, headers: [String: String])
+    /// Plex/Roku BIF file: one download holding every picture.
+    case bif(url: String, headers: [String: String])
+}
+
+/// Jellyfin 10.9+ trickplay info: a picture every `intervalMs`, laid out `tileWidth` x `tileHeight` per sheet.
+struct Trickplay: Hashable {
+    var mediaSourceId: String
+    var width: Int
+    var tileWidth: Int
+    var tileHeight: Int
+    var count: Int
+    var intervalMs: Int
+    var thumbWidth: Int
+    var thumbHeight: Int
+    var perSheet: Int { tileWidth * tileHeight }
+
+    /// Which sheet holds the picture for `positionMs`, and its column and row there.
+    func locate(_ positionMs: Int64) -> (sheet: Int, col: Int, row: Int)? {
+        guard count > 0, intervalMs > 0, tileWidth > 0, tileHeight > 0 else { return nil }
+        let n = Int(min(max(0, positionMs / Int64(intervalMs)), Int64(count - 1)))
+        let inSheet = n % perSheet
+        return (n / perSheet, inSheet % tileWidth, inSheet / tileWidth)
+    }
+
+    /// The tile's rectangle in a sheet of the given pixel size; nil when the sheet is too small for it. The server's
+    /// own picture size is used when it fits (the last sheet is often only partly filled, so shorter); otherwise the
+    /// sheet is divided by the grid.
+    func tileRect(col: Int, row: Int, sheetWidth: Int, sheetHeight: Int) -> (x: Int, y: Int, w: Int, h: Int)? {
+        guard tileWidth > 0, tileHeight > 0 else { return nil }
+        var w = thumbWidth, h = thumbHeight
+        if w <= 0 || h <= 0 || w * tileWidth > sheetWidth + tileWidth {
+            w = sheetWidth / tileWidth
+            h = sheetHeight / tileHeight
+        }
+        guard w > 0, h > 0, (col + 1) * w <= sheetWidth, (row + 1) * h <= sheetHeight else { return nil }
+        return (col * w, row * h, w, h)
+    }
 }
 
 /// One of the user's own sources, browsable as a tree. Sign-in differs per source and lives on the class.
@@ -239,6 +283,50 @@ enum MarkerParsing {
             c.int64("startTimeOffset").map { Chapter(startMs: $0, title: c.str("tag") ?? "Chapter \(c.int("index") ?? 0)") }
         }.sorted { $0.startMs < $1.startMs }
         return ServerMarkers(segments: segs, chapters: chapters.count >= 2 ? chapters : [])
+    }
+
+    /// Jellyfin 10.9+ item.Trickplay: { mediaSourceId: { "320": {...} } }; the width closest to 320 is used.
+    static func jellyfinTrickplay(_ item: JSONObject) -> Trickplay? {
+        guard let bySource = item["Trickplay"] as? JSONObject,
+              let first = bySource.sorted(by: { $0.key < $1.key }).first,
+              let widths = first.value as? JSONObject,
+              let w = widths.min(by: { abs((Int($0.key) ?? 0) - 320) < abs((Int($1.key) ?? 0) - 320) }),
+              let width = Int(w.key), let o = w.value as? JSONObject,
+              let tw = o.int("TileWidth"), let th = o.int("TileHeight"), let count = o.int("ThumbnailCount"), let interval = o.int("Interval")
+        else { return nil }
+        return Trickplay(mediaSourceId: first.key, width: width, tileWidth: tw, tileHeight: th, count: count, intervalMs: interval,
+                         thumbWidth: o.int("Width") ?? 320, thumbHeight: o.int("Height") ?? 180)
+    }
+
+    /// Plex/Roku BIF index: (timestamp ms, byte offset) pairs, or nil if this isn't a BIF file.
+    static func bifIndex(_ data: Data) -> [(ms: Int64, offset: Int)]? {
+        let bytes = [UInt8](data)
+        let magic: [UInt8] = [0x89, 0x42, 0x49, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]
+        guard bytes.count >= 64, Array(bytes[0..<8]) == magic else { return nil }
+        func u32(_ p: Int) -> UInt32 { UInt32(bytes[p]) | UInt32(bytes[p + 1]) << 8 | UInt32(bytes[p + 2]) << 16 | UInt32(bytes[p + 3]) << 24 }
+        let count = Int(u32(12))
+        let stepRaw = u32(16)
+        let step = Int64(stepRaw == 0 ? 1000 : stepRaw)
+        var out: [(ms: Int64, offset: Int)] = []
+        var i = 0
+        while i <= count {
+            let p = 64 + i * 8
+            if p + 8 > bytes.count { break }
+            let ts = u32(p), off = Int(u32(p + 4))
+            if ts == 0xFFFF_FFFF { out.append((Int64.max, off)); break }
+            out.append((Int64(ts) * step, off))
+            i += 1
+        }
+        return out
+    }
+
+    /// The bytes of the BIF picture showing `positionMs`.
+    static func bifRange(_ index: [(ms: Int64, offset: Int)], positionMs: Int64, size: Int) -> Range<Int>? {
+        let i = index.lastIndex { $0.ms <= positionMs } ?? 0
+        guard i + 1 < index.count else { return nil }
+        let from = index[i].offset, to = index[i + 1].offset
+        guard from >= 0, to > from, to <= size else { return nil }
+        return from..<to
     }
 
     /// Server segments first; chapter markers fill in kinds the segments don't cover.
@@ -449,11 +537,16 @@ final class JellyfinSource: MediaSource {
         if kind == .jellyfin, let root = try? await call(base, "MediaSegments/\(item)", token: token) {
             segments = MarkerParsing.jellyfinSegments(root)
         }
-        guard let meta = try? await call(base, "Users/\(user)/Items/\(item)", token: token, query: [("Fields", "Chapters")]) else {
+        guard let meta = try? await call(base, "Users/\(user)/Items/\(item)", token: token, query: [("Fields", "Chapters,Trickplay")]) else {
             return segments.isEmpty ? nil : ServerMarkers(segments: segments)
         }
         let fromChapters = MarkerParsing.jellyfinChapters(meta)
-        return ServerMarkers(segments: MarkerParsing.merge(segments, fromChapters.segments), chapters: fromChapters.chapters)
+        // Timeline pictures the server made (Jellyfin 10.9+); fetched only while the timeline is dragged.
+        let thumbs = MarkerParsing.jellyfinTrickplay(meta).map { t in
+            ThumbnailSpec.trickplay(t, urlTemplate: "\(base)/\(kind.apiRoot)Videos/\(item)/Trickplay/\(t.width)/{sheet}.jpg?MediaSourceId=\(SourceText.enc(t.mediaSourceId))",
+                                    headers: ["X-Emby-Token": token, authName: authHeader(token)])
+        }
+        return ServerMarkers(segments: MarkerParsing.merge(segments, fromChapters.segments), chapters: fromChapters.chapters, thumbnails: thumbs)
     }
 
     // ---- plumbing
@@ -693,7 +786,12 @@ final class PlexSource: MediaSource {
         guard let s = try? currentServer(), let base = try? await address(s) else { return nil }
         let rk = SourceText.enc(String(key.dropFirst(5)))
         guard let meta = try? await container(base, "/library/metadata/\(rk)?includeMarkers=1&includeChapters=1", token: s.token).objs("Metadata").first else { return nil }
-        return MarkerParsing.plex(meta)
+        var m = MarkerParsing.plex(meta)
+        // Plex's timeline pictures (BIF), when the server made them; downloaded the first time the timeline is dragged.
+        if let part = meta.objs("Media").first?.objs("Part").first?.str("id") {
+            m.thumbnails = .bif(url: "\(base)/library/parts/\(SourceText.enc(part))/indexes/sd", headers: ["X-Plex-Token": s.token])
+        }
+        return m
     }
 
     func report(_ key: String, _ event: PlaybackEvent, positionMs: Int64, durationMs: Int64) async {

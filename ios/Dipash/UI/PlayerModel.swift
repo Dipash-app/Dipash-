@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import ImageIO
 
 /// The pages of the player's side panel (Android's Cinema Tools, CinemaPanel.kt).
 enum ToolPage: Hashable {
@@ -47,7 +48,11 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     @Published var indicator: String?
     @Published var note: String?
     @Published var scrubbing = false
-    @Published var scrubValue: Double = 0
+    @Published var scrubValue: Double = 0 { didSet { if scrubbing { pictures?.request(Int64(scrubValue)) } } }
+    /// The server's picture for the moment being dragged to (Jellyfin trickplay, Plex BIF); nil otherwise.
+    @Published private(set) var previewImage: UIImage?
+    /// Timeline pictures from the user's own server, when it has them; fetched only while dragging.
+    private var pictures: TimelinePictures?
     /// Subtitle menu: languages outside the preferred ones are listed too.
     @Published var showAllSubLanguages = false
     @Published private(set) var picture: PictureMode
@@ -235,6 +240,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if scrobbling { app?.scrobble(key: item.target.key, .stop, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
         if let r = remote, app?.connect.remoteTarget === r { app?.connect.remoteTarget = nil }
         for t in loadTasks { t.cancel() }
+        pictures?.cancel()
+        pictures = nil
         for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask] { t?.cancel() }
         for o in appObservers { NotificationCenter.default.removeObserver(o) }
         appObservers = []
@@ -316,6 +323,14 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             guard let self, let app = self.app, let m = await app.sources.markers(self.item.target.key) else { return }
             if !m.segments.isEmpty { self.markers.segments = m.segments }
             if self.markers.chapters.isEmpty { self.markers.chapters = m.chapters }
+            if let spec = m.thumbnails, self.started {
+                let p = TimelinePictures(spec: spec)
+                p.onImage = { [weak self] image in
+                    guard let self, self.scrubbing else { return }
+                    self.previewImage = image
+                }
+                self.pictures = p
+            }
         }
         applySound()
         applyPicture()
@@ -376,10 +391,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         updateNowPlaying()
     }
 
-    func beginScrub() { scrubbing = true; scrubValue = Double(vlc.timeMs); hideTask?.cancel() }
+    func beginScrub() { previewImage = nil; scrubbing = true; scrubValue = Double(vlc.timeMs); hideTask?.cancel() }
     func endScrub() {
         jump(to: Int64(scrubValue))
         scrubbing = false
+        pictures?.cancel()
+        previewImage = nil
         scheduleHide()
     }
 
@@ -1142,5 +1159,81 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             close()
             return nil
         } catch { return error.localizedDescription }
+    }
+}
+
+/// Timeline pictures the user's own server made (Jellyfin trickplay sheets, a Plex BIF file), for the card above the
+/// timeline while it's dragged. Nothing is generated on the device and nothing is fetched until the timeline is
+/// dragged. Only the newest moment asked for is fetched: moments asked for while one is loading are skipped, not
+/// queued. Up to four sheets are kept, and only while the player is open.
+@MainActor
+final class TimelinePictures {
+    private let spec: ThumbnailSpec
+    private var sheets: [Int: CGImage] = [:]
+    private var sheetOrder: [Int] = []
+    private var bif: (data: Data, index: [(ms: Int64, offset: Int)])?
+    private var bifFailed = false
+    private var wanted: Int64?
+    private var running = false
+    var onImage: (UIImage?) -> Void = { _ in }
+
+    init(spec: ThumbnailSpec) { self.spec = spec }
+
+    func request(_ positionMs: Int64) {
+        wanted = positionMs
+        guard !running else { return }
+        running = true
+        Task { [weak self] in
+            while let self, let ms = self.wanted, !Task.isCancelled {
+                self.wanted = nil
+                if let image = await self.picture(ms), !Task.isCancelled { self.onImage(image) }
+            }
+            self?.running = false
+        }
+    }
+
+    /// Stops after the picture loading now (if any); the loop holds the loader only weakly between pictures.
+    func cancel() {
+        wanted = nil
+    }
+
+    private func picture(_ ms: Int64) async -> UIImage? {
+        switch spec {
+        case .trickplay(let t, let template, let headers):
+            guard let loc = t.locate(ms) else { return nil }
+            var sheet = sheets[loc.sheet]
+            if sheet == nil {
+                guard let url = URL(string: template.replacingOccurrences(of: "{sheet}", with: "\(loc.sheet)")),
+                      let r = try? await HTTP.send(url, headers: headers, timeout: 10, noCache: true), (200...299).contains(r.code) else { return nil }
+                let data = r.data
+                guard let cg = await Task.detached(priority: .userInitiated, operation: { TimelinePictures.decodeSheet(data) }).value else { return nil }
+                keep(loc.sheet, cg)
+                sheet = cg
+            }
+            guard let cg = sheet,
+                  let rc = t.tileRect(col: loc.col, row: loc.row, sheetWidth: cg.width, sheetHeight: cg.height),
+                  let tile = cg.cropping(to: CGRect(x: rc.x, y: rc.y, width: rc.w, height: rc.h)) else { return nil }
+            return UIImage(cgImage: tile)
+        case .bif(let address, let headers):
+            if bif == nil && !bifFailed {
+                guard let url = URL(string: address) else { bifFailed = true; return nil }
+                let r = try? await HTTP.send(url, headers: headers, timeout: 30, noCache: true)
+                if let r, (200...299).contains(r.code), let index = MarkerParsing.bifIndex(r.data) { bif = (r.data, index) } else { bifFailed = true }
+            }
+            guard let b = bif, let range = MarkerParsing.bifRange(b.index, positionMs: ms, size: b.data.count) else { return nil }
+            return ImageLoader.decode(b.data.subdata(in: range), maxPixels: 480)
+        }
+    }
+
+    private func keep(_ index: Int, _ image: CGImage) {
+        sheets[index] = image
+        sheetOrder.removeAll { $0 == index }
+        sheetOrder.append(index)
+        while sheetOrder.count > 4 { sheets[sheetOrder.removeFirst()] = nil }
+    }
+
+    nonisolated private static func decodeSheet(_ data: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 }
