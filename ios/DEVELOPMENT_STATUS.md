@@ -1,5 +1,16 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.7.8 — Start labels and staggered warnings (iPhone, iPad, Apple TV; Android 2.4.2 the same)
+
+- **Rating warnings come in one after another:** at the start of a video the rating and its board appear first, then each warning line fades and slides up 180 ms after the one above (three warnings take about half a second), then "Warnings from …". With Reduce Motion on, they appear together. One-off animations only. Core: `Stagger`; view modifier `staggerIn` (UI/StartLabel.swift).
+- **Small lines at the lower centre while a video starts, each a real state, never a timer (Core/StartSteps.swift):**
+  - "Hunting for sources…": one-tap Play is asking the add-ons (PlayCoordinator.finding). Shown at the lower centre of the app, since the player opens only once a stream is chosen. The slow-case bar (torrent downloading, fresh link) is unchanged.
+  - "Got one · warming it up": the player is open and VLC is opening the stream.
+  - "Here we go · rolling the movie" / "· starting the episode" / "Here we go" (other videos): VLC has opened it and knows its tracks, but there's no picture yet.
+  - Gone with the first picture (or once time moves, for audio), and on a failure. A fast start can skip straight past a step.
+  - Cost: none worth counting. The player's existing twice-a-second check sets the step and stops checking once the picture is up; no new timers or network calls.
+- 682 Core tests pass. Not yet seen on a device.
+
 ## 0.7.7 — Batch B
 
 - **Picture colour (Tools → Colour):** brightness, contrast and saturation, −50 to +50, the same setting as Android (kept for every video, on this device). VLC's adjust filter runs only while colour is on and changed: it processes every frame again, so it costs battery, and it's off by default.

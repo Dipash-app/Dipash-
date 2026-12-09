@@ -2,6 +2,7 @@ import Foundation
 
 @MainActor
 func runBatch3LeadTests() {
+    testStartSteps()
     testParseVideos()
     testStreamMatch()
     testBingeAndStart()
@@ -316,4 +317,24 @@ func testTimelinePictures() {
     var m = PlaybackMarkers(chapters: [Chapter(startMs: 0, title: "Opening"), Chapter(startMs: 60_000, title: "The heist")], durationMs: 3_600_000)
     m.chapters.append(Chapter(startMs: 120_000, title: ""))
     check(m.chapters.last(where: { $0.startMs <= 90_000 && !$0.title.isEmpty })?.title == "The heist", "chapter at a moment")
+}
+
+func testStartSteps() {
+    // Each line is a real state: asking add-ons, opening the stream, opened but no picture; none once it shows.
+    check(StartStep.now(finding: true, playerOpen: false, opened: false, picture: false, failed: false) == .looking, "looking while add-ons are asked")
+    check(StartStep.now(finding: false, playerOpen: false, opened: false, picture: false, failed: false) == nil, "nothing when nothing starts")
+    check(StartStep.now(finding: true, playerOpen: true, opened: false, picture: false, failed: false) == .connecting, "the player wins over finding")
+    check(StartStep.now(finding: false, playerOpen: true, opened: true, picture: false, failed: false) == .rolling, "opened, no picture yet")
+    check(StartStep.now(finding: false, playerOpen: true, opened: true, picture: true, failed: false) == nil, "gone with the picture")
+    check(StartStep.now(finding: false, playerOpen: true, opened: false, picture: false, failed: true) == nil, "gone on a failure")
+    check(StartStep.looking.text(.movie) == "Hunting for sources…", "looking text")
+    check(StartStep.connecting.text(.episode) == "Got one · warming it up", "connecting text")
+    check(StartStep.rolling.text(.movie) == "Here we go · rolling the movie", "film")
+    check(StartStep.rolling.text(.episode) == "Here we go · starting the episode", "episode")
+    check(StartStep.rolling.text(.video) == "Here we go", "anything else")
+    check(StartStep.kind(type: .series, episode: true) == .episode && StartStep.kind(type: .movie, episode: false) == .movie
+          && StartStep.kind(type: nil, episode: false) == .video && StartStep.kind(type: .series, episode: false) == .video, "kinds")
+    // The rating first, then each warning 180 ms after the last; all at once with Reduce Motion.
+    check(Stagger.delay(0, reduceMotion: false) == 0 && abs(Stagger.delay(3, reduceMotion: false) - 0.54) < 0.0001, "stagger steps")
+    check(Stagger.delay(3, reduceMotion: true) == 0 && Stagger.delay(-1, reduceMotion: false) == 0, "reduce motion and bounds")
 }
