@@ -489,8 +489,8 @@ fun DetailsContent(
                     }
                     val cast = if (ex != null && ex.cast.isNotEmpty()) ex.cast.take(20).map { CrewItem(it.role.orEmpty(), it.name, it.id, it.photo, cast = true) }
                         else d.cast.take(8).map { CrewItem("", it, null, cast = true) }
-                    // People with a photo first (owner: photo-less circles in front looked bad); directors stay first.
-                    fun photosFirst(list: List<CrewItem>) = list.sortedBy { if (it.role.contains("Director")) 0 else if (it.photo != null) 1 else 2 }
+                    // Anyone without a photo goes last; the director leads the crew row (PeopleOrder).
+                    fun photosFirst(list: List<CrewItem>) = com.dipash.app.core.data.metadata.PeopleOrder.sorted(list, crew = list.none { it.cast }, role = { it.role }, hasPhoto = { it.photo != null })
                     if (makers.isNotEmpty()) item("makers") {
                         Column(Modifier.padding(top = s.section)) {
                             SectionHeader("Directors & makers")
