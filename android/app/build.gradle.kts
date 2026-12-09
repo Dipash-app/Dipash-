@@ -16,8 +16,8 @@ android {
         applicationId = "com.dipash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (setting("VERSION_CODE") ?: "43").toInt()
-        versionName = setting("VERSION_NAME") ?: "2.4.2"
+        versionCode = (setting("VERSION_CODE") ?: "44").toInt()
+        versionName = setting("VERSION_NAME") ?: "2.5.0"
     }
 
     val releaseStore = setting("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -105,6 +105,8 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     // Offline downloads: each one is a foreground job that survives the app going to the background.
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Android TV / Google TV home screen: the Watch Next (Continue watching) row. Unused on phones and Fire TV.
+    implementation("androidx.tvprovider:tvprovider:1.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

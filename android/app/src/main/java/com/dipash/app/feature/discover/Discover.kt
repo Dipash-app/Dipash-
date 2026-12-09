@@ -17,6 +17,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.dipash.app.core.design.components.LocalTv
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.layout.layout
@@ -262,6 +265,8 @@ fun DiscoverContent(
     onPerson: (Int) -> Unit = {},
     onRegion: (String) -> Unit = {},
     onYear: (String?) -> Unit = {},
+    /** Bumped to put the focus (and the keyboard) in the search field, e.g. after the remote's search key. */
+    focusSearch: Int = 0,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -283,7 +288,7 @@ fun DiscoverContent(
         item(span = full) {
             Column {
                 ScreenTitle("Discover", inset = false)
-                SearchField(state.query, onQuery)
+                SearchField(state.query, onQuery, focusSearch = focusSearch)
             }
         }
         if (searching) {
@@ -421,9 +426,27 @@ private fun FilterMenu(label: String, entries: List<MenuEntry>, enabled: Boolean
 }
 
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, focusSearch: Int = 0) {
     val c = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
+    val tv = LocalTv.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val field = remember { FocusRequester() }
+    LaunchedEffect(focusSearch) { if (focusSearch > 0) runCatching { field.requestFocus(); keyboard?.show() } }
+    // TV: the remote's microphone through the system speech recogniser; hidden when the TV has none.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voiceIntent = remember {
+        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search movies, series, people")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+    }
+    val voiceAvailable = remember(tv) { tv && runCatching { voiceIntent.resolveActivity(context.packageManager) != null }.getOrDefault(false) }
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) {
+            com.dipash.app.core.tv.VoiceSearch.best(r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS))?.let(onQuery)
+        }
+    }
     Row(
         modifier.fillMaxWidth().clip(CircleShape).background(c.surfaceVariant).padding(start = 18.dp, end = 4.dp).height(52.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -437,12 +460,28 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modi
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface),
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth(),
+                // TV: the keyboard closes and the remote moves on to the results instead of being left nowhere.
+                keyboardActions = KeyboardActions(onSearch = {
+                    if (tv) { keyboard?.hide(); if (!focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)) focus.clearFocus() } else focus.clearFocus()
+                }),
+                modifier = Modifier.fillMaxWidth().focusRequester(field),
             )
         }
         if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Clear, "Clear search", tint = c.onSurfaceVariant) }
+        if (voiceAvailable) IconButton(onClick = { runCatching { voice.launch(voiceIntent) } }) { Icon(MicIcon, "Search by voice", tint = c.onSurfaceVariant) }
     }
+}
+
+/** A microphone (material-icons-core has none; the extended set would add megabytes for one icon). */
+private val MicIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("Mic", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+        )
+    }.build()
 }
 
 @Composable

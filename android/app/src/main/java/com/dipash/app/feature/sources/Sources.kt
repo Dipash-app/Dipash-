@@ -192,6 +192,8 @@ fun PlaylistsContent(
                 OutlinedTextField(
                     state.query, onQuery, singleLine = true, modifier = Modifier.padding(horizontal = s.screen).fillMaxWidth(),
                     placeholder = { Text("Search ${state.entries.size} entries") },
+                    // The list filters as you type; on a TV the keyboard's Done key closes the keyboard.
+                    keyboardOptions = KeyboardOptions().tvAction(androidx.compose.ui.text.input.ImeAction.Done),
                 )
             }
             if (state.guideUrl != null && state.guide.isEmpty()) item {

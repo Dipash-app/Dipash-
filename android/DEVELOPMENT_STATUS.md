@@ -30,6 +30,33 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## 2.5.0 (not built yet: the key window builds and signs it)
+Android TV items. Compiled and unit-tested only (384 unit tests, all passing); **not tried on a TV, a Fire TV or any
+other device**, so everything below is untested in real use.
+- **Watch Next on the Android TV / Google TV home screen** (`core/tv/WatchNext.kt`, rules in `WatchNextRules`):
+  one card per title (a show's episodes share one), written when the player saves on pause, stop, leaving the player,
+  the end of a video and "Next episode" (not on the 15-second saves while playing). Part-way through (past 30 s, as
+  Continue Watching) → a Continue card with title, episode line, poster or still, length, position and last-watched
+  time; a show's episode finished with a next aired episode → a Next card; finished film or caught up → removed.
+  Removing from Continue Watching and Clear history remove the card; marking watched by hand (also Trakt/backup imports)
+  only updates or removes an existing card, never adds one. Program ids are kept in SharedPreferences (`watch_next`).
+  Runs only on a TV that has the launcher's TV provider; all provider calls are off the main thread and in try/catch.
+  **Fire TV has no Watch Next provider, so nothing appears there.** Uses androidx.tvprovider 1.1.0; no permission.
+  A card opens MainActivity by class name: `dipash://play/<key>` resumes the entry only if it is in this device's history
+  (with a stream link and not finished; otherwise its title page), `dipash://title/<type>/<id>` (Next cards) opens the
+  title page and plays nothing. No browser-reachable intent filter was added for these links.
+- **Voice search on TV**: a mic button in Discover's search field (TV only, hidden when no speech recogniser resolves);
+  the best result fills the search, which then runs. The remote's search key opens Discover with the field focused;
+  a system search (`android.intent.action.SEARCH`, Assistant `SEARCH_ACTION`) only fills in the search text.
+- **Fire TV remote in the player** (`TvKeys`): play/pause, play, pause, rewind and fast-forward are handled by the
+  player whatever is showing (not while locked); rewind/fast-forward step like holding Left/Right on the seek bar
+  (TvScrub: 10 s, 30 s after ~1 s, 60 s after ~2 s, added up in the label). Menu: shows the controls, then opens Cinema
+  Tools; with a panel open, closes it. Back unchanged.
+- **TV keyboards**: the remaining text fields (pairing code, sync folder/user/passphrase, Dropbox key and code, playlist
+  filter, moment note) get Next/Done keys on TV; Discover's Search key on TV closes the keyboard and moves the focus
+  to the results instead of dropping it. Manifest already had the leanback launcher category and touchscreen/leanback
+  `required=false` (checked, not duplicated); added `<queries>` for the speech recogniser and the TV provider.
+
 ## 2.4.2 (not built yet: the key window builds and signs it)
 Two owner requests, matched on iPhone with the same wording.
 - **Content advice comes in line by line**: in the start plate the rating and its board show first, then each advice

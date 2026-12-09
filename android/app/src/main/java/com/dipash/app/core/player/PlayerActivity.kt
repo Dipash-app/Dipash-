@@ -437,7 +437,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             if (!p.isPlaying) return
             trail.sample(p.currentPosition)
             // The database write is the costly part: every 15 s while playing, and once on every pause.
-            if (android.os.SystemClock.elapsedRealtime() - lastSaveAt >= 15_000) save()
+            if (android.os.SystemClock.elapsedRealtime() - lastSaveAt >= 15_000) save(tick = true)
             handler.postDelayed(this, 5000)
         }
     }
@@ -2338,15 +2338,35 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
         if (event.action != KeyEvent.ACTION_DOWN) return true
         val exo = player ?: return true
+        val panelOpen = ::panel.isInitialized && panel.isOpen
         when (a) {
-            TvKey.TogglePlay -> { if (event.repeatCount == 0) { if (exo.isPlaying) exo.pause() else exo.play(); playerView.showController() } }
+            TvKey.TogglePlay -> { if (event.repeatCount == 0) { if (exo.isPlaying) exo.pause() else exo.play(); if (!panelOpen) playerView.showController() } }
+            TvKey.Play -> { if (event.repeatCount == 0) { exo.play(); if (!panelOpen) playerView.showController() } }
+            TvKey.Pause -> { if (event.repeatCount == 0) { exo.pause(); if (!panelOpen) playerView.showController() } }
             TvKey.PressPrompt -> { if (event.repeatCount == 0) prompt?.performClick() }
             TvKey.SeekBack -> onDoubleTap(false)
             TvKey.SeekForward -> onDoubleTap(true)
+            TvKey.ScrubBack -> scrubKey(false, event.repeatCount)
+            TvKey.ScrubForward -> scrubKey(true, event.repeatCount)
             TvKey.ShowControls -> playerView.showController()
+            TvKey.OpenTools -> { if (event.repeatCount == 0) openPanel(toolsPage()) }
+            TvKey.ClosePanel -> { if (event.repeatCount == 0) panel.close() }
             TvKey.PassThrough -> Unit
         }
         return true
+    }
+
+    /** Rewind / fast-forward keys: [TvScrub] steps (10 s, then 30 s and 60 s while held), added up in the label. */
+    private fun scrubKey(forward: Boolean, repeatCount: Int) {
+        val exo = player ?: return
+        val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+        val step = TvScrub.stepMs(repeatCount, duration).let { if (forward) it else -it }
+        val from = exo.currentPosition
+        seekTotal = if (repeatCount > 0 || (indicator.visibility == View.VISIBLE && seekTotal != 0L && (seekTotal > 0) == forward)) seekTotal + step else step
+        exo.seekTo(PlayerMath.seekTarget(from, step, duration))
+        showIndicator(PlayerMath.seekLabel(seekTotal), keepSeek = true)
+        if (repeatCount == 0 && abs(step) >= 15_000) seekHistory.record(from, exo.currentPosition)
+        updateTimes()
     }
 
     override fun controlsVisible() = controlsShowing
@@ -2925,14 +2945,21 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         playerView.keepScreenOn = on
     }
 
-    private fun save() {
+    /**
+     * Saves the position. [tick] is the 15-second save while playing; every other save (pause, stop, leaving the
+     * player, the end, the next episode) also updates the TV home screen's Watch Next row.
+     */
+    private fun save(tick: Boolean = false) {
         val p = player ?: return
         lastSaveAt = android.os.SystemClock.elapsedRealtime()
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = p.currentPosition
         val pl = playable
         val done = ended
-        container.appScope.launch { container.playback.save(pl.key, pl.uri, pl.title, pl.origin, position, duration, done) }
+        container.appScope.launch {
+            container.playback.save(pl.key, pl.uri, pl.title, pl.origin, position, duration, done)
+            if (!tick) container.watchNext.onProgressSaved(pl.key)
+        }
         // Tell the user's server (Jellyfin, Emby, Plex) every 30 s at most: cheap on battery and data.
         if (reportedStart && android.os.SystemClock.elapsedRealtime() - lastReport > 30_000) report(com.dipash.app.core.data.sources.PlaybackEvent.Progress)
     }

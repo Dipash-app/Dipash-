@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import com.dipash.app.core.design.components.tvAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -360,7 +361,9 @@ internal fun CodeSheet(entry: CodeEntry, onCode: (String) -> Unit, onCancel: () 
             OutlinedTextField(
                 code, { v -> code = v.filter(Char::isDigit).take(6) }, singleLine = true,
                 textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = 6.sp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword).tvAction(androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = com.dipash.app.core.design.components.tvSubmit(code.length == 6 && !entry.busy) { onCode(code) },
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -432,24 +435,30 @@ private fun SyncFileCard(
                     androidx.compose.material3.FilterChip(dropbox, { dropbox = true; error = null }, label = { Text("Dropbox") })
                 }
                 if (!dropbox) {
-                    OutlinedTextField(folder, { folder = it }, label = { Text("Folder address") }, placeholder = { Text("https://cloud.example.com/remote.php/dav/files/me/Dipash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(pass, { pass = it }, label = { Text("Password or app password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(folder, { folder = it }, label = { Text("Folder address") }, placeholder = { Text("https://cloud.example.com/remote.php/dav/files/me/Dipash") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Next))
+                    OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Next))
+                    OutlinedTextField(pass, { pass = it }, label = { Text("Password or app password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Next))
                     Text("No server of your own? Koofr gives a free WebDAV folder.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 } else if (!dropboxReady) {
                     Text(
                         "Dipash uses a Dropbox app that belongs to you, so no one else holds a key to your Dropbox. Once: at dropbox.com/developers create an app with Scoped access and App folder, tick files.content.read and files.content.write under Permissions, then copy its App key here.",
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
                     )
-                    OutlinedTextField(appKey, { appKey = it.trim() }, label = { Text("Dropbox app key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(appKey, { appKey = it.trim() }, label = { Text("Dropbox app key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Done))
                     Button(onClick = { error = null; onDropboxStart(appKey)?.let { runCatching { uri.openUri(it) }.onFailure { error = "Couldn't open a browser" } } }, enabled = appKey.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) { Text("Sign in to Dropbox") }
                 } else if (state.dropboxPending) {
                     Text("Allow access in the browser. Dropbox then shows a code: paste it here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                    OutlinedTextField(code, { code = it.trim() }, label = { Text("Code from Dropbox") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(code, { code = it.trim() }, label = { Text("Code from Dropbox") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Next))
                 }
                 if (!dropbox || dropboxReady) {
                     if (dropbox && !state.dropboxPending) Text("Signed in to Dropbox. Enter your sync passphrase.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                    OutlinedTextField(phrase, { phrase = it }, label = { Text("Sync passphrase (8+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phrase, { phrase = it }, label = { Text("Sync passphrase (8+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false).tvAction(androidx.compose.ui.text.input.ImeAction.Done))
                     Row(Modifier.fillMaxWidth().clickable { keys = !keys }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Include keys, add-ons and settings", style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f))
                         Switch(keys, { keys = it })

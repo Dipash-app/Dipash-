@@ -71,12 +71,19 @@ interface PlaybackDao {
 
 const val WATCHED_FRACTION = 0.9
 
+/** Told when the user changes history by hand (e.g. the TV launcher's Watch Next row follows it). */
+interface PlaybackListener {
+    fun onEntryChanged(key: String, deleted: Boolean)
+    fun onHistoryCleared()
+}
+
 class PlaybackRepository(private val dao: PlaybackDao) {
+    var listener: PlaybackListener? = null
     val continueWatching = dao.continueWatching()
     val recent = dao.recent()
     suspend fun get(key: String) = dao.get(key)
-    suspend fun remove(key: String) = dao.delete(key)
-    suspend fun clear() = dao.clear()
+    suspend fun remove(key: String) { dao.delete(key); listener?.onEntryChanged(key, deleted = true) }
+    suspend fun clear() { dao.clear(); listener?.onHistoryCleared() }
     suspend fun portable(): List<PlaybackEntry> = dao.portable()
 
     /** Restores an entry from a backup (without its stream address), keeping whichever copy changed last. */
@@ -93,12 +100,14 @@ class PlaybackRepository(private val dao: PlaybackDao) {
         if (!watched) {
             if (old == null) return
             if (old.uri.isEmpty()) dao.delete(key) else dao.upsert(old.copy(finished = false, positionMs = 0, updatedAt = System.currentTimeMillis()))
+            listener?.onEntryChanged(key, deleted = old.uri.isEmpty())
             return
         }
         dao.upsert(
             (old ?: PlaybackEntry(key, "", title, "Marked watched", 0, 0, true, 0))
                 .copy(finished = true, positionMs = 0, updatedAt = System.currentTimeMillis())
         )
+        listener?.onEntryChanged(key, deleted = false)
     }
 
     /** Records progress. Only reaching 90% (where credits usually start) marks an item finished: opening it never does. */

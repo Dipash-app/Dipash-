@@ -1,6 +1,20 @@
 package com.dipash.app
 
+import android.app.SearchManager
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.view.KeyEvent
+import androidx.lifecycle.lifecycleScope
+import com.dipash.app.core.model.TitleType
+import com.dipash.app.core.player.PlayerActivity
+import com.dipash.app.core.tv.TvDeepLink
+import com.dipash.app.core.tv.TvRemote
+import com.dipash.app.core.tv.VoiceSearch
+import com.dipash.app.feature.watch.toPlayable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -25,6 +39,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // A card on the TV home screen's Watch Next row, or a search from the system; not again after a rotation.
+        if (savedInstanceState == null) handleLaunch(intent)
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
@@ -47,5 +63,55 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunch(intent)
+    }
+
+    /** The remote's search key opens Search from anywhere in the app (the player handles its own keys). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (TvRemote.opensSearch(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_UP) container.pendingSearch.value = ""
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onSearchRequested(): Boolean {
+        container.pendingSearch.value = ""
+        return true
+    }
+
+    /**
+     * Only two kinds of outside request do anything:
+     *  - Watch Next cards (dipash://play/<key>, dipash://title/<type>/<id>, see [TvDeepLink]): a card for something
+     *    in this device's history resumes it (the user chose the card); a title card opens its page. Unknown keys are
+     *    ignored.
+     *  - A system search (android.intent.action.SEARCH): its text goes into Search; nothing else happens.
+     */
+    private fun handleLaunch(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> when (val target = TvDeepLink.parse(intent.dataString)) {
+                is TvDeepLink.Target.Resume -> lifecycleScope.launch {
+                    val entry = withContext(Dispatchers.IO) { runCatching { container.playback.get(target.key) }.getOrNull() } ?: return@launch
+                    when {
+                        entry.uri.isNotEmpty() && !entry.finished -> PlayerActivity.start(this@MainActivity, entry.toPlayable())
+                        entry.imdbId != null -> container.pendingRoute.value =
+                            "details/${if (entry.episode != null) TitleType.Series.key else TitleType.Movie.key}/${Uri.encode(entry.imdbId)}"
+                    }
+                }
+                is TvDeepLink.Target.Title -> container.pendingRoute.value = "details/${target.type}/${Uri.encode(target.id)}"
+                null -> Unit
+            }
+            Intent.ACTION_SEARCH, ASSISTANT_SEARCH -> container.pendingSearch.value = VoiceSearch.clean(intent.getStringExtra(SearchManager.QUERY)) ?: ""
+        }
+    }
+
+    private companion object {
+        /** "Search for … in Dipash" from the Google Assistant. */
+        const val ASSISTANT_SEARCH = "com.google.android.gms.actions.SEARCH_ACTION"
     }
 }

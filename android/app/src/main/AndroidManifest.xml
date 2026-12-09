@@ -13,6 +13,13 @@
     <!-- Offline downloads: the transfer runs as a foreground job with a progress notification (asked for on the first Download). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 11+ package visibility: the speech recogniser (voice search on TV) and the TV launcher's provider (Watch Next). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <provider android:authorities="android.media.tv" />
+    </queries>
 
     <application
         android:name=".DipashApp"
@@ -33,6 +40,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- A search from the system (or the Assistant) only fills in Search; it never plays anything. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.actions.SEARCH_ACTION" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <!-- Install buttons on add-on setup pages (Stremio's links, and Dipash's own): a small dialog over the page that

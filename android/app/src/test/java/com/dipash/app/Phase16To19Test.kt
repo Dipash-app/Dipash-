@@ -62,7 +62,7 @@ class Phase16To19Test {
         assertEquals("with the controls up, keys move focus", TvKey.PassThrough, TvKeys.action(KeyEvent.KEYCODE_DPAD_LEFT, true, false, false))
         assertEquals(TvKey.PassThrough, TvKeys.action(KeyEvent.KEYCODE_DPAD_CENTER, false, false, panelOpen = true))
         assertEquals(TvKey.PassThrough, TvKeys.action(KeyEvent.KEYCODE_DPAD_CENTER, false, locked = true, panelOpen = false))
-        assertEquals("media keys go to the media session", TvKey.PassThrough, TvKeys.action(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, false, false, false))
+        assertEquals("media keys are handled by the player itself (2.5.0)", TvKey.TogglePlay, TvKeys.action(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, false, false, false))
         assertEquals("back still leaves", TvKey.PassThrough, TvKeys.action(KeyEvent.KEYCODE_BACK, false, false, false))
     }
 

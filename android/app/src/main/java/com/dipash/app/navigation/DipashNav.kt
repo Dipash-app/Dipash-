@@ -158,6 +158,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     LaunchedEffect(container) {
         container.pendingRoute.collect { r -> if (r != null) { container.pendingRoute.value = null; runCatching { nav.navigate(r) } } }
     }
+    // Search asked for from outside the screen (remote's search key, system search): the Discover tab takes the text.
+    LaunchedEffect(container) {
+        container.pendingSearch.collect { q -> if (q != null && nav.currentDestination?.route != Tab.Discover.route) runCatching { switchTab(nav, Tab.Discover) } }
+    }
     val uri = LocalUriHandler.current
     val open: (Title) -> Unit = { nav.navigate(detailsRoute(it)) }
     val browse: (BrowseSpec) -> Unit = { nav.navigate(browseRoute(it)) }
@@ -228,9 +232,18 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val state by vm.state.collectAsStateWithLifecycle()
                 val results by vm.results.collectAsStateWithLifecycle()
                 val catalogs by container.addons.catalogs.collectAsStateWithLifecycle(emptyList())
+                var focusSearch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                LaunchedEffect(vm) {
+                    container.pendingSearch.collect { q ->
+                        if (q == null) return@collect
+                        container.pendingSearch.value = null
+                        // With text (a system search) the results show; without (the search key) the field takes the focus.
+                        if (q.isNotEmpty()) vm.setQuery(q) else focusSearch++
+                    }
+                }
                 DiscoverContent(
                     state, results, vm.genres, padding, vm::setQuery, vm::setType, vm::setCatalog, vm::setGenre, vm::loadMore, open, catalogs,
-                    onPerson = { nav.navigate("person/$it") }, onRegion = vm::setRegion, onYear = vm::setYear,
+                    onPerson = { nav.navigate("person/$it") }, onRegion = vm::setRegion, onYear = vm::setYear, focusSearch = focusSearch,
                 )
             }
             screen(Tab.Watch.route) {

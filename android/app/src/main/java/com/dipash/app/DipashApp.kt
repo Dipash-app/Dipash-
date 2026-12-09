@@ -48,7 +48,16 @@ class AppContainer(context: Context) {
     val metadata: MetadataProvider by lazy { CinemetaProvider(http) }
     private val db by lazy { DipashDatabase.create(context) }
     val library by lazy { LibraryRepository(db.library()) }
-    val playback by lazy { PlaybackRepository(db.playback()) }
+    val playback: PlaybackRepository by lazy {
+        PlaybackRepository(db.playback()).also { repo ->
+            repo.listener = object : com.dipash.app.core.data.playback.PlaybackListener {
+                override fun onEntryChanged(key: String, deleted: Boolean) = watchNext.onEntryChanged(key, deleted)
+                override fun onHistoryCleared() = watchNext.onHistoryCleared()
+            }
+        }
+    }
+    /** The TV home screen's Watch Next row (Android TV / Google TV only; does nothing elsewhere). */
+    val watchNext: com.dipash.app.core.tv.WatchNext by lazy { com.dipash.app.core.tv.WatchNext(context.applicationContext, appScope, { playback }, { metadata }) }
     val addons by lazy { AddonRepository(db.addons(), http) }
     private val secrets: SecretStore by lazy { KeystoreSecretStore(context) }
     val realDebrid by lazy { RealDebrid(http, secrets) }
@@ -77,6 +86,8 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** A screen the player asks the app to open (e.g. an actor's page from "Who's in this"). */
     val pendingRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Search asked for from outside the screen (the remote's search key, the system search): the text, "" to just open it. */
+    val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** Where your watched titles come from, for the Passport (looked up once with the user's TMDB key). */
     val passport by lazy { com.dipash.app.core.data.passport.PassportRepository(context.filesDir.resolve("passport")) { t, id -> tmdb.factsFor(t, id) } }
     /** Saved moments (scene bookmarks), kept on this device. */

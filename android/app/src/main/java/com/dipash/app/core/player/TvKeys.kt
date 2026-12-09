@@ -6,25 +6,40 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.KeyEvent
 
-/** What a remote-control key does in the player while the controls are hidden. */
-enum class TvKey { TogglePlay, PressPrompt, SeekBack, SeekForward, ShowControls, PassThrough }
+/** What a remote-control key does in the player. */
+enum class TvKey { TogglePlay, Play, Pause, PressPrompt, SeekBack, SeekForward, ScrubBack, ScrubForward, ShowControls, OpenTools, ClosePanel, PassThrough }
 
 /**
- * D-pad and remote keys for TVs (and keyboards). With the controls hidden: centre plays or pauses and shows the
- * controls (or, while "Skip intro" or "Next episode" is offered, presses it), left and right skip by the seek step,
- * up and down bring the controls up. With the controls or a panel showing, keys move focus as usual. Media keys
- * (play, pause, fast-forward) go to the media session.
+ * D-pad and remote keys for TVs (Android TV, Google TV, Fire TV) and keyboards. With the controls hidden: centre plays
+ * or pauses and shows the controls (or, while "Skip intro" or "Next episode" is offered, presses it), left and right
+ * skip by the seek step, up and down bring the controls up. With the controls or a panel showing, keys move focus as
+ * usual. Media keys work whatever is showing: play/pause, play and pause, and rewind / fast-forward, which step like
+ * holding Left or Right on the seek bar ([TvScrub]: faster the longer the key is held). Menu brings up the controls,
+ * then opens Cinema Tools; with a panel open it closes it. While the screen is locked keys are left alone.
  */
 object TvKeys {
     fun action(keyCode: Int, controlsShowing: Boolean, locked: Boolean, panelOpen: Boolean, promptShowing: Boolean = false): TvKey {
-        if (locked || panelOpen || controlsShowing) return TvKey.PassThrough
+        if (locked) return TvKey.PassThrough
+        when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> return TvKey.TogglePlay
+            KeyEvent.KEYCODE_MEDIA_PLAY -> return TvKey.Play
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> return TvKey.Pause
+            KeyEvent.KEYCODE_MEDIA_REWIND -> return TvKey.ScrubBack
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return TvKey.ScrubForward
+            KeyEvent.KEYCODE_MENU -> return when {
+                panelOpen -> TvKey.ClosePanel
+                controlsShowing -> TvKey.OpenTools
+                else -> TvKey.ShowControls
+            }
+        }
+        if (panelOpen || controlsShowing) return TvKey.PassThrough
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                 if (promptShowing) TvKey.PressPrompt else TvKey.TogglePlay
             KeyEvent.KEYCODE_SPACE -> TvKey.TogglePlay
             KeyEvent.KEYCODE_DPAD_LEFT -> TvKey.SeekBack
             KeyEvent.KEYCODE_DPAD_RIGHT -> TvKey.SeekForward
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> TvKey.ShowControls
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> TvKey.ShowControls
             else -> TvKey.PassThrough
         }
     }

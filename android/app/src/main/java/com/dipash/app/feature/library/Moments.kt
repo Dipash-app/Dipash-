@@ -1,5 +1,6 @@
 package com.dipash.app.feature.library
 
+import com.dipash.app.core.design.components.tvAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +84,7 @@ fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -
                 OutlinedTextField(
                     value = text, onValueChange = { text = it.take(MomentsRepository.NOTE_MAX) }, singleLine = false, maxLines = 3,
                     placeholder = { Text("Favourite dialogue, beautiful shot…") }, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions().tvAction(androidx.compose.ui.text.input.ImeAction.Done),
                 )
             },
             confirmButton = { TextButton(onClick = { editing = false; onNote(text) }) { Text("Save") } },
