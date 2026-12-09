@@ -27,6 +27,9 @@ struct DetailsView: View {
     /// Batch E Déjà vu: "Shares … with …, which you finished" (only with real overlap).
     @State private var dejaVu: String?
     @State private var connectTwo = false
+    /// Batch F: the capsule editor, and the capsule page.
+    @State private var editingCapsule = false
+    @State private var showCapsule = false
 
     private var t: Title { details?.title ?? title }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
@@ -78,6 +81,8 @@ struct DetailsView: View {
             if let p = playTarget { play.prefetch(p, app: app) }
         }
         .task(id: t.background ?? t.poster ?? "") { glow = await ArtworkTint.glow(t.background ?? t.poster) }
+        .sheet(isPresented: $editingCapsule) { CapsuleEditor(title: t, existing: app.capsule(t.id)).environmentObject(app) }
+        .navigationDestination(isPresented: $showCapsule) { CapsulePage(key: CapsuleMath.showKey(t.id)) }
         .sheet(isPresented: $connectTwo) {
             if let ex = extras {
                 ConnectTwoSheet(a: t, aCast: ex.cast, aCrew: ex.crew, aKey: "\(t.type.rawValue):\(ex.tmdbId)").environmentObject(app)
@@ -150,6 +155,12 @@ struct DetailsView: View {
             }
             .frame(maxWidth: .infinity)
             actions(d).padding(.top, 18)
+            if capsulePrompt {
+                CapsulePromptCard(name: t.name, save: { editingCapsule = true }, notNow: { app.dismissCapsulePrompt(t.id) })
+                    .padding(.top, 18)
+                    .onAppear { app.capsulePromptShown(t.id) }
+                    .transition(.opacity)
+            }
             facts.padding(.top, 22)
             if let r = dejaVu {
                 VStack(alignment: .leading, spacing: 2) {
@@ -257,6 +268,9 @@ struct DetailsView: View {
                         }
                     }
                     if let u = trailer { Button { openURL(u) } label: { Label("Trailer", systemImage: "play.rectangle") } }
+                    if hasCapsuleMenu {
+                        Button { openCapsule() } label: { Label("Memory capsule", systemImage: "sparkles") }
+                    }
                     if app.tmdbConnected, extras != nil {
                         Button { connectTwo = true } label: { Label("How are these two connected?", systemImage: "point.3.connected.trianglepath.dotted") }
                     }
@@ -292,6 +306,25 @@ struct DetailsView: View {
             .frame(maxWidth: phone ? .infinity : 520)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    // ---------- Memory capsule (Batch F) ----------
+
+    /// "Save a memory of …?": right after this film, or the last episode of the latest season, finished playing.
+    private var capsulePrompt: Bool {
+        guard let c = app.capsuleCandidate, c.showKey == t.id, app.capsule(t.id) == nil else { return false }
+        if t.type == .movie { return true }
+        guard let s = c.season, let e = c.episode, let eps = details?.episodes, !eps.isEmpty else { return false }
+        return CapsuleMath.isSeriesFinale(season: s, episode: e, episodes: eps.map { (season: $0.season, number: $0.number) })
+    }
+
+    /// The ⋯ menu offers the capsule for titles with a capsule, finished, or with any watch history.
+    private var hasCapsuleMenu: Bool {
+        app.capsule(t.id) != nil || CapsuleMath.hasHistory(t.id, progress: Array(app.library.progress.values))
+    }
+
+    private func openCapsule() {
+        if app.capsule(t.id) != nil { showCapsule = true } else { editingCapsule = true }
     }
 
     private func labelled<C: View>(_ text: String, @ViewBuilder _ content: () -> C) -> some View {

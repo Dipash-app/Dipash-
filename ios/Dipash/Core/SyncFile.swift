@@ -184,8 +184,8 @@ final class SyncFile {
             }
             var merged: (Int, Int)?
             if let o = remoteObj {
-                merged = host.libraryData.merge(library: o.objs("library"), history: o.objs("history"))
-                host.libraryChanged()
+                let m = PortableBackup.mergeSync(host, o)
+                merged = (m.0, m.1)
             }
             let remoteVault = remoteObj?["vault"] as? JSONObject
             let step = c.keys ? await vault.step(remoteVault) : nil

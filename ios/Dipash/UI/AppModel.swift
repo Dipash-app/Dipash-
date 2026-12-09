@@ -13,6 +13,8 @@ final class AppModel: ObservableObject, PortableHost {
     let trakt: Trakt
     let openSubtitles: OpenSubtitles
     let moments: MomentStore
+    /// Batch F: Memory Capsules (capsules.json, synced) and the prompts already shown (local only).
+    let capsules: CapsuleStore
     /// Offline downloads (background transfers; files kept on this device only).
     let downloads: DownloadManager
     /// Batch E: people's TMDB credits for Connections (Caches, 14 days).
@@ -33,6 +35,12 @@ final class AppModel: ObservableObject, PortableHost {
     @Published var traktUser: String?
     @Published var openSubtitlesConnected = false
     @Published private(set) var momentList: [Moment] = []
+    @Published private(set) var capsuleList: [MemoryCapsule] = []
+    /// Batch F: a title just finished in the player that may get the "Save a memory of …?" card (iPhone, iPad).
+    @Published var capsuleCandidate: CapsuleCandidate?
+    /// The lines of the last video whose subtitle file was read in the player, kept while the app runs, so the
+    /// capsule editor's "Find the line" can search them without going online.
+    private(set) var lastCues: (showKey: String, cues: [Cue])?
     @Published var traktNote: String?
     private var lastTraktImport = Date.distantPast
     @Published var settings: AppSettings { didSet { if settings != oldValue { settings.save(settingsFile) } } }
@@ -85,6 +93,7 @@ final class AppModel: ObservableObject, PortableHost {
                             version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")
         openSubtitles = OpenSubtitles(secrets: store)
         moments = MomentStore(dir: base.appendingPathComponent("moments", isDirectory: true))
+        capsules = CapsuleStore(dir: base.appendingPathComponent("capsules", isDirectory: true))
         downloads = DownloadManager(dir: base)
         settings = AppSettings.load(base.appendingPathComponent("settings.json"))
         library = LibraryData.load(base.appendingPathComponent("library.json"))
@@ -98,6 +107,7 @@ final class AppModel: ObservableObject, PortableHost {
         traktUser = trakt.user
         openSubtitlesConnected = openSubtitles.isConnected
         momentList = moments.all
+        capsuleList = capsules.all
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off.json")), let a = try? JSONDecoder().decode([String].self, from: d) { addonsOff = a }
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off-manifests.json")) { offAddons = Addons.decodeList(d) }
         if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
@@ -141,6 +151,15 @@ final class AppModel: ObservableObject, PortableHost {
     }
 
     func portableSettings() -> JSONObject { settings.portable(base: settingsExtras) }
+
+    func portableCapsules() -> [JSONObject] { capsules.portable() }
+
+    @discardableResult
+    func mergeCapsules(_ list: [JSONObject]) -> Int {
+        let n = capsules.merge(list)
+        if n > 0 { capsuleList = capsules.all }
+        return n
+    }
 
     func applyPortableSettings(_ o: JSONObject) {
         settingsExtras = o
@@ -376,6 +395,55 @@ final class AppModel: ObservableObject, PortableHost {
     func setMomentNote(_ id: String, _ note: String) { moments.setNote(id, note); momentList = moments.all }
     func deleteMoment(_ id: String) { moments.delete(id); momentList = moments.all }
 
+    // ---------- Memory Capsules (Batch F) ----------
+
+    func capsule(_ key: String) -> MemoryCapsule? { capsuleList.first { $0.key == CapsuleMath.showKey(key) } }
+
+    @discardableResult
+    func saveCapsule(_ c: MemoryCapsule) -> MemoryCapsule? {
+        let r = capsules.save(c)
+        capsuleList = capsules.all
+        if capsuleCandidate?.showKey == c.key { capsuleCandidate = nil }
+        return r
+    }
+
+    func deleteCapsule(_ key: String) { capsules.delete(key); capsuleList = capsules.all }
+
+    /// "Not now": never offered again for this title.
+    func dismissCapsulePrompt(_ key: String) {
+        capsules.dismissPrompt(key)
+        if capsuleCandidate?.showKey == CapsuleMath.showKey(key) { capsuleCandidate = nil }
+        objectWillChange.send()
+    }
+
+    /// Home's "On this day" card, closed until tomorrow.
+    var onThisDayHiddenToday: Bool { capsules.onThisDayHidden == MuseumMath.dayKey() }
+    func hideOnThisDay() { capsules.hideOnThisDay(MuseumMath.dayKey()); objectWillChange.send() }
+
+    /// The card has been shown once: it stays up now, but won't come back another time.
+    func capsulePromptShown(_ key: String) { capsules.dismissPrompt(key) }
+
+    func rememberCues(_ cues: [Cue], key: String) {
+        guard !cues.isEmpty else { return }
+        lastCues = (CapsuleMath.showKey(key), cues)
+    }
+
+    func cues(for showKey: String) -> [Cue] { lastCues?.showKey == showKey ? lastCues?.cues ?? [] : [] }
+
+    /// A film or episode just finished while playing: remember it for the "Save a memory" card. Whether an episode
+    /// is the series' last (latest season) is decided on the title page, which has the episode list.
+    private func noteCapsuleCandidate(key: String, title: Title, before: Bool) {
+        #if os(iOS)
+        guard !before, library.progress[key]?.finished == true else { return }
+        let show = title.id.isEmpty ? CapsuleMath.showKey(key) : title.id
+        guard CapsuleMath.shouldPrompt(show, capsules: capsuleList, dismissed: capsules.dismissed) else { return }
+        let p = key.split(separator: ":")
+        let ep: (Int, Int)? = title.type == .series && p.count >= 3 ? Int(p[p.count - 2]).flatMap { s in Int(p[p.count - 1]).map { (s, $0) } } : nil
+        if title.type == .series && ep == nil { return }
+        capsuleCandidate = CapsuleCandidate(showKey: show, season: ep?.0, episode: ep?.1)
+        #endif
+    }
+
     func record(key: String, title: Title, episodeLine: String?, position: Int64, duration: Int64) {
         guard duration > 0, position > 0 else { return }
         if Self.isWatchKey(key) {
@@ -390,6 +458,7 @@ final class AppModel: ObservableObject, PortableHost {
         objectWillChange.send()
         library.save(libraryFile)
         noteFinished(key: key, type: title.type, before: before)
+        noteCapsuleCandidate(key: key, title: title, before: before)
     }
 
     /// Finished films, and series with a finished episode, newest first (as the Cinema passport counts them).
@@ -512,4 +581,11 @@ final class AppModel: ObservableObject, PortableHost {
         objectWillChange.send()
         library.save(libraryFile)
     }
+}
+
+/// A title just finished in the player (Batch F): the show key, and the episode for a series.
+struct CapsuleCandidate: Equatable {
+    var showKey: String
+    var season: Int?
+    var episode: Int?
 }

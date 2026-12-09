@@ -71,6 +71,8 @@ struct TVLibraryView: View {
                     }
                     .padding(.horizontal, 80)
                 }
+                // Batch F: the Cinema Museum (read-only here; capsules are made on iPhone or iPad).
+                TVMuseumShelf()
             }
             .padding(.vertical, 30)
         }
@@ -88,7 +90,9 @@ struct TVSourcesView: View {
     var body: some View {
         let langs = [app.settings.preferredAudio, app.settings.fallbackAudio].filter { !$0.isEmpty }
         let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
+        let noStreamAddons = app.streamAddons(type: target.title.type, videoId: target.videoId).isEmpty
         NavigationStack {
+            if noStreamAddons { noSources } else {
             List {
                 if let n = play.listNotice { Section { Text(n).foregroundStyle(Theme.secondary) } }
                 if play.groups.isEmpty {
@@ -106,13 +110,30 @@ struct TVSourcesView: View {
                         else if !g.loading && playable.isEmpty { Text("No streams").foregroundStyle(Theme.secondary) }
                     } header: { Text(g.addonName) }
                 }
-                if app.addons.isEmpty {
-                    Section { Text("No add-ons yet. Add one in Settings, or bring yours from your phone with Settings → Set up from your phone.").foregroundStyle(Theme.secondary) }
-                }
             }
             .navigationTitle(target.title.name + (target.episode.map { " · \($0.label)" } ?? ""))
+            }
         }
         .onExitCommand { play.sourcesFor = nil; play.cancel() }
+    }
+
+    /// No add-on gives streams for this (none at all, or only catalogue add-ons like Cinemeta): one clear message
+    /// instead of a spinner that never ends (owner: "weird").
+    private var noSources: some View {
+        VStack(spacing: 28) {
+            Image(systemName: "puzzlepiece.extension").font(.system(size: 70)).foregroundStyle(Theme.gold)
+            Text("No add-on can play this yet").font(.title2.bold())
+            Text(app.addons.isEmpty
+                 ? "Dipash finds streams through add-ons, and this TV has none. Bring yours from your phone, or add one by its address in Settings."
+                 : "Your add-ons here only list titles. Add one that gives streams, or bring yours from your phone.")
+                .multilineTextAlignment(.center).foregroundStyle(Theme.secondary).frame(maxWidth: 1000)
+            HStack(spacing: 30) {
+                NavigationLink("Set up from your phone") { TVReceiveSetupView(connect: app.connect) }
+                NavigationLink("Add an add-on") { TVAddAddonView() }
+                Button("Close") { play.sourcesFor = nil; play.cancel() }
+            }
+        }
+        .padding(80)
     }
 
     private func row(_ s: AddonStream, mismatch: String?) -> some View {

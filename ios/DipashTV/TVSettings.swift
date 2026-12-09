@@ -76,18 +76,33 @@ struct TVSettingsView: View {
 /// The TV shows a code; the phone (Settings → Sync & backup → Send my setup) types it and sends everything.
 struct TVReceiveSetupView: View {
     @ObservedObject var connect: ConnectService
+    @Environment(\.dismiss) private var dismiss
+    /// Paired but nothing arrived for a while: say where to look instead of waiting silently.
+    @State private var slow = false
 
     var body: some View {
         VStack(spacing: 30) {
             Text("Set up from your phone").font(.title2.bold())
             content
+            // Something to focus: without it the Menu button leaves the app instead of going back (owner).
+            Button(isDone ? "Done" : "Cancel") { dismiss() }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 1100)
         .padding(60)
+        .onExitCommand { dismiss() }
         .onAppear { connect.awaitSetup() }
         .onDisappear { connect.stopAwaitingSetup() }
+        .task(id: pairedName) {
+            slow = false
+            guard pairedName != nil else { return }
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            slow = true
+        }
     }
+
+    private var isDone: Bool { if case .done = connect.setup { return true }; return false }
+    private var pairedName: String? { if case .paired(let p) = connect.pairing { return p }; return nil }
 
     @ViewBuilder private var content: some View {
         switch (connect.setup, connect.pairing) {
@@ -108,6 +123,10 @@ struct TVReceiveSetupView: View {
         case (_, .paired(let peer)):
             Text("Paired with \(peer). Waiting for it to send…")
             ProgressView()
+            if slow {
+                Text("Nothing has arrived yet. On \(peer), look under this TV's name in Send my setup for a message, then send again.")
+                    .foregroundStyle(Theme.secondary)
+            }
         default:
             if case .failed(let r) = connect.pairing { Text(r).foregroundStyle(.red) }
             Text("On your phone, open Dipash → Settings → Sync & backup → Send my setup to another device, and choose \(connect.identity.name). A code appears here; type it on the phone.")
@@ -122,6 +141,7 @@ struct TVReceiveSetupView: View {
 /// Pairing for the remote and Handoff: the TV shows a code, the phone types it (Settings → Devices).
 struct TVPairView: View {
     @ObservedObject var connect: ConnectService
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 30) {
@@ -139,12 +159,14 @@ struct TVPairView: View {
                 Text("On your phone, open Dipash → Settings → Devices and choose \(connect.identity.name).")
                 ProgressView()
             }
+            Button("Done") { dismiss() }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 1100)
         .padding(60)
         .onAppear { connect.openPairing() }
         .onDisappear { connect.closePairing() }
+        .onExitCommand { dismiss() }
     }
 }
 

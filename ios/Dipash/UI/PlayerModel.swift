@@ -251,6 +251,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if scrobbling { app?.scrobble(key: item.target.key, .stop, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
         if let r = remote, app?.connect.remoteTarget === r { app?.connect.remoteTarget = nil }
         for t in loadTasks { t.cancel() }
+        // Batch F: the lines read for Find a line stay for the capsule editor's "Find the line" (no new download).
+        app?.rememberCues(lines.cues, key: item.target.title.id.isEmpty ? item.target.key : item.target.title.id)
         lines.cancel()
         pictures?.cancel()
         pictures = nil

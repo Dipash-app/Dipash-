@@ -77,6 +77,10 @@ struct HomeView: View {
 
     @ViewBuilder private var rows: some View {
         VStack(alignment: .leading, spacing: 36) {
+            // Batch F: only when something was finished on this day in an earlier year; closable for the day.
+            if !app.onThisDayHiddenToday, let otd = MuseumMath.onThisDay(Array(app.library.progress.values)) {
+                OnThisDayCard(day: otd) { app.hideOnThisDay() }.padding(.horizontal, 20)
+            }
             let cont = app.library.continueWatching
             if !cont.isEmpty { ContinueRow(items: cont) }
             if !model.upNext.isEmpty { upNextRow }

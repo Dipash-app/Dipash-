@@ -50,6 +50,8 @@ struct TitleDestinations: ViewModifier {
             .navigationDestination(for: Person.self) { PersonView(person: $0) }
             .navigationDestination(for: TmdbRef.self) { RefDetailsView(ref: $0) }
             .navigationDestination(for: GenreLink.self) { GenreView(link: $0) }
+            .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
+            .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
     }
 }
 
