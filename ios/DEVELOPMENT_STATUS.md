@@ -1,5 +1,51 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.8.0 — Batch D (owner: "Build D")
+
+Nothing here has been tried on an iPhone, iPad or Apple TV, and Ask the Movie has never run against Apple's model:
+the SwiftUI and FoundationModels code was written without a compiler here and is checked by the Codemagic build.
+- **Find a line (iPhone, iPad, Apple TV; Player → Tools → Find a line):** a field; as you type (after 200 ms, from two
+  letters) up to 50 subtitle lines with those words show in time order as "12:34  line", the words highlighted. Case,
+  accents and punctuation don't matter; every word must be there, in any order. Lines after the current moment carry a
+  small "ahead" label. Choosing one goes there (Time Machine remembers the jump) and closes the panel. Times follow
+  Subtitle timing, so a shifted subtitle seeks to where its line shows. On Apple TV the field takes the TV keyboard or
+  the iPhone keyboard and the lines are a focusable list.
+  - **Where the lines come from:** VLC can't hand over the text of subtitles inside the video, so only a subtitle FILE
+    is read: the newest one added in the player (Find online / Search subtitles online). Without one: "No subtitle file
+    for this video yet" and **Get subtitles to search**, which runs the same online search as Find subtitles (add-ons,
+    OpenSubtitles with your key, your subtitle language first), tries the best three and keeps the first that reads,
+    for searching only: it is never turned on. Nothing found: "Couldn't find subtitles to search for this video."
+    Videos without an IMDb id (links, files) get the message without the button.
+  - Read once, off the main thread, when Find a line or Ask the Movie first opens; kept in memory while the player is
+    open. Core/DialogueIndex.swift reads SRT, WebVTT and ASS/SSA dialogue (tags, `{\an8}`-style blocks and HTML
+    entities removed, speaker dashes kept, UTF-8 / UTF-16 / Windows-1252) — there was no subtitle parser in Core before.
+    Loader: UI/PlayerDialogue.swift (shared with Apple TV). iPhone page: UI/PlayerLines.swift; TV page: DipashTV/TVFindLine.swift.
+- **Ask the Movie (iPhone and iPad with iOS 26 and Apple Intelligence; not on Apple TV):** Player → Tools → Ask the
+  Movie, on Apple's on-device model (FoundationModels). Three quick questions ("What's happened so far?", "Who's who?",
+  "Remind me what just happened") or your own ("Ask about what you've seen…"); the answer appears below when it's
+  ready (not streamed, to keep to the API calls we're sure of), with Stop. Footer: "Answers come only from the dialogue
+  up to now, worked out on this iPhone. It can't see the picture, so it may miss things." (says iPad on an iPad).
+  - The row shows only when the model is available. Apple Intelligence off: greyed out with "Turn on Apple Intelligence
+    in Settings"; model still downloading: "Apple Intelligence is still getting ready"; device not eligible or older
+    iOS: no row. Code behind `#if canImport(FoundationModels)` and `if #available(iOS 26.0, *)`.
+  - **Spoiler-proof by construction:** only lines that started by now (allowing for Subtitle timing) are ever put in
+    the prompt. Early on, all of it goes in word for word. Later: the last ~3,500 characters word for word and the
+    earlier dialogue in ~5,000-character parts (cut between lines), each summarised once by the model ("Summarise this
+    film dialogue in 3–5 sentences…") and kept in memory per video and part while the player is open, so later
+    questions only summarise new parts. If the summaries don't fit (about 4,096 tokens in all, counted at 3.5
+    characters a token, 450 kept for the answer) the oldest are merged with another summary pass; if the model still
+    says it's too long, it tries once more with half as much. A part the model's safety rules refuse to summarise is
+    left out. Instructions: answer only from the dialogue, "The dialogue so far doesn't say." when it doesn't, never
+    guess about later events, under ~120 words, names as written. Same lines as Find a line (same "Get subtitles to
+    search"). Core: `AskContext` (Core/DialogueIndex.swift); model calls: `AskMovieModel` (UI/PlayerLines.swift).
+  - Battery and privacy: the model runs only while answering a question you asked; leaving the page stops it. Nothing
+    runs in the background and nothing leaves the device. Summaries aren't saved to disk (unlike Android's cache).
+  - Unknowns: real answer quality, how long summarising a whole film takes on a device, and whether 3.5 characters a
+    token holds for subtitle text.
+- **Already in this version (committed earlier):** cast and crew rows put people without photos last, and only the
+  Director job leads the crew row (Core/PeopleOrder.swift); trailers are only the studio's own TMDB official videos.
+- 775 Core tests pass (50 new in CoreTests/DialogueTests.swift).
+
 ## 0.7.9 — Apple TV catch-up (owner: "Build remaining TV work")
 
 Nothing here has been tried on an Apple TV; it compiles on Codemagic (`tvos-check`).

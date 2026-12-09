@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 func runBatch3LeadTests() {
     testStartSteps()
+    testPeopleOrder()
     testParseVideos()
     testStreamMatch()
     testBingeAndStart()
@@ -75,7 +76,9 @@ func testParseVideos() {
         v("new", "Trailer", date: "2024-03-01"), v("new", "Trailer", date: "2024-03-01"),
     ]]]
     let list = Tmdb.parseVideos(root)
-    check(list.map(\.key) == ["new", "old", "fan", "teaser1"], "videos order \(list.map(\.key))")
+    check(list.map(\.key) == ["new", "old", "teaser1"], "official only, trailers first, newest first \(list.map(\.key))")
+    let fans: JSONObject = ["videos": ["results": [v("fan1", "Trailer", official: false), v("fan2", "Teaser", official: false)]]]
+    check(Tmdb.parseVideos(fans).isEmpty, "fan uploads only: no videos")
     check(list.first?.thumbnail == "https://i.ytimg.com/vi/new/mqdefault.jpg", "video thumbnail")
     check(Tmdb.parseVideos([:]).isEmpty, "no videos")
     let many: JSONObject = ["videos": ["results": (0..<30).map { v("k\($0)", "Trailer") }]]
@@ -337,4 +340,19 @@ func testStartSteps() {
     // The rating first, then each warning 180 ms after the last; all at once with Reduce Motion.
     check(Stagger.delay(0, reduceMotion: false) == 0 && abs(Stagger.delay(3, reduceMotion: false) - 0.54) < 0.0001, "stagger steps")
     check(Stagger.delay(3, reduceMotion: true) == 0 && Stagger.delay(-1, reduceMotion: false) == 0, "reduce motion and bounds")
+}
+
+func testPeopleOrder() {
+    typealias P = (name: String, role: String?, photo: Bool)
+    // The Clayface page: cast characters named after film-set jobs must not jump ahead of people with photos.
+    let cast: [P] = [("Liam", "Third Assistant Director", true), ("Lincoln", "Director of Photography", false),
+                     ("Joseph", "First Assistant Director", true), ("Tom", "Matt Hagen", true)]
+    let c = PeopleOrder.sorted(cast, crew: false, role: { $0.role }, hasPhoto: { $0.photo }).map(\.name)
+    check(c == ["Liam", "Joseph", "Tom", "Lincoln"], "cast: photos first in TMDB order, no photo last")
+    let crew: [P] = [("Watkins", "Director", true), ("Hardy", "Director of Photography", false),
+                     ("Flanagan", "Screenplay", true), ("Amini", "Screenplay", true), ("Nolan", "Producer · Director", false)]
+    let k = PeopleOrder.sorted(crew, crew: true, role: { $0.role }, hasPhoto: { $0.photo }).map(\.name)
+    check(k == ["Watkins", "Flanagan", "Amini", "Hardy", "Nolan"], "crew: director first, photo-less last even a director")
+    check(PeopleOrder.isDirector("Writer · Director") && !PeopleOrder.isDirector("Director of Photography")
+          && !PeopleOrder.isDirector("Assistant Director") && !PeopleOrder.isDirector(nil), "exact Director job")
 }

@@ -201,7 +201,9 @@ struct DetailsView: View {
     private func actions(_ d: TitleDetails) -> some View {
         let listed = app.inWatchlist(t)
         let fav = app.isFavourite(t)
-        let trailer = d.trailerYoutubeId.flatMap { URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc($0))") }
+        // The studio's own trailer from TMDB when there is one, else the catalogue's.
+        let official = extras?.videos.first(where: { $0.type == "Trailer" })?.key ?? extras?.videos.first?.key
+        let trailer = (official ?? d.trailerYoutubeId).flatMap { URL(string: "https://www.youtube.com/watch?v=\(HTTP.enc($0))") }
         return VStack(spacing: 18) {
             HStack(spacing: 12) {
                 if let target = playTarget {
@@ -362,13 +364,10 @@ struct DetailsView: View {
         }
     }
 
-    /// People in a row that swipes sideways; with a TMDB key they have photos and open the person's page. People with a
-    /// photo come first (owner: photo-less circles in front looked bad); directors stay first.
+    /// People in a row that swipes sideways; with a TMDB key they have photos and open the person's page. Anyone
+    /// without a photo goes last; the director leads the crew row (PeopleOrder).
     private func people(_ heading: String, _ all: [Person], crew: Bool, hint: Bool) -> some View {
-        let list = all.enumerated().sorted { a, b in
-            func rank(_ p: Person) -> Int { (p.role ?? "").contains("Director") ? 0 : (p.photo != nil ? 1 : 2) }
-            return (rank(a.element), a.offset) < (rank(b.element), b.offset)
-        }.map(\.element)
+        let list = PeopleOrder.sorted(all, crew: crew, role: { $0.role }, hasPhoto: { $0.photo != nil })
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
