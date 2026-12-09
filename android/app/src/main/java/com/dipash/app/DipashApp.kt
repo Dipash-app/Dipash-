@@ -44,6 +44,11 @@ class AppContainer(context: Context) {
         val req = chain.request()
         val extra = sources.headersFor(req.url.toString())
         chain.proceed(if (extra.isEmpty()) req else req.newBuilder().apply { extra.forEach { (k, v) -> header(k, v) } }.build())
+    }.addNetworkInterceptor { chain ->
+        // Wikimedia Commons photos (Batch E) get the descriptive agent Wikimedia asks for.
+        val req = chain.request()
+        val wiki = req.url.host.endsWith("wikimedia.org")
+        chain.proceed(if (wiki) req.newBuilder().header("User-Agent", com.dipash.app.core.data.metadata.WikidataQueries.userAgent(version)).build() else req)
     }.build() }
     val metadata: MetadataProvider by lazy { CinemetaProvider(http) }
     private val db by lazy { DipashDatabase.create(context) }
@@ -54,6 +59,8 @@ class AppContainer(context: Context) {
                 override fun onEntryChanged(key: String, deleted: Boolean) = watchNext.onEntryChanged(key, deleted)
                 override fun onHistoryCleared() = watchNext.onHistoryCleared()
             }
+            // Déjà vu: a finished title's TMDB keywords are kept (once per title, only with a TMDB key).
+            repo.onFinished = { key, title -> appScope.launch { if (tmdb.isConnected) runCatching { keywords.recordFinished(key, title) } } }
         }
     }
     /** The TV home screen's Watch Next row (Android TV / Google TV only; does nothing elsewhere). */
@@ -66,7 +73,11 @@ class AppContainer(context: Context) {
     val premiumize by lazy { com.dipash.app.core.data.debrid.Premiumize(http, secrets) }
     val debrid by lazy { DebridRegistry(listOf(torBox, realDebrid, allDebrid, premiumize)) } // TorBox first when several are connected
     /** Optional: only used once the user adds their own TMDB key. */
-    val tmdb by lazy { Tmdb(http, secrets) }
+    val tmdb by lazy { Tmdb(http, secrets, dir = context.cacheDir.resolve("tmdb-people")) }
+    /** Batch E: keywords of finished titles (Déjà vu), kept on this device. */
+    val keywords by lazy { com.dipash.app.core.data.metadata.KeywordStore(context.filesDir.resolve("dejavu/keywords.json")) { tmdb } }
+    /** Batch E: Behind the film and people's photos from Wikidata (no key; cached on disk). */
+    val wikidata by lazy { com.dipash.app.core.data.metadata.Wikidata(http, version, context.cacheDir.resolve("wikidata")) }
     val mdbList by lazy { com.dipash.app.core.data.metadata.MdbList(http, secrets, dir = context.cacheDir.resolve("ratings")) }
     val playlists by lazy { com.dipash.app.core.data.sources.PlaylistRepository(http, secrets) }
     val jellyfin by lazy { com.dipash.app.core.data.sources.Jellyfin(http, secrets, version) }

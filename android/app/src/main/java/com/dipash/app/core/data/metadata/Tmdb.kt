@@ -51,7 +51,12 @@ data class TmdbExtras(
     val creditScenes: CreditScenes? = null,
     /** YouTube trailers and teasers, trailers first, official ones first, newest first. */
     val videos: List<TmdbVideo> = emptyList(),
+    /** TMDB keywords (ids and names, lower case as TMDB gives them), for Déjà vu. */
+    val keywords: List<Keyword> = emptyList(),
 )
+
+/** A TMDB keyword ("heist", "dream"). */
+data class Keyword(val id: Int, val name: String)
 
 /** A trailer or teaser on YouTube. */
 data class TmdbVideo(val key: String, val name: String, val type: String, val official: Boolean, val published: String?) {
@@ -127,6 +132,9 @@ class Tmdb(
     private val http: OkHttpClient,
     private val secrets: SecretStore,
     private val base: String = "https://api.themoviedb.org/3",
+    /** Where people's credits are kept between launches (Connections), or null for memory only. */
+    private val dir: java.io.File? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _connected = MutableStateFlow(secrets.get(K_KEY) != null)
@@ -194,9 +202,9 @@ class Tmdb(
 
     suspend fun extras(type: TitleType, tmdbId: Int): TmdbExtras {
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"
-        val keywords = if (type == TitleType.Movie) ",keywords" else ""
         // Trailers in English, Hindi or with no language set (TMDB otherwise lists only the request language's).
-        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,videos,$ratings$keywords", "include_video_language" to "en,hi,null")
+        // Keywords ride along in the same request (credit scenes for films, Déjà vu for both).
+        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,videos,$ratings,keywords", "include_video_language" to "en,hi,null")
         val recs = root.obj("recommendations")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }.filter { it.poster != null }
         val credits = root.obj("credits")
         val cast = credits?.arr("cast").orEmpty().mapNotNull { (it as? JsonObject)?.toPerson("character") }.take(20)
@@ -220,6 +228,7 @@ class Tmdb(
             certification = contentRating(root),
             videos = videos(root),
             creditScenes = if (type == TitleType.Movie) creditScenesOf(root) else null,
+            keywords = root.obj("keywords")?.let { parseKeywords(it) }.orEmpty(),
             seasons = root.arr("seasons").mapNotNull { it as? JsonObject }.map { s ->
                 SeasonInfo(
                     number = s.int("season_number") ?: 0, name = s.str("name") ?: "Season", poster = img(s.str("poster_path"), "w342"),
@@ -404,6 +413,48 @@ class Tmdb(
         return get("${path(type)}/$id/recommendations").arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }.filter { it.poster != null }
     }
 
+    // ---------- Batch E: Connections and Déjà vu ----------
+
+    /** A title's keywords (Déjà vu): movie "keywords", series "results". One request. */
+    suspend fun keywords(type: TitleType, tmdbId: Int): List<Keyword> = parseKeywords(get("${path(type)}/$tmdbId/keywords"))
+
+    /** Full cast and the key crew of a title (for "How are these two connected?"). One request. */
+    suspend fun credits(type: TitleType, tmdbId: Int): Pair<List<Person>, List<Person>> {
+        val root = get("${path(type)}/$tmdbId/credits")
+        val cast = root.arr("cast").mapNotNull { (it as? JsonObject)?.toPerson("character") }.distinctBy { it.id }.take(60)
+        val crew = root.arr("crew").mapNotNull { it as? JsonObject }.filter { it.str("job") in KEY_JOBS }
+            .sortedBy { KEY_JOBS.indexOf(it.str("job")) }.mapNotNull { it.toPerson("job") }
+        return cast to crew
+    }
+
+    /** Films and series by name (TMDB multi search), for picking a second title. One request per search. */
+    suspend fun searchTitles(query: String): List<Title> =
+        get("search/multi", "query" to query, "include_adult" to "false").arr("results").mapNotNull { it as? JsonObject }
+            .filter { it.str("media_type") == "movie" || it.str("media_type") == "tv" }
+            .mapNotNull { it.toTitle(TitleType.Movie) }.take(20)
+
+    private val creditCache = java.util.concurrent.ConcurrentHashMap<Int, List<CreditEntry>>()
+
+    /**
+     * A person's real credits (TMDB combined_credits; talk shows, "Self" appearances and award shows left out).
+     * Kept for the session and on disk for [CREDITS_STORE_MS], so a person is asked for at most once a week.
+     */
+    suspend fun combinedCredits(personId: Int): List<CreditEntry> {
+        creditCache[personId]?.let { return it }
+        val file = dir?.let { java.io.File(it, "credits_$personId.json") }
+        if (file != null) withContext(Dispatchers.IO) {
+            if (file.exists() && clock() - file.lastModified() < CREDITS_STORE_MS) runCatching { parseCombinedCredits(json.parseToJsonElement(file.readText()).jsonObject) }.getOrNull() else null
+        }?.let { creditCache[personId] = it; return it }
+        val root = get("person/$personId/combined_credits")
+        val list = parseCombinedCredits(root)
+        if (creditCache.size < 500) creditCache[personId] = list
+        if (file != null) withContext(Dispatchers.IO) {
+            // TMDB's answer only (it holds no key): titles, roles, popularity.
+            runCatching { file.parentFile?.mkdirs(); file.writeText(root.toString()); file.setLastModified(clock()) }
+        }
+        return list
+    }
+
     // ---------- plumbing ----------
 
     private suspend fun get(endpoint: String, vararg query: Pair<String, String>, key: String? = secrets.get(K_KEY)): JsonObject {
@@ -482,6 +533,44 @@ class Tmdb(
             ),
         )
         private const val K_KEY = "tmdb_key"
+        const val CREDITS_STORE_MS = 7 * 24 * 3_600_000L
+
+        /** Keywords from a keywords answer: films use "keywords", series "results". */
+        fun parseKeywords(root: JsonObject): List<Keyword> {
+            val list = ((root["keywords"] ?: root["results"]) as? JsonArray).orEmpty()
+            return list.mapNotNull { e ->
+                val o = e as? JsonObject ?: return@mapNotNull null
+                val id = (o["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+                val name = (o["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                Keyword(id, name)
+            }.distinctBy { it.id }
+        }
+
+        /**
+         * A person's credits from a combined_credits answer: only real work (see [PersonFilter]), one entry per title
+         * with the roles joined.
+         */
+        fun parseCombinedCredits(root: JsonObject): List<CreditEntry> {
+            fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            val all = listOf("cast" to "character", "crew" to "job").flatMap { (k, role) ->
+                (root[k] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { it to role }
+            }
+            val entries = all.mapNotNull { (o, roleKey) ->
+                val media = o.s("media_type") ?: return@mapNotNull null
+                val genres = (o["genre_ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+                if (!PersonFilter.keep(media, genres, o.s("character"))) return@mapNotNull null
+                val id = (o["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+                val name = o.s("title") ?: o.s("name") ?: return@mapNotNull null
+                if (PersonFilter.isAwardShow(name)) return@mapNotNull null
+                CreditEntry(
+                    media, id, name, img(o.s("poster_path"), "w342"), (o.s("release_date") ?: o.s("first_air_date"))?.take(4),
+                    (o["popularity"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, (o["vote_count"] as? JsonPrimitive)?.intOrNull ?: 0, o.s(roleKey),
+                )
+            }
+            return entries.groupBy { it.key }.map { (_, same) ->
+                same.first().copy(role = same.mapNotNull { it.role }.distinct().joinToString(" · ").ifEmpty { null })
+            }
+        }
         private val KEY_JOBS = listOf("Director", "Screenplay", "Writer", "Novel", "Original Music Composer", "Director of Photography")
 
         /** Countries whose rating is shown, in order of preference. */

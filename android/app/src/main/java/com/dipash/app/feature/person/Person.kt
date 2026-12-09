@@ -64,9 +64,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-data class PersonState(val loading: Boolean = true, val error: String? = null, val person: PersonDetails? = null)
+data class PersonState(
+    val loading: Boolean = true,
+    val error: String? = null,
+    val person: PersonDetails? = null,
+    /** Batch E: the photo came from Wikidata/Commons (TMDB has none), so it carries a credit. */
+    val photoFromWikidata: Boolean = false,
+)
 
-class PersonViewModel(private val tmdb: Tmdb, private val id: Int) : ViewModel() {
+class PersonViewModel(
+    private val tmdb: Tmdb,
+    private val id: Int,
+    private val wikidata: com.dipash.app.core.data.metadata.Wikidata? = null,
+) : ViewModel() {
     private val _state = MutableStateFlow(PersonState())
     val state: StateFlow<PersonState> = _state
 
@@ -76,6 +86,11 @@ class PersonViewModel(private val tmdb: Tmdb, private val id: Int) : ViewModel()
         _state.value = PersonState()
         viewModelScope.launch {
             _state.value = try { PersonState(loading = false, person = tmdb.person(id)) } catch (e: Exception) { PersonState(loading = false, error = e.message ?: "Network error") }
+            // No TMDB photo: Wikidata's (usually already cached from the title page; else one request).
+            val p = _state.value.person ?: return@launch
+            if (p.photo != null || wikidata == null) return@launch
+            val photo = runCatching { wikidata.photos(listOf(id))[id] }.getOrNull() ?: return@launch
+            _state.value = _state.value.copy(person = p.copy(photo = photo), photoFromWikidata = true)
         }
     }
 }
@@ -164,6 +179,10 @@ fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () 
                             Modifier.size(164.dp).clip(CircleShape).background(c.surfaceVariant)
                                 .border(BorderStroke(2.dp, c.primary.copy(alpha = 0.5f)), CircleShape),
                         ) { if (p != null) Artwork(p.photo, p.name, Modifier.fillMaxSize(), alignment = com.dipash.app.core.design.components.FaceAlignment) else Shimmer(Modifier.fillMaxSize()) }
+                        if (state.photoFromWikidata) Text(
+                            com.dipash.app.core.data.metadata.WikidataQueries.PHOTO_CREDIT, style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                        )
                         Spacer(Modifier.height(16.dp))
                         if (p == null) { Shimmer(Modifier.size(180.dp, 28.dp)); return@Column }
                         Text(p.name, style = MaterialTheme.typography.headlineMedium, color = c.onBackground, textAlign = TextAlign.Center)

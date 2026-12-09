@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: v2.6.0 (Find a line; Ask the Movie on-device with Gemini Nano)._
+_Last updated: v2.7.0 (Batch E: Connections, Déjà vu, Behind the film, Wikidata photos)._
 - **Two builds of 2.6.0 (owner: "Build both").** The normal build has Ask the Movie. The build made with `./gradlew assembleRelease -PnoAsk` (version name "2.6.0-noai") leaves Ask the Movie and the whole ML Kit library out, so nothing is sent to Google; Find a line is in both. Same package and version code, so either installs over the other. The choice is in `app/src/ask` (real) and `app/src/noask` (no AI); the player only sees `AskStatus`.
 
 ## Build status
@@ -30,6 +30,47 @@ _Last updated: v2.6.0 (Find a line; Ask the Movie on-device with Gemini Nano)._
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## 2.7.0 (Batch E; not built yet: the key window builds and signs it)
+versionCode 46, versionName "2.7.0" ("2.7.0-noai" with `-PnoAsk`). Compiled and unit-tested only (429 unit tests, all
+passing, 26 of them new in `BatchETest`; `assembleDebug` passes with and without `-PnoAsk`). **Not tried on a phone or
+TV, and never run against the real Wikidata service** (the build sandbox can't reach it): the SPARQL parsing is tested
+against hand-written answers in Wikidata's documented JSON shape only. Same spec and wording as iOS 0.9.0.
+- **Connections** (title page, below Cast; needs the TMDB key like the Cast/Makers rows; `core/data/metadata/Connections.kt`).
+  Nothing is fetched until **Show connections** is pressed. Then up to 8 people (the director, the top 6 cast, a writer,
+  the composer, the cinematographer) have their TMDB combined_credits fetched in parallel (cached for the session and
+  on disk for 7 days in `cache/tmdb-people`). "Also together in…": up to 10 cards (poster, title, year, "Christopher
+  Nolan · Michael Caine") for other titles with at least two of these people, most shared people first, then
+  popularity, then votes; this title, talk/news/reality shows, "Self"/"Himself"/"Herself" credits and award shows are
+  left out (PersonFilter). "From your history": up to 5 lines such as "Cillian Murphy was also in Peaky Blinders, which
+  you finished", from local history only; a finished title counts only once its TMDB id is known (Déjà vu stores it),
+  so titles finished before 2.7.0 appear after the Déjà vu backfill has run.
+  **How are these two connected?** (title page ⋯ menu, TMDB key): TMDB search for a second title (one request per
+  search), then both titles' credits (2 requests). People in both: "Michael Caine was in both" with their roles in each.
+  None: one-step links from A's and B's top 8 people (at most 16 credit requests, cached), e.g. "Tom Hardy (Inception)
+  and Charlize Theron (Mad Max: Fury Road) were both in The Italian Job", only when the credits say so; otherwise
+  "No direct link found between these two."
+- **Déjà vu** (`DejaVu.kt`, TMDB key). When a title becomes finished (played to 90%+ or marked watched) its TMDB keywords
+  are kept on the phone (`files/dejavu/keywords.json`, forever; 2 requests per title: find + keywords). The first time a
+  reason is needed with fewer than 20 finished titles having keywords, the 20 most recently finished are filled in
+  (once per app session; 4 at a time). On a title page for a title you haven't finished, under the facts: "Why you
+  might like it" / "Shares heist and dream with Inception, which you finished", only when one finished title shares 2+
+  keywords (stop list: based on novel or book, sequel, duringcreditsstinger, aftercreditsstinger, woman director,
+  remake, biography, 3d, anime, live action). The 2 rarest shared keywords are named, with up to 2 finished titles that
+  have both. The page's own keywords come with the existing details request (series now ask for keywords too).
+  Recommended titles show the line on their own title page, not under the cards (that would need a request per card).
+- **Behind the film** (title page, IMDb-id titles, no key; `Wikidata.kt`): a collapsed row; opening it sends one SPARQL
+  request to query.wikidata.org (User-Agent "Dipash/<version> (movie app)", through the app's OkHttp client and DNS),
+  cached 7 days per IMDb id. Lines only when Wikidata has them: Based on (with the author), Inspired by, Filmed in (up
+  to 5), Set in, About, Original language; English labels, else the label in the title's original language. Footer
+  "From Wikidata" and "Read on Wikipedia" when there is an English article. Nothing: "Nothing recorded for this title
+  yet." Country of origin (P495) is read but not shown (the spec names no line for it).
+- **Wikidata photos**: after the title page's TMDB people load, people with no TMDB photo are looked up in one SPARQL
+  request (TMDB person id P4985 → image P18; at most 30 ids; cached 30 days per person, "none" too) and shown from
+  Wikimedia Commons (Special:FilePath, 300 px). They sort with the people who have photos. The person page uses the
+  same cache (one request if not cached) and shows "Photo: Wikimedia Commons" under such a photo. Commons image
+  requests carry the same Dipash User-Agent.
+- TV: the new parts are ordinary focusable buttons, rows and a dialog on the same title page; D-pad use not tried.
 
 ## 2.6.0 (not built yet: the key window builds and signs it)
 Two player tools, plus fixes already committed since 2.5.0. Compiled and unit-tested only (403 unit tests, all

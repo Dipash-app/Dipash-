@@ -145,6 +145,14 @@ data class DetailsState(
     val ratings: List<ExternalRating> = emptyList(),
     /** The film's franchise in release order with what's been watched (TMDB collection). */
     val universe: com.dipash.app.feature.universe.Universe? = null,
+    /** Batch E: Connections (fetched only when the user taps "Show connections"). */
+    val connections: ConnectionsUi = ConnectionsUi(),
+    /** Batch E: Behind the film (Wikidata, loaded on tap). */
+    val behind: BehindUi = BehindUi(),
+    /** Batch E: "How are these two connected?". */
+    val link: LinkUi = LinkUi(),
+    /** Batch E: Déjà vu, "Why you might like it" (only with real keyword overlap). */
+    val why: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -158,6 +166,8 @@ class DetailsViewModel(
     private val playback: PlaybackRepository? = null,
     private val mdbList: MdbList? = null,
     private val traktSync: com.dipash.app.core.data.sync.TraktSync? = null,
+    private val wikidata: com.dipash.app.core.data.metadata.Wikidata? = null,
+    private val keywords: com.dipash.app.core.data.metadata.KeywordStore? = null,
 ) : ViewModel() {
     private val loaded = MutableStateFlow(DetailsState())
     /** Ids from TMDB ("tmdb:movie:603") become IMDb ids once resolved, so library and playback use one key. */
@@ -228,6 +238,8 @@ class DetailsViewModel(
         val tmdbId = Tmdb.parseTitleId(id)?.second ?: (if (rid.startsWith("tt")) runCatching { api.findByImdb(type, rid) }.getOrNull() else null) ?: return
         val extras = runCatching { api.extras(type, tmdbId) }.getOrNull() ?: return
         loaded.value = loaded.value.copy(extras = extras)
+        viewModelScope.launch { fillPhotos(extras) }
+        viewModelScope.launch { loadWhy(extras) }
         extras.collection?.takeIf { it.parts.size > 1 && type == TitleType.Movie }?.let { col ->
             // Shown at once in release order; watched ticks follow once each film's IMDb id is known.
             val current = setOf(Tmdb.tmdbTitleId(TitleType.Movie, tmdbId), rid)
@@ -265,6 +277,104 @@ class DetailsViewModel(
         val watched = imdbOf.values.filter { playback?.get(it)?.finished == true }.toSet()
         loaded.value = loaded.value.copy(universe = com.dipash.app.feature.universe.Universe.build(col, imdbOf, watched, current, year))
     }
+
+    // ---------- Batch E ----------
+
+    /** People without a TMDB photo get one from Wikidata/Commons when it has one (one request, cached 30 days). */
+    private suspend fun fillPhotos(extras: TmdbExtras) {
+        val wd = wikidata ?: return
+        val missing = (extras.cast + extras.crew).filter { it.photo == null }.map { it.id }.distinct()
+        if (missing.isEmpty()) return
+        val found = runCatching { wd.photos(missing) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        val ex = loaded.value.extras ?: return
+        fun List<com.dipash.app.core.data.metadata.Person>.fill() = map { p -> if (p.photo == null) found[p.id]?.let { p.copy(photo = it) } ?: p else p }
+        loaded.value = loaded.value.copy(extras = ex.copy(cast = ex.cast.fill(), crew = ex.crew.fill()))
+    }
+
+    /** Déjà vu on this page: only for a title the user hasn't finished, only with a qualifying overlap. */
+    private suspend fun loadWhy(extras: TmdbExtras) {
+        val store = keywords ?: return
+        val repo = playback ?: return
+        if (extras.keywords.isEmpty()) return
+        val rid = resolvedId.value
+        val finished = com.dipash.app.core.data.metadata.DejaVu.finishedTitles(runCatching { repo.portable() }.getOrDefault(emptyList()))
+        if (finished.isEmpty() || finished.any { it.imdbId == rid }) return
+        runCatching { store.backfill(finished) }
+        val line = com.dipash.app.core.data.metadata.DejaVu.reason(extras.keywords, store.withKeywords(finished), rid) ?: return
+        loaded.value = loaded.value.copy(why = line)
+    }
+
+    /** "Show connections": the picked people's credits (at most 8, in parallel, cached), then the rules. */
+    fun showConnections() {
+        val ex = loaded.value.extras ?: return
+        val api = tmdb ?: return
+        if (loaded.value.connections.loading) return
+        loaded.value = loaded.value.copy(connections = ConnectionsUi(loading = true))
+        viewModelScope.launch {
+            val people = com.dipash.app.core.data.metadata.Connections.pickPeople(ex.cast, ex.crew)
+            val credits = com.dipash.app.core.data.metadata.ConnectionFinder(api).creditsFor(people)
+            if (credits.isEmpty()) {
+                loaded.value = loaded.value.copy(connections = ConnectionsUi(error = "Couldn't reach TMDB. Check your connection."))
+                return@launch
+            }
+            val exclude = setOf(com.dipash.app.core.data.metadata.Connections.key(type, ex.tmdbId))
+            val together = com.dipash.app.core.data.metadata.Connections.togetherIn(credits, exclude)
+            val finished = com.dipash.app.core.data.metadata.DejaVu.finishedTitles(runCatching { playback?.portable() }.getOrNull().orEmpty())
+            val refs = if (finished.isEmpty()) emptyList() else keywords?.refs(finished).orEmpty()
+            val history = com.dipash.app.core.data.metadata.Connections.fromHistory(credits, refs, exclude)
+            loaded.value = loaded.value.copy(connections = ConnectionsUi(loaded = true, together = together, history = history))
+        }
+    }
+
+    fun loadBehind() {
+        val wd = wikidata ?: return
+        val rid = resolvedId.value.takeIf { com.dipash.app.core.data.metadata.WikidataQueries.isImdbId(it) } ?: return
+        if (loaded.value.behind.loading || loaded.value.behind.facts != null) return
+        loaded.value = loaded.value.copy(behind = BehindUi(loading = true))
+        viewModelScope.launch {
+            loaded.value = loaded.value.copy(
+                behind = runCatching { BehindUi(facts = wd.facts(rid)) }.getOrElse { BehindUi(error = it.message ?: "Couldn't reach Wikidata. Check your connection.") }
+            )
+        }
+    }
+
+    fun searchLink(query: String) {
+        val api = tmdb ?: return
+        val q = query.trim().takeIf { it.isNotEmpty() } ?: return
+        val self = loaded.value.extras?.tmdbId
+        loaded.value = loaded.value.copy(link = LinkUi(searching = true, query = q))
+        viewModelScope.launch {
+            val found = runCatching { api.searchTitles(q) }
+            loaded.value = loaded.value.copy(link = found.fold(
+                { list -> LinkUi(query = q, results = list.filterNot { t -> Tmdb.parseTitleId(t.id)?.let { (tt, n) -> tt == type && n == self } == true }, searched = true) },
+                { LinkUi(query = q, error = it.message ?: "Couldn't search TMDB.") },
+            ))
+        }
+    }
+
+    fun pickLink(other: Title) {
+        val api = tmdb ?: return
+        val ex = loaded.value.extras ?: return
+        val me = loaded.value.details?.title ?: return
+        val (bType, bId) = Tmdb.parseTitleId(other.id) ?: return
+        loaded.value = loaded.value.copy(link = loaded.value.link.copy(picked = other, working = true, lines = emptyList(), error = null))
+        viewModelScope.launch {
+            val result = runCatching {
+                coroutineScope {
+                    val a = async { api.credits(type, ex.tmdbId) }
+                    val b = async { api.credits(bType, bId) }
+                    val (aCast, aCrew) = a.await(); val (bCast, bCrew) = b.await()
+                    com.dipash.app.core.data.metadata.ConnectionFinder(api).link(
+                        me.name, com.dipash.app.core.data.metadata.Connections.key(type, ex.tmdbId), aCast, aCrew,
+                        other.name, com.dipash.app.core.data.metadata.Connections.key(bType, bId), bCast, bCrew,
+                    )
+                }
+            }
+            loaded.value = loaded.value.copy(link = loaded.value.link.copy(working = false, lines = result.getOrDefault(emptyList()), error = result.exceptionOrNull()?.let { it.message ?: "Couldn't reach TMDB." }))
+        }
+    }
+
+    fun resetLink() { loaded.value = loaded.value.copy(link = LinkUi()) }
 
     fun toggleWatchlist() {
         val t = state.value.details?.title ?: return
@@ -309,6 +419,12 @@ fun DetailsContent(
     onOpen: (Title) -> Unit = {},
     onToggleWatched: (Episode) -> Unit = {},
     sharedKey: String? = null,
+    /** Batch E. */
+    onShowConnections: () -> Unit = {},
+    onBehind: () -> Unit = {},
+    onLinkSearch: (String) -> Unit = {},
+    onLinkPick: (Title) -> Unit = {},
+    onLinkReset: () -> Unit = {},
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -383,6 +499,8 @@ fun DetailsContent(
                                 }
                                 Box {
                                     var menu by remember { mutableStateOf(false) }
+                                    var linkOpen by rememberSaveable { mutableStateOf(false) }
+                                    if (linkOpen) LinkDialog(t.name, state.link, onLinkSearch, onLinkPick, onBack = onLinkReset, onDismiss = { linkOpen = false; onLinkReset() })
                                     Box(
                                         Modifier.size(54.dp).clip(CircleShape).background(c.onBackground.copy(alpha = 0.14f)).clickable { menu = true },
                                         contentAlignment = Alignment.Center,
@@ -394,6 +512,8 @@ fun DetailsContent(
                                             onClick = { menu = false; onToggleFavourite() },
                                         )
                                         officialTrailer(state.extras?.videos, d.trailerYoutubeId)?.let { yt -> androidx.compose.material3.DropdownMenuItem(text = { Text("Trailer") }, onClick = { menu = false; onTrailer(yt) }) }
+                                        // Batch E: needs TMDB (same condition as the Cast/Makers rows from TMDB).
+                                        if (state.extras != null) androidx.compose.material3.DropdownMenuItem(text = { Text("How are these two connected?") }, onClick = { menu = false; onLinkReset(); linkOpen = true })
                                     }
                                 }
                             }
@@ -446,6 +566,7 @@ fun DetailsContent(
                                 Spacer(Modifier.height(12.dp))
                                 RatingBadges(scores, false)
                             }
+                            state.why?.let { WhyLine(it) }
                             if (d.directors.isNotEmpty()) {
                                 Spacer(Modifier.height(14.dp))
                                 Text(
@@ -503,6 +624,11 @@ fun DetailsContent(
                             PeopleRow(photosFirst(cast), onPerson, "castRow")
                         }
                     }
+                    // Batch E: Connections (TMDB key, like the rows above) and Behind the film (Wikidata, IMDb ids only).
+                    if (ex != null && com.dipash.app.core.data.metadata.Connections.pickPeople(ex.cast, ex.crew).size >= 2) item("connections") {
+                        ConnectionsSection(state.connections, onShowConnections, onOpen)
+                    }
+                    if (com.dipash.app.core.data.metadata.WikidataQueries.isImdbId(t.id)) item("behind") { BehindTheFilm(state.behind, onBehind) }
                     if (d.episodes.isNotEmpty()) item("episodes") {
                         Episodes(
                             d, state.watched, ex?.seasons.orEmpty(),

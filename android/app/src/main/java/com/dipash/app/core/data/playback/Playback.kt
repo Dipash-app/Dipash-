@@ -79,6 +79,8 @@ interface PlaybackListener {
 
 class PlaybackRepository(private val dao: PlaybackDao) {
     var listener: PlaybackListener? = null
+    /** Told when an item becomes finished (by playing to the end or by hand), e.g. to keep its keywords (Déjà vu). */
+    var onFinished: ((key: String, title: String) -> Unit)? = null
     val continueWatching = dao.continueWatching()
     val recent = dao.recent()
     suspend fun get(key: String) = dao.get(key)
@@ -108,12 +110,15 @@ class PlaybackRepository(private val dao: PlaybackDao) {
                 .copy(finished = true, positionMs = 0, updatedAt = System.currentTimeMillis())
         )
         listener?.onEntryChanged(key, deleted = false)
+        if (old?.finished != true) onFinished?.invoke(key, title)
     }
 
     /** Records progress. Only reaching 90% (where credits usually start) marks an item finished: opening it never does. */
     suspend fun save(key: String, uri: String, title: String, origin: String, positionMs: Long, durationMs: Long, ended: Boolean) {
         if (durationMs <= 0 && positionMs <= 0) return
         val finished = ended || (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION)
+        val wasFinished = finished && onFinished != null && dao.get(key)?.finished == true
         dao.upsert(PlaybackEntry(key, uri, title, origin, if (finished) 0 else positionMs, durationMs, finished, System.currentTimeMillis()))
+        if (finished && !wasFinished) onFinished?.invoke(key, title)
     }
 }

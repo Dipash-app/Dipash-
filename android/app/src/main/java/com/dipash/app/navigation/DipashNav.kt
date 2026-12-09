@@ -373,7 +373,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             screen("details/{type}/{id}") { e ->
                 val type = TitleType.from(e.arguments?.getString("type").orEmpty())
                 val id = e.arguments?.getString("id").orEmpty()
-                val vm = viewModel { DetailsViewModel(container.metadata, container.library, type, id, container.addons, container.tmdb, container.playback, container.mdbList, container.traktSync) }
+                val vm = viewModel { DetailsViewModel(container.metadata, container.library, type, id, container.addons, container.tmdb, container.playback, container.mdbList, container.traktSync, container.wikidata, container.keywords) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by the details entry so the stream page (pushed on top) can share it.
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
@@ -394,12 +394,17 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onOpen = open,
                     onToggleWatched = vm::toggleWatched,
                     sharedKey = SharedArt.key(id),
+                    onShowConnections = vm::showConnections,
+                    onBehind = vm::loadBehind,
+                    onLinkSearch = vm::searchLink,
+                    onLinkPick = vm::pickLink,
+                    onLinkReset = vm::resetLink,
                 )
                 }
             }
             screen("person/{id}") { e ->
                 val pid = e.arguments?.getString("id")?.toIntOrNull() ?: 0
-                val vm = viewModel { PersonViewModel(container.tmdb, pid) }
+                val vm = viewModel { PersonViewModel(container.tmdb, pid, container.wikidata) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 PersonContent(state, padding, { nav.popBackStack() }, vm::load, open)
             }
