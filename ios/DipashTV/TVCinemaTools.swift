@@ -74,6 +74,7 @@ struct TVCinemaPanel: View {
         case .sleep: sleepPage
         case .ab: abPage
         case .timeMachine: timeMachinePage
+        case .findLine: TVFindLinePage(model: model, lines: model.lines, focus: $top)
         default: note("This page is on iPhone only.")
         }
     }
@@ -93,6 +94,7 @@ struct TVCinemaPanel: View {
             if !model.markers.chapters.isEmpty {
                 nav("Chapters", model.chapterTitle(at: vlc.timeMs) ?? "\(model.markers.chapters.count)", icon: "list.bullet", .chapters)
             }
+            nav("Find a line", nil, icon: "text.magnifyingglass", .findLine)
             nav("A-B repeat", abSummary, icon: "repeat", .ab)
         }
         Section("Viewing") {

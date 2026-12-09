@@ -5,6 +5,10 @@ import ImageIO
 /// The pages of the player's side panel (Android's Cinema Tools, CinemaPanel.kt).
 enum ToolPage: Hashable {
     case tools, speed, picture, colour, sound, audio, subtitles, subtitleTiming, chapters, sleep, ab, frames, timeMachine, people, person(Int), info, controls
+    /// Search the subtitle file's lines (iPhone, iPad, Apple TV).
+    case findLine
+    /// Questions about the dialogue so far, on Apple's on-device model (iPhone and iPad, iOS 26).
+    case askMovie
 
     var title: String {
         switch self {
@@ -25,6 +29,8 @@ enum ToolPage: Hashable {
         case .person: return "Person"
         case .info: return "Playback info"
         case .controls: return "Controls"
+        case .findLine: return "Find a line"
+        case .askMovie: return "Ask the Movie"
         }
     }
 }
@@ -89,6 +95,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     @Published private(set) var dialogue: Bool
     @Published private(set) var eqPreset: EqPreset
     @Published private(set) var bass: Int
+    /// The subtitle file's lines for Find a line and Ask the Movie; read only when one of them opens.
+    let lines = PlayerDialogue()
 
     var viewSize: CGSize = .zero { didSet { if oldValue != viewSize { applyPicture() } } }
     private(set) var history = SeekHistory()
@@ -243,6 +251,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if scrobbling { app?.scrobble(key: item.target.key, .stop, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
         if let r = remote, app?.connect.remoteTarget === r { app?.connect.remoteTarget = nil }
         for t in loadTasks { t.cancel() }
+        lines.cancel()
         pictures?.cancel()
         pictures = nil
         for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask] { t?.cancel() }
@@ -495,6 +504,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         case .people: loadCast()
         case .person(let id): loadPerson(id)
         case .info: stats = statsText()
+        case .findLine, .askMovie: lines.prepare()
         default: break
         }
     }
@@ -801,7 +811,10 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         }
     }
 
-    func addSubtitle(_ file: URL) { vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); flash("Subtitles added") }
+    func addSubtitle(_ file: URL) { vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); lines.use(file); flash("Subtitles added") }
+
+    /// Find a line / Ask the Movie: "Get subtitles to search" (searching only; nothing goes on screen).
+    func fetchLinesToSearch() { if let app { lines.fetch(app: app, item: item) } }
 
     // ---------- Corner pill, next episode, credits ----------
 

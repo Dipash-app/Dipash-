@@ -76,6 +76,8 @@ struct ToolsPanel: View {
         case .person(let id): personPage(id)
         case .info: infoPage
         case .controls: controlsPage
+        case .findLine: FindLinePage(model: model, lines: model.lines)
+        case .askMovie: AskMovieHost(model: model)
         }
     }
 
@@ -90,6 +92,12 @@ struct ToolsPanel: View {
         row("Time Machine", model.bookmarks.isEmpty ? nil : "\(model.bookmarks.count) bookmark\(model.bookmarks.count == 1 ? "" : "s")", icon: "clock.arrow.circlepath") { model.push(.timeMachine) }
         if !model.markers.chapters.isEmpty {
             row("Chapters", model.chapterTitle(at: vlc.timeMs) ?? "\(model.markers.chapters.count)", icon: "list.bullet") { model.push(.chapters) }
+        }
+        row("Find a line", nil, icon: "text.magnifyingglass") { model.push(.findLine) }
+        switch AskMovieRow.current {
+        case .ready: row("Ask the Movie", nil, icon: "sparkles") { model.push(.askMovie) }
+        case .blocked(let why): row("Ask the Movie", why, icon: "sparkles", chevron: false) {}.disabled(true).opacity(0.5)
+        case .hidden: EmptyView()
         }
         row("A-B repeat", abSummary, icon: "repeat") { model.push(.ab) }
         row("Frame Explorer", nil, icon: "film") { model.push(.frames) }
