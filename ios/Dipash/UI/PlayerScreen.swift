@@ -58,6 +58,16 @@ struct PlayerScreen: View {
             SubtitleSearchView(item: item, release: item.stream?.filename ?? item.line) { file in model.addSubtitle(file) }
         }
         .sheet(isPresented: $model.moveTo) { MoveToDeviceView(connect: app.connect) { id in await model.handOff(to: id) } }
+        #if canImport(GoogleCast)
+        .sheet(isPresented: $model.castPicker) {
+            CastPickerView(media: CastMedia(url: item.url, title: item.target.title, episodeLine: item.target.episodeLine,
+                                            key: item.target.key, startMs: model.vlc.timeMs),
+                           verdict: CastRules.check(item.url, headers: item.headers, localFile: item.securityScoped)) {
+                // Playing on the TV now: this player closes; the bar above the tabs takes over.
+                close()
+            }
+        }
+        #endif
         .sheet(isPresented: Binding(get: { model.shareFrame != nil }, set: { if !$0 { model.shareFrame = nil } })) {
             if let url = model.shareFrame { FrameShareSheet(url: url).presentationDetents([.medium, .large]) }
         }

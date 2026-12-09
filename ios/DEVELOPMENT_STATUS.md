@@ -1,5 +1,12 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.7.7 — Batch B
+
+- **Chromecast (Google Cast), iPhone and iPad; same as Android's Phase 17:** Player → Tools → Cast to a TV lists the Chromecasts on this Wi-Fi. Choosing one sends the video there from the current place, using Google's Default Media Receiver (no Dipash receiver app, no account). The player then closes and a bar above the tabs shows what's playing and where, with play/pause and stop; tapping it opens full controls (timeline, back/forward by the seek step, stop). Progress is saved every 15 s, so Continue Watching is right afterwards. Only plain web links can be cast: a stream that needs a login header, a file on the phone or a downloaded video is refused with the reason ("This stream needs a login the Chromecast can't send", "Files on this phone can't be cast"). Subtitles aren't sent. Not on Apple TV.
+  - Pod `google-cast-sdk` `~> 4.8.0`, iPhone/iPad target only; code behind `#if canImport(GoogleCast)` (UI/CastManager.swift, UI/CastViews.swift); rules in Core/CastRules.swift (tested). Info.plist adds `_googlecast._tcp` and `_CC1AD845._googlecast._tcp` to Bonjour services, and the local-network message mentions casting.
+  - Cost (speed, battery): the Cast library makes the app bigger (several MB) and is loaded with the app, but it is only started the first time the Cast sheet opens, and it looks for devices only while that sheet is open. While casting, progress is saved every 15 s and the position is read once a second only while the full controls are on screen.
+  - Not yet tried with a real Chromecast; the Cast API calls were written without a compiler and are checked by the Codemagic build.
+
 ## 0.7.6 — Batch A
 
 - **Content advice at the start of a video (iPhone, iPad and Apple TV; Android 2.4.1 the same):** under the age rating, one line per warning from the rating board, e.g. "**Violence** · Strong", "**Language**", with a white bar on the left and the board's name next to the rating ("UA 16+ · CBFC"). A level appears only when the board's own words carry one (mild, moderate, strong, intense, very strong, graphic, extreme); none is made up. When the rating's own board gave no warnings and another country's are shown, a small line says "Warnings from BBFC". Free data only (TMDB passes on each board's descriptors); no new network calls. Core/ContentAdvice.swift, same rules as Android's ContentAdvice.kt.

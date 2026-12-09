@@ -8,6 +8,7 @@ func runBatch3LeadTests() {
     testTimeLabelAndSubLanguages()
     testInstallLink()
     testRemoteScrub()
+    testCastRules()
     testContentAdvice()
     testColorAndLook()
     testGestureSettingsAndRegion()
@@ -250,4 +251,19 @@ func testColorAndLook() {
     let f = FileManager.default.temporaryDirectory.appendingPathComponent("color-\(UUID().uuidString).json")
     s.save(f); let l = AppSettings.load(f); try? FileManager.default.removeItem(at: f)
     check(l.color == c, "colour saved with settings")
+/// Chromecast: only plain web links without logins; content type from the file name.
+func testCastRules() {
+    let u = URL(string: "https://dl.example.com/a/Film.2023.1080p.mkv")!
+    check(CastRules.check(u, headers: [:]) == .yes, "plain link casts")
+    check(CastRules.check(u, headers: ["Authorization": "x"]) == .no("This stream needs a login the Chromecast can't send"), "login refused")
+    check(CastRules.check(URL(fileURLWithPath: "/tmp/a.mp4"), headers: [:]) == .no("Files on this phone can't be cast"), "file refused")
+    check(CastRules.check(u, headers: [:], localFile: true) == .no("Files on this phone can't be cast"), "picked file refused")
+    check(CastRules.check(URL(string: "smb://nas/a.mkv")!, headers: [:]) == .no("Network-folder videos can't be cast"), "smb refused")
+    check(CastRules.check(URL(string: "rtsp://x/a")!, headers: [:]) == .no("This video can't be cast"), "other schemes refused")
+    check(CastRules.mimeType(u) == "video/x-matroska", "mkv type")
+    check(CastRules.mimeType(URL(string: "https://x/live/index.m3u8?t=1")!) == "application/x-mpegURL", "hls type")
+    check(CastRules.mimeType(URL(string: "https://x/a.MPD")!) == "application/dash+xml", "dash type")
+    check(CastRules.mimeType(URL(string: "https://x/a.webm")!) == "video/webm", "webm type")
+    check(CastRules.mimeType(URL(string: "https://x/play?id=3")!) == "video/mp4", "default type")
+    check(CastRules.saveEveryMs == 15_000, "progress every 15 s")
 }
