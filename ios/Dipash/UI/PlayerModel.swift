@@ -73,6 +73,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     @Published private(set) var creditsPill: String?
     @Published private(set) var ageRating: ContentRating?
     @Published private(set) var ageVisible = false
+    /// The line at the lower centre until the picture shows (StartStep): connecting, then rolling.
+    @Published private(set) var startStep: StartStep? = .connecting
+    var startText: String? { startStep?.text(StartStep.kind(type: item.target.title.type, episode: item.target.episode != nil)) }
     @Published private(set) var cast: [Person]?
     @Published private(set) var people: [Int: PersonDetails] = [:]
     @Published var problem: String?
@@ -266,6 +269,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private func tick() {
         guard !leaving else { return }
         let t = vlc.timeMs
+        if startStep != nil {
+            // Gone with the first picture, or once time moves for audio with no picture.
+            let s = StartStep.now(finding: false, playerOpen: true, opened: vlc.tracksReady,
+                                  picture: (t > 0 && vlc.hasPicture) || t > 1500, failed: vlc.failed || problem != nil)
+            if s != startStep { startStep = s }
+        }
         if vlc.playing != wasPlaying { wasPlaying = vlc.playing; playingChanged() }
         if vlc.tracksReady && !tracksApplied { tracksApplied = true; tracksReady() }
         if vlc.ended && !wasEnded { wasEnded = true; ended(); return }

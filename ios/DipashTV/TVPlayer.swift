@@ -211,12 +211,15 @@ struct TVPlayerOverlays: View {
                         Text(r.code).font(.title3.bold())
                         if let b = r.board { Text("· \(b)").font(.callout).foregroundStyle(.white.opacity(0.55)) }
                     }
-                    ForEach(Array(r.advice.enumerated()), id: \.offset) { _, item in
+                    .staggerIn(0)
+                    ForEach(Array(r.advice.enumerated()), id: \.offset) { i, item in
                         (Text(item.category).font(.callout.weight(.semibold)).foregroundColor(.white)
                          + Text(item.level.map { " · \($0)" } ?? "").font(.callout).foregroundColor(.white.opacity(0.55)))
+                            .staggerIn(i + 1)
                     }
                     if let src = r.adviceSource, !r.advice.isEmpty {
                         Text("Warnings from \(src)").font(.caption2).foregroundStyle(.white.opacity(0.5))
+                            .staggerIn(r.advice.count + 1)
                     }
                 }
                 .padding(.leading, 20)
@@ -235,6 +238,8 @@ struct TVPlayerOverlays: View {
             if vlc.buffering && !model.showControls && model.problem == nil {
                 ProgressView().scaleEffect(1.6)
             }
+            StartLabel(text: vlc.failed ? nil : model.startText, large: true)
+                .offset(y: 110)
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: model.indicator ?? model.note)

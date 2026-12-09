@@ -219,6 +219,9 @@ struct PlayerOverlays: View {
                     .allowsHitTesting(false).transition(.opacity)
             }
             if model.ageVisible, let r = model.ageRating { agePlate(r) }
+            // Below the spinner, clear of the controls at the bottom: what the start is doing (StartStep).
+            StartLabel(text: model.vlc.failed ? nil : model.startText)
+                .offset(y: 64)
             if model.statsOverlay && !model.locked {
                 Text(model.stats).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color(white: 0.91))
                     .padding(.horizontal, 10).padding(.vertical, 8)
@@ -264,12 +267,16 @@ struct PlayerOverlays: View {
                     Text(r.code).font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
                     if let b = r.board { Text("· \(b)").font(.system(size: 13)).foregroundStyle(cream.opacity(0.6)) }
                 }
-                ForEach(Array(r.advice.enumerated()), id: \.offset) { _, item in
+                .staggerIn(0)
+                // One after another, quickly: the rating, then each warning (Stagger).
+                ForEach(Array(r.advice.enumerated()), id: \.offset) { i, item in
                     (Text(item.category).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
                      + Text(item.level.map { " · \($0)" } ?? "").font(.system(size: 14)).foregroundColor(cream.opacity(0.6)))
+                        .staggerIn(i + 1)
                 }
                 if let src = r.adviceSource, !r.advice.isEmpty {
                     Text("Warnings from \(src)").font(.system(size: 11)).foregroundStyle(cream.opacity(0.5))
+                        .staggerIn(r.advice.count + 1)
                 }
             }
             .shadow(color: .black.opacity(0.6), radius: 6)

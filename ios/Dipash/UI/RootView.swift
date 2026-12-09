@@ -25,6 +25,9 @@ struct RootView: View {
         .font(Theme.ui(17, relativeTo: .body))
         .overlay {
             if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
+            // One-tap: while add-ons are asked, a small line at the lower centre (StartStep.looking).
+            StartLabel(text: play.finding != nil && !play.showProgress ? StartStep.looking.text(.video) : nil, large: false)
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 96)
         }
         #if canImport(GoogleCast)
         // While casting: a bar above the tabs (CastViews.swift).

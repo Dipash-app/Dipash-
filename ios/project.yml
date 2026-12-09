@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.7"
+    MARKETING_VERSION: "0.7.8"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -84,6 +84,7 @@ targets:
       - path: Dipash/UI/DownloadManager.swift
       - path: Dipash/UI/NowPlaying.swift
       - path: Dipash/UI/Theme.swift
+      - path: Dipash/UI/StartLabel.swift
       - path: DipashTV
     settings:
       base:
