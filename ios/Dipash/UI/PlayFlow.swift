@@ -545,6 +545,15 @@ final class PlayCoordinator: ObservableObject {
                              startMs: resumeAt.take(target.key) ?? app.resumeMs(target.key), stream: s)
     }
 
+    /// The same link again from `atMs` in a fresh player (settings that VLC only reads when a player opens).
+    func reopen(_ item: PlayerItem, atMs: Int64, note: String?) {
+        var again = PlayerItem(target: item.target, url: item.url, line: item.line, startMs: max(0, atMs), securityScoped: item.securityScoped,
+                               stream: item.stream, headers: item.headers)
+        again.timing = item.timing
+        again.note = note
+        playing = again
+    }
+
     func choose(_ s: AddonStream, target: PlayTarget, app: AppModel) {
         task?.cancel()
         task = Task { await start(s, info: s.info, target: target, app: app) }

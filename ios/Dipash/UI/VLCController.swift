@@ -142,6 +142,22 @@ final class VLCController: ObservableObject {
         timeMs = max(0, ms)
         pipWindow?.invalidatePlaybackState()
     }
+    /// Picture colour through VLC's adjust filter; switched off entirely when not in use (it costs battery).
+    func setColor(_ c: ColorAdjust) {
+        let f = player.adjustFilter
+        if c.active {
+            f.brightness.value = NSNumber(value: c.vlcBrightness)
+            f.contrast.value = NSNumber(value: c.vlcContrast)
+            f.saturation.value = NSNumber(value: c.vlcSaturation)
+            f.isEnabled = true
+        } else if f.isEnabled {
+            f.isEnabled = false
+        }
+    }
+
+    /// Subtitle size, live (VLC 4 can't change colour or font while playing, only the size).
+    func setSubtitleScale(_ scale: Float) { player.currentSubTitleFontScale = scale }
+
     func setRate(_ r: Float) { player.rate = r; rate = r; pipWindow?.invalidatePlaybackState() }
     func pause() { player.pause(); playing = false; pipWindow?.invalidatePlaybackState() }
     func resume() { player.play(); playing = true; pipWindow?.invalidatePlaybackState() }

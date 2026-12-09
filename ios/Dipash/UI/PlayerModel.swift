@@ -3,13 +3,14 @@ import Combine
 
 /// The pages of the player's side panel (Android's Cinema Tools, CinemaPanel.kt).
 enum ToolPage: Hashable {
-    case tools, speed, picture, sound, audio, subtitles, subtitleTiming, chapters, sleep, ab, frames, timeMachine, people, person(Int), info, controls
+    case tools, speed, picture, colour, sound, audio, subtitles, subtitleTiming, chapters, sleep, ab, frames, timeMachine, people, person(Int), info, controls
 
     var title: String {
         switch self {
         case .tools: return "Cinema Tools"
         case .speed: return "Speed"
         case .picture: return "Picture"
+        case .colour: return "Colour"
         case .sound: return "Sound"
         case .audio: return "Audio"
         case .subtitles: return "Subtitles"
@@ -268,6 +269,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if !pictureUp && t > 0 && vlc.hasPicture {
             pictureUp = true
             timing.video = Date().timeIntervalSince(openedAt)
+            // Colour goes on once there is a picture for VLC's filter to work on.
+            if settings.color.active { vlc.setColor(settings.color) }
             refreshAge()
             // From a title's streams: remember how long this add-on took (link + video), for Playback info.
             if let s = item.stream { StartMemory.record(s.addonName, (timing.link ?? 0) + (timing.video ?? 0)) }
@@ -585,6 +588,37 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         #if os(iOS)
         if let b = originalBrightness { UIScreen.main.brightness = b; originalBrightness = nil }
         #endif
+    }
+
+    // ---------- Colour and subtitle look ----------
+
+    /// Tools → Colour: applied live and kept for every video.
+    func setColor(_ c: ColorAdjust) {
+        vlc.setColor(c)
+        updateSettings { $0.color = c }
+    }
+
+    /// Subtitle size changes at once; VLC 4 takes colour, background, edge, font and position only when a player
+    /// opens, so those are saved and `applyLook()` reopens this video at the same moment.
+    func setSubSize(_ size: SubSize) {
+        vlc.setSubtitleScale(size.liveScale)
+        updateSettings { $0.subSize = size }
+    }
+
+    @Published private(set) var lookPending = false
+
+    func setLook(_ change: (inout AppSettings) -> Void) {
+        updateSettings(change)
+        lookPending = true
+    }
+
+    /// Reopens the same link at the same moment with the new subtitle look (about a second's pause).
+    func applyLook() {
+        guard let play, !leaving else { return }
+        leaving = true
+        lookPending = false
+        save()
+        play.reopen(item, atMs: vlc.timeMs, note: "Subtitle look applied")
     }
 
     // ---------- Speed ----------

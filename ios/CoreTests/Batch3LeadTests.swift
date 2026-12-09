@@ -9,6 +9,7 @@ func runBatch3LeadTests() {
     testInstallLink()
     testRemoteScrub()
     testContentAdvice()
+    testColorAndLook()
     testGestureSettingsAndRegion()
     // ---------- One-tap order ----------
     func s(_ name: String, _ desc: String) -> AddonStream { AddonStream(addonName: "T", name: name, description: desc, url: "https://x") }
@@ -233,4 +234,20 @@ func testGestureSettingsAndRegion() {
     var other = AppSettings()
     other.apply(portable: r.portable(base: [:]))
     check(other.watchRegion == "IN", "region carried in setup transfer")
+}
+
+/// Picture colour (same saved form as Android) and the live subtitle size.
+func testColorAndLook() {
+    let c = ColorAdjust(on: true, brightness: 10, contrast: -20, saturation: 50)
+    check(ColorAdjust.decode(c.encoded) == c, "colour round trip")
+    check(ColorAdjust.decode("1,90,-90,0") == ColorAdjust(on: true, brightness: 50, contrast: -50, saturation: 0), "colour clamped")
+    check(ColorAdjust.decode("bad") == ColorAdjust() && ColorAdjust.decode(nil) == ColorAdjust(), "bad colour is off")
+    check(!ColorAdjust(on: true).active && !ColorAdjust(on: false, brightness: 10).active && c.active, "active only on and changed")
+    check(abs(c.vlcBrightness - 1.05) < 0.001 && abs(c.vlcContrast - 0.8) < 0.001 && abs(c.vlcSaturation - 1.7) < 0.001, "VLC values")
+    check(c.summary == "B +10 · C -20 · S +50" && ColorAdjust().summary == "Off" && ColorAdjust(on: true).summary == "On · unchanged", "summary")
+    check(SubSize.normal.liveScale == 1 && SubSize.huge.liveScale > SubSize.large.liveScale && SubSize.small.liveScale < 1, "live subtitle scale")
+    var s = AppSettings(); s.color = c
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent("color-\(UUID().uuidString).json")
+    s.save(f); let l = AppSettings.load(f); try? FileManager.default.removeItem(at: f)
+    check(l.color == c, "colour saved with settings")
 }
