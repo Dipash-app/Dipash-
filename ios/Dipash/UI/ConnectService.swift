@@ -177,14 +177,16 @@ final class ConnectService: ObservableObject, ConnectHandler {
         case "sync":
             var lib = 0, hist = 0
             if let text = request.str("data"), let o = StableJSON.parse(text) {
-                (lib, hist) = model.library.merge(library: o.objs("library"), history: o.objs("history"))
-                model.libraryChanged()
+                (lib, hist, _) = PortableBackup.mergeSync(model, o)
             }
             syncNote = "Synced with \(from.name): \(lib) titles, \(hist) history entries"
             return ["t": "sync", "data": StableJSON.string(PortableBackup.exportSync(model))]
         case "setup":
             guard Date() < setupUntil else { return ["t": "error", "msg": "\(identity.name) isn't waiting for a setup. On it, open Settings → Set up from another device."] }
-            guard let text = request.str("data"), let o = StableJSON.parse(text) else { return ["t": "error", "msg": "Unreadable setup"] }
+            guard let text = request.str("data"), let o = StableJSON.parse(text) else {
+                setup = .failed("\(from.name) sent a setup this TV couldn't read.")
+                return ["t": "error", "msg": "Unreadable setup"]
+            }
             setupUntil = .distantPast
             setup = .receiving(from: from.name)
             Task { @MainActor in
@@ -351,8 +353,7 @@ final class ConnectService: ObservableObject, ConnectHandler {
         guard let model = model else { throw ConnectError.message("Not ready") }
         let reply = try await request(id, ["t": "sync", "data": StableJSON.string(PortableBackup.exportSync(model))])
         guard let text = reply.str("data"), let o = StableJSON.parse(text) else { throw ConnectError.message(reply.str("msg") ?? "The other device didn't send its library") }
-        let (lib, hist) = model.library.merge(library: o.objs("library"), history: o.objs("history"))
-        model.libraryChanged()
+        let (lib, hist, _) = PortableBackup.mergeSync(model, o)
         let note = "Synced with \(peers.get(id)?.name ?? "device"): \(lib) titles, \(hist) history entries"
         syncNote = note
         return note

@@ -184,13 +184,32 @@ protocol PortableHost: AnyObject {
     /// Settings in Android's names (see AppSettings.portable).
     func portableSettings() -> JSONObject
     func applyPortableSettings(_ o: JSONObject)
+    /// Batch F: Memory Capsules in the shared format (the top-level "capsules" array).
+    func portableCapsules() -> [JSONObject]
+    /// Merges capsules by key, the newer `updatedAt` winning. Returns how many came in or changed.
+    @discardableResult func mergeCapsules(_ list: [JSONObject]) -> Int
+}
+
+extension PortableHost {
+    func portableCapsules() -> [JSONObject] { [] }
+    @discardableResult func mergeCapsules(_ list: [JSONObject]) -> Int { 0 }
 }
 
 /// Everything in Android's backup format: what Connect and the sync file exchange.
 @MainActor
 enum PortableBackup {
     static func exportSync(_ host: PortableHost) -> JSONObject {
-        ["app": "Dipash", "format": 1, "exportedAt": ms(Date()), "library": host.libraryData.portableLibrary(), "history": host.libraryData.portableHistory()]
+        ["app": "Dipash", "format": 1, "exportedAt": ms(Date()), "library": host.libraryData.portableLibrary(), "history": host.libraryData.portableHistory(),
+         "capsules": host.portableCapsules()]
+    }
+
+    /// Library, history and capsules from a sync (Connect or the sync file): (titles, history entries, capsules).
+    @discardableResult
+    static func mergeSync(_ host: PortableHost, _ o: JSONObject) -> (Int, Int, Int) {
+        let (lib, hist) = host.libraryData.merge(library: o.objs("library"), history: o.objs("history"))
+        let caps = host.mergeCapsules(o.objs("capsules"))
+        host.libraryChanged()
+        return (lib, hist, caps)
     }
 
     static func exportFull(_ host: PortableHost) -> JSONObject {
@@ -207,6 +226,8 @@ enum PortableBackup {
         let (lib, hist) = host.libraryData.merge(library: o.objs("library"), history: o.objs("history"))
         host.libraryChanged()
         var parts = ["\(lib) library titles", "\(hist) watch-history entries"]
+        let caps = host.mergeCapsules(o.objs("capsules"))
+        if caps > 0 { parts.append("\(caps) memory capsule\(caps == 1 ? "" : "s")") }
         if let s = o["settings"] as? JSONObject { host.applyPortableSettings(s); parts.append("your settings") }
         let addons = o.objs("addons").compactMap { a in a.str("url").map { ($0, a.bool("enabled") ?? true) } }
         if !addons.isEmpty { await host.setAddons(addons, removeOthers: false); parts.append("\(addons.count) add-ons") }

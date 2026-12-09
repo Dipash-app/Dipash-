@@ -1,5 +1,52 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.10.0 — Batch F (owner: "Build F")
+
+Nothing here has been tried on an iPhone, iPad or Apple TV: the SwiftUI was written without a compiler here (checked
+by the Codemagic build). The pure parts (Core/Capsules.swift) are tested on Linux, including a capsules array in
+Android's JSON shape. No new network requests: posters are the addresses the app already uses.
+- **Memory Capsule (iPhone/iPad to make and edit):** one keepsake per title (series: the show key, e.g. tt123) —
+  favourite saved moment, a line, up to 3 feelings (Moved, Thrilled, Haunted, Joyful, Thoughtful, Tense, Comforted,
+  Heartbroken, Amazed, Inspired, Unsettled, Nostalgic), a 1–10 rating (clearable), a note to your future self (up to
+  1,000 characters), and "Seal it" (until a year from now, or a picked date; sealed capsules show only "Sealed until
+  <date>", tap → "This capsule opens on <date>.", can't be edited, can be deleted with confirmation; footnote
+  "Sealing just hides it from you until the date; it isn't encrypted."). Save is enabled once one field is filled.
+  Stored in Application Support/Dipash/capsules/capsules.json, the shared JSON (key, title, type, year, poster,
+  createdAt, updatedAt, watchedAt, momentId, momentMs, line, lineMs, feelings, rating, note, sealedUntil; epoch ms).
+- **Where:** a small "Save a memory of <Title>?" card (Save a memory / Not now) on the title page after a film, or
+  the last episode of a series' latest season, finishes in the player (the app's existing finished rule). It is
+  offered once per title (marked as shown when it first appears; "Not now" hides it; kept in
+  capsule-prompts.json as capsulePromptsDismissed, local only). Any time: title page ⋯ → **Memory capsule** for
+  titles with a capsule, finished, or with any watch history (opens the capsule if there is one, else the editor).
+  **Limits:** the card shows on the title page only (not on Home when playback started from Continue Watching — it
+  then shows when you open the title page in the same app session); a series' finale is decided with the episode
+  list the title page loads. Marking as watched by hand doesn't offer the card.
+- **Find the line (editor):** searches with the same DialogueIndex as Find a line, only when this title's lines were
+  already read in the player during this app session (Find a line / Ask the Movie / a subtitle file added); the line
+  and its time are filled in. Otherwise only the text field shows. Nothing is downloaded for it.
+- **Favourite moment:** picked from this title's saved Moments (picture and time); none: "Save a moment while
+  watching (Tools → Time Machine → Save this moment) and it will appear here."
+- **Viewing:** a card with a blurred wash of the backdrop, poster, title, year, "Watched <date>" (the newest finished
+  film/episode), the moment picture (tap plays from it), the line in large serif quotes with its time (tap plays a
+  film from that time with one-tap; a series' line has no episode, so it opens the title page), feelings, rating,
+  the note in serif italic, Edit / Delete.
+- **Sync:** capsules go in backups, setup transfer, Connect sync and the sync file under "capsules" (array), both
+  directions; unknown fields ignored; merged by key, the newer updatedAt winning. Deleting a capsule is not passed
+  on (another device that still has it brings it back on the next sync) — the spec has no deletion marker.
+- **Cinema Museum (Library → Museum segment):** "On this day" card when something was finished on this calendar day
+  in an earlier year (most recent year; "A year ago today you watched X" / "3 years ago today …", "…and 2 more");
+  tap → capsule, else title page. Also at the top of Home's rows (× hides it for the day), only when it exists.
+  One gallery per year, newest first, "<n> films · <m> series · <h> hours" (hours from recorded lengths of finished
+  items and positions of unfinished ones, by the day last watched; left out when unknown). Posters (row on iPhone,
+  grid on iPad) newest finished first, a badge for titles with a capsule (a lock when sealed); tap → capsule, else
+  title page. The year header opens **Your <year> in film**: favourite feelings, the 3 highest-rated capsules, first
+  and last film of the year (only lines with data; sealed capsules are left out). Most-watched person: **not done**
+  (no cast list per title is kept on the device; it would need network). Empty: "Your museum fills up as you finish
+  films and series." Dates come from watch history's last-updated time, so a rewatch moves a title to the newer day.
+- **Apple TV:** Library ends with the Museum shelf (On this day card, galleries per year with badges, year page),
+  capsule viewing (sealed ones locked) with "Edit on your iPhone" and a Title page button; Home shows the On this
+  day card with "Hide for today". No creating, editing or deleting on TV.
+
 ## 0.9.0 — Batch E (owner: "Build Batch E")
 
 Nothing here has been tried on an iPhone, iPad or Apple TV, and no request has gone to Wikidata from this code: the

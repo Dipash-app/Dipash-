@@ -21,6 +21,10 @@ struct TVHomeView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 400)
                 }
+                // Batch F: only when something was finished on this day in an earlier year; hidden for the day on request.
+                if !app.onThisDayHiddenToday, let otd = MuseumMath.onThisDay(Array(app.library.progress.values)) {
+                    TVOnThisDayCard(day: otd) { app.hideOnThisDay() }.padding(.horizontal, 80).focusSection()
+                }
                 let progress = app.library.continueWatching
                 if !progress.isEmpty {
                     TVRow(heading: "Continue Watching") {

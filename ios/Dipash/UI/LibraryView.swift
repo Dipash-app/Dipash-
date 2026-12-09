@@ -7,9 +7,9 @@ struct LibraryView: View {
     private let columns = [GridItem(.adaptive(minimum: 108), spacing: 12)]
 
     enum Kind: String, CaseIterable, Identifiable {
-        case all = "All", movies = "Films", series = "Series"
+        case all = "All", movies = "Films", series = "Series", museum = "Museum"
         var id: String { rawValue }
-        func keeps(_ t: Title) -> Bool { self == .all || (self == .movies) == (t.type == .movie) }
+        func keeps(_ t: Title) -> Bool { self == .all || self == .museum || (self == .movies) == (t.type == .movie) }
     }
 
     var body: some View {
@@ -18,20 +18,12 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented).padding(.horizontal, 20)
-                    NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
-                    DownloadsSection(keeps: kind.keeps)
-                    let cont = app.library.continueWatching.filter { kind.keeps($0.title) }
-                    if !cont.isEmpty { ContinueRow(items: cont) }
-                    let favs = app.library.favourites.filter(kind.keeps)
-                    if !favs.isEmpty {
-                        SectionTitle(text: "Favourites", subtitle: nil)
-                        grid(favs)
+                    if kind == .museum {
+                        // Batch F: the Cinema Museum, a gallery per year from this device's history.
+                        MuseumSection()
+                    } else {
+                        shelves
                     }
-                    let list = app.library.watchlist.filter(kind.keeps)
-                    SectionTitle(text: "Watchlist", subtitle: list.isEmpty ? "Tap + on any title to keep it here" : nil)
-                    grid(list)
-                    let moments = app.momentList.filter { m in kind == .all || (kind == .series) == (m.episode != nil) }
-                    if !moments.isEmpty { momentsRow(moments) }
                 }
                 .padding(.vertical, 12)
             }
@@ -39,6 +31,23 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .titleDestinations()
         }
+    }
+
+    @ViewBuilder private var shelves: some View {
+        NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
+        DownloadsSection(keeps: kind.keeps)
+        let cont = app.library.continueWatching.filter { kind.keeps($0.title) }
+        if !cont.isEmpty { ContinueRow(items: cont) }
+        let favs = app.library.favourites.filter(kind.keeps)
+        if !favs.isEmpty {
+            SectionTitle(text: "Favourites", subtitle: nil)
+            grid(favs)
+        }
+        let list = app.library.watchlist.filter(kind.keeps)
+        SectionTitle(text: "Watchlist", subtitle: list.isEmpty ? "Tap + on any title to keep it here" : nil)
+        grid(list)
+        let moments = app.momentList.filter { m in kind == .all || (kind == .series) == (m.episode != nil) }
+        if !moments.isEmpty { momentsRow(moments) }
     }
 
     /// Covers; long-press gives the cover menu (TitleMenu), which includes removing from the list.
