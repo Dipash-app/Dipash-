@@ -42,7 +42,11 @@ android {
 
     buildFeatures { compose = true }
     // Phones are ARM; the FFmpeg decoder's x86 builds (emulators only) would add 3 MB.
-    packaging { jniLibs { excludes += listOf("lib/x86/libffmpegJNI.so", "lib/x86_64/libffmpegJNI.so") } }
+    packaging {
+        jniLibs { excludes += listOf("lib/x86/libffmpegJNI.so", "lib/x86_64/libffmpegJNI.so") }
+        // bcprov and jspecify (from tvprovider) both carry this OSGi file; it isn't used at runtime.
+        resources { excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF" }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
