@@ -146,6 +146,8 @@ data class SendSetupUi(
     val code: CodeEntry? = null,
     val message: String? = null,
     val sent: Boolean = false,
+    /** The device [message] is about, so it shows under that device's name too. */
+    val messageId: String? = null,
 )
 
 class SendSetupViewModel(private val connect: com.dipash.app.core.connect.Connect) : ViewModel() {
@@ -159,7 +161,7 @@ class SendSetupViewModel(private val connect: com.dipash.app.core.connect.Connec
     }
 
     fun send(d: NearbyDevice) {
-        _ui.value = _ui.value.copy(busyId = d.id, message = null, sent = false)
+        _ui.value = _ui.value.copy(busyId = d.id, message = null, sent = false, messageId = null)
         viewModelScope.launch {
             if (d.paired) return@launch deliver(d.id)
             runCatching { connect.beginPairing(d) }
@@ -182,7 +184,10 @@ class SendSetupViewModel(private val connect: com.dipash.app.core.connect.Connec
 
     private suspend fun deliver(id: String) {
         val r = runCatching { connect.sendSetup(id) }
-        _ui.value = _ui.value.copy(busyId = null, sent = r.isSuccess, message = r.getOrElse { it.message ?: "Couldn't send" })
+        _ui.value = _ui.value.copy(busyId = null, sent = r.isSuccess, messageId = id, message = r.getOrElse { e ->
+            val why = e.message?.takeIf { it.isNotBlank() } ?: "The connection dropped"
+            "Couldn't send: $why. Keep the new device on its Set up screen and press Send again."
+        })
     }
 
     fun cancelCode() { pending?.cancel(); pending = null; _ui.value = _ui.value.copy(code = null) }
@@ -220,7 +225,13 @@ fun SendSetupContent(state: SendSetupUi, contentPadding: PaddingValues, onBack: 
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(d.name, style = MaterialTheme.typography.titleSmall, color = c.onSurface)
-                                Text(if (d.paired) "Paired" else "You'll type a code it shows", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                                Text(
+                                    if (state.busyId == d.id) "Sending… (a big library can take a minute)" else if (d.paired) "Paired" else "You'll type a code it shows",
+                                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                                )
+                                if (state.messageId == d.id && state.busyId != d.id) state.message?.let { m ->
+                                    Text(m, style = MaterialTheme.typography.bodySmall, color = if (state.sent) c.primary else c.error)
+                                }
                             }
                             if (state.busyId == d.id) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             else TextButton(onClick = { confirm = d }, enabled = state.busyId == null) { Text("Send") }

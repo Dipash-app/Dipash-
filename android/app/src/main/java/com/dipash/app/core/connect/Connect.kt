@@ -155,7 +155,13 @@ class Connect(
 
     /** Sends this device's whole setup (keys included) to the paired device [id]. */
     suspend fun sendSetup(id: String): String {
-        val r = request(id, JSONObject().put("t", "setup").put("data", setup().export()))
+        val data = setup().export()
+        // A blocked socket write can't be interrupted, so a watchdog closes the connection instead of spinning forever.
+        sessions.remove(id)?.close() // a fresh connection, so there's no stale one to retry on
+        val watchdog = scope.launch { delay(SETUP_SEND_TIMEOUT_MS); sessions.remove(id)?.close() }
+        val r = try { request(id, JSONObject().put("t", "setup").put("data", data), retry = false) }
+            catch (e: IOException) { throw if (watchdog.isCompleted) IOException("${peers.get(id)?.name ?: "The other device"} stopped answering") else e }
+            finally { watchdog.cancel() }
         if (r.optString("t") != "ok") throw IOException(r.optString("msg", "The other device didn't accept it"))
         return "Sent. ${peers.get(id)?.name ?: "The other device"} is setting itself up and will restart."
     }
@@ -277,12 +283,13 @@ class Connect(
     private fun device(id: String) = _nearby.value.firstOrNull { it.id == id } ?: throw IOException("${peers.get(id)?.name ?: "That device"} isn't on this Wi-Fi right now")
 
     /** Sends one request, reconnecting once if an idle connection was closed. */
-    suspend fun request(id: String, o: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun request(id: String, o: JSONObject, retry: Boolean = true): JSONObject = withContext(Dispatchers.IO) {
         val peer = peers.get(id) ?: throw IOException("Not paired")
         fun session() = sessions[id] ?: device(id).let { d -> ConnectClient.open(identity, peer, d.host, d.port).also { sessions[id] = it } }
         try { session().request(o) } catch (e: Exception) {
             sessions.remove(id)?.close()
             if (e is SecurityException) throw IOException("The connection couldn't be verified")
+            if (!retry) throw if (e is IOException) e else IOException(e.message)
             session().request(o)
         }
     }
@@ -336,5 +343,6 @@ class Connect(
         const val AUTO_SYNC_EVERY_MS = 15 * 60_000L
         const val AUTO_SYNC_LOOK_MS = 12_000L
         const val SETUP_WINDOW_MS = 10 * 60_000L
+        const val SETUP_SEND_TIMEOUT_MS = 90_000L
     }
 }
