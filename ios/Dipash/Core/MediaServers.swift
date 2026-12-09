@@ -624,12 +624,18 @@ final class PlexSource: MediaSource {
     // ---- sign-in
 
     /// Step 1: a PIN; the user opens `authUrl` and approves Dipash with their Plex account.
-    func startSignIn() async throws -> Pin {
-        let o = try await object("\(account)/api/v2/pins?strong=true", token: nil, method: "POST")
+    /// `strong: false` (Apple TV, which has no browser): a short code the user types at plex.tv/link instead.
+    func startSignIn(strong: Bool = true) async throws -> Pin {
+        let o = try await object(PlexSource.pinAddress(account: account, strong: strong), token: nil, method: "POST")
         guard let id = o.int64("id"), let code = o.str("code") else { throw DipashError.message("Plex didn't start the sign-in") }
         let s = "https://app.plex.tv/auth#?clientID=\(SourceText.enc(clientId))&code=\(SourceText.enc(code))&context%5Bdevice%5D%5Bproduct%5D=Dipash"
         guard let url = URL(string: s) else { throw DipashError.message("Plex didn't start the sign-in") }
         return Pin(id: id, code: code, authUrl: url)
+    }
+
+    /// Where a sign-in PIN is asked for: a strong PIN for the web page, or a short one for plex.tv/link.
+    static func pinAddress(account: String, strong: Bool) -> String {
+        strong ? "\(account)/api/v2/pins?strong=true" : "\(account)/api/v2/pins"
     }
 
     /// Step 2, polled: true once approved; then the token and server list are kept.

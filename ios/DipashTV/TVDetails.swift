@@ -6,11 +6,15 @@ struct TVDetailsView: View {
     @EnvironmentObject var play: PlayCoordinator
     let title: Title
     @State private var details: TitleDetails?
+    /// A title only TMDB knows ("tmdb:movie:603", from Discover or a person's page), opened through its IMDb id.
+    @State private var resolved: Title?
+    /// With a TMDB key: cast with photos (each opens their page) and titles like this one.
+    @State private var extras: TmdbTitleExtras?
     @State private var error: String?
     @State private var season = 1
     @FocusState private var playFocused: Bool
 
-    private var t: Title { details?.title ?? title }
+    private var t: Title { details?.title ?? resolved ?? title }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -20,11 +24,14 @@ struct TVDetailsView: View {
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom).ignoresSafeArea())
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 40) {
-                    header
-                    if let d = details, t.type == .series, !d.episodes.isEmpty { episodes(d) }
-                    if let e = error, details == nil { Text(e).foregroundStyle(Theme.secondary) }
+                    Group {
+                        header
+                        if let d = details, t.type == .series, !d.episodes.isEmpty { episodes(d) }
+                        if let e = error, details == nil { Text(e).foregroundStyle(Theme.secondary) }
+                    }
+                    .padding(.horizontal, 80)
+                    if let ex = extras { more(ex) }
                 }
-                .padding(.horizontal, 80)
                 .padding(.vertical, 60)
             }
         }
@@ -45,7 +52,7 @@ struct TVDetailsView: View {
             if let o = t.overview {
                 Text(o).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(5).frame(maxWidth: 1000, alignment: .leading)
             }
-            if let d = details, !d.cast.isEmpty {
+            if let d = details, !d.cast.isEmpty, (extras?.cast ?? []).isEmpty {
                 Text("With " + d.cast.prefix(4).joined(separator: ", ")).font(.caption).foregroundStyle(Theme.secondary)
             }
             HStack(spacing: 24) {
@@ -57,8 +64,10 @@ struct TVDetailsView: View {
                     .focused($playFocused)
                     Button { play.showSources(target, app: app) } label: { Label("Sources", systemImage: "list.bullet") }
                 }
-                Button { app.toggleWatchlist(t) } label: {
-                    Label(app.inWatchlist(t) ? "In Watchlist" : "Watchlist", systemImage: app.inWatchlist(t) ? "checkmark" : "plus")
+                if t.tmdbRef == nil {
+                    Button { app.toggleWatchlist(t) } label: {
+                        Label(app.inWatchlist(t) ? "In Watchlist" : "Watchlist", systemImage: app.inWatchlist(t) ? "checkmark" : "plus")
+                    }
                 }
             }
             .padding(.top, 10)
@@ -73,8 +82,10 @@ struct TVDetailsView: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
     }
 
-    /// Films play themselves; for a series, the next episode to watch (or the first).
+    /// Films play themselves; for a series, the next episode to watch (or the first). Nothing until a TMDB-only
+    /// title has its IMDb id (add-ons don't know TMDB ids).
     private var playTarget: PlayTarget? {
+        if t.tmdbRef != nil { return nil }
         if t.type == .movie { return PlayTarget(title: t, episode: nil) }
         guard let d = details, !d.episodes.isEmpty else { return nil }
         let entries = app.library.progress.values.filter { $0.key.hasPrefix(d.title.id + ":") }
@@ -127,25 +138,61 @@ struct TVDetailsView: View {
     }
 
     /// Cinemeta knows IMDb ids; titles from add-on catalogs get details from the add-on itself (as on iPhone).
+    /// TMDB-only titles find their IMDb id first (RefDetailsView on iPhone).
     private func load() async {
         guard details == nil else { return }
         do {
+            var base = title
+            if let ref = title.tmdbRef {
+                guard app.tmdbConnected, let imdb = try? await app.tmdb.imdbId(ref), imdb.hasPrefix("tt") else {
+                    throw DipashError.message("This one isn't in the catalog yet, so it can't be opened or played.")
+                }
+                base = Title(id: imdb, type: ref.type, name: ref.name, poster: ref.poster ?? "https://images.metahub.space/poster/medium/\(imdb)/img",
+                             background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                             logo: "https://images.metahub.space/logo/medium/\(imdb)/img", year: ref.year)
+                resolved = base
+            }
             let d: TitleDetails
-            if title.isImdb {
-                do { d = try await Cinemeta.details(title.type, title.id) }
+            if base.isImdb {
+                do { d = try await Cinemeta.details(base.type, base.id) }
                 catch {
-                    guard let a = try? await AddonCatalogs.details(app.addons, type: title.type, id: title.id) else { throw error }
+                    guard let a = try? await AddonCatalogs.details(app.addons, type: base.type, id: base.id) else { throw error }
                     d = a
                 }
             } else {
-                d = try await AddonCatalogs.details(app.addons, type: title.type, id: title.id)
+                d = try await AddonCatalogs.details(app.addons, type: base.type, id: base.id)
             }
             details = d
             let entries = app.library.progress.values.filter { $0.key.hasPrefix(d.title.id + ":") }
             if let n = NextUp.pick(d.episodes, Array(entries), today: NextUp.today())?.episode.season { season = n }
             else if let first = d.seasons.first { season = first }
+            // The same TMDB request the iPhone's title page makes.
+            if app.tmdbConnected, base.isImdb, extras == nil {
+                extras = try? await app.tmdb.titleExtras(imdb: base.id, type: base.type)
+            }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Cast (each opens their page), then recommendations and similar titles.
+    @ViewBuilder private func more(_ ex: TmdbTitleExtras) -> some View {
+        if !ex.cast.isEmpty {
+            TVRow(heading: "Cast") {
+                ForEach(Array(ex.cast.prefix(20).enumerated()), id: \.offset) { _, p in TVPersonCard(person: p) }
+            }
+        }
+        let makers = Tmdb.makers(ex.crew)
+        if !makers.isEmpty {
+            TVRow(heading: "Made by") {
+                ForEach(Array(makers.prefix(12).enumerated()), id: \.offset) { _, p in TVPersonCard(person: p) }
+            }
+        }
+        if !ex.recommendations.isEmpty {
+            TVRow(heading: "Recommendations") { ForEach(ex.recommendations) { TVPosterLink(title: $0) } }
+        }
+        if !ex.similar.isEmpty {
+            TVRow(heading: "More like this") { ForEach(ex.similar) { TVPosterLink(title: $0) } }
         }
     }
 }

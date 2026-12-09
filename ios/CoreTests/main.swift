@@ -191,6 +191,7 @@ await runConnectTests()
 runDownloadsTests()
 await MainActor.run { runTVToolsTests() }
 await runTVToolsAsyncTests()
+runTVWatchTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")
 exit(Tally.failures == 0 ? 0 : 1)
