@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: v2.2.0 (set up from another device; key vault in the sync file with Dropbox; Directors & makers and Cast rows)._
+_Last updated: v2.6.0 (Find a line; Ask the Movie on-device with Gemini Nano)._
 
 ## Build status
 - `assembleRelease`: passes (JDK 21 locally, JDK 17 in CI)
@@ -29,6 +29,53 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## 2.6.0 (not built yet: the key window builds and signs it)
+Two player tools, plus fixes already committed since 2.5.0. Compiled and unit-tested only (403 unit tests, all
+passing; `assembleDebug` passes); **not tried on a phone or TV**, and Ask the Movie has never run against a real
+Gemini Nano model, so everything below is untested in real use.
+- **Find a line** (Player → Tools → Find a line; `core/player/DialogueIndex.kt`): a text field; as you type (after
+  200 ms, from 2 letters) up to 50 matching subtitle lines show in time order as "12:34  line" with the matched words
+  in champagne; lines after the current moment carry a small "ahead" label. Tap one to go there (the panel closes).
+  Matching ignores case, accents and punctuation ("dont" finds "Don't"), and needs every word, in any order. On TV
+  the field takes the D-pad and the on-screen keyboard; its Search key moves the focus to the first line found.
+  The lines come from a subtitle file the player already has (the added subtitle that is on, else the newest added,
+  else the add-on's in a preferred language), downloaded or opened once per video while the player is open (at most
+  5 MB) and read as SRT, WebVTT or ASS/SSA. There was no subtitle-text parser in the app before (auto-sync works from
+  when lines show, not their text), so DialogueIndex has the parser. A subtitle shifted with Subtitle timing keeps its
+  shift for times and seeks. Subtitles inside the video file (MKV/MP4 tracks) can't be read ahead by media3, so then:
+  "No subtitle file for this video yet" and **Get subtitles to search**, which runs the existing online search
+  (subtitle add-ons, OpenSubtitles with the user's key) for the preferred languages and reads the best match (trying
+  up to 3) for searching only; it is never turned on. Nothing found or no source set up: "Couldn't find subtitles to
+  search for this video." TTML files aren't read (treated as no file).
+- **Ask the Movie** (Player → Tools; `AskContext.kt`, `AskMovie.kt`), on-device only: Google's Gemini Nano through ML
+  Kit GenAI **Prompt API, `com.google.mlkit:genai-prompt:1.0.0`** (the phone's AICore service). The Tools row shows only
+  when ML Kit's status check isn't UNAVAILABLE (phones without AICore, most TVs and Fire TV show nothing).
+  DOWNLOADABLE: "Download the on-device model (once, over Wi-Fi)", started only when tapped and only on an unmetered
+  network (otherwise "Connect to Wi-Fi to download the on-device model"); DOWNLOADING: a disabled "The on-device model
+  is downloading". Page: "What's happened so far?", "Who's who?", "Remind me what just happened" (last few minutes
+  only, quicker), a field "Ask about what you've seen…", the answer underneath (written as it arrives), Stop, and the
+  footer "Answers come only from the dialogue up to now, worked out on this phone. It can't see the picture, so it may
+  miss things." Uses the same lines as Find a line (same "Get subtitles to search" when there are none).
+  Spoiler-proof by construction: only lines that started by now are used. The seen dialogue is cut on line
+  boundaries into ~5,000-character chunks; the last ~3,500 characters go in as they are; each earlier chunk is
+  summarised ("Summarise this film dialogue in 3–5 sentences…") and kept per video and chunk (in memory and in the
+  app's cache folder, `cache/ask/`, keyed by chunk number plus a fingerprint of its text, so only new chunks are
+  summarised later). The prompt: instructions (only from the dialogue, "The dialogue so far doesn't say." when it
+  doesn't, never guess about later events, under ~120 words, names as written), summaries, recent dialogue,
+  question. Size: the model's own token limit (`getTokenLimit()`, 4,000 assumed if it doesn't answer) at 3.5
+  characters a token, 300 kept for the answer; too long → the oldest summaries are merged, then less recent dialogue.
+  Runs off the main thread (ML Kit's worker), only while answering; Stop, leaving the page, closing the panel or the
+  video ending cancels it, and the model is released when the player closes. A cancelled answer may still finish
+  inside AICore (we stop listening; ML Kit gives no hard stop).
+  **Privacy note for the owner:** the dialogue, questions and answers never leave the phone. ML Kit itself brings
+  Google's datatransport library and, per the ML Kit terms, logs API usage metrics (feature, latency, errors; not
+  the text) to Google; it has no documented switch to turn that off. ML Kit also adds a small start-up provider
+  (MlKitInitProvider). Both are worth a decision before release.
+- Already committed since 2.5.0 (owner reports): **Colour** stage only when colour is really changed (on and not 0),
+  added once the video format is known, so HDR/Dolby Vision never restart the player and no "Colour is off for HDR
+  video" popup; **people without photos go last** (only the Director job leads the crew row); **Trailers: only the
+  studio's own (TMDB official) videos**; titles with none show none.
 
 ## 2.5.0 (not built yet: the key window builds and signs it)
 Android TV items. Compiled and unit-tested only (384 unit tests, all passing); **not tried on a TV, a Fire TV or any

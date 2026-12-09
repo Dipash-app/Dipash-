@@ -1068,7 +1068,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (state == Player.STATE_ENDED) {
                     // The opt-in countdown carries on to the next episode; the Dream Timer's "end of video" stops here.
                     if (prefs.autoNext && !countdownDismissed && playable.nextLabel != null && dream.choice != DreamTimer.END_OF_VIDEO && dream.choice != DreamTimer.AT_CREDITS) playNext()
-                    else { ended = true; save(); finish() }
+                    else { ended = true; stopAsking(); save(); finish() }
                 }
             }
             override fun onRenderedFirstFrame() {
@@ -1278,7 +1278,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** Refreshes the panel shortly after a track change, once the player reports the new selection. */
     private fun refreshPanelSoon() { handler.postDelayed({ panel.refresh() }, 350) }
 
-    private fun toolsPage() = CinemaPanel.Page("Cinema Tools") {
+    private fun toolsPage() = CinemaPanel.Page(TOOLS_TITLE) {
         section("Picture and sound")
         row("Speed", Speed.label(speed), R.drawable.ic_speed) { panel.push(speedPage()) }
         row("Picture", picture.label, R.drawable.ic_fit) { panel.push(picturePage()) }
@@ -1289,6 +1289,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (castAvailable()) row("Who's in this", null, R.drawable.ic_people) { panel.push(peoplePage()) }
         row("Time Machine", if (bookmarks.isEmpty()) null else "${bookmarks.size} bookmark" + if (bookmarks.size == 1) "" else "s", R.drawable.ic_history) { panel.push(timeMachinePage()) }
         row("Repeat last line", null, R.drawable.ic_repeat_line, chevron = false) { panel.close(); repeatLine() }
+        row("Find a line", null, R.drawable.ic_search) { panel.push(findPage()) }
+        askRow()
         if (markers.chapters.isNotEmpty()) row("Chapters", markers.chapterAt(player?.currentPosition ?: 0)?.title ?: "${markers.chapters.size}", R.drawable.ic_chapters) { panel.push(chaptersPage()) }
         row("A-B repeat", abSummary(), R.drawable.ic_ab) { panel.push(abPage()) }
         row("Frame Explorer", null, R.drawable.ic_frame) { panel.push(framePage()) }
@@ -2282,6 +2284,278 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
     }
 
+    // ---------- Find a line and Ask the Movie (DialogueIndex, AskContext, AskMovie) ----------
+
+    private enum class DialogueState { Idle, Loading, None, Fetching, NotFound, Ready }
+
+    /** The lines of the subtitle file used for searching and asking: read once per video while the player is open. */
+    private var dialogue: List<DialogueIndex.Cue> = emptyList()
+    private var dialogueLines: List<DialogueIndex.Line> = emptyList()
+    private var dialogueState = DialogueState.Idle
+    /** The file last read (so a subtitle added later is read too). */
+    private var dialogueTried: String? = null
+    /** Whether the lines are the playing subtitle's, so its timing shift applies (not a file fetched only for searching). */
+    private var dialogueShifted = false
+    private var dialogueJob: kotlinx.coroutines.Job? = null
+    private var findQuery = ""
+    private var findResults: LinearLayout? = null
+    private val findTick = Runnable { showFindResults() }
+
+    private var askEngine: AskMovie? = null
+    private fun askMovie() = askEngine ?: AskMovie(cacheDir).also { askEngine = it }
+    /** ML Kit's FeatureStatus for Gemini Nano on this device; null until checked. */
+    private var askStatus: Int? = null
+    private var askChecking = false
+    /** This player started the model download and is following it (no status checks meanwhile). */
+    private var askDownloadRunning = false
+    private var askJob: kotlinx.coroutines.Job? = null
+    private var askText: CharSequence = ""
+    private var askAnswerView: TextView? = null
+    private var askStopView: View? = null
+
+    /** Where the film is, on the subtitle file's clock. */
+    private fun dialogueNow(): Long {
+        val pos = player?.currentPosition ?: 0L
+        return if (dialogueShifted) pos - subtitleDelay.us / 1000 else pos
+    }
+
+    /** The subtitle file to read: the added one that's on, else the newest added, else the add-on's in a preferred language. */
+    private fun dialogueCandidate(): String? {
+        val streamSubs = playable.subtitles.mapIndexed { i, (url, lang) -> Triple("$ADDED_SUB$i", url, lang) }
+        val added = extraSubtitles.map { Triple(it.id.orEmpty(), it.uri.toString(), it.language) }
+        val all = streamSubs + added
+        val on = player?.let { p -> if (p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) null else textTracks().firstOrNull { (g, t) -> g.isTrackSelected(t) }?.let { (g, t) -> g.getTrackFormat(t).id } }
+        on?.let { id -> all.firstOrNull { it.first.isNotEmpty() && id.endsWith(it.first) }?.let { return it.second } }
+        added.lastOrNull()?.let { return it.second }
+        return streamSubs.firstOrNull { SubtitleLanguages.preferred(it.third, null, audioLanguages) }?.second ?: streamSubs.firstOrNull()?.second
+    }
+
+    /** Reads the subtitle file once (if there is one and it hasn't been read), off the main thread. */
+    private fun ensureDialogue() {
+        if (dialogueState == DialogueState.Ready || dialogueState == DialogueState.Loading || dialogueState == DialogueState.Fetching) return
+        val source = dialogueCandidate()
+        if (source == null || source == dialogueTried) { if (dialogueState == DialogueState.Idle) dialogueState = DialogueState.None; return }
+        dialogueTried = source
+        dialogueState = DialogueState.Loading
+        dialogueJob = lifecycleScope.launch {
+            val cues = loadCues(Uri.parse(source))
+            if (cues.isEmpty()) dialogueState = DialogueState.None else setDialogue(cues, shifted = true)
+            panel.refresh()
+        }
+    }
+
+    private suspend fun setDialogue(cues: List<DialogueIndex.Cue>, shifted: Boolean) {
+        dialogueLines = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { DialogueIndex.prepare(cues) }
+        dialogue = cues
+        dialogueShifted = shifted
+        dialogueState = DialogueState.Ready
+    }
+
+    /** Downloads (or opens) a subtitle file and reads its lines; empty when it can't. At most 5 MB. */
+    private suspend fun loadCues(uri: Uri): List<DialogueIndex.Cue> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val bytes = when (uri.scheme?.lowercase()) {
+                "http", "https" -> container.playerHttp.newCall(okhttp3.Request.Builder().url(uri.toString()).build()).execute().use { r ->
+                    if (!r.isSuccessful) null else r.body?.byteStream()?.use { it.readUpTo(MAX_SUBTITLE_BYTES) }
+                }
+                else -> contentResolver.openInputStream(uri)?.use { it.readUpTo(MAX_SUBTITLE_BYTES) }
+            } ?: return@runCatching emptyList()
+            DialogueIndex.parse(decodeSubtitle(bytes))
+        }.getOrDefault(emptyList())
+    }
+
+    private fun java.io.InputStream.readUpTo(max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (out.size() < max) { val n = read(buf); if (n < 0) break; out.write(buf, 0, n) }
+        return out.toByteArray()
+    }
+
+    /** UTF-8 (or UTF-16 with a byte-order mark); older files in Windows-1252. */
+    private fun decodeSubtitle(b: ByteArray): String {
+        if (b.size >= 2 && ((b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) || (b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()))) return String(b, Charsets.UTF_16)
+        val utf = String(b, Charsets.UTF_8)
+        return if (utf.count { it == '�' } > 3) String(b, charset("windows-1252")) else utf
+    }
+
+    /**
+     * "Get subtitles to search": the online subtitle search (add-ons, OpenSubtitles with the user's key) for the
+     * preferred language; the best match is read for searching only and never turned on.
+     */
+    private fun fetchSubtitlesToSearch() {
+        val q = com.dipash.app.core.data.subtitles.SubtitleQuery.fromKey(playable.key)
+        val finder = container.subtitleFinder
+        dialogueState = DialogueState.Fetching
+        panel.refresh()
+        dialogueJob?.cancel()
+        dialogueJob = lifecycleScope.launch {
+            val cues = runCatching {
+                if (q == null || !finder.available()) return@runCatching emptyList()
+                val langs = audioLanguages.ifEmpty { listOf("en") }
+                val pref = langs.mapNotNull { com.dipash.app.core.data.subtitles.SubLang.norm(it) }
+                val results = finder.find(q, langs, playable.release ?: playable.note).filter { it.lang == null || it.lang in pref }.take(3)
+                var found = emptyList<DialogueIndex.Cue>()
+                for (r in results) {
+                    val url = runCatching { finder.resolve(r) }.getOrNull() ?: continue
+                    found = loadCues(Uri.parse(url))
+                    if (found.isNotEmpty()) break
+                }
+                found
+            }.getOrDefault(emptyList())
+            if (cues.isEmpty()) dialogueState = DialogueState.NotFound else setDialogue(cues, shifted = false)
+            panel.refresh()
+        }
+    }
+
+    /** Shown instead of the page while there are no lines yet; false once they're ready. */
+    private fun CinemaPanel.Builder.dialogueMissing(): Boolean {
+        ensureDialogue()
+        when (dialogueState) {
+            DialogueState.Ready -> return false
+            DialogueState.Idle, DialogueState.Loading -> spinner("Reading the subtitles…")
+            DialogueState.Fetching -> spinner("Looking for subtitles…")
+            DialogueState.None -> {
+                note("No subtitle file for this video yet")
+                row("Get subtitles to search", null, R.drawable.ic_search, chevron = false) { fetchSubtitlesToSearch() }
+            }
+            DialogueState.NotFound -> {
+                note("Couldn't find subtitles to search for this video.")
+                row("Get subtitles to search", null, R.drawable.ic_search, chevron = false) { fetchSubtitlesToSearch() }
+            }
+        }
+        return true
+    }
+
+    private fun findPage() = CinemaPanel.Page("Find a line", onLeave = { handler.removeCallbacks(findTick); findResults = null }) {
+        if (dialogueMissing()) return@Page
+        val field = field("Find a line", findQuery, onChange = { q ->
+            findQuery = q
+            handler.removeCallbacks(findTick); handler.postDelayed(findTick, FIND_DEBOUNCE_MS)
+        }) { q ->
+            findQuery = q
+            handler.removeCallbacks(findTick); showFindResults()
+            // With a remote, the Search key moves on to the first line found.
+            findResults?.let { box -> box.post { (0 until box.childCount).map { box.getChildAt(it) }.firstOrNull { it.isFocusable }?.requestFocus() } }
+        }
+        findResults = group()
+        showFindResults()
+        if (field.isInTouchMode && findQuery.isEmpty()) field.post {
+            field.requestFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(field, 0)
+        }
+    }
+
+    /** Matching lines (up to 50, in time order); a tap goes there and closes the panel. */
+    private fun showFindResults() {
+        val box = findResults ?: return
+        box.removeAllViews()
+        if (DialogueIndex.normalize(findQuery).replace(" ", "").length < DialogueIndex.MIN_QUERY) return
+        val hits = DialogueIndex.search(dialogueLines, findQuery, DialogueIndex.LIMIT, dialogueNow())
+        if (hits.isEmpty()) { box.addView(panel.noteView("No line with those words")); return }
+        val shift = if (dialogueShifted) subtitleDelay.us / 1000 else 0L
+        hits.forEach { h ->
+            val prefix = formatTime(h.cue.startMs + shift) + "  "
+            val text = android.text.SpannableString(prefix + h.cue.text)
+            text.setSpan(android.text.style.ForegroundColorSpan(CinemaPanel.SECONDARY), 0, prefix.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            h.ranges.forEach { r ->
+                val a = prefix.length + r.first; val b = (prefix.length + r.last + 1).coerceAtMost(text.length)
+                text.setSpan(android.text.style.ForegroundColorSpan(CinemaPanel.ACCENT), a, b, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a, b, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            box.addView(panel.lineView(text, if (h.ahead) "ahead" else null) {
+                val target = (h.cue.startMs + shift).coerceAtLeast(0)
+                player?.let { p -> seekHistory.record(p.currentPosition, target); p.seekTo(target) }
+                panel.close()
+            })
+        }
+    }
+
+    /** The Tools row for Ask the Movie: only when Gemini Nano can run on this device (checked once, quickly). */
+    private fun CinemaPanel.Builder.askRow() {
+        val st = askStatus
+        if ((st == null || st == com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING) && !askChecking && !askDownloadRunning) {
+            askChecking = true
+            lifecycleScope.launch {
+                val now = askMovie().status()
+                askChecking = false
+                if (now != askStatus) { askStatus = now; if (panel.current?.title == TOOLS_TITLE) panel.refresh() }
+            }
+        }
+        when (st) {
+            com.google.mlkit.genai.common.FeatureStatus.AVAILABLE -> row("Ask the Movie", null, R.drawable.ic_subtitles) { panel.push(askPage()) }
+            com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE ->
+                row("Ask the Movie", null, R.drawable.ic_download, chevron = false, subtitle = "Download the on-device model (once, over Wi-Fi)") { downloadAskModel() }
+            com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING ->
+                row("Ask the Movie", null, R.drawable.ic_download, chevron = false, subtitle = "The on-device model is downloading", enabled = false) {}
+            else -> Unit
+        }
+    }
+
+    /** Only when the user taps it, and only on Wi-Fi (or another unmetered network). */
+    private fun downloadAskModel() {
+        if (getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false) {
+            flashNote("Connect to Wi-Fi to download the on-device model"); return
+        }
+        askStatus = com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING
+        askDownloadRunning = true
+        panel.refresh()
+        lifecycleScope.launch {
+            try {
+                askMovie().download().collect { s ->
+                    when (s) {
+                        is com.google.mlkit.genai.common.DownloadStatus.DownloadCompleted -> {
+                            askStatus = com.google.mlkit.genai.common.FeatureStatus.AVAILABLE
+                            flashNote("The on-device model is ready"); if (panel.current?.title == TOOLS_TITLE) panel.refresh()
+                        }
+                        is com.google.mlkit.genai.common.DownloadStatus.DownloadFailed -> throw s.e
+                        else -> Unit
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Throwable) {
+                askStatus = null
+                flashNote("The model download didn't finish. Try again later.")
+                if (panel.current?.title == TOOLS_TITLE) panel.refresh()
+            } finally { askDownloadRunning = false }
+        }
+    }
+
+    private fun askPage() = CinemaPanel.Page("Ask the Movie", onLeave = { stopAsking(); askAnswerView = null; askStopView = null }) {
+        if (dialogueMissing()) return@Page
+        row("What's happened so far?", null, null, chevron = false) { ask("What has happened so far? Give a short recap, in order.", recentOnly = false) }
+        row("Who's who?", null, null, chevron = false) { ask("Who's who so far? Name the main people in the dialogue and how they are connected.", recentOnly = false) }
+        row("Remind me what just happened", null, null, chevron = false) { ask("Remind me what just happened in the last few minutes.", recentOnly = true) }
+        field("Ask about what you've seen…", action = android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { q -> if (q.isNotBlank()) ask(q, recentOnly = false) }
+        val box = group()
+        askAnswerView = panel.noteView(askText, CinemaPanel.TEXT, 14.5f).also { box.addView(it) }
+        askStopView = panel.lineView("Stop") { stopAsking(); setAnswer(askText.toString().ifBlank { "Stopped." }) }.also {
+            it.visibility = if (askJob?.isActive == true) View.VISIBLE else View.GONE
+            box.addView(it)
+        }
+        note("Answers come only from the dialogue up to now, worked out on this phone. It can't see the picture, so it may miss things.")
+    }
+
+    private fun setAnswer(s: CharSequence) { askText = s; askAnswerView?.text = s }
+
+    /** Asks the on-device model, off the main thread; spoiler-proof: only lines up to now are given. */
+    private fun ask(question: String, recentOnly: Boolean) {
+        askJob?.cancel()
+        val cues = dialogue.takeIf { it.isNotEmpty() } ?: return
+        val now = dialogueNow()
+        setAnswer("Working it out on this phone…")
+        askStopView?.visibility = View.VISIBLE
+        askJob = lifecycleScope.launch {
+            try {
+                val answer = askMovie().answer(playable.key, cues, now, question, recentOnly) { partial -> if (askJob?.isActive == true) setAnswer(partial) }
+                setAnswer(answer.ifBlank { AskContext.UNKNOWN })
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Throwable) { setAnswer(AskMovie.message(e)) }
+            finally { askStopView?.visibility = View.GONE }
+        }
+    }
+
+    private fun stopAsking() { askJob?.cancel(); askJob = null; askStopView?.visibility = View.GONE }
+
     /**
      * Subtitle Time Machine: back to where the last line started, so a missed line plays again with its text.
      * Pressing again within a few seconds goes one more line back.
@@ -3160,6 +3434,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        askJob?.cancel(); dialogueJob?.cancel()
+        askEngine?.close(); askEngine = null
         effects.release()
         runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         runCatching { unregisterReceiver(pipReceiver) }
@@ -3205,6 +3481,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         const val RESULT_NEXT = 2
         const val RESULT_SOURCES = 3
         private const val INFO_TITLE = "Playback info"
+        private const val TOOLS_TITLE = "Cinema Tools"
+        private const val FIND_DEBOUNCE_MS = 200L
+        private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
         private const val PIP_ACTION = "com.dipash.app.PIP"
         private const val PIP_CMD = "cmd"
 

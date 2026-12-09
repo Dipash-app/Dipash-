@@ -16,8 +16,8 @@ android {
         applicationId = "com.dipash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (setting("VERSION_CODE") ?: "44").toInt()
-        versionName = setting("VERSION_NAME") ?: "2.5.0"
+        versionCode = (setting("VERSION_CODE") ?: "45").toInt()
+        versionName = setting("VERSION_NAME") ?: "2.6.0"
     }
 
     val releaseStore = setting("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -111,6 +111,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     // Android TV / Google TV home screen: the Watch Next (Continue watching) row. Unused on phones and Fire TV.
     implementation("androidx.tvprovider:tvprovider:1.1.0")
+    // Ask the Movie: Google's on-device Gemini Nano (ML Kit GenAI Prompt API, through the phone's AICore). Answers are
+    // worked out on the phone; nothing is sent anywhere. Unavailable phones and TVs simply don't show the feature.
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

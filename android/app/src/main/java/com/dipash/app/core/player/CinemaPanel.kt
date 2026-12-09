@@ -26,7 +26,8 @@ import kotlin.math.roundToInt
  * Replaces Android's grey dialogs and pop-up menus in the player.
  */
 class CinemaPanel(private val context: Context, private val host: FrameLayout) {
-    class Page(val title: String, val build: Builder.() -> Unit)
+    /** [onLeave]: called when the page is taken off the panel (back, close, or another page opened in its place). */
+    class Page(val title: String, val onLeave: (() -> Unit)? = null, val build: Builder.() -> Unit)
 
     private val stack = ArrayDeque<Page>()
     private val density = context.resources.displayMetrics.density
@@ -91,7 +92,7 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
     val current: Page? get() = if (isOpen) stack.lastOrNull() else null
 
     fun open(page: Page) {
-        stack.clear()
+        leaveAll()
         stack.addLast(page)
         render()
         if (!isOpen) {
@@ -107,7 +108,9 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
     /** Rebuilds the current page, keeping the scroll position (values changed). */
     fun refresh() { if (isOpen) { val y = scroll.scrollY; render(); scroll.post { scroll.scrollTo(0, y) } } }
 
-    fun back() { if (stack.size > 1) { stack.removeLast(); render() } else close() }
+    fun back() { if (stack.size > 1) { stack.removeLast().onLeave?.invoke(); render() } else close() }
+
+    private fun leaveAll() { while (stack.isNotEmpty()) stack.removeLast().onLeave?.invoke() }
 
     fun close() {
         if (!isOpen) return
@@ -115,7 +118,7 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
             sheet.visibility = View.GONE
             scrim.visibility = View.GONE
         }.start()
-        stack.clear()
+        leaveAll()
         onClosed()
     }
 
@@ -159,6 +162,32 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         return null
     }
 
+    /** A tappable line for a [Builder.group]: [title] (may carry highlights) and an optional small [badge] on the right. */
+    fun lineView(title: CharSequence, badge: String? = null, onClick: () -> Unit): View {
+        val r = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(46); setPadding(dp(14), dp(8), dp(12), dp(8))
+            background = ripple(); isClickable = true; isFocusable = true
+            setOnClickListener { onClick() }
+            contentDescription = listOfNotNull(title.toString(), badge).joinToString(", ")
+        }
+        r.addView(TextView(context).apply {
+            text = title; textSize = 14.5f; setTextColor(TEXT); font?.let { typeface = it }; maxLines = 3; ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (badge != null) r.addView(TextView(context).apply {
+            text = badge; textSize = 11f; setTextColor(SECONDARY); font?.let { typeface = it }
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setStroke(dp(1), 0x40FFFFFF) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        return r
+    }
+
+    /** Secondary text for a [Builder.group] (a hint, an answer). */
+    fun noteView(s: CharSequence, color: Int = SECONDARY, size: Float = 12.5f): TextView = TextView(context).apply {
+        text = s; textSize = size; setTextColor(color); font?.let { typeface = it }; setPadding(dp(14), dp(6), dp(14), dp(6))
+        setTextIsSelectable(false)
+    }
+
     /** Adds rows to the current page. */
     inner class Builder {
         private fun text(s: CharSequence, size: Float, color: Int, bold: Boolean = false) = TextView(context).apply {
@@ -177,17 +206,22 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         fun note(s: CharSequence) = add(text(s, 12.5f, SECONDARY).apply { setPadding(dp(14), dp(6), dp(14), dp(6)) })
 
         /** A row that opens something: icon, name, current value in champagne, and a chevron. */
-        fun row(title: String, value: String? = null, icon: Int? = null, chevron: Boolean = true, onClick: () -> Unit) {
+        fun row(title: String, value: String? = null, icon: Int? = null, chevron: Boolean = true, subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
             val r = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52); setPadding(dp(14), dp(6), dp(10), dp(6))
-                background = ripple(); isClickable = true; isFocusable = true
-                setOnClickListener { onClick() }
-                contentDescription = listOfNotNull(title, value).joinToString(", ")
+                background = ripple(); isClickable = enabled; isFocusable = enabled
+                if (enabled) setOnClickListener { onClick() } else alpha = 0.5f
+                contentDescription = listOfNotNull(title, value, subtitle).joinToString(", ")
             }
             if (icon != null) r.addView(ImageView(context).apply { setImageResource(icon); setColorFilter(TEXT); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
                 LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(14) })
-            r.addView(text(title, 15f, TEXT).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (subtitle == null) r.addView(text(title, 15f, TEXT).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            else r.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(title, 15f, TEXT).apply { maxLines = 2 })
+                addView(text(subtitle, 12.5f, SECONDARY))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (value != null) r.addView(text(value, 14f, ACCENT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(170) })
             if (chevron) r.addView(ImageView(context).apply {
                 setImageResource(androidx.media3.ui.R.drawable.exo_ic_chevron_right); setColorFilter(SECONDARY); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -300,6 +334,41 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         /** A large centred value, e.g. the speed. */
         /** Any view (for example a strip of pictures), laid out full width. */
         fun view(v: View, top: Int = 6) = add(v, dp(top))
+
+        /**
+         * A text field. [onChange] on every edit; [onSubmit] for the keyboard's action key ([action]: an EditorInfo
+         * IME_ACTION_*), which works with TV on-screen keyboards too. With a remote, Down leaves the field.
+         */
+        fun field(hint: String, initial: String = "", action: Int = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH, onChange: (String) -> Unit = {}, onSubmit: (String) -> Unit): android.widget.EditText {
+            val e = android.widget.EditText(context).apply {
+                setText(initial); setSelection(initial.length)
+                this.hint = hint; setHintTextColor(SECONDARY); setTextColor(TEXT); textSize = 15f
+                font?.let { typeface = it }
+                isSingleLine = true; maxLines = 1
+                imeOptions = action or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                inputType = android.text.InputType.TYPE_CLASS_TEXT
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = focusRing(GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0x14FFFFFF) })
+                contentDescription = hint
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) { onChange(s?.toString().orEmpty()) }
+                })
+                setOnEditorActionListener { v, id, ev ->
+                    val enter = ev != null && ev.keyCode == android.view.KeyEvent.KEYCODE_ENTER && ev.action == android.view.KeyEvent.ACTION_DOWN
+                    if (id == action || enter) {
+                        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(v.windowToken, 0)
+                        onSubmit(v.text.toString()); true
+                    } else false
+                }
+            }
+            add(e, dp(4))
+            return e
+        }
+
+        /** An empty column whose contents the page changes itself (results that update while typing). */
+        fun group(): LinearLayout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { add(it) }
 
         fun big(value: String) = add(text(value, 30f, TEXT, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) })
 
