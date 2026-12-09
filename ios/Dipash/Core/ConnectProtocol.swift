@@ -48,6 +48,8 @@ final class Wire {
     let stream: ByteStream
     var channel: SecureChannel?
     var timeout: TimeInterval = 10
+    /// True once a frame's header has arrived and until its body has: a failure then means a message was cut off.
+    private(set) var midFrame = false
 
     init(_ stream: ByteStream) { self.stream = stream }
 
@@ -67,9 +69,11 @@ final class Wire {
 
     func receive() async throws -> Frame {
         let head = [UInt8](try await stream.read(5, timeout: timeout))
+        midFrame = true
         let len = Int(UInt32(head[1]) << 24 | UInt32(head[2]) << 16 | UInt32(head[3]) << 8 | UInt32(head[4]))
         guard len <= Wire.maxFrame else { throw ConnectError.message("Frame too large") }
         let body = len == 0 ? Data() : try await stream.read(len, timeout: timeout)
+        midFrame = false
         switch head[0] {
         case 0: return Frame(json: try Wire.object(body), sealed: false)
         case 1:
@@ -182,7 +186,12 @@ final class ConnectResponder {
         wire.channel = ConnectCrypto.channel(peer.key, initiatorNonce: nI, responderNonce: nR, initiator: false)
         wire.timeout = 60
         while true {
-            guard let req = try? await wire.receiveSealed() else { return }
+            let req: JSONObject
+            do { req = try await wire.receiveSealed() } catch {
+                // An idle connection timing out is normal; a message cut off halfway is not, so say so here.
+                if wire.midFrame { handler?.pairing(.failed("Something from \(peer.name) didn't arrive in full. On \(peer.name), send again.")) }
+                return
+            }
             let reply: JSONObject
             if req.str("t") == "auth" { reply = ["t": "ok", "name": identity.name] }
             else if let h = handler { reply = await h.handle(from: peer, request: req) }

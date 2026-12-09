@@ -45,13 +45,25 @@ final class NWByteStream: ByteStream {
         }
     }
 
+    /// Large messages (a whole setup) arrive in pieces: keep reading until all `count` bytes are here.
     func read(_ count: Int, timeout: TimeInterval) async throws -> Data {
+        let deadline = Date().addingTimeInterval(timeout)
+        var out = Data(); out.reserveCapacity(count)
+        while out.count < count {
+            let left = deadline.timeIntervalSinceNow
+            guard left > 0 else { throw ConnectError.message("The other device stopped answering") }
+            out.append(try await chunk(min(count - out.count, 256 * 1024), timeout: left))
+        }
+        return out
+    }
+
+    private func chunk(_ max: Int, timeout: TimeInterval) async throws -> Data {
         let c = connection
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
             let once = Once(cont)
-            c.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, complete, error in
+            c.receive(minimumIncompleteLength: 1, maximumLength: max) { data, _, complete, error in
                 if let e = error { once.finish(.failure(e)) }
-                else if let d = data, d.count == count { once.finish(.success(d)) }
+                else if let d = data, !d.isEmpty { once.finish(.success(d)) }
                 else if complete { once.finish(.failure(ConnectError.message("The other device closed the connection"))) }
                 else { once.finish(.failure(ConnectError.message("Short read"))) }
             }
