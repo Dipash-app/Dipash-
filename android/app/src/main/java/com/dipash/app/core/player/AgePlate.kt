@@ -90,6 +90,39 @@ object AgePlate {
         plate.contentDescription = description(r)
     }
 
+    /**
+     * Brings the plate in line by line: the rating with its board first, then each advice line, then where the advice
+     * came from, each fading in and rising 6 dp, [Stagger.STEP_MS] apart. One-shot view animations started when the
+     * plate appears, no timers; with system animations off everything shows at once.
+     */
+    fun reveal(plate: LinearLayout, reduceMotion: Boolean) {
+        val rise = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 6f, plate.resources.displayMetrics)
+        val bar = plate.getChildAt(0)
+        val column = plate.getChildAt(1) as LinearLayout
+        plate.alpha = 1f
+        var index = 0
+        fun show(v: View, i: Int) {
+            v.animate().cancel()
+            if (reduceMotion) { v.alpha = 1f; v.translationY = 0f; return }
+            v.alpha = 0f
+            v.translationY = rise
+            v.animate().alpha(1f).translationY(0f).setStartDelay(Stagger.delayMs(i, false).toLong())
+                .setDuration(Stagger.FADE_MS.toLong()).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
+        // The bar comes with the rating line.
+        bar.animate().cancel()
+        if (reduceMotion) bar.alpha = 1f else { bar.alpha = 0f; bar.animate().alpha(1f).setStartDelay(0).setDuration(Stagger.FADE_MS.toLong()).start() }
+        for (c in 0 until column.childCount) {
+            val v = column.getChildAt(c)
+            if (v.visibility != View.VISIBLE) continue
+            show(v, index++)
+        }
+    }
+
+    /** True when the system's animations are off (Developer options or accessibility "Remove animations"). */
+    fun reduceMotion(context: Context): Boolean =
+        runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+
     /** What a screen reader says: "Rated UA 16+, CBFC. Violence, strong. Language." */
     fun description(r: AgeRating): String {
         val head = "Rated ${r.code}" + (r.board?.let { ", $it" } ?: "") + "."

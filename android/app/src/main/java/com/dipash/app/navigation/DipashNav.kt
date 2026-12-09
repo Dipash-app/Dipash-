@@ -172,6 +172,9 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     val appSettings by container.settings.settings.collectAsStateWithLifecycle(com.dipash.app.core.data.settings.AppSettings())
     if (castState != null) LaunchedEffect(castOpen) { while (true) { container.cast.refresh(); kotlinx.coroutines.delay(if (castOpen) 1_000 else 5_000) } }
     if (castState == null) castOpen = false
+    // One-tap Play finding a stream, by stream host: drives the "Hunting for sources…" line at the lower centre.
+    val looking = remember { androidx.compose.runtime.mutableStateMapOf<Any, Boolean>() }
+    CompositionLocalProvider(LocalStartLooking provides looking) {
     Box(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     // TV: Back from a tab's content goes to the side menu (at the tab you are on); Back from the menu leaves as usual.
@@ -562,13 +565,24 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             handoffVm.autoPlay(target)
         }
     }
+    // The player opens only once a stream is found, so the first start step ("looking") shows here, over the screen
+    // the Play button is on; the button's own spinner stays. The player takes over with "Got one · warming it up".
+    com.dipash.app.core.player.StartLabel(
+        com.dipash.app.core.player.StartStep.now(finding = looking.values.any { it }, playerOpen = false, opened = false, picture = false, failed = false),
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(bottom = 64.dp + if (showBar && !rail) 62.dp else 0.dp),
+    )
     val cs = castState
     if (castOpen && cs != null) com.dipash.app.feature.cast.CastController(
         cs, appSettings.player.seekStepSec * 1000L, onClose = { castOpen = false }, onToggle = container.cast::togglePlay,
         onSeekBy = container.cast::seekBy, onSeekTo = container.cast::seekTo, onStop = { container.cast.stop(); castOpen = false },
     )
     }
+    }
 }
+
+/** Which stream hosts have one-tap Play finding a stream right now (see [StreamHost]). */
+private val LocalStartLooking = androidx.compose.runtime.staticCompositionLocalOf<MutableMap<Any, Boolean>?> { null }
 
 /**
  * Runs what a stream view model asks for: opens the player (keeping "Next episode" and "Sources" working
@@ -580,6 +594,12 @@ private fun StreamHost(streamsVm: StreamsViewModel, onShowList: () -> Unit) {
     val uri = LocalUriHandler.current
     streamsVm.deviceSupportsDolbyVision = DolbyVisionFallbackRenderer.deviceSupportsDolbyVision
     val showList by androidx.compose.runtime.rememberUpdatedState(onShowList)
+    // Tells the app-wide start line while this host's one-tap Play is finding a stream (and its link). Real state:
+    // StreamsState.starting is set when Play is tapped and cleared when the player is handed a stream or it gives up.
+    val looking = LocalStartLooking.current
+    val finding = streamsVm.state.collectAsStateWithLifecycle().value.starting != null
+    LaunchedEffect(looking, finding) { looking?.put(streamsVm, finding) }
+    androidx.compose.runtime.DisposableEffect(looking, streamsVm) { onDispose { looking?.remove(streamsVm) } }
     val playerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val target = streamsVm.state.value.target ?: return@rememberLauncherForActivityResult
         when (r.resultCode) {

@@ -16,8 +16,8 @@ android {
         applicationId = "com.dipash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (setting("VERSION_CODE") ?: "42").toInt()
-        versionName = setting("VERSION_NAME") ?: "2.4.1"
+        versionCode = (setting("VERSION_CODE") ?: "43").toInt()
+        versionName = setting("VERSION_NAME") ?: "2.4.2"
     }
 
     val releaseStore = setting("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }

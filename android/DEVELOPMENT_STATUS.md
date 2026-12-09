@@ -30,6 +30,25 @@ _Last updated: v2.2.0 (set up from another device; key vault in the sync file wi
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## 2.4.2 (not built yet: the key window builds and signs it)
+Two owner requests, matched on iPhone with the same wording.
+- **Content advice comes in line by line**: in the start plate the rating and its board show first, then each advice
+  line fades in and rises 6 dp, 180 ms after the one before (220 ms each), the "Warnings from …" line last. One-shot
+  view animations started when the plate appears (`AgePlate.reveal`, delays from `Stagger`); with system animations
+  off everything shows at once.
+- **Start status line** at the lower centre while a video starts, each a real state, never a timer (`StartStep`):
+  - "Hunting for sources…" while one-tap Play is asking the add-ons (and getting the link): the player opens only once
+    a stream is found, so this one shows over the screen with the Play button (`StreamsState.starting`); the button's
+    spinner stays.
+  - "Got one · warming it up" from the player opening the stream until media3 is ready (STATE_READY) or reports its
+    tracks (onTracksChanged).
+  - "Here we go · rolling the movie" / "· starting the episode" / "Here we go" (local files and links) from then until
+    the first frame (onRenderedFirstFrame). Sound-only media: gone when it starts playing.
+  - Gone on a playback error or a video no decoder can show, and in picture-in-picture. Larger on TV.
+  - No polling and no new timers; nothing runs once the picture is up.
+- Tests: `StartStepTest` (every step combination, wording, kinds, stagger with and without reduced motion).
+  367 unit tests, all passing. **Not yet seen on a device.**
+
 ## 2.4.1 (not built yet: the key window builds and signs it)
 Batch A (owner: "Build Batch A"). The other Batch A items (streams looked up when a title page opens, Dolby
 Vision labels, streaming services by region, gesture switches) are iPhone catch-ups; Android already has them.

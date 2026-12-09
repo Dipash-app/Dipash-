@@ -164,6 +164,46 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private lateinit var agePlate: LinearLayout
     private val ageTick = Runnable { refreshAge() }
 
+    // ---------- Start label ([StartStep]): "Got one · warming it up", then "Here we go · …" until the picture ----------
+    private lateinit var startLabel: TextView
+    /** media3 has the video open: STATE_READY reached, or its tracks are known (onTracksChanged). */
+    private var startOpened = false
+    /** The opening failed (onPlayerError, or a video track no decoder can show). */
+    private var startFailed = false
+    /** Sound-only media: playing with no video track counts as started, since no frame will ever render. */
+    private var soundStarted = false
+    private var startShown: StartStep? = null
+    private val startKind by lazy { StartStep.kindForKey(playable.key) }
+
+    /** Shows, changes or hides the start label from the player's state now. Called from the player's callbacks only. */
+    private fun refreshStart() {
+        if (!::startLabel.isInitialized) return
+        val pip = isInPictureInPictureMode
+        val step = if (pip) null else StartStep.now(finding = false, playerOpen = true, opened = startOpened, picture = pictureUp || soundStarted, failed = startFailed)
+        if (step == startShown) return
+        startShown = step
+        val still = AgePlate.reduceMotion(this)
+        val label = startLabel
+        label.animate().cancel()
+        if (step == null) {
+            if (pip || still || label.visibility != View.VISIBLE) label.visibility = View.GONE
+            else label.animate().alpha(0f).setDuration(START_FADE_MS).withEndAction { label.visibility = View.GONE }.start()
+            return
+        }
+        val text = step.text(startKind)
+        if (still) { label.text = text; label.alpha = 1f; label.visibility = View.VISIBLE; return }
+        if (label.visibility != View.VISIBLE) {
+            label.text = text; label.alpha = 0f; label.visibility = View.VISIBLE
+            label.animate().alpha(1f).setDuration(START_FADE_MS).start()
+        } else {
+            // Cross-fade: the old words out, the new ones in.
+            label.animate().alpha(0f).setDuration(START_FADE_MS / 2).withEndAction {
+                label.text = text
+                label.animate().alpha(1f).setDuration(START_FADE_MS / 2).start()
+            }.start()
+        }
+    }
+
     /** Shows, keeps or hides the rating in the top-left corner (see [AgeSchedule]). */
     private fun refreshAge() {
         val r = ageRating ?: return
@@ -176,9 +216,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             if (!wasVisible) {
                 AgePlate.bind(agePlate, r)
                 agePlate.animate().cancel()
-                agePlate.alpha = 0f
                 agePlate.visibility = View.VISIBLE
-                agePlate.animate().alpha(1f).setDuration(400).start()
+                // The rating first, then each advice line rising in after it (Stagger).
+                AgePlate.reveal(agePlate, AgePlate.reduceMotion(this))
             }
             handler.postDelayed(ageTick, ms)
         } else if (wasVisible || agePlate.visibility == View.VISIBLE) {
@@ -809,6 +849,20 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             setOnClickListener { visibility = View.GONE }
         }
         agePlate = AgePlate.build(this, uiFont)
+        startLabel = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = if (isTv) 16f else 14f
+            typeface = when {
+                uiFont != null && android.os.Build.VERSION.SDK_INT >= 28 -> Typeface.create(uiFont, 600, false)
+                uiFont != null -> Typeface.create(uiFont, Typeface.BOLD)
+                else -> Typeface.DEFAULT_BOLD
+            }
+            val h = if (isTv) dp(20) else dp(16); val v = if (isTv) dp(10) else dp(8)
+            setPadding(h, v, h, v)
+            background = GradientDrawable().apply { cornerRadius = dp(40).toFloat(); setColor(0xA6000000.toInt()) }
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
         screenCover = TextView(this).apply {
             setTextColor(0xCCF1EEE7.toInt())
             textSize = 15f
@@ -834,6 +888,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 marginEnd = dp(32); bottomMargin = dp(96)
             })
             addView(indicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            addView(startLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = if (isTv) dp(72) else dp(64) })
             addView(unlockButton, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = dp(32) })
         }.also { root ->
             panel = CinemaPanel(this, root).apply {
@@ -928,6 +983,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun startPlayback(startMs: Long) {
         handler.removeCallbacks(saveTick); handler.removeCallbacks(nextTick); handler.removeCallbacks(retry)
         handler.removeCallbacks(abTick); handler.removeCallbacks(dreamTick)
+        // A fresh opening before any picture (first start, or a restart such as another decoder): "warming it up" again.
+        if (!pictureUp) { startOpened = false; startFailed = false; refreshStart() }
         // Through the app's own connection, so video uses the same DNS (OpenDNS by default) as everything else.
         val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(container.playerHttp)
             .setUserAgent(Http.USER_AGENT)
@@ -1004,6 +1061,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             override fun onPlaybackStateChanged(state: Int) {
                 updateScreenOn()
                 if (state == Player.STATE_READY && retries > 0) { retries = 0; flashNote("Back on") }
+                if (state == Player.STATE_READY) { startOpened = true; refreshStart() }
                 if (state == Player.STATE_READY && !reportedStart) { reportedStart = true; report(com.dipash.app.core.data.sources.PlaybackEvent.Start) }
                 if (state == Player.STATE_ENDED) {
                     // The opt-in countdown carries on to the next episode; the Dream Timer's "end of video" stops here.
@@ -1021,9 +1079,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     if (playable.timing != null && playable.canSwitch) StartMemory.record(applicationContext, playable.origin, (startTiming.link ?: 0.0) + (startTiming.video ?: 0.0))
                 }
                 refreshAge()
+                refreshStart()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updatePipActions()
+                // Sound only (no video track): no frame will render, so playing is the start.
+                if (isPlaying && !soundStarted && exo.currentTracks.groups.let { g -> g.isNotEmpty() && g.none { it.type == C.TRACK_TYPE_VIDEO } }) { soundStarted = true; refreshStart() }
                 refreshAge()
                 handler.removeCallbacks(saveTick)
                 if (isPlaying) handler.postDelayed(saveTick, 5000) else save()
@@ -1032,7 +1093,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (isPlaying && controlsShowing) { handler.removeCallbacks(progressTick); handler.post(progressTick) }
                 if (reportedStart && !isPlaying && !ended) report(com.dipash.app.core.data.sources.PlaybackEvent.Pause)
             }
-            override fun onPlayerError(error: PlaybackException) = handleError(error)
+            override fun onPlayerError(error: PlaybackException) { startFailed = true; refreshStart(); handleError(error) }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 updateScreenOn()
                 when (reason) {
@@ -1058,6 +1119,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
             // A video track that no decoder can handle would otherwise play as sound only.
             override fun onTracksChanged(tracks: Tracks) {
+                if (tracks.groups.isNotEmpty() && !startOpened) { startOpened = true; refreshStart() }
                 showPlaying(tracks)
                 autoSyncTrackChanged(tracks)
                 assistantAudio?.let { l ->
@@ -2954,6 +3016,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun showNoPicture(format: String) {
         if (isFinishing) return
+        startFailed = true; refreshStart()
         openPanel(CinemaPanel.Page("No picture on this phone") {
             note("There's no decoder on this phone for this video ($format), so only the sound would play. Another version of the stream (WEB-DL or HDR10) usually works.")
             if (playable.canSwitch) row("Choose another source", icon = R.drawable.ic_sources) { openSources() }
@@ -3003,6 +3066,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         super.onPictureInPictureModeChanged(isInPip, newConfig)
         playerView.useController = !isInPip && !isLocked
         if (isInPip && ::panel.isInitialized) panel.close()
+        refreshStart()
         if (isInPip) { creditsPill.visibility = View.GONE; topBar.visibility = View.GONE; unlockButton.visibility = View.GONE; indicator.visibility = View.GONE; nextRow.visibility = View.GONE; skipButton.visibility = View.GONE; screenPill.visibility = View.GONE; agePlate.visibility = View.GONE; abPill.visibility = View.GONE; hidePreview(); statsView.visibility = View.GONE }
         else if (::abPill.isInitialized) { updateAb(); handler.post(statsTick) }
         if (!isInPip) refreshAge()
@@ -3078,6 +3142,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     }
 
     companion object {
+        /** The start label's cross-fade. */
+        private const val START_FADE_MS = 200L
         private const val EXTRA_URI = "uri"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_KEY = "key"
