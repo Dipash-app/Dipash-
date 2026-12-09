@@ -3,18 +3,19 @@ import SwiftUI
 /// The player on Apple TV: VLC underneath (the same PlayerModel as iPhone, so resume, one-tap fallbacks, the start
 /// watchdog, skip buttons and the next-episode countdown all work), with controls for the Siri Remote.
 /// Remote: click or play/pause pauses; left/right seeks (keep pressing to go faster); up/down shows the controls;
-/// Menu closes a panel, then the controls, then the player.
+/// Menu goes back a page in the side panel (Audio, Subtitles, Cinema Tools), then closes it, then the controls, then
+/// the player.
 struct TVPlayerScreen: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
     @Environment(\.dismiss) private var dismiss
     let item: PlayerItem
     @StateObject private var model: PlayerModel
-    @State private var page: Page?
     @State private var scrub = RemoteScrub()
+    /// The control that opened the side panel, which takes the remote back when it closes.
+    @State private var lastControl = 0
     @FocusState private var focus: Focus?
 
-    enum Page { case audio, subtitles }
     enum Focus: Hashable { case surface, bar, corner, control(Int) }
 
     init(item: PlayerItem, settings: AppSettings) {
@@ -25,7 +26,16 @@ struct TVPlayerScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VideoSurface(controller: model.vlc).ignoresSafeArea()
+            // Zoom is a scale on the view, as on iPhone; the size lets Fill and Stretch fit this screen.
+            VideoSurface(controller: model.vlc)
+                .scaleEffect(model.viewScale)
+                .offset(model.pan)
+                .ignoresSafeArea()
+                .background(GeometryReader { g in
+                    Color.clear
+                        .onAppear { model.viewSize = g.size }
+                        .onChange(of: g.size) { _, s in model.viewSize = s }
+                })
             // Takes the remote while the controls are hidden.
             Button { model.toggleControls() } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
                 .buttonStyle(TVBareButton())
@@ -37,19 +47,30 @@ struct TVPlayerScreen: View {
                     default: reveal(.control(0))
                     }
                 }
-                .disabled(model.showControls || page != nil)
+                .disabled(model.showControls || panelOpen)
             TVPlayerOverlays(model: model, vlc: model.vlc)
-            if model.showControls && page == nil { controls.transition(.opacity) }
+            if model.showControls && !panelOpen { controls.transition(.opacity) }
             cornerButton
-            if let p = page { TVTrackPanel(model: model, vlc: model.vlc, page: p) { page = nil; focus = .surface } }
+                .opacity(panelOpen ? 0 : 1)
+                .disabled(panelOpen)
+            if let p = model.panel.last {
+                TVCinemaPanel(model: model, vlc: model.vlc, page: p)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .onPlayPauseCommand { model.togglePlay(); if model.showControls { model.scheduleHide() } }
         .onExitCommand {
-            if page != nil { page = nil; reveal(.control(0)) }
+            if panelOpen { model.back() }
             else if model.showControls { withAnimation { model.showControls = false }; focus = .surface }
             else { close() }
         }
-        .onChange(of: model.showControls) { _, shown in if !shown && page == nil { focus = .surface } }
+        .onChange(of: model.showControls) { _, shown in if !shown && !panelOpen { focus = .surface } }
+        // However the panel closes (Menu, a track chosen, A-B set), the controls come back with the remote on the
+        // button that opened it; not when it closed to search subtitles online.
+        .onChange(of: panelOpen) { _, open in if !open && !model.findSubs { reveal(.control(lastControl)) } }
+        .sheet(isPresented: $model.findSubs, onDismiss: { reveal(.control(lastControl)) }) {
+            TVSubtitleSearchView(app: app, item: item) { model.addSubtitle($0) }
+        }
         .onAppear {
             model.start(app: app, play: play, close: { dismiss() })
             focus = .surface
@@ -92,10 +113,11 @@ struct TVPlayerScreen: View {
                     control(0, model.vlc.playing ? "Pause" : "Play", model.vlc.playing ? "pause.fill" : "play.fill") { model.togglePlay() }
                     control(1, "Back \(model.settings.seekStep) s", "gobackward") { model.seekBy(-model.stepMs) }
                     control(2, "Forward \(model.settings.seekStep) s", "goforward") { model.seekBy(model.stepMs) }
-                    control(3, "Audio", "speaker.wave.2") { page = .audio }
-                    control(4, "Subtitles", "captions.bubble") { page = .subtitles }
+                    control(3, "Audio", "speaker.wave.2") { model.open(.audio) }
+                    control(4, "Subtitles", "captions.bubble") { model.open(.subtitles) }
+                    control(5, "Tools", "slider.horizontal.3") { model.open(.tools) }
                     if let e = model.nextEpisode {
-                        control(5, "Next · \(e.label)", "forward.end") { model.startNext() }
+                        control(6, "Next · \(e.label)", "forward.end") { model.startNext() }
                     }
                 }
                 .focusSection()
@@ -109,7 +131,7 @@ struct TVPlayerScreen: View {
     }
 
     private func control(_ i: Int, _ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button { action(); model.scheduleHide() } label: { Label(label, systemImage: icon) }
+        Button { lastControl = i; action(); model.scheduleHide() } label: { Label(label, systemImage: icon) }
             .focused($focus, equals: .control(i))
     }
 
@@ -134,7 +156,7 @@ struct TVPlayerScreen: View {
         }
         .onChange(of: cornerKey) { _, k in
             // A skip button or countdown appearing takes the remote, so one click does it.
-            if k != nil && !model.showControls && page == nil { focus = .corner }
+            if k != nil && !model.showControls && !panelOpen { focus = .corner }
             else if k == nil && focus == .corner { focus = .surface }
         }
     }
@@ -147,6 +169,8 @@ struct TVPlayerScreen: View {
         case nil: return nil
         }
     }
+
+    private var panelOpen: Bool { !model.panel.isEmpty }
 
     // ---------- Remote ----------
 
@@ -243,51 +267,6 @@ struct TVPlayerOverlays: View {
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: model.indicator ?? model.note)
-    }
-}
-
-/// Audio or subtitle tracks, from the right. Subtitles also move earlier or later.
-struct TVTrackPanel: View {
-    @ObservedObject var model: PlayerModel
-    @ObservedObject var vlc: VLCController
-    let page: TVPlayerScreen.Page
-    let done: () -> Void
-
-    var body: some View {
-        HStack {
-            Spacer()
-            List {
-                if page == .audio {
-                    Section("Audio") {
-                        ForEach(vlc.audioTracks) { t in choice(t.name, selected: t.id == vlc.currentAudio) { model.pickAudio(t.id) } }
-                        if vlc.audioTracks.isEmpty { Text("No other audio in this file").foregroundStyle(Theme.secondary) }
-                    }
-                } else {
-                    Section("Subtitles") {
-                        choice("Off", selected: vlc.currentSubtitle < 0) { model.pickSubtitle(-1) }
-                        ForEach(vlc.subtitleTracks) { t in choice(t.name, selected: t.id == vlc.currentSubtitle) { model.pickSubtitle(t.id) } }
-                    }
-                    Section("Timing · \(model.subDelayMs == 0 ? "as in the file" : String(format: "%+.1f s", Double(model.subDelayMs) / 1000))") {
-                        Button("Show subtitles earlier (−0.1 s)") { model.changeDelay(-100) }
-                        Button("Show subtitles later (+0.1 s)") { model.changeDelay(100) }
-                        if model.subDelayMs != 0 { Button("Reset") { model.changeDelay(nil) } }
-                    }
-                }
-            }
-            .frame(width: 720)
-            .background(.ultraThinMaterial)
-        }
-        .ignoresSafeArea()
-    }
-
-    private func choice(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button { action(); done() } label: {
-            HStack {
-                Text(name).lineLimit(1)
-                Spacer()
-                if selected { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
-            }
-        }
     }
 }
 
