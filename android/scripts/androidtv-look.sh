@@ -9,6 +9,8 @@ SUM="$OUT/summary.txt"
 APK=$(ls android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
 echo "APK: $APK" | tee "$SUM"
 N=0
+# macOS has no timeout(1).
+command -v timeout >/dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 log() { echo "$*" | tee -a "$SUM"; }
 adbs() { timeout 30 adb shell "$@"; }

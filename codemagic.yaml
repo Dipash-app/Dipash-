@@ -198,12 +198,12 @@ workflows:
   # the remote (adb key events) and keeps screenshots, logcat crash stacks and frame timing. Ships nothing.
   androidtv-look:
     name: Dipash Android TV (emulator look)
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     max_build_duration: 90
     environment:
       java: 17
       vars:
-        ATV_IMAGE: "system-images;android-34;android-tv;x86_64"
+        ATV_IMAGE: "system-images;android-34;android-tv;arm64-v8a"
     scripts:
       - name: Start the Android TV emulator
         script: |
@@ -211,7 +211,7 @@ workflows:
           mkdir -p /tmp/atv
           SDK=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
           export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
-          ls -l /dev/kvm || true
+          uname -m; echo "SDK=$SDK"
           yes | sdkmanager --licenses >/dev/null 2>&1
           sdkmanager --install "$ATV_IMAGE" "emulator" "platform-tools" > /tmp/atv/sdkmanager.log 2>&1 || tail -20 /tmp/atv/sdkmanager.log
           echo no | avdmanager create avd -n atv -k "$ATV_IMAGE" -d tv_1080p --force
