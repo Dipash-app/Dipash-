@@ -1,4 +1,4 @@
-# Plan: a scene director that understands the script (not built yet)
+# Plan: a scene director that understands the script (built, see DEVELOPMENT_STATUS.md)
 
 **Owner's choices**:
 - **Brain**: on the phone, offline.

@@ -7,7 +7,7 @@ Last updated 2026-12-10. Version 0.1.0.
 - **Script parsing, caption lines, SRT/VTT and the scene planner**: unit tests, the same cases as the web studio plus Hindi.
 - **Alignment maths** (MFCC, DTW, snapping): on synthetic speech with known word times, the median error was 9 ms, the mean 22 ms and the worst word 422 ms, in 0.2 s on a computer. This matches the web studio's aligner.
 - **Drawing**: video frames (16:9 and 9:16, every caption style), all four characters' expressions, Pip's actions, and thumbnails including Hindi text were drawn with Android's real graphics engine (Skia, through Robolectric) and checked by eye.
-- **Build**: the debug and release (shrunk, 2 MB) APKs build.
+- **Build**: the debug and release (shrunk, 5 MB) APKs build.
 
 ## Sci-Loops style (from the owner's channel art)
 
@@ -28,6 +28,22 @@ These were run with `EndToEndTest` on an emulator in slow software mode (no hard
   - **Bug fixed 3**: a voice that fails partway now falls back to estimated timing instead of failing the sync.
 - **Render to MP4**: a valid file with H.264 video and AAC audio of matching length (44.2 s). The sound level matches the recording, and the frames are correct.
 - **Thumbnails**: three made.
+
+## Scene director and a bigger cast (built from SCENE_DIRECTOR_PLAN.md)
+
+- **Bigger rig**:
+  - Body builds; more hair (short, side parting, curly, long, ponytail); shirt and tie, apron and pyjamas; a cap; wrinkles for older people.
+  - Two-person actions: tickle, hug, hand on shoulder, whisper, high five, give, point at, talk to. The other person reacts (someone tickled wriggles and laughs).
+  - Solo actions: sitting, at a table, in bed, asleep, writing, covering face, on the phone, at the mirror (with a reflection).
+  - Characters stand next to and face the person they're interacting with.
+- **Casting from the script**: roles the script mentions or implies ("anyone else", mum, doctor, grandma, crowd…) become characters drawn to suit the role. The same role always looks the same, and they're kept with the video (and can be saved).
+- **Built-in planner** now acts out interactions. Tested on a tickling script: when Pip "tickles yourself", he does it alone and nothing happens; "if anyone else tickles you" brings in a friend who tickles Pip while he wriggles and laughs.
+- **On-phone AI director**: Gemini Nano through ML Kit's Prompt API (1.0.0).
+  - Whole-video directions, a prompt per scene, and **Redo this scene with the AI**.
+  - It casts the video first, then fills in a short form for each scene, with the story so far.
+  - Answers are checked word by word against the app's lists. Messy answers are repaired; unusable ones keep the built-in plan. Locked scenes are left alone, and progress is saved after every scene.
+- **Tests**: the form parser, the casting and the full director run (with a stand-in model), the tickling scenes, the new screens (composed in tests), and drawings of every new action, all reviewed by eye.
+- **Not tested**: the real Gemini Nano. It only runs on supported phones (the owner's Galaxy S24 Ultra is one), not on a computer or the emulator. Settings shows whether it's ready, needs a download, or isn't available.
 
 ## Built but not yet tested on a phone
 

@@ -169,6 +169,10 @@ private fun CharacterEditor(studio: Studio, original: Character, exists: Boolean
             Slider(c.look.height, { v -> look { it.copy(height = v) } }, valueRange = 0.75f..1.25f)
             Text("Head size ${"%.2f".format(c.look.headSize)}", style = MaterialTheme.typography.bodySmall, color = TextLo)
             Slider(c.look.headSize, { v -> look { it.copy(headSize = v) } }, valueRange = 0.8f..1.25f)
+            Text("Body ${"%.2f".format(c.look.build)}", style = MaterialTheme.typography.bodySmall, color = TextLo)
+            Slider(c.look.build, { v -> look { it.copy(build = v) } }, valueRange = 0.8f..1.35f)
+            Text("Eyebrows", style = MaterialTheme.typography.bodySmall, color = TextLo)
+            Chips(app.dipash.pipstudio.model.Brows.entries, c.look.brows, { if (it == app.dipash.pipstudio.model.Brows.soft) "soft (Sci-Loops)" else "thin" }) { v -> look { it.copy(brows = v, nose = v == app.dipash.pipstudio.model.Brows.soft) } }
         }
         val nameTaken = studio.store.characters.value.any { it.id != c.id && it.name.equals(c.name.trim(), true) }
         if (nameTaken) Hint("Another character already has this name.", Bad)

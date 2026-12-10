@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,9 +53,35 @@ fun ScenesTab(studio: Studio, p: Project) {
         return
     }
     val data = remember(p, cast, brand) { EpisodeData.of(p, cast, p.aspect, 360, studio.pictures(p.id), brand) }
-    Card {
-        Hint("Change anything below. Lock a scene to keep it when you plan again.")
-        SecondaryButton("Plan the unlocked scenes again", Modifier.fillMaxWidth()) { studio.replan(p.id) }
+    val jobs by studio.jobs.state.collectAsState()
+    val aiJob = jobs["${p.id}/${app.dipash.pipstudio.JobKind.director}"]
+    var ai by remember { mutableStateOf(app.dipash.pipstudio.ai.AiState.Checking) }
+    var videoPrompt by remember(p.id) { mutableStateOf(p.directorPrompt) }
+    LaunchedEffect(videoPrompt) {
+        kotlinx.coroutines.delay(600)
+        if (videoPrompt != p.directorPrompt) studio.store.update(p.id) { it.copy(directorPrompt = videoPrompt) }
+    }
+    // the phone's AI only works while the app is on screen: keep the screen awake during planning
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(aiJob?.running == true) {
+        view.keepScreenOn = aiJob?.running == true
+        onDispose { view.keepScreenOn = false }
+    }
+    Card(title = "AI director") {
+        AiStatus { ai = it }
+        androidx.compose.material3.OutlinedTextField(videoPrompt, { videoPrompt = it.take(600) }, Modifier.fillMaxWidth().heightIn(min = 90.dp),
+            label = { Text("Directions for the whole video (optional)") },
+            placeholder = { Text("e.g. Pip explains this to two school friends. Show a doctor in the brain part.") })
+        JobBar(aiJob, onStop = { studio.jobs.cancel(p.id, app.dipash.pipstudio.JobKind.director) },
+            onDismiss = { studio.jobs.clear(p.id, app.dipash.pipstudio.JobKind.director) })
+        aiJob?.result?.takeIf { !aiJob.running }?.let { Hint(it, Good) }
+        PrimaryButton("Plan all unlocked scenes with the AI", Modifier.fillMaxWidth(),
+            enabled = ai == app.dipash.pipstudio.ai.AiState.Ready && aiJob?.running != true) {
+            studio.store.update(p.id) { it.copy(directorPrompt = videoPrompt) }
+            studio.planWithAi(p.id)
+        }
+        Hint("It reads your script and directions, works out who's needed, and plans each scene: about 2–10 s per scene. Keep the app open while it works (the screen stays on). Locked scenes are kept.")
+        SecondaryButton("Use the built-in planner instead (instant)", Modifier.fillMaxWidth()) { studio.replan(p.id) }
     }
     if (p.extraCharacters.isNotEmpty()) Card(title = "People in this video") {
         Hint("Made from your script. They look the same in every scene. Save one to use it in other videos too.")
@@ -89,6 +117,14 @@ fun ScenesTab(studio: Studio, p: Project) {
             }
             FrameView(data, s.start, Modifier.fillMaxWidth().aspectRatio(data.width.toFloat() / data.height).clip(RoundedCornerShape(14.dp)).background(Color.White), scene = s)
             Hint("“${s.text.take(160)}”")
+            Badge(when (s.plannedBy) { "ai" -> "Planned by the AI"; "you" -> "Edited by you"; else -> "Built-in planner" },
+                when (s.plannedBy) { "ai" -> Cyan; "you" -> Coral; else -> TextLo })
+            ScenePrompt(s.prompt, enabled = ai == app.dipash.pipstudio.ai.AiState.Ready && aiJob?.running != true,
+                onSave = { text -> studio.store.update(p.id) { cur -> cur.copy(scenes = cur.scenes.map { if (it.id == s.id) it.copy(prompt = text) else it }) } },
+                onRedo = { text ->
+                    studio.store.update(p.id) { cur -> cur.copy(scenes = cur.scenes.map { if (it.id == s.id) it.copy(prompt = text) else it }) }
+                    studio.planWithAi(p.id, s.id)
+                })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(if (s.image == null) "Use a picture" else "Change picture", Modifier.weight(1f)) { picking = s.id }
                 if (s.image != null) TextButton(onClick = { edit(s) { it.copy(image = null) } }) { Text("Remove", color = TextLo) }
@@ -135,4 +171,15 @@ fun ScenesTab(studio: Studio, p: Project) {
             }
         }
     }
+}
+
+/** "What should happen here?" for one scene, and the button to redo it with the AI. */
+@Composable
+private fun ScenePrompt(initial: String, enabled: Boolean, onSave: (String) -> Unit, onRedo: (String) -> Unit) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    LaunchedEffect(text) { kotlinx.coroutines.delay(700); if (text != initial) onSave(text) }
+    androidx.compose.material3.OutlinedTextField(text, { text = it.take(300) }, Modifier.fillMaxWidth(),
+        label = { Text("What should happen in this scene?") },
+        placeholder = { Text("e.g. A friend sneaks up and tickles Pip; Pip laughs") })
+    SecondaryButton("Redo this scene with the AI", Modifier.fillMaxWidth(), enabled = enabled) { onRedo(text) }
 }

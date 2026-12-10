@@ -54,6 +54,15 @@ class Studio(private val context: Context) {
 
     fun replan(id: String) = pipeline.replan(id)
 
+    private val director = app.dipash.pipstudio.ai.AiDirector(store) { sys, prompt, max -> app.dipash.pipstudio.ai.Nano.generate(sys, prompt, max) }
+
+    /** Plan all unlocked scenes (or one scene) with the on-phone AI. */
+    fun planWithAi(id: String, sceneId: String? = null): Boolean {
+        val started = jobs.start(id, JobKind.director) { report -> director.plan(id, sceneId, report) }
+        if (started && sceneId == null) RenderService.start(context)
+        return started
+    }
+
     /** Render in a foreground service so it keeps going when the owner leaves the app. */
     fun render(id: String, aspect: Aspect, height: Int): Boolean {
         val started = jobs.start(id, JobKind.render) { report ->

@@ -75,10 +75,15 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Google sign-in + YouTube permission; Play services keeps the tokens, the app never stores them.
     implementation("com.google.android.gms:play-services-auth:21.3.0")
+    // Gemini Nano, the on-phone AI built into newer Android phones (Galaxy S24, Pixel 9…), for the scene director
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
