@@ -163,13 +163,16 @@ Upload     { renderId, youtubeVideoId, title, description, tags, visibility, pub
 
 ---
 
-## 8. Decisions needed from the owner before "Build"
+## 8. Decisions
 
-1. Platform: web studio first (works on an Android phone too), Android + web, or Android only?
-2. Animation: 2D puppet only for now, or 2D plus 3D?
-3. Rendering: cloud (recommended), on-device, or hybrid?
-4. Main user: you alone for now, beginners, or other creators too (this decides whether accounts and billing are
-   needed in Phase 1)?
-5. Providers: which TTS and image-generation services (and whether you already have accounts)?
-6. Hosting: where the cloud part runs (for example Cloudflare, Google Cloud or a small VPS), and a new repository
-   name.
+**Made by the owner (10 Dec 2026):**
+1. Platform: **web studio first**, installable on the Android phone. Android native later, if needed.
+2. Animation: **2D puppet rig now**, 3D later.
+3. Users: **just the owner** in Phase 1, so no accounts or billing.
+4. Voice: **the owner's own recorded audio first**; a TTS provider is chosen later.
+5. Rendering: cloud (follows from 1 and 3).
+
+**Still open before "Build":**
+- Image-generation provider (only needed for Phase 2 new-character art and AI backgrounds).
+- Hosting for the cloud part, and a name for the new repository.
+- Pip's master character sheet, uploaded into the session, to trace the rig from.
