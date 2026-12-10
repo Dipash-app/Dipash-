@@ -22,7 +22,7 @@ The owner's choice: **a native app that does everything on the phone**. No compu
 | Thumbnails | 3 layouts drawn to 1280x720 JPGs | none |
 | YouTube | Google sign-in on the phone, then the YouTube Data API resumable upload, the thumbnail, and scheduling | You create an Android OAuth client in Google Cloud (package name plus signing SHA-1). Unaudited projects upload as private |
 
-## Stages (each one an installable APK)
+## Build order (one app, one APK; each step adds to the same app)
 
 1. Projects, script, audio import or recording, caption sync, caption preview, SRT export
 2. Puppets, scenes, preview, MP4 render, save to gallery or share
