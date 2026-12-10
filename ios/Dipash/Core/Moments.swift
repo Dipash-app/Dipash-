@@ -18,6 +18,10 @@ struct Moment: Identifiable, Hashable {
     var line: String = ""
     /// Batch G: the subtitle lines from 10 s before to 10 s after (at most 12), [] without subtitles.
     var scene: [SceneLine] = []
+    /// The file it was saved in (release name), so playing it again takes the same file; "" in older moments.
+    var release: String = ""
+    /// The film's or show's year, so playing it again doesn't take a sequel or remake; "" in older moments.
+    var year: String = ""
 
     static let noteMax = 120
 
@@ -54,7 +58,7 @@ struct Moment: Identifiable, Hashable {
 
     func json() -> JSONObject {
         ["id": id, "key": key, "title": title, "uri": uri, "origin": origin, "positionMs": positionMs, "durationMs": durationMs, "note": note, "createdAt": createdAt,
-         "line": line, "scene": scene.map { ["ms": $0.ms, "text": $0.text] as JSONObject }]
+         "line": line, "release": release, "year": year, "scene": scene.map { ["ms": $0.ms, "text": $0.text] as JSONObject }]
     }
 
     /// Older files (no line or scene) load with both empty; unknown fields are ignored.
@@ -66,7 +70,7 @@ struct Moment: Identifiable, Hashable {
         }
         return Moment(id: id, key: key, title: o.str("title") ?? "", uri: o.str("uri") ?? "", origin: o.str("origin") ?? "",
                       positionMs: pos, durationMs: o.int64("durationMs") ?? 0, note: o.str("note") ?? "", createdAt: o.int64("createdAt") ?? 0,
-                      line: o.str("line") ?? "", scene: scene)
+                      line: o.str("line") ?? "", scene: scene, release: o.str("release") ?? "", year: o.str("year") ?? "")
     }
 }
 

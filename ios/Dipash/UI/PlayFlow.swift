@@ -33,6 +33,8 @@ struct PlayerItem: Identifiable {
     var watchdog = false
     /// A line shown as the video opens (why the app moved to this source).
     var note: String? = nil
+    /// A saved moment's video length: the player says so when this file's length is far off (another cut or title).
+    var expectDurationMs: Int64 = 0
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -48,11 +50,17 @@ final class PlayCoordinator: ObservableObject {
     @Published var sourcesFor: PlayTarget?
     @Published var playing: PlayerItem? {
         didSet {
+            // A saved moment: the player checks the file's length against the one it was saved in.
+            if let p = playing, let w = momentWant {
+                if w.key == p.target.key { if p.expectDurationMs == 0 { playing?.expectDurationMs = w.durationMs } } else { momentWant = nil }
+            }
             // Binge match: remember the release of the episode that started, for the next one.
             guard let p = playing, let show = p.target.showId, let s = p.stream else { return }
             binge[show] = BingeMatch.like(s)
         }
     }
+    /// The moment being played again: its file (release name) and length.
+    private var momentWant: (key: String, release: String, durationMs: Int64)?
     /// The release last played per show, while the app runs (`BingeMatch`).
     private var binge: [String: BingeMatch.Like] = [:]
     func like(_ t: PlayTarget) -> BingeMatch.Like? { t.showId.flatMap { binge[$0] } }
@@ -425,6 +433,18 @@ final class PlayCoordinator: ObservableObject {
         let like = self.like(target)
         var chosen: StreamPicker.Choice?
         var seen = -1
+        // A saved moment: the very file it was saved in, when an add-on still lists it (waits for all add-ons, up to 8 s).
+        if pick, let w = momentWant, w.key == target.key, !w.release.isEmpty {
+            func find() -> AddonStream? { l.groups.lazy.compactMap { g in g.streams.first { MomentFile.same($0, w.release) } }.first }
+            while !Task.isCancelled, find() == nil, !l.done, Date().timeIntervalSince(tapped) < 8 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            if !Task.isCancelled, let s = find() {
+                groups = l.groups; cached = l.cached
+                await start(s, info: s.info, target: target, app: app, watchdog: true, note: "The same file as your saved scene")
+                return
+            }
+        }
         while !Task.isCancelled {
             if l.version != seen { seen = l.version; groups = l.groups; cached = l.cached }
             if pick {
@@ -609,11 +629,13 @@ extension PlayCoordinator {
     /// and start at the moment; a saved link plays directly; a file from this device can't be reopened from here.
     func play(moment: Moment, app: AppModel, at ms: Int64? = nil) {
         let start = ms ?? moment.positionMs
+        momentWant = (moment.key, moment.release, moment.durationMs)
         if let imdb = moment.imdbId {
             let ep = moment.episode
             let t = Title(id: imdb, type: ep == nil ? .movie : .series, name: moment.displayName,
                           poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
-                          background: "https://images.metahub.space/background/medium/\(imdb)/img")
+                          background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                          year: moment.year.isEmpty ? nil : moment.year)
             let e = ep.map { Episode(id: moment.key, season: $0.0, number: $0.1, name: moment.episodeLine ?? "Episode \($0.1)") }
             play(PlayTarget(title: t, episode: e), app: app, startMs: start)
         } else if let u = URL(string: moment.uri), !moment.uri.isEmpty {

@@ -33,6 +33,10 @@ data class Moment(
     val line: String = "",
     /** Batch G: the subtitle lines from 10 s before to 10 s after (at most 12), for "Show the scene". */
     val scene: List<SceneLine> = emptyList(),
+    /** The file it was saved in (its release name), so replaying picks the same file; empty in older moments. */
+    val release: String = "",
+    /** The film's or show's year, so replaying doesn't take a sequel or remake; empty in older moments. */
+    val year: String = "",
 ) {
     val imdbId: String? get() = key.substringBefore(':').takeIf { IMDB.matches(it) }
     val episode: Pair<Int, Int>? get() = key.split(':').takeIf { imdbId != null && it.size == 3 }
@@ -44,7 +48,7 @@ data class Moment(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("key", key).put("title", title).put("uri", uri).put("origin", origin)
         .put("positionMs", positionMs).put("durationMs", durationMs).put("note", note).put("createdAt", createdAt)
-        .put("line", line)
+        .put("line", line).put("release", release).put("year", year)
         .put("scene", JSONArray().apply { scene.forEach { put(JSONObject().put("ms", it.ms).put("text", it.text)) } })
 
     companion object {
@@ -55,7 +59,7 @@ data class Moment(
                 origin = o.optString("origin"), positionMs = o.getLong("positionMs"), durationMs = o.optLong("durationMs"),
                 note = o.optString("note"), createdAt = o.optLong("createdAt"),
                 // Older files have neither field: an empty line and no scene.
-                line = o.optString("line"),
+                line = o.optString("line"), release = o.optString("release"), year = o.optString("year"),
                 scene = o.optJSONArray("scene")?.let { a ->
                     (0 until a.length()).mapNotNull { i ->
                         a.optJSONObject(i)?.let { e -> e.optString("text").takeIf { it.isNotBlank() }?.let { SceneLine(e.optLong("ms"), it) } }

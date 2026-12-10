@@ -817,7 +817,8 @@ private fun playMoment(
         com.dipash.app.feature.streams.StreamTarget(
             if (m.episode != null) com.dipash.app.core.model.TitleType.Series else com.dipash.app.core.model.TitleType.Movie,
             m.key, m.title, m.episode, showName = m.displayName, episodeName = m.episodeLine, backdrop = m.backdrop,
+            year = m.year.ifEmpty { null }, release = m.release.ifEmpty { null }, expectDurationMs = m.durationMs,
         ),
         startMs = m.positionMs,
-    ) else play(Playable(m.uri, m.title, m.key, m.origin, startMs = m.positionMs))
+    ) else play(Playable(m.uri, m.title, m.key, m.origin, startMs = m.positionMs, expectDurationMs = m.durationMs))
 }

@@ -134,6 +134,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private var pictureUp = false
     /// The start watchdog has fired (or can no longer): once per opening.
     private var watchdogDone = false
+    private var momentLengthChecked = false
     /// Where the wait went before the picture moved (Playback info → Start).
     private(set) var timing: StartTiming
     private var openedAt = Date()
@@ -361,6 +362,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
 
     private func tracksReady() {
         applyTracks()
+        // A saved moment opened in a file of another length is another cut or title: say so, not a wrong scene silently.
+        if !momentLengthChecked, let d = MomentFile.differenceMinutes(expectedMs: item.expectDurationMs, actualMs: vlc.lengthMs) {
+            momentLengthChecked = true
+            let which = vlc.lengthMs < item.expectDurationMs ? "shorter" : "longer"
+            flash("This file is \(d) min \(which) than the one you saved this scene in, so the scene may be elsewhere. Sources lists other files.", seconds: 7, evenImmersive: true)
+        }
         markers = PlaybackMarkers(chapters: vlc.chapters, durationMs: vlc.lengthMs)
         // Watch tab hook (media sources worker): intro/recap/credits marked by the user's own Jellyfin, Emby or Plex server.
         Task { [weak self] in
@@ -444,12 +451,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         scheduleHide()
     }
 
-    func flash(_ text: String) {
-        if settings.immersive { return }
+    func flash(_ text: String, seconds: Double = 1.6, evenImmersive: Bool = false) {
+        if settings.immersive && !evenImmersive { return }
         withAnimation { note = text }
         noteTask?.cancel()
         noteTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard let self, !Task.isCancelled else { return }
             withAnimation { self.note = nil }
         }
@@ -1054,6 +1061,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             fresh.line = cap.line
             fresh.scene = cap.scene.map { SceneLine(ms: max(0, $0.ms + shift), text: $0.text) }
         }
+        fresh.release = item.stream.flatMap(MomentFile.release) ?? ""
+        fresh.year = item.target.title.year ?? ""
         let m = app.addMoment(fresh)
         vlc.snapshot(to: app.moments.picture(m.id))
         flash("Moment saved at \(PlayerMath.clock(pos))")

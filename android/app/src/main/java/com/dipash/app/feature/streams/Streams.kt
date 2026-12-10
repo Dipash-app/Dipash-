@@ -102,6 +102,10 @@ data class StreamTarget(
     val creditScenes: com.dipash.app.core.data.metadata.CreditScenes? = null,
     /** The film's or show's year, to spot streams for another title (StreamMatch). */
     val year: String? = null,
+    /** A saved moment's file (release name): one-tap Play takes that file again when an add-on still lists it. */
+    val release: String? = null,
+    /** A saved moment's video length, passed to the player to check it's the same video. */
+    val expectDurationMs: Long = 0,
 ) {
     /** The show an episode belongs to (its IMDb id), for [BingeMatch]; null for films. */
     val showId: String? get() = if (type == TitleType.Series) videoId.substringBefore(':').ifEmpty { series?.title?.id } else null
@@ -285,6 +289,15 @@ class StreamsViewModel(
             val like = BingeMatch.likeFor(target.showId)
             fun ideal(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.ideal(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
             fun best(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.best(StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
+            // A saved moment: the very file it was saved in, when an add-on still lists it (waits for all add-ons, up to 8 s).
+            val same = target.release?.takeIf { it.isNotBlank() }?.let { rel ->
+                fun find(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = r.groups.firstNotNullOfOrNull { g -> g.streams.firstOrNull { MomentFile.same(it, rel) } }
+                kotlinx.coroutines.withTimeoutOrNull(8_000) { flow.first { find(it) != null || it.done }.let(::find) }
+            }
+            if (same != null) {
+                pick(same, quiet = true, note = "The same file as your saved scene", watchdog = true)
+                return@launch
+            }
             var choice = kotlinx.coroutines.withTimeoutOrNull(IDEAL_WAIT_MS) { flow.first { ideal(it) != null || it.done }.let(::ideal) }
             if (choice == null) choice = best(flow.value)
             if (choice == null) {
@@ -580,6 +593,8 @@ class StreamsViewModel(
                         creditScenes = target.creditScenes?.encode(),
                         timing = timing,
                         watchdog = watchdog,
+                        year = target.year,
+                        expectDurationMs = target.expectDurationMs,
                     )
                 )
             )

@@ -38,6 +38,7 @@ TV**: the panel sizes, swipe-to-close, the card animations and D-pad behaviour o
 on a screen. Same spec and setting name as iOS 0.11.0. No new kinds of network call: the cast is the same TMDB credits
 call "Who's in this" makes (now also made on the first subtitle line when Who's who is on and a TMDB key is set), plus
 the cast photos for the cards (through Coil's cache).
+- **Saved scenes play in the same file.** A moment also keeps the file it was saved in (release name) and the title's year. Playing it again waits up to 8 s for an add-on to list that same file and takes it. If none does, the usual choice runs with the year known, and streams whose name is the film's name followed by a number, roman numeral or "Chapter" ("Insidious Chapter 2" for Insidious) count as probably another title for films. If the file that opens is more than 3 min and 4% longer or shorter than the saved one, the player says so for 7 s and points to Sources. Moments saved before this have no file or year: only the sequel and length checks help them.
 - **Your scenes** (Home, after Continue Watching; phones, tablets and TV). A moment now also keeps `line` (the subtitle
   line on screen, cleaned, at most 140 characters) and `scene` (lines from 10 s before to 10 s after, at most 12, as
   `{"ms", "text"}`); older `moments.json` files load unchanged, unknown fields are ignored, moments stay on the device.

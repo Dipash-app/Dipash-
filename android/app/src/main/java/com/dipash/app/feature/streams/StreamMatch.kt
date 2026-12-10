@@ -17,6 +17,7 @@ object StreamMatch {
     private val STOP = setOf("the", "a", "an", "of", "and", "by", "in", "on", "to", "at", "for", "part", "de", "la", "le", "el")
     private val IMDB = Regex("tt\\d{7,9}")
     private val FILE = Regex("\\.(mkv|mp4|avi|m4v|ts|webm|mov)\\b", RegexOption.IGNORE_CASE)
+    private val ROMAN = setOf("ii", "iii", "iv", "vi", "vii", "viii", "ix")
     private val YEAR = Regex("(?<![0-9])(19[2-9][0-9]|20[0-9][0-9])(?![0-9])")
 
     fun expected(t: StreamTarget): Expected = Expected(
@@ -45,6 +46,15 @@ object StreamMatch {
             val years = YEAR.findAll(fileText).map { it.value.toInt() }.filter { it !in inTitle }.toList()
             if (years.isNotEmpty() && years.none { kotlin.math.abs(it - e.year) <= 1 }) return "From ${years.first()}, not ${e.year}"
         }
+        if (e.movie && titleWords.none { it.toIntOrNull() != null || it in ROMAN }) {
+            // A sequel whose name starts with the film's: "Insidious Chapter 2" or "Insidious 2" listed for Insidious (2010).
+            val fw = words(listOfNotNull(s.filename).joinToString(" ").ifBlank { fileText })
+            if (titleWords.isNotEmpty() && fw.size > titleWords.size && fw.take(titleWords.size) == titleWords) {
+                val next = fw[titleWords.size]
+                val n = next.toIntOrNull()
+                if (n != null && n in 2..12 || next in ROMAN || next == "chapter") return "Probably a sequel"
+            }
+        }
         val significant = titleWords.filter { it !in STOP && (it.length > 1 || it.toIntOrNull() != null) }
         if (significant.isNotEmpty()) {
             val have = words(fileText).toSet()
@@ -58,4 +68,11 @@ object StreamMatch {
         val kept = groups.map { g -> g.copy(streams = g.streams.filter { mismatch(it, e) == null }) }
         return if (kept.any { it.streams.isNotEmpty() } || groups.all { it.streams.isEmpty() }) kept else groups
     }
+}
+
+/** Whether an add-on's stream is the file a moment was saved in: the same release name (case and separators ignored). */
+object MomentFile {
+    private fun norm(t: String) = t.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+    fun release(s: AddonStream): String? = s.filename ?: s.description?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+    fun same(s: AddonStream, saved: String): Boolean = release(s)?.let { norm(it) == norm(saved) && norm(saved).length >= 8 } == true
 }

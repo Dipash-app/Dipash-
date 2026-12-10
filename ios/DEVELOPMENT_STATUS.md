@@ -6,6 +6,7 @@ Nothing here has been tried on an iPhone, iPad or Apple TV: the SwiftUI was writ
 by the Codemagic build). The pure parts (Core/SceneText.swift, Core/WhoCards.swift, the Moment and settings JSON) are
 tested on Linux (60 new checks). No new network requests: pictures are the saved frames and the addresses the app
 already uses; Who's who uses the cast list Who's in this already loads.
+- **Saved scenes play in the same file.** A moment also keeps the file it was saved in (release name) and the title's year. Playing it again waits up to 8 s for an add-on to list that same file and takes it. If none does, the usual choice runs with the year known, and streams whose name is the film's name followed by a number, roman numeral or "Chapter" ("Insidious Chapter 2" for Insidious) count as probably another title for films. If the file that opens is more than 3 min and 4% longer or shorter than the saved one, the player says so for 7 s and points to Sources. Moments saved before this have no file or year: only the sequel and length checks help them.
 - **Your scenes (Home, iPhone/iPad and Apple TV):** a row after Continue Watching, only when there are saved moments,
   newest first, up to 20. 16:9 card: the moment's frame picture (<id>.jpg; frames are now decoded small, off the main
   thread, like network pictures), else the title's backdrop; the name small over the bottom of the picture; below it

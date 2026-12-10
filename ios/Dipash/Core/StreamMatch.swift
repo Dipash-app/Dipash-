@@ -14,6 +14,7 @@ enum StreamMatch {
         var movie: Bool
     }
 
+    private static let roman: Set<String> = ["ii", "iii", "iv", "vi", "vii", "viii", "ix"]
     private static let stop: Set<String> = ["the", "a", "an", "of", "and", "by", "in", "on", "to", "at", "for", "part", "de", "la", "le", "el"]
 
     static func expected(title: Title, episode: Bool) -> Expected {
@@ -48,6 +49,15 @@ enum StreamMatch {
             let years = matches("(?<![0-9])(19[2-9][0-9]|20[0-9][0-9])(?![0-9])", fileText).compactMap { Int($0) }.filter { !inTitle.contains($0) }
             if let first = years.first, !years.contains(where: { abs($0 - year) <= 1 }) { return "From \(first), not \(year)" }
         }
+        if e.movie, !titleWords.isEmpty, !titleWords.contains(where: { Int($0) != nil || roman.contains($0) }) {
+            // A sequel whose name starts with the film's: "Insidious Chapter 2" or "Insidious 2" listed for Insidious (2010).
+            let fw = words(s.filename.flatMap { $0.isEmpty ? nil : $0 } ?? fileText)
+            if fw.count > titleWords.count, Array(fw.prefix(titleWords.count)) == titleWords {
+                let next = fw[titleWords.count]
+                if let n = Int(next), (2...12).contains(n) { return "Probably a sequel" }
+                if roman.contains(next) || next == "chapter" { return "Probably a sequel" }
+            }
+        }
         let significant = titleWords.filter { !stop.contains($0) && ($0.count > 1 || Int($0) != nil) }
         if !significant.isEmpty {
             let have = Set(words(fileText))
@@ -60,5 +70,26 @@ enum StreamMatch {
     static func screen(_ groups: [AddonStreams], _ e: Expected) -> [AddonStreams] {
         let kept = groups.map { g -> AddonStreams in var c = g; c.streams = g.streams.filter { mismatch($0, e) == nil }; return c }
         return kept.contains(where: { !$0.streams.isEmpty }) || groups.allSatisfy({ $0.streams.isEmpty }) ? kept : groups
+    }
+}
+
+/// A saved moment's file: finding it again among an add-on's streams, and spotting another cut by its length.
+enum MomentFile {
+    private static func norm(_ t: String) -> String { StreamMatch.words(t).joined(separator: " ") }
+    /// The release name a stream is known by: its file name, else the first line of its description.
+    static func release(_ s: AddonStream) -> String? {
+        if let f = s.filename, !f.isEmpty { return f }
+        return s.description?.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first(where: { !$0.isEmpty })
+    }
+    static func same(_ s: AddonStream, _ saved: String) -> Bool {
+        guard let r = release(s) else { return false }
+        let n = norm(saved)
+        return n.count >= 8 && norm(r) == n
+    }
+    /// Minutes of difference when over 3 minutes and 4% of the length, else nil (the same video, or unknown).
+    static func differenceMinutes(expectedMs: Int64, actualMs: Int64) -> Int64? {
+        guard expectedMs > 0, actualMs > 0 else { return nil }
+        let diff = abs(expectedMs - actualMs)
+        return diff > 180_000 && Double(diff) > Double(expectedMs) * 0.04 ? (diff + 30_000) / 60_000 : nil
     }
 }

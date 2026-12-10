@@ -99,6 +99,10 @@ data class Playable(
     val timing: StartTiming? = null,
     /** One-tap Play: move on to the next source if no picture appears in time ([StartWatchdog]). */
     val watchdog: Boolean = false,
+    /** The film's or show's year, saved with moments so replaying one finds the same title. */
+    val year: String? = null,
+    /** A saved moment's video length: if this file's length differs a lot, it's another cut or title, and the player says so. */
+    val expectDurationMs: Long = 0,
 )
 
 /**
@@ -547,6 +551,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             ageRating = intent.getStringExtra(EXTRA_AGE),
             timing = StartTiming.decode(intent.getStringExtra(EXTRA_TIMING)),
             watchdog = intent.getBooleanExtra(EXTRA_WATCHDOG, false),
+            year = intent.getStringExtra(EXTRA_YEAR),
+            expectDurationMs = intent.getLongExtra(EXTRA_EXPECT_DURATION, 0),
         )
         startTiming = playable.timing ?: StartTiming()
         openedAt = android.os.SystemClock.elapsedRealtime()
@@ -1072,6 +1078,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (state == Player.STATE_READY && retries > 0) { retries = 0; flashNote("Back on") }
                 if (state == Player.STATE_READY) { startOpened = true; refreshStart() }
                 if (state == Player.STATE_READY && !reportedStart) { reportedStart = true; report(com.dipash.app.core.data.sources.PlaybackEvent.Start) }
+                if (state == Player.STATE_READY && !checkedMomentLength) { checkedMomentLength = true; checkMomentLength() }
                 if (state == Player.STATE_ENDED) {
                     // The opt-in countdown carries on to the next episode; the Dream Timer's "end of video" stops here.
                     if (prefs.autoNext && !countdownDismissed && playable.nextLabel != null && dream.choice != DreamTimer.END_OF_VIDEO && dream.choice != DreamTimer.AT_CREDITS) playNext()
@@ -1212,11 +1219,11 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     }
 
     /** A quiet line in the middle of the screen for two seconds, instead of a system toast. */
-    private fun flashNote(text: String) {
+    private fun flashNote(text: String, ms: Long = 2200) {
         indicator.text = text
         indicator.visibility = View.VISIBLE
         handler.removeCallbacks(hideIndicator)
-        handler.postDelayed(hideIndicator, 2200)
+        handler.postDelayed(hideIndicator, ms)
     }
 
     /** Keeps the position and goes back to this title's source list to pick another file. */
@@ -1571,6 +1578,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
      * Saves this exact place as a moment (Library → Moments), with a small picture of the frame when the
      * screen allows it, and adds it to this video's bookmarks for Time Machine.
      */
+    private var checkedMomentLength = false
+
+    /** A saved moment opened in a file of another length is another cut or title: say so instead of a wrong scene silently. */
+    private fun checkMomentLength() {
+        val d = player?.duration?.takeIf { it > 0 } ?: return
+        val diffMin = MomentLength.differenceMinutes(playable.expectDurationMs, d) ?: return
+        val which = if (d < playable.expectDurationMs) "shorter" else "longer"
+        flashNote("This file is $diffMin min $which than the one you saved this scene in, so the scene may be elsewhere. Sources lists other files.", 7000)
+    }
+
     private fun saveMoment() {
         val p = player ?: return
         val pos = p.currentPosition
@@ -1580,6 +1597,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val moment = com.dipash.app.core.data.moments.Moment(
             key = playable.key, title = playable.title, uri = playable.uri, origin = playable.origin,
             positionMs = pos, durationMs = p.duration.coerceAtLeast(0), line = line, scene = scene,
+            release = playable.release.orEmpty(), year = playable.year.orEmpty(),
         )
         lifecycleScope.launch {
             val saved = container.moments.add(moment)
@@ -3596,6 +3614,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val EXTRA_AGE = "age"
         private const val EXTRA_TIMING = "timing"
         private const val EXTRA_WATCHDOG = "watchdog"
+        private const val EXTRA_YEAR = "year"
+        private const val EXTRA_EXPECT_DURATION = "expectDuration"
         /** Result when one-tap Play's stream showed no picture in time: the app plays the next best source. */
         const val RESULT_SLOW_START = 5
         /** Id prefix of subtitles added to the video (the add-on's, online, files): only these are auto-synced. */
@@ -3628,11 +3648,22 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     .putExtra(EXTRA_RELEASE, p.release)
                     .putExtra(EXTRA_AGE, p.ageRating)
                     .putExtra(EXTRA_WATCHDOG, p.watchdog)
+                    .putExtra(EXTRA_YEAR, p.year).putExtra(EXTRA_EXPECT_DURATION, p.expectDurationMs)
                     .putExtra(EXTRA_TIMING, p.timing?.encode())
 
         fun formatTime(ms: Long): String {
             val s = ms / 1000
             return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
         }
+    }
+}
+
+/** Compares a saved moment's video length with the file now playing. */
+object MomentLength {
+    /** Minutes of difference when it's more than 3 minutes and 4% of the length, else null (same video, or unknown). */
+    fun differenceMinutes(expectedMs: Long, actualMs: Long): Long? {
+        if (expectedMs <= 0 || actualMs <= 0) return null
+        val diff = kotlin.math.abs(expectedMs - actualMs)
+        return if (diff > 180_000 && diff > expectedMs * 0.04) (diff + 30_000) / 60_000 else null
     }
 }
