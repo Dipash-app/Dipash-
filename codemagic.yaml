@@ -80,6 +80,36 @@ workflows:
     artifacts:
       - /tmp/tvos-build.log
 
+  # Simulator look: runs the Apple TV app (Debug) in the tvOS simulator and screenshots a title page, the source list
+  # and the player, with the app's log and any crash report. For finding layout bugs and crashes; ships nothing.
+  tvos-look:
+    name: Dipash Apple TV (simulator look)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate the Xcode project
+        working_directory: ios
+        script: xcodegen generate
+      - name: Install VLCKit
+        working_directory: ios
+        script: pod install --repo-update
+      - name: Build for the simulator (Debug)
+        working_directory: ios
+        script: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme DipashTV -configuration Debug -sdk appletvsimulator \
+            -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/look-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
+      - name: Run and screenshot
+        script: bash ios/scripts/tvos-look.sh
+    artifacts:
+      - /tmp/look/*
+      - /tmp/look-build.log
+
   # Apple TV to TestFlight. The same app as iPhone and iPad on the App Store (same bundle id), so the Apple TV
   # platform must first be added to the app in App Store Connect.
   tvos-testflight:
