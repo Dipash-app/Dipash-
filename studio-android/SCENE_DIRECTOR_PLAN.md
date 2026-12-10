@@ -20,7 +20,13 @@ The app would use Gemini Nano when the phone has it and offer the Gemma download
 
 Small models make mistakes, so the model doesn't draw anything itself. It fills in a short form for each scene, choosing only from lists the app knows: who is there, who does what to whom, feelings, the place, props, and the camera. The app checks every answer and repairs or drops anything invalid, so a bad answer can't break a video.
 
-**Expected speed**: about 2–10 seconds per scene, depending on the phone. A 4-minute video with about 30 scenes would take 1–5 minutes, with progress shown and a Stop button.
+**Expected speed**: about 2–10 seconds per scene, depending on the phone. The owner's videos are **5–7 minutes**, which is about 40–60 scenes, so planning would take about 2–8 minutes, with progress shown and a Stop button.
+
+**Planning in chunks**: the script is sent in parts of a few paragraphs at a time, each with the cast list and a short summary of the story so far. Small models lose track of long texts, so this keeps quality up on 7-minute scripts. Scenes that are already planned and locked are skipped, and a single scene can be redone in seconds.
+
+**Other limits at 5–7 minutes**:
+- **Caption sync**: checked to handle this length. Memory stays under about 40 MB, and the search window is about 19 s wide at 7 minutes, which is plenty when the recording follows the script.
+- **Rendering**: expect about 5–20 minutes at 1080p, or less at 720p, on the phone. It keeps going in the background with a notification.
 
 ## 2. Characters made from the script
 
