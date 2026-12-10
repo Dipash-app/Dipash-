@@ -269,7 +269,7 @@ private fun Hero(
         val height = if (tv) (maxWidth * 0.42f).coerceIn(300.dp, 440.dp)
             else if (wide) (maxWidth * 0.5f).coerceIn(380.dp, 560.dp)
             // Phones: the whole 16:9 picture, then the logo, details and buttons under it (owner: the tall crop showed a slice).
-            else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 36.dp + maxWidth * (9f / 16f) + 250.dp
+            else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 36.dp + phonePosterHeight(maxWidth) + 20.dp
         Box(Modifier.fillMaxWidth().height(height).onFocusChanged { focused = it.hasFocus }) {
             // On TV only the visible page exists, so Left from Watch now goes to the menu, not to a hidden slide.
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = if (tv) 0 else 1, key = { featured[it].id }) { page ->
@@ -430,44 +430,49 @@ private fun HeroPage(
     }
 }
 
-/** Phones: the whole backdrop at 16:9 under the brand mark, the title's logo, details and buttons below it. */
+/** Phones: the poster, whole and as large as fits (2:3, at most 620 dp tall). */
+internal fun phonePosterHeight(width: androidx.compose.ui.unit.Dp) = ((width - 40.dp) * 1.5f).coerceAtMost(620.dp)
+
+/**
+ * Phones: the title's whole poster, large and uncropped (owner: the wide picture cropped to a tall box showed a
+ * slice; shrunk to 16:9 it was too small). The poster carries the title, so no logo; the facts and buttons sit
+ * over its lower edge on a soft shade.
+ */
 @Composable
 private fun PhoneHeroPage(
     title: Title, inWatchlist: Boolean,
     onOpen: (Title) -> Unit, onWatch: (Title) -> Unit, onToggleWatchlist: (Title) -> Unit, onNext: (() -> Unit)?,
 ) {
     val c = MaterialTheme.colorScheme
-    val s = Dipash.spacing
     val haptics = LocalHapticFeedback.current
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(horizontal = s.screen).clip(MaterialTheme.shapes.large).clickable { onOpen(title) }) {
-            Artwork(title.background ?: title.poster, title.name, Modifier.fillMaxSize(), showFallbackText = false, requestWidth = com.dipash.app.core.design.components.ImageUrls.BACKDROP)
-        }
-        Spacer(Modifier.height(18.dp))
-        Column(Modifier.padding(horizontal = s.screen), horizontalAlignment = Alignment.CenterHorizontally) {
-            HeroLogo(title, centered = true)
-            Spacer(Modifier.height(10.dp))
-            val meta = listOfNotNull(
-                title.year,
-                title.genres.take(2).joinToString(" · ").ifEmpty { null },
-                if (title.type == TitleType.Series) "Series" else null,
-                title.rating?.let { "★ %.1f".format(it) },
-            ).joinToString("   ·   ")
-            Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onBackground.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val movie = title.type == TitleType.Movie
-                Button(onClick = { if (movie) onWatch(title) else onOpen(title) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 13.dp), modifier = Modifier.testTag("heroWatch")) {
-                    val starting = movie && com.dipash.app.feature.streams.LocalStartingId.current == title.id
-                    if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onPrimary)
-                    else Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(if (starting) "Starting…" else if (movie) "Watch now" else "Episodes", style = MaterialTheme.typography.labelLarge)
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(top = 36.dp), contentAlignment = Alignment.TopCenter) {
+        val h = phonePosterHeight(maxWidth)
+        Box(Modifier.size(h / 1.5f, h).clip(MaterialTheme.shapes.large).clickable { onOpen(title) }) {
+            Artwork(title.poster ?: title.background, title.name, Modifier.fillMaxSize(), showFallbackText = true, requestWidth = com.dipash.app.core.design.components.ImageUrls.BACKDROP)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f))))
+            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp, start = 12.dp, end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val meta = listOfNotNull(
+                    title.year,
+                    title.genres.take(2).joinToString(" · ").ifEmpty { null },
+                    if (title.type == TitleType.Series) "Series" else null,
+                    title.rating?.let { "★ %.1f".format(it) },
+                ).joinToString("   ·   ")
+                Text(meta, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val movie = title.type == TitleType.Movie
+                    Button(onClick = { if (movie) onWatch(title) else onOpen(title) }, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp), modifier = Modifier.testTag("heroWatch")) {
+                        val starting = movie && com.dipash.app.feature.streams.LocalStartingId.current == title.id
+                        if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onPrimary)
+                        else Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(if (starting) "Starting…" else if (movie) "Watch now" else "Episodes", style = MaterialTheme.typography.labelLarge)
+                    }
+                    RoundIcon(if (inWatchlist) Icons.Filled.Check else Icons.Filled.Add, if (inWatchlist) "Remove from watchlist" else "Add to watchlist", tint = Color.White) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist(title)
+                    }
+                    RoundIcon(Icons.Outlined.Info, "Details", tint = Color.White) { onOpen(title) }
                 }
-                RoundIcon(if (inWatchlist) Icons.Filled.Check else Icons.Filled.Add, if (inWatchlist) "Remove from watchlist" else "Add to watchlist") {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist(title)
-                }
-                RoundIcon(Icons.Outlined.Info, "Details") { onOpen(title) }
             }
         }
     }
