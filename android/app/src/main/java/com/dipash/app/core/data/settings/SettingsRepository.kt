@@ -163,6 +163,8 @@ data class PlayerPrefs(
     val showClock: Boolean = false,
     /** What the time right of the timeline shows: TimeLabel name (Remaining, Total or EndsAt). */
     val timeLabel: String = "Remaining",
+    /** Batch G, Who's who on screen: WhoCardsMode key, "slide" (default), "ring" or "off". Shared as "whoCards". */
+    val whoCards: String = "slide",
 ) {
     companion object { val SEEK_STEPS = listOf(5, 10, 15, 30) }
 }
@@ -226,6 +228,7 @@ class SettingsRepository(private val context: Context) {
     private val autoSyncKey = bool("player_auto_sync_subs")
     private val clockKey = bool("player_clock")
     private val timeLabelKey = stringPreferencesKey("player_time_label")
+    private val whoCardsKey = stringPreferencesKey("player_who_cards")
     private fun bookmarksKey(file: String) = stringPreferencesKey("bookmarks_" + file.hashCode())
     private fun speedKey(show: String) = androidx.datastore.preferences.core.floatPreferencesKey("speed_" + show.trim().lowercase().hashCode())
     private fun delayKey(show: String) = androidx.datastore.preferences.core.longPreferencesKey("sub_delay_" + show.trim().lowercase().hashCode())
@@ -290,6 +293,7 @@ class SettingsRepository(private val context: Context) {
                 autoSyncSubtitles = p[autoSyncKey] ?: true,
                 showClock = p[clockKey] ?: false,
                 timeLabel = p[timeLabelKey] ?: "Remaining",
+                whoCards = com.dipash.app.core.player.WhoCardsMode.parse(p[whoCardsKey]).key,
             ),
         )
     }
@@ -303,6 +307,7 @@ class SettingsRepository(private val context: Context) {
             it[immersiveKey] = pp.immersive; it[pipLeaveKey] = pp.pipOnLeave; it[headphoneKey] = pp.resumeOnHeadphones; it[secondScreenKey] = pp.secondScreen; it[statsKey] = pp.statsOverlay; it[colorKey] = pp.color
             it[speedPresetsKey] = pp.speedPresets; it[swipeDownKey] = pp.swipeDown; it[bufferKey] = pp.buffer; it[assistantKey] = pp.assistant
             it[autoSyncKey] = pp.autoSyncSubtitles; it[clockKey] = pp.showClock; it[timeLabelKey] = pp.timeLabel
+            it[whoCardsKey] = com.dipash.app.core.player.WhoCardsMode.parse(pp.whoCards).key
         }
     }
 

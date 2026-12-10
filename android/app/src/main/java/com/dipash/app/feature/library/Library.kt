@@ -39,6 +39,9 @@ import kotlinx.coroutines.flow.stateIn
 
 enum class Shelf(val label: String) { Watchlist("Watchlist"), Favourites("Favourites"), Moments("Moments"), Museum("Museum") }
 
+/** Batch G: a shelf another screen asks Library to open (Home's "See all" on Your scenes → Moments). */
+object LibraryShelfRequest { val shelf = kotlinx.coroutines.flow.MutableStateFlow<Shelf?>(null) }
+
 data class LibraryState(
     val shelf: Shelf = Shelf.Watchlist,
     val filter: TitleType? = null,

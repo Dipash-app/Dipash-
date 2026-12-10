@@ -428,6 +428,18 @@ fun SettingsContent(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 )
                 Divider()
+                Label("Who's who on screen")
+                val who = com.dipash.app.core.player.WhoCardsMode.parse(pp.whoCards)
+                Segmented(
+                    com.dipash.app.core.player.WhoCardsMode.entries, who, { it.label }, { onPlayer(pp.copy(whoCards = it.key)) },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                Text(
+                    who.detail + if (who != com.dipash.app.core.player.WhoCardsMode.Off) ". Needs subtitles on and a TMDB key (Metadata) for character names" else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                Divider()
                 Label("Buffer")
                 val buffer = com.dipash.app.core.player.BufferSize.parse(pp.buffer)
                 Segmented(

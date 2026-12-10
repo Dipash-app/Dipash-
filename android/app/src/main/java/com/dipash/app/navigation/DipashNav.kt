@@ -236,6 +236,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 val homeStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
+                // Batch G: Your scenes (saved moments, read from this device only).
+                val homeMoments by container.moments.moments.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) { container.moments.load() }
+                val homeScope = rememberCoroutineScope()
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                     HomeContent(
                         state, padding, open, vm::toggleWatchlist, vm::refresh, onPlay = { play(it.toPlayable()) },
@@ -245,6 +249,16 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                             else streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t))
                         },
                         topCards = com.dipash.app.feature.capsules.rememberHomeCards(openExhibit, openCapsule),
+                        scenes = com.dipash.app.feature.home.ScenesUi(
+                            moments = homeMoments,
+                            picture = { container.moments.picture(it) },
+                            onPlay = { m -> playMoment(m, streamsVm, play) },
+                            onDelete = { m -> homeScope.launch { container.moments.delete(m.id) } },
+                            onSeeAll = {
+                                com.dipash.app.feature.library.LibraryShelfRequest.shelf.value = com.dipash.app.feature.library.Shelf.Moments
+                                switchTab(nav, Tab.Library)
+                            },
+                        ),
                     )
                 }
             }
@@ -284,6 +298,9 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             screen(Tab.Library.route) {
                 val vm = viewModel { LibraryViewModel(container.library) }
                 val state by vm.state.collectAsStateWithLifecycle()
+                // Batch G: "See all" on Home's Your scenes opens the Moments shelf.
+                val askedShelf by com.dipash.app.feature.library.LibraryShelfRequest.shelf.collectAsStateWithLifecycle()
+                LaunchedEffect(askedShelf) { askedShelf?.let { vm.setShelf(it); com.dipash.app.feature.library.LibraryShelfRequest.shelf.value = null } }
                 // Moments play through one-tap Play (a fresh link) at their exact place; files and server videos directly.
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
@@ -296,15 +313,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     state, padding, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
                     moments = moments,
                     momentPicture = { container.moments.picture(it) },
-                    onMoment = { m ->
-                        if (m.imdbId != null) streamsVm.autoPlay(
-                            com.dipash.app.feature.streams.StreamTarget(
-                                if (m.episode != null) com.dipash.app.core.model.TitleType.Series else com.dipash.app.core.model.TitleType.Movie,
-                                m.key, m.title, m.episode, showName = m.displayName, episodeName = m.episodeLine, backdrop = m.backdrop,
-                            ),
-                            startMs = m.positionMs,
-                        ) else play(Playable(m.uri, m.title, m.key, m.origin, startMs = m.positionMs))
-                    },
+                    onMoment = { m -> playMoment(m, streamsVm, play) },
                     onMomentNote = { id, note -> scope.launch { container.moments.setNote(id, note) } },
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
                     onPassport = { nav.navigate("passport") },
@@ -797,3 +806,18 @@ private fun Modifier.railEnter(target: androidx.compose.ui.focus.FocusRequester?
 
 @Suppress("unused")
 private val NoPadding = PaddingValues(0.dp)
+
+/** Moments play through one-tap Play (a fresh link) at their exact place; files and server videos directly. */
+private fun playMoment(
+    m: com.dipash.app.core.data.moments.Moment,
+    streamsVm: StreamsViewModel,
+    play: (Playable) -> Unit,
+) {
+    if (m.imdbId != null) streamsVm.autoPlay(
+        com.dipash.app.feature.streams.StreamTarget(
+            if (m.episode != null) com.dipash.app.core.model.TitleType.Series else com.dipash.app.core.model.TitleType.Movie,
+            m.key, m.title, m.episode, showName = m.displayName, episodeName = m.episodeLine, backdrop = m.backdrop,
+        ),
+        startMs = m.positionMs,
+    ) else play(Playable(m.uri, m.title, m.key, m.origin, startMs = m.positionMs))
+}

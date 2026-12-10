@@ -438,6 +438,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             val p = player ?: return
             if (!p.isPlaying) return
             trail.sample(p.currentPosition)
+            pollWho()
             // The database write is the costly part: every 15 s while playing, and once on every pause.
             if (android.os.SystemClock.elapsedRealtime() - lastSaveAt >= 15_000) save(tick = true)
             handler.postDelayed(this, 5000)
@@ -714,6 +715,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             controlsShowing = v == View.VISIBLE
             controlsBack.isEnabled = isTv && controlsShowing && !isLocked
+            // Who's who cards stay out of the way of the controls; a waiting one may show once they hide.
+            if (controlsShowing) whoOverlay?.hide() else handler.postDelayed({ pollWho() }, 400)
             if (controlsShowing) refreshAge() else handler.postDelayed({ refreshAge() }, 300)
             topBar.visibility = if (isLocked || prefs.immersive) View.GONE else v
             handler.removeCallbacks(progressTick)
@@ -894,8 +897,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             addView(startLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = if (isTv) dp(72) else dp(64) })
             addView(unlockButton, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = dp(32) })
         }.also { root ->
+            whoOverlay = WhoCardsOverlay(this, root, lifecycleScope, uiFont, touch = !isTv) { m -> openWhoAt(m) }
             panel = CinemaPanel(this, root).apply {
                 onClosed = {
+                    handler.postDelayed({ pollWho() }, 400)
                     panelBack.isEnabled = false
                     blockFocusBehindPanel(false)
                     if (samplePreview) { samplePreview = false; playerView.subtitleView?.setCues(player?.currentCues?.cues ?: emptyList()) }
@@ -1054,6 +1059,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 presentation?.subtitles?.setCues(cueGroup.cues)
                 if (autoSyncTrack != null) autoSync.cues(cueGroup.cues.isNotEmpty(), exo.currentPosition)
+                seenCue(cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString(" "), exo.currentPosition)
                 if (cueGroup.cues.isEmpty()) return
                 val pos = exo.currentPosition
                 // Seeking back drops lines after the new position; a new line is one that starts at least 0.4 s later.
@@ -1263,6 +1269,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     // ---------- Cinema panel pages ----------
 
     private fun openPanel(page: CinemaPanel.Page) {
+        whoOverlay?.hide()
         playerView.hideController()
         panelBack.isEnabled = true
         blockFocusBehindPanel(true)
@@ -1303,6 +1310,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             row("Play on another device", null, R.drawable.ic_screen) { panel.push(handoffPage()) }
         if (container.cast.available) row("Cast", (castVerdict() as? com.dipash.app.core.cast.CastRules.Verdict.No)?.let { "Not for this video" }, R.drawable.ic_cast) { panel.push(castPage()) }
         toggle("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes", prefs.immersive) { on -> savePlayerPrefs(prefs.copy(immersive = on)) }
+        row("Who's who on screen", WhoCardsMode.parse(prefs.whoCards).label, R.drawable.ic_people) { panel.push(whoCardsPage()) }
         row("Controls", ControlMode.parse(prefs.controls).label, R.drawable.ic_tools) { panel.push(controlsPage()) }
         section("Expert")
         row(INFO_TITLE, null, R.drawable.ic_stats) { panel.push(infoPage()); handler.post(statsTick) }
@@ -1568,9 +1576,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val pos = p.currentPosition
         bookmarks = Bookmarks.add(bookmarks, pos)
         saveBookmarks()
+        val (line, scene) = momentWords(p, pos)
         val moment = com.dipash.app.core.data.moments.Moment(
             key = playable.key, title = playable.title, uri = playable.uri, origin = playable.origin,
-            positionMs = pos, durationMs = p.duration.coerceAtLeast(0),
+            positionMs = pos, durationMs = p.duration.coerceAtLeast(0), line = line, scene = scene,
         )
         lifecycleScope.launch {
             val saved = container.moments.add(moment)
@@ -1599,6 +1608,116 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 }
             }, handler)
         }.onFailure { bmp.recycle() }
+    }
+
+    // ---------- Batch G: the words of a moment, and Who's who on screen ----------
+
+    /** The lines that were on screen lately (start, end, text), from the player's own subtitle output: at most 30. */
+    private val recentCues = ArrayList<DialogueIndex.Cue>()
+
+    /** Every change of the subtitle on screen: kept for moments, and checked for a character's name. */
+    private fun seenCue(text: String, pos: Long) {
+        // Seeking back drops lines after the new position.
+        while (recentCues.isNotEmpty() && recentCues.last().startMs > pos + 500) recentCues.removeAt(recentCues.size - 1)
+        val open = recentCues.lastOrNull()?.takeIf { it.endMs == Long.MAX_VALUE }
+        if (open != null && open.text == text) return
+        if (open != null) recentCues[recentCues.size - 1] = open.copy(endMs = pos.coerceAtLeast(open.startMs))
+        if (text.isBlank()) return
+        recentCues += DialogueIndex.Cue(pos, Long.MAX_VALUE, text)
+        while (recentCues.size > 30) recentCues.removeAt(0)
+        whoHeard(text, pos)
+    }
+
+    /**
+     * A moment's line and scene: from the subtitle file already read for Find a line when it's the one playing,
+     * else from the lines the player showed lately (then the scene only reaches back). Nothing is downloaded for this.
+     */
+    private fun momentWords(p: Player, pos: Long): Pair<String, List<com.dipash.app.core.data.moments.SceneLine>> {
+        val subsOn = !p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        if (!subsOn) return "" to emptyList()
+        if (dialogueState == DialogueState.Ready && dialogue.isNotEmpty() && dialogueShifted) {
+            val shift = subtitleDelay.us / 1000
+            val (line, scene) = com.dipash.app.core.data.moments.SceneText.capture(dialogue, pos - shift)
+            if (line.isNotEmpty() || scene.isNotEmpty()) return line to scene.map { it.copy(ms = it.ms + shift) }
+        }
+        val seen = recentCues.map { if (it.endMs == Long.MAX_VALUE) it.copy(endMs = pos) else it }
+        return com.dipash.app.core.data.moments.SceneText.capture(seen, pos)
+    }
+
+    private var whoOverlay: WhoCardsOverlay? = null
+    private var whoCandidates: List<CharacterCues.Candidate>? = null
+    private var whoSchedule: CharacterCues.Schedule? = null
+    private var whoPreparing = false
+    /** Waiting for the cast that "Who's in this" is already loading. */
+    private val castReady = ArrayList<(List<com.dipash.app.core.data.metadata.Person>) -> Unit>()
+    private val whoFile by lazy { java.io.File(filesDir, "whocards.json") }
+
+    private fun whoMode() = WhoCardsMode.parse(prefs.whoCards)
+    private fun whoBlocked() = controlsShowing || (::panel.isInitialized && panel.isOpen) || isInPictureInPictureMode || isLocked
+    private fun videoDuration() = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+
+    /** A line on screen: does it name one of the first 15 billed characters? Nothing without a TMDB key or cast. */
+    private fun whoHeard(text: String, pos: Long) {
+        if (whoMode() == WhoCardsMode.Off || !castAvailable() || !container.tmdb.isConnected) return
+        val candidates = whoCandidates
+        if (candidates == null) { prepareWho(); return }
+        val schedule = whoSchedule ?: return
+        if (candidates.isEmpty()) return
+        val matches = CharacterCues.mentions(text, candidates)
+        if (matches.isEmpty() && schedule.waiting == null) return
+        schedule.offer(matches, pos, videoDuration(), android.os.SystemClock.elapsedRealtime(), whoBlocked())?.let(::showWho)
+    }
+
+    /** On the player's tick (and when the controls or a panel close): a card that was waiting may show now. */
+    private fun pollWho() {
+        val schedule = whoSchedule ?: return
+        if (schedule.waiting == null || whoMode() == WhoCardsMode.Off) return
+        val p = player ?: return
+        schedule.poll(p.currentPosition, videoDuration(), android.os.SystemClock.elapsedRealtime(), whoBlocked())?.let(::showWho)
+    }
+
+    /** Once per video, on the first line: the cast "Who's in this" uses, and who was shown for this title in the last 24 h. */
+    private fun prepareWho() {
+        if (whoPreparing) return
+        whoPreparing = true
+        val key = playable.key
+        lifecycleScope.launch {
+            val shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { CharacterCues.prune(CharacterCues.decode(whoFile.readText()), System.currentTimeMillis())[key]?.keys }.getOrNull().orEmpty()
+            }
+            val cast = castList ?: kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                castReady += { list -> if (cont.isActive) cont.resumeWith(Result.success(list)) }
+                loadCast()
+            }
+            whoSchedule = CharacterCues.Schedule(shown)
+            whoCandidates = CharacterCues.prepare(cast.map { CharacterCues.Member(it.id, it.name, it.role, it.photo) })
+        }
+    }
+
+    private fun showWho(m: CharacterCues.Member) {
+        whoOverlay?.show(m, whoMode())
+        val key = playable.key
+        container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val all = CharacterCues.prune(runCatching { CharacterCues.decode(whoFile.readText()) }.getOrDefault(emptyMap()), now)
+                whoFile.writeText(CharacterCues.encode(all + (key to (all[key].orEmpty() + (m.id to now)))))
+            }
+        }
+    }
+
+    /** Tap on a card: Who's in this, at that person when their page can open. */
+    private fun openWhoAt(m: CharacterCues.Member) {
+        if (isLocked) return
+        openPanel(peoplePage())
+        castList?.firstOrNull { it.id == m.id && it.id > 0 }?.let { panel.push(personPage(it)) }
+    }
+
+    private fun whoCardsPage() = CinemaPanel.Page("Who's who on screen") {
+        val mode = whoMode()
+        WhoCardsMode.entries.forEach { m -> choice(m.label, m.detail, m == mode) { savePlayerPrefs(prefs.copy(whoCards = m.key)); panel.refresh() } }
+        if (!container.tmdb.isConnected) note("Needs your TMDB key (Settings → Metadata) for character names.")
+        else note("When a subtitle line names a character: one card at a time, at least 40 seconds apart, each person once, never in the first 20 seconds or the last tenth of the film.")
     }
 
     // ---------- After-credits scenes ----------
@@ -1655,6 +1774,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 else container.metadata.details(type, imdb).cast.map { com.dipash.app.core.data.metadata.Person(0, it, null, null) }
             }.getOrDefault(emptyList())
             castList = found
+            castReady.forEach { it(found) }; castReady.clear()
             castLoading = false
             panel.refresh()
         }
@@ -2794,6 +2914,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun applyPlayerPrefs(pp: com.dipash.app.core.data.settings.PlayerPrefs) {
         val stepChanged = pp.seekStepSec != prefs.seekStepSec
         prefs = pp
+        if (WhoCardsMode.parse(pp.whoCards) == WhoCardsMode.Off) whoOverlay?.hide()
         timeLabel = TimeLabel.parse(pp.timeLabel)
         if (::remaining.isInitialized) { remaining.contentDescription = timeLabel.description; updateTimes() }
         if (::gestures.isInitialized) gestures.config = GestureLayer.Config(
@@ -3380,6 +3501,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         super.onPictureInPictureModeChanged(isInPip, newConfig)
         playerView.useController = !isInPip && !isLocked
         if (isInPip && ::panel.isInitialized) panel.close()
+        if (isInPip) whoOverlay?.hide()
         refreshStart()
         if (isInPip) { creditsPill.visibility = View.GONE; topBar.visibility = View.GONE; unlockButton.visibility = View.GONE; indicator.visibility = View.GONE; nextRow.visibility = View.GONE; skipButton.visibility = View.GONE; screenPill.visibility = View.GONE; agePlate.visibility = View.GONE; abPill.visibility = View.GONE; hidePreview(); statsView.visibility = View.GONE }
         else if (::abPill.isInitialized) { updateAb(); handler.post(statsTick) }

@@ -29,6 +29,10 @@ data class Moment(
     val durationMs: Long = 0,
     val note: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** Batch G: the subtitle line on screen when it was saved (cleaned, at most 140 characters); empty without subtitles. */
+    val line: String = "",
+    /** Batch G: the subtitle lines from 10 s before to 10 s after (at most 12), for "Show the scene". */
+    val scene: List<SceneLine> = emptyList(),
 ) {
     val imdbId: String? get() = key.substringBefore(':').takeIf { IMDB.matches(it) }
     val episode: Pair<Int, Int>? get() = key.split(':').takeIf { imdbId != null && it.size == 3 }
@@ -40,6 +44,8 @@ data class Moment(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("key", key).put("title", title).put("uri", uri).put("origin", origin)
         .put("positionMs", positionMs).put("durationMs", durationMs).put("note", note).put("createdAt", createdAt)
+        .put("line", line)
+        .put("scene", JSONArray().apply { scene.forEach { put(JSONObject().put("ms", it.ms).put("text", it.text)) } })
 
     companion object {
         private val IMDB = Regex("tt\\d{5,10}")
@@ -48,10 +54,20 @@ data class Moment(
                 id = o.getString("id"), key = o.getString("key"), title = o.optString("title"), uri = o.optString("uri"),
                 origin = o.optString("origin"), positionMs = o.getLong("positionMs"), durationMs = o.optLong("durationMs"),
                 note = o.optString("note"), createdAt = o.optLong("createdAt"),
+                // Older files have neither field: an empty line and no scene.
+                line = o.optString("line"),
+                scene = o.optJSONArray("scene")?.let { a ->
+                    (0 until a.length()).mapNotNull { i ->
+                        a.optJSONObject(i)?.let { e -> e.optString("text").takeIf { it.isNotBlank() }?.let { SceneLine(e.optLong("ms"), it) } }
+                    }
+                }.orEmpty(),
             )
         }.getOrNull()
     }
 }
+
+/** One subtitle line of a saved scene: when it starts (ms into the video) and its text. */
+data class SceneLine(val ms: Long, val text: String)
 
 /** All saved moments, newest first, in one small file. Frame pictures sit beside it as <id>.jpg. */
 class MomentsRepository(private val dir: File) {

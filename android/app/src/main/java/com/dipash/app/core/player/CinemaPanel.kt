@@ -38,8 +38,17 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
     /** Called when the panel closes (the player resumes hiding its controls). */
     var onClosed: () -> Unit = {}
 
+    private val isTv = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    /** Batch G: a bottom sheet when the player is taller than wide (split screen), else a strip on the right. */
+    private var asSheet = false
+    /** Widest a row's value may get, so titles keep room in the narrower strip. */
+    private var valueMax = dp(170)
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    // Batch G: the film stays visible and undimmed beside the strip; tapping it still closes the panel.
     private val scrim = View(context).apply {
-        setBackgroundColor(0x40000000)
+        setBackgroundColor(Color.TRANSPARENT)
         visibility = View.GONE
         isClickable = true
         setOnClickListener { close() }
@@ -58,14 +67,51 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         setOnClickListener { back() }
     }
     private val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(content) }
-    private val sheet = LinearLayout(context).apply {
+    private val sheet = object : LinearLayout(context) {
+        private var downX = 0f
+        private var downY = 0f
+        private var dragging = false
+        /** Sliders keep their sideways drags. */
+        private var onSlider = false
+
+        private fun hitsSlider(v: View, x: Float, y: Float): Boolean {
+            if (v.visibility != View.VISIBLE) return false
+            val at = IntArray(2); v.getLocationOnScreen(at)
+            if (x < at[0] || x > at[0] + v.width || y < at[1] || y > at[1] + v.height) return false
+            if (v is SeekBar) return true
+            return v is ViewGroup && (0 until v.childCount).any { hitsSlider(v.getChildAt(it), x, y) }
+        }
+
+        /** Swiping the strip to the right (or the sheet down, from its top) closes it; taps and scrolling pass through. */
+        override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; dragging = false; onSlider = hitsSlider(this, ev.rawX, ev.rawY) }
+                android.view.MotionEvent.ACTION_MOVE -> if (!onSlider) {
+                    val dx = ev.rawX - downX; val dy = ev.rawY - downY
+                    dragging = if (asSheet) dy > touchSlop && dy > kotlin.math.abs(dx) * 1.5f && scroll.scrollY == 0
+                    else dx > touchSlop && dx > kotlin.math.abs(dy) * 1.5f
+                }
+            }
+            return dragging
+        }
+
+        override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+            if (!dragging) return super.onTouchEvent(ev)
+            val dx = (ev.rawX - downX).coerceAtLeast(0f); val dy = (ev.rawY - downY).coerceAtLeast(0f)
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> if (asSheet) translationY = dy else translationX = dx
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    val far = if (asSheet) dy > height * 0.25f else dx > width * 0.25f
+                    if (far && ev.actionMasked == android.view.MotionEvent.ACTION_UP) close()
+                    else animate().translationX(0f).translationY(0f).setDuration(150).start()
+                }
+            }
+            return true
+        }
+    }.apply {
         orientation = LinearLayout.VERTICAL
         isClickable = true // touches inside never reach the video
-        background = GradientDrawable().apply {
-            cornerRadius = dp(26).toFloat()
-            setColor(0xF2121318.toInt())
-            setStroke(dp(1), 0x1FFFFFFF)
-        }
         elevation = dp(12).toFloat()
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -81,10 +127,54 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
 
     init {
         host.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val w = minOf(dp(400), (context.resources.displayMetrics.widthPixels * 0.92f).roundToInt())
-        host.addView(sheet, FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).apply {
-            setMargins(dp(12), dp(12), dp(12), dp(12))
-        })
+        host.addView(sheet, FrameLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
+        // Clear of a camera cutout on the strip's side (the player hides the system bars).
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(sheet) { v, insets ->
+            val i = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(0, if (asSheet) 0 else i.top, i.right, i.bottom)
+            insets
+        }
+        layoutSheet()
+    }
+
+    /**
+     * Batch G, smaller panels: a full-height strip on the right, min(380 dp, 34 %) of the width on phones,
+     * min(420 dp, 34 %) on tablets and 30 % (at least 520 px) on a TV; a bottom sheet of at most 45 % of the height
+     * when the player is portrait. Translucent, with rounded inner corners. Worked out on every open (window resizes).
+     */
+    private fun layoutSheet() {
+        val dm = context.resources.displayMetrics
+        val w = host.width.takeIf { it > 0 } ?: dm.widthPixels
+        val h = host.height.takeIf { it > 0 } ?: dm.heightPixels
+        asSheet = !isTv && h > w
+        val r = dp(24).toFloat()
+        val lp = (sheet.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(0, 0)
+        lp.setMargins(0, 0, 0, 0)
+        if (asSheet) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = (h * 0.45f).roundToInt()
+            lp.gravity = Gravity.BOTTOM
+            valueMax = (w * 0.4f).roundToInt()
+        } else {
+            val tablet = context.resources.configuration.smallestScreenWidthDp >= 600
+            val width = when {
+                isTv -> maxOf(520, (w * 0.30f).roundToInt())
+                tablet -> minOf(dp(420), (w * 0.34f).roundToInt())
+                else -> minOf(dp(380), (w * 0.34f).roundToInt())
+            }.coerceAtMost(w)
+            lp.width = width
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.gravity = Gravity.END
+            valueMax = (width * 0.4f).roundToInt()
+        }
+        sheet.layoutParams = lp
+        sheet.background = GradientDrawable().apply {
+            // Rounded only on the inner side: the left corners of the strip, the top corners of the sheet.
+            cornerRadii = if (asSheet) floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) else floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+            setColor(0xCC121318.toInt())
+            setStroke(dp(1), 0x1FFFFFFF)
+        }
+        sheet.translationX = 0f; sheet.translationY = 0f
     }
 
     val isOpen get() = sheet.visibility == View.VISIBLE
@@ -96,10 +186,12 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
         stack.addLast(page)
         render()
         if (!isOpen) {
+            layoutSheet()
             scrim.visibility = View.VISIBLE
             sheet.visibility = View.VISIBLE
-            sheet.translationX = dp(60).toFloat(); sheet.alpha = 0f
-            sheet.animate().translationX(0f).alpha(1f).setDuration(180).start()
+            if (asSheet) sheet.translationY = dp(60).toFloat() else sheet.translationX = dp(60).toFloat()
+            sheet.alpha = 0f
+            sheet.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(180).start()
         }
     }
 
@@ -114,7 +206,9 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
 
     fun close() {
         if (!isOpen) return
-        sheet.animate().translationX(dp(60).toFloat()).alpha(0f).setDuration(150).withEndAction {
+        val out = sheet.animate().alpha(0f).setDuration(150)
+        if (asSheet) out.translationY(maxOf(sheet.translationY, dp(60).toFloat())) else out.translationX(maxOf(sheet.translationX, dp(60).toFloat()))
+        out.withEndAction {
             sheet.visibility = View.GONE
             scrim.visibility = View.GONE
         }.start()
@@ -222,7 +316,7 @@ class CinemaPanel(private val context: Context, private val host: FrameLayout) {
                 addView(text(title, 15f, TEXT).apply { maxLines = 2 })
                 addView(text(subtitle, 12.5f, SECONDARY))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (value != null) r.addView(text(value, 14f, ACCENT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(170) })
+            if (value != null) r.addView(text(value, 14f, ACCENT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = valueMax }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
             if (chevron) r.addView(ImageView(context).apply {
                 setImageResource(androidx.media3.ui.R.drawable.exo_ic_chevron_right); setColorFilter(SECONDARY); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(6) })

@@ -120,6 +120,8 @@ fun HomeContent(
     onWatch: (Title) -> Unit = onOpen,
     /** Batch F: small cards at the top of the rows (On this day, Save a memory), only when they exist. */
     topCards: (@Composable () -> Unit)? = null,
+    /** Batch G: "Your scenes", saved moments after Continue Watching (only when there are some). */
+    scenes: ScenesUi = ScenesUi(),
 ) {
     val s = Dipash.spacing
     val f = state.feeds
@@ -159,6 +161,9 @@ fun HomeContent(
                     }
                 }
             }
+        }
+        if (scenes.moments.isNotEmpty()) {
+            item("scenes") { YourScenesRow(scenes, Modifier.padding(top = if (state.continueWatching.isNotEmpty()) s.section else s.xl)) }
         }
         if (state.upNext.isNotEmpty()) {
             item("upnext") {

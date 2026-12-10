@@ -97,6 +97,8 @@ class Backup(
                 // codes such as "TB:1080p"; empty means the default order).
                 putJsonArray("oneTapOrder") { s.oneTapOrder.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
                 put("oneTapRemux", s.oneTapRemux); put("oneTap4K", s.oneTap4K); put("oneTapWebOnRd", s.oneTapWebOnRd)
+                // Batch G: Who's who on screen, "slide" | "ring" | "off" (same name and values as the iPhone's).
+                put("whoCards", com.dipash.app.core.player.WhoCardsMode.parse(s.player.whoCards).key)
             }
         }
         if (includeAddresses) {
@@ -158,6 +160,11 @@ class Backup(
             (s["oneTapRemux"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setOneTapRemux(it) }
             (s["oneTap4K"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setOneTap4K(it) }
             (s["oneTapWebOnRd"] as? JsonPrimitive)?.booleanOrNull?.let { repo.setOneTapWebOnRd(it) }
+            // Who's who on screen: a value this version doesn't know (or none, older files) leaves the device's choice.
+            com.dipash.app.core.player.WhoCardsMode.known(s.s("whoCards"))?.let { mode ->
+                val pp = repo.settings.first().player
+                if (pp.whoCards != mode.key) repo.setPlayer(pp.copy(whoCards = mode.key))
+            }
             restoredSettings = true
         } }
         var ok = 0; var failed = 0

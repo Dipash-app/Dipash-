@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: v2.8.0 (Batch F: Memory Capsule and Cinema Museum)._
+_Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who cards)._
 - **Two builds of 2.6.0 (owner: "Build both").** The normal build has Ask the Movie. The build made with `./gradlew assembleRelease -PnoAsk` (version name "2.6.0-noai") leaves Ask the Movie and the whole ML Kit library out, so nothing is sent to Google; Find a line is in both. Same package and version code, so either installs over the other. The choice is in `app/src/ask` (real) and `app/src/noask` (no AI); the player only sees `AskStatus`.
 
 ## Build status
@@ -30,6 +30,44 @@ _Last updated: v2.8.0 (Batch F: Memory Capsule and Cinema Museum)._
   dipash). The key and its passwords are kept outside the repository (the user has a copy; a new session needs it
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
+
+## 2.9.0 (Batch G; not built yet: the key window builds and signs it)
+versionCode 50, versionName "2.9.0" ("2.9.0-noai" with `-PnoAsk`). Compiled and unit-tested only (458 unit tests, all
+passing, 13 of them new in `BatchGTest`; `assembleDebug` passes with and without `-PnoAsk`). **Not tried on a phone or
+TV**: the panel sizes, swipe-to-close, the card animations and D-pad behaviour of the new Home row have not been seen
+on a screen. Same spec and setting name as iOS 0.11.0. No new kinds of network call: the cast is the same TMDB credits
+call "Who's in this" makes (now also made on the first subtitle line when Who's who is on and a TMDB key is set), plus
+the cast photos for the cards (through Coil's cache).
+- **Your scenes** (Home, after Continue Watching; phones, tablets and TV). A moment now also keeps `line` (the subtitle
+  line on screen, cleaned, at most 140 characters) and `scene` (lines from 10 s before to 10 s after, at most 12, as
+  `{"ms", "text"}`); older `moments.json` files load unchanged, unknown fields are ignored, moments stay on the device.
+  The words come from `SceneText.capture` (`core/data/moments/SceneText.kt`) over the subtitle file the player already
+  read for Find a line when that is the playing subtitle; otherwise over the lines the player itself showed in the last
+  30 changes of the subtitle (so the scene then only reaches back, not forward). Nothing is downloaded for this, and
+  with subtitles off both are empty. Row: newest first, up to 20, only when there is a moment; 16:9 card with the
+  frame picture (else the backdrop) and the film/show name over it, the line in quotes (else the note, else the time)
+  and "1:42:10 · S1 E2" under it. Select plays from there (the same path as Library → Moments). Long-press / long
+  select (or the Menu key on a remote) offers Play from here, Show the scene (only when there is a scene: the lines
+  with their times) and Delete (with confirmation): Moments had no action sheet before, only note and delete buttons.
+  "See all" opens Library → Moments.
+- **Smaller player panels** (`CinemaPanel`): a full-height strip on the right, min(380 dp, 34 %) of the width on phones,
+  min(420 dp, 34 %) on tablets (smallest width 600 dp and up), 30 % (at least 520 px) on TV; surface at 80 % opacity,
+  rounded inner corners, the film beside it is no longer dimmed. Taller-than-wide windows (split screen; the player
+  itself is landscape-only) get a bottom sheet of 45 % of the height. Swipe the strip right (the sheet down, from its
+  top) or tap the film to close; sliders keep their sideways drags. Back still steps back through pages. Values on the
+  right of a row are capped at 40 % of the strip so titles wrap to two lines instead of being cut. No content removed.
+- **Who's who cards** (`core/player/CharacterCues.kt`, view in `WhoCards.kt`). Matching and timing are as specified
+  (first 15 billed, candidate names, generic and everyday words, whole-word accent-folded match, once per person per
+  playback and not again for the same title within 24 h (kept in `files/whocards.json`), not in the first 20 s or the
+  last 10 %, one at a time, 40 s apart, a waiting match dropped after 60 s, hidden while controls or a panel are open,
+  while locked and in PiP). One addition: full character names made only of generic or describing words ("Police
+  Officer", "Young Man", "Guard #2") are skipped too. Checked against the line on screen when it changes (the player's
+  own subtitle callback, so nothing runs with subtitles off) and on the existing 5 s save tick for a waiting card; no
+  new timer. Display: **Card** (slide in from the right, upper third, 56 dp photo, character in bold, "played by …",
+  4 s; fades instead when Android's animations are off; tap opens Who's in this at that person), **Ring** (44 dp photo
+  with a ring that pulses twice, 6 s; tap shows the card on phones; on TV it never takes focus) or **Off**. Without a
+  TMDB key: nothing. Setting "Who's who on screen" in Cinema Tools (Viewing) and Settings → Player; `whoCards`
+  ("slide" | "ring" | "off") in backups and setup transfer, restored only when the value is known.
 
 ## 2.8.0 (Batch F; not built yet: the key window builds and signs it)
 versionCode 47, versionName "2.8.0" ("2.8.0-noai" with `-PnoAsk`). Compiled and unit-tested only (445 unit tests, all
