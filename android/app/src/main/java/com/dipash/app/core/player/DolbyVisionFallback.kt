@@ -10,6 +10,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -84,10 +85,28 @@ class DipashRenderersFactory(
     init {
         setEnableDecoderFallback(true)
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)
-        if (preferSoftware) setMediaCodecSelector(softwareFirst)
+        setMediaCodecSelector(if (preferSoftware) withoutDolbyAudio(softwareFirst) else withoutDolbyAudio(MediaCodecSelector.DEFAULT))
     }
 
     companion object {
+        private val dolbyAudio = setOf(MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC)
+
+        /**
+         * Some phones' Dolby decoders (c2.dolby.*) give Dolby Digital and Dolby Digital Plus with the voices
+         * nearly silent while music and effects stay loud. When the built-in FFmpeg decoder handles the format,
+         * Dolby audio is decoded by it instead, in software, with the standard channel layout. Passthrough to a
+         * TV or receiver over HDMI is not affected: that path never uses a decoder.
+         */
+        fun withoutDolbyAudio(base: MediaCodecSelector) = MediaCodecSelector { mime, secure, tunneling ->
+            val infos = base.getDecoderInfos(mime, secure, tunneling)
+            if (mime in dolbyAudio && ffmpegHandles(mime)) infos.filterNot { isVendorDolby(it.name) } else infos
+        }
+
+        internal fun isVendorDolby(name: String) = name.contains("dolby", ignoreCase = true)
+
+        private fun ffmpegHandles(mime: String) =
+            runCatching { FfmpegLibrary.isAvailable() && FfmpegLibrary.supportsFormat(mime) }.getOrDefault(false)
+
         /** The phone's decoders, software ones first; hardware stays as a fallback. */
         val softwareFirst = MediaCodecSelector { mime, secure, tunneling ->
             MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
