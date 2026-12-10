@@ -1,0 +1,8 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class app.dipash.pipstudio.**$$serializer { *; }
+-keepclassmembers class app.dipash.pipstudio.** { *** Companion; }
+-keepclasseswithmembers class app.dipash.pipstudio.** { kotlinx.serialization.KSerializer serializer(...); }
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
