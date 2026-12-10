@@ -14,6 +14,10 @@ struct Moment: Identifiable, Hashable {
     var durationMs: Int64 = 0
     var note: String = ""
     var createdAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    /// Batch G: the subtitle line on screen when it was saved (SceneText), "" without subtitles.
+    var line: String = ""
+    /// Batch G: the subtitle lines from 10 s before to 10 s after (at most 12), [] without subtitles.
+    var scene: [SceneLine] = []
 
     static let noteMax = 120
 
@@ -30,14 +34,39 @@ struct Moment: Identifiable, Hashable {
     var episodeLine: String? { let p = title.components(separatedBy: " · "); return p.count > 1 ? p.dropFirst().joined(separator: " · ") : nil }
     var backdrop: String? { imdbId.map { "https://images.metahub.space/background/medium/\($0)/img" } }
 
-    func json() -> JSONObject {
-        ["id": id, "key": key, "title": title, "uri": uri, "origin": origin, "positionMs": positionMs, "durationMs": durationMs, "note": note, "createdAt": createdAt]
+    /// What a card calls it: the line in quotes, else the note, else the time.
+    var cardTitle: String {
+        if !line.isEmpty { return "\u{201C}\(line)\u{201D}" }
+        if !note.isEmpty { return note }
+        return Moment.clock(positionMs)
     }
 
+    /// "1:42:10 · S1 E2" (the episode part only for episodes).
+    var cardDetail: String {
+        [Moment.clock(positionMs), episode.map { "S\($0.0) E\($0.1)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "1:42:10", or "4:05" under an hour.
+    static func clock(_ ms: Int64) -> String {
+        let s = Int(max(0, ms / 1000))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    func json() -> JSONObject {
+        ["id": id, "key": key, "title": title, "uri": uri, "origin": origin, "positionMs": positionMs, "durationMs": durationMs, "note": note, "createdAt": createdAt,
+         "line": line, "scene": scene.map { ["ms": $0.ms, "text": $0.text] as JSONObject }]
+    }
+
+    /// Older files (no line or scene) load with both empty; unknown fields are ignored.
     static func from(_ o: JSONObject) -> Moment? {
         guard let id = o.str("id"), let key = o.str("key"), let pos = o.int64("positionMs") else { return nil }
+        let scene = ((o["scene"] as? [Any]) ?? []).compactMap { $0 as? JSONObject }.compactMap { s -> SceneLine? in
+            guard let ms = s.int64("ms"), let t = s.str("text") else { return nil }
+            return SceneLine(ms: ms, text: t)
+        }
         return Moment(id: id, key: key, title: o.str("title") ?? "", uri: o.str("uri") ?? "", origin: o.str("origin") ?? "",
-                      positionMs: pos, durationMs: o.int64("durationMs") ?? 0, note: o.str("note") ?? "", createdAt: o.int64("createdAt") ?? 0)
+                      positionMs: pos, durationMs: o.int64("durationMs") ?? 0, note: o.str("note") ?? "", createdAt: o.int64("createdAt") ?? 0,
+                      line: o.str("line") ?? "", scene: scene)
     }
 }
 

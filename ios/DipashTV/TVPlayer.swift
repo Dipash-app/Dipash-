@@ -49,6 +49,8 @@ struct TVPlayerScreen: View {
                 }
                 .disabled(model.showControls || panelOpen)
             TVPlayerOverlays(model: model, vlc: model.vlc)
+            // Batch G: Who's who on screen; never takes the remote.
+            WhoCardOverlay(model: model, tv: true)
             if model.showControls && !panelOpen { controls.transition(.opacity) }
             cornerButton
                 .opacity(panelOpen ? 0 : 1)

@@ -3,7 +3,8 @@ import SwiftUI
 /// The lines of the playing video, for Find a line and Ask the Movie (iPhone, iPad; Find a line also on Apple TV).
 /// VLC can't hand over the text of subtitles inside the video, so this reads a subtitle FILE: one added in the
 /// player (Find online, Search subtitles online), or one fetched only for searching ("Get subtitles to search",
-/// which never turns subtitles on). Read once, when one of those pages opens, and kept while the player is open.
+/// which never turns subtitles on). Read once, when a file is added or one of those pages opens, and kept while the
+/// player is open.
 @MainActor
 final class PlayerDialogue: ObservableObject {
     enum Status: Equatable {
@@ -34,8 +35,10 @@ final class PlayerDialogue: ObservableObject {
         let ext = url.pathExtension.lowercased()
         guard ["srt", "vtt", "ass", "ssa", "webvtt"].contains(ext) || ext.isEmpty else { return }
         file = url
-        // Already looked at: read the new file now (a page may be showing); otherwise when a page first opens.
-        if status == .ready || status == .missing || status == .notFound { status = .idle; prepare() }
+        // Read the added file now (one local file, read once): a saved moment keeps the line on screen and Who's who
+        // cards follow the lines (Batch G), as well as Find a line and Ask the Movie.
+        if status == .ready || status == .missing || status == .notFound { status = .idle }
+        prepare()
     }
 
     /// A page opened: read the known file once, if there is one.

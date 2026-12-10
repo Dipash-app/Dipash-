@@ -139,6 +139,7 @@ extension AppSettings {
         o["oneTapRemux"] = oneTapRemux
         o["oneTap4K"] = oneTap4K
         o["oneTapWebOnRd"] = oneTapWebOnRd
+        o["whoCards"] = whoCards.rawValue
         return o
     }
 
@@ -169,6 +170,7 @@ extension AppSettings {
         if let v = o.bool("oneTapRemux") { oneTapRemux = v }
         if let v = o.bool("oneTap4K") { oneTap4K = v }
         if let v = o.bool("oneTapWebOnRd") { oneTapWebOnRd = v }
+        if let w = o.str("whoCards"), let v = WhoCards(rawValue: w.lowercased()) { whoCards = v }
     }
 }
 

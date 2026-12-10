@@ -35,6 +35,8 @@ struct TVHomeView: View {
                         }
                     }
                 }
+                // Batch G: saved moments, newest first, only when there are any.
+                if !app.momentList.isEmpty { TVScenesRow(moments: Array(app.momentList.prefix(20))) }
                 if !home.upNext.isEmpty {
                     TVRow(heading: "Up Next") {
                         ForEach(home.upNext) { u in
@@ -215,5 +217,134 @@ struct TVLogo: View {
     private var name: some View {
         Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.text).lineLimit(2).minimumScaleFactor(0.6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+    }
+}
+
+/// Batch G: "Your scenes" on the TV's Home — saved moments, newest first, up to 20. Select plays from that place;
+/// a long select offers Play from here, Show the scene and Delete. "See all" opens every moment.
+struct TVScenesRow: View {
+    let moments: [Moment]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .firstTextBaseline, spacing: 30) {
+                Text("Your scenes").font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text)
+                NavigationLink(value: ScenesLink()) { Text("See all").font(.callout) }
+            }
+            .padding(.horizontal, 80)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 40) {
+                    ForEach(moments) { m in TVSceneCard(moment: m) }
+                }
+                .padding(.horizontal, 80)
+                .padding(.vertical, 24)
+            }
+            .scrollClipDisabled()
+        }
+        .focusSection()
+    }
+}
+
+/// Opens every saved moment (TVScenesPage).
+struct ScenesLink: Hashable {}
+
+/// A saved moment: its frame picture (else the backdrop) with the name small over the bottom, then the line in
+/// quotes (else the note, else the time) and "1:42:10 · S1 E2".
+struct TVSceneCard: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    let moment: Moment
+    @State private var showScene = false
+    @State private var confirmDelete = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { play.play(moment: moment, app: app) } label: {
+                Artwork(url: app.moments.picture(moment.id).absoluteString, alt: moment.backdrop, fallback: moment.displayName,
+                        requestWidth: 780, maxPixels: 900)
+                    .frame(width: 440, height: 248)
+                    .overlay(alignment: .bottomLeading) {
+                        Text(moment.displayName).font(.caption.weight(.semibold)).foregroundStyle(Color.white).lineLimit(1)
+                            .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                    }
+            }
+            .buttonStyle(.card)
+            .focused($focused)
+            .contextMenu {
+                Button { play.play(moment: moment, app: app) } label: { Label("Play from here", systemImage: "play.fill") }
+                if !moment.scene.isEmpty {
+                    Button { showScene = true } label: { Label("Show the scene", systemImage: "text.quote") }
+                }
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+            }
+            Text(moment.cardTitle).font(.callout.weight(.semibold)).foregroundStyle(focused ? Theme.text : Theme.secondary).lineLimit(2)
+            Text(moment.cardDetail).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary).lineLimit(1)
+        }
+        .frame(width: 440, alignment: .leading)
+        .sheet(isPresented: $showScene) { TVSceneSheet(moment: moment) }
+        .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\(moment.displayName) at \(Moment.clock(moment.positionMs))") }
+    }
+}
+
+/// The lines saved with a moment, with their times; select one to play from there.
+struct TVSceneSheet: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    @Environment(\.dismiss) private var dismiss
+    let moment: Moment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text(moment.displayName).font(.title2.bold())
+            Text("Saved from the subtitles at \(Moment.clock(moment.positionMs)). Select a line to play from there.")
+                .font(.callout).foregroundStyle(Theme.secondary)
+            List {
+                ForEach(Array(moment.scene.enumerated()), id: \.offset) { _, l in
+                    Button { start(l.ms) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 30) {
+                            Text(Moment.clock(l.ms)).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 140, alignment: .leading)
+                            Text(l.text).foregroundStyle(l.text == moment.line ? Theme.gold : Theme.text).lineLimit(3)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(60)
+        .frame(maxWidth: 1300)
+    }
+
+    private func start(_ ms: Int64) {
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            play.play(moment: moment, app: app, at: ms)
+        }
+    }
+}
+
+/// Every saved moment ("See all" from Your scenes).
+struct TVScenesPage: View {
+    @EnvironmentObject var app: AppModel
+    private let columns = [GridItem(.adaptive(minimum: 440), spacing: 40)]
+
+    var body: some View {
+        ScrollView(.vertical) {
+            if app.momentList.isEmpty {
+                Text("Save a moment while watching (Tools → Time Machine → Save this moment) and it will appear here.")
+                    .foregroundStyle(Theme.secondary).padding(80)
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 50) {
+                ForEach(app.momentList) { m in TVSceneCard(moment: m) }
+            }
+            .padding(80)
+        }
+        .scrollClipDisabled()
+        .navigationTitle("Your scenes")
     }
 }

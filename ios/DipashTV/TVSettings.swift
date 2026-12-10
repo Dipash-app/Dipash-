@@ -47,8 +47,11 @@ struct TVSettingsView: View {
             Section {
                 Toggle("One-tap Play", isOn: binding(\.oneTap))
                 Toggle("Resume where you left off", isOn: binding(\.resume))
+                Picker("Who's who on screen", selection: Binding(get: { app.settings.whoCards }, set: { app.settings.whoCards = $0 })) {
+                    ForEach(WhoCards.allCases) { Text($0.label).tag($0) }
+                }
             } header: { Text("Playback") } footer: {
-                Text("One-tap Play picks the best source for you; off, the source list opens every time.")
+                Text("One-tap Play picks the best source for you; off, the source list opens every time. Who's who: " + app.settings.whoCards.line.lowercased() + ". " + WhoCardsNote.text)
             }
             Section {
                 Toggle("Dipash Connect", isOn: binding(\.connectOn))

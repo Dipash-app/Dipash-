@@ -100,6 +100,7 @@ struct MomentCard: View {
     @State private var editing = false
     @State private var note = ""
     @State private var confirmDelete = false
+    @State private var showScene = false
 
     var body: some View {
         Button { open() } label: {
@@ -123,9 +124,13 @@ struct MomentCard: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if !moment.scene.isEmpty {
+                Button { showScene = true } label: { Label("Show the scene", systemImage: "text.quote") }
+            }
             Button { note = moment.note; editing = true } label: { Label(moment.note.isEmpty ? "Add a note" : "Edit note", systemImage: "square.and.pencil") }
             Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
         }
+        .sheet(isPresented: $showScene) { SceneSheet(moment: moment) }
         .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
             Button("Cancel", role: .cancel) {}
@@ -137,22 +142,7 @@ struct MomentCard: View {
         } message: { Text("Up to \(Moment.noteMax) characters.") }
     }
 
-    /// Films and episodes from add-ons find a fresh stream and start at the moment; a saved link plays directly.
-    private func open() {
-        if let imdb = moment.imdbId {
-            let ep = moment.episode
-            let t = Title(id: imdb, type: ep == nil ? .movie : .series, name: moment.displayName,
-                          poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
-                          background: "https://images.metahub.space/background/medium/\(imdb)/img")
-            let e = ep.map { Episode(id: moment.key, season: $0.0, number: $0.1, name: moment.episodeLine ?? "Episode \($0.1)") }
-            play.play(PlayTarget(title: t, episode: e), app: app, startMs: moment.positionMs)
-        } else if let u = URL(string: moment.uri), !moment.uri.isEmpty {
-            let t = Title(id: moment.key, type: .movie, name: moment.displayName)
-            play.playing = PlayerItem(target: PlayTarget(title: t, episode: nil), url: u, line: moment.origin, startMs: moment.positionMs)
-        } else {
-            app.alert = "This moment came from a file on this device, which can't be opened again from here. Open the file from the Watch tab."
-        }
-    }
+    private func open() { play.play(moment: moment, app: app) }
 
     private func clock(_ ms: Int64) -> String {
         let s = Int(max(0, ms / 1000))

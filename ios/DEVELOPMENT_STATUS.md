@@ -1,5 +1,52 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.11.0 — Batch G (owner: "Build G")
+
+Nothing here has been tried on an iPhone, iPad or Apple TV: the SwiftUI was written without a compiler here (checked
+by the Codemagic build). The pure parts (Core/SceneText.swift, Core/WhoCards.swift, the Moment and settings JSON) are
+tested on Linux (60 new checks). No new network requests: pictures are the saved frames and the addresses the app
+already uses; Who's who uses the cast list Who's in this already loads.
+- **Your scenes (Home, iPhone/iPad and Apple TV):** a row after Continue Watching, only when there are saved moments,
+  newest first, up to 20. 16:9 card: the moment's frame picture (<id>.jpg; frames are now decoded small, off the main
+  thread, like network pictures), else the title's backdrop; the name small over the bottom of the picture; below it
+  the subtitle line in quotes, else the note, else the time (2 lines), and "1:42:10 · S1 E2". Tap/select plays from
+  that place (the existing moment playback, now shared as PlayCoordinator.play(moment:)). Long-press (iPhone/iPad):
+  Play from here, Show the scene (hidden without saved lines), Add/Edit note, Delete; on Apple TV a long select:
+  Play from here, Show the scene, Delete. Show the scene lists the saved lines with times; choosing one plays from
+  that line. "See all" opens every moment (iPhone/iPad: a Moments page with Library's moment cards; Apple TV: a Your
+  scenes page — the TV had no moments list before). Library's moment cards also got Show the scene.
+- **Moments keep the words:** `line` (the cue covering the moment, else the nearest that started in the 4 s before;
+  tags and ASS overrides stripped, one line, at most 140 characters) and `scene` ([{ms, text}], cues starting 10 s
+  either side, at most 12, the nearest kept) in moments.json, the same names as Android. Old files load; unknown
+  fields are ignored; moments stay on the device. **Limit:** the words come only from a subtitle file the player can
+  read (one added from the online subtitle search, or "Get subtitles to search"); VLC can't hand over the text of
+  subtitles inside the video, so those moments have no line. An added subtitle file is now read when it is added
+  (once, off the main thread), not only when Find a line opens. Subtitle timing shifts are taken into account.
+- **Smaller player panels:** iPhone landscape: a strip on the right, min(380 pt, 34 % of the width); iPad: min(420 pt,
+  34 %); iPhone upright: a sheet from the bottom, 45 % of the height. Dark glass (.ultraThinMaterial + 55 % black),
+  full height, rounded on the inner side; the film beside it is no longer dimmed. Tapping the film closes it; swiping
+  right (the sheet: down) closes it — **only by the panel's title bar or its left edge (the sheet: its grabber and
+  title)**, so the sliders on the Colour and Sound pages keep working. All page content is unchanged. Apple TV: the
+  strip is 30 % of the width (at least 520), translucent, rounded inner corners; Menu still goes back a page, then
+  closes.
+- **Who's who cards:** when a subtitle line on screen names one of the first 15 billed characters (TMDB character
+  names: full name and first word ≥ 3 letters, "(voice)"/"uncredited" removed, split on " / ", generic and
+  everyday-word rules as specified; whole words, case and accents ignored), a card slides in at the right, upper
+  third: round 56 pt photo, the character (bold), "played by <actor>"; 4 s, then out (Reduce Motion: fades). Ring
+  style: a 44 pt photo with a soft gold ring that pulses twice, 6 s; tap it for the card. Tapping the card opens Who's
+  in this at that person (the person page needs TMDB). Never in the first 20 s or the last 10 %; one at a time, 40 s
+  apart, a waiting card dropped once 60 s late; each person once per playback, and per title (a series by its show)
+  not again within 24 h (who-shown.json, this device only). Hidden while the controls or a panel are open, while
+  locked and in picture in picture (a card due then waits, as above). Runs on the player's existing tick, only on a
+  new cue, and only with the setting on, a readable subtitle file, subtitles turned on and a TMDB key — without a
+  key nothing shows and nothing is fetched. With a key, the cast is fetched once when subtitles are read (the same
+  request Who's in this makes). Apple TV: the card/ring never takes the remote; Up and Menu work as usual.
+  **Limits:** a card hidden because the controls opened while it was showing isn't shown again; the same subtitle
+  limit as above (subtitles inside the video can't be read).
+- **Setting "Who's who on screen":** Card (default) / Ring / Off — Settings → Player, the player's Cinema Tools
+  (Viewing; Apple TV: left/right on the row) and Apple TV Settings → Playback. `whoCards` ("slide" | "ring" | "off")
+  in the settings JSON (backups, setup transfer, sync), both directions.
+
 ## 0.10.0 — Batch F (owner: "Build F")
 
 Nothing here has been tried on an iPhone, iPad or Apple TV: the SwiftUI was written without a compiler here (checked

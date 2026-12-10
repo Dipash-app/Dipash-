@@ -603,3 +603,24 @@ struct FindingOverlay: View {
 }
 
 // The source list (SourcesView) lives in UI/SourcesList.swift.
+
+extension PlayCoordinator {
+    /// A saved moment (Library → Moments, Home → Your scenes): films and episodes from add-ons find a fresh stream
+    /// and start at the moment; a saved link plays directly; a file from this device can't be reopened from here.
+    func play(moment: Moment, app: AppModel, at ms: Int64? = nil) {
+        let start = ms ?? moment.positionMs
+        if let imdb = moment.imdbId {
+            let ep = moment.episode
+            let t = Title(id: imdb, type: ep == nil ? .movie : .series, name: moment.displayName,
+                          poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                          background: "https://images.metahub.space/background/medium/\(imdb)/img")
+            let e = ep.map { Episode(id: moment.key, season: $0.0, number: $0.1, name: moment.episodeLine ?? "Episode \($0.1)") }
+            play(PlayTarget(title: t, episode: e), app: app, startMs: start)
+        } else if let u = URL(string: moment.uri), !moment.uri.isEmpty {
+            let t = Title(id: moment.key, type: .movie, name: moment.displayName)
+            playing = PlayerItem(target: PlayTarget(title: t, episode: nil), url: u, line: moment.origin, startMs: start)
+        } else {
+            app.alert = "This moment came from a file on this device, which can't be opened again from here. Open the file from the Watch tab."
+        }
+    }
+}

@@ -100,7 +100,13 @@ enum ImageLoader {
         if let hit = ImageMemory.shared.get(s) { return .image(hit) }
         guard let u = URL(string: s) else { return .missing }
         if u.isFileURL {
-            guard let img = UIImage(contentsOfFile: u.path) else { return .missing }
+            // Saved moment frames and the like: decoded small off the main thread, like pictures from the network.
+            let small = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let d = try? Data(contentsOf: u) else { return nil }
+                return ImageLoader.decode(d, maxPixels: maxPixels)
+            }.value
+            guard let img = small else { return .missing }
+            ImageMemory.shared.put(s, img)
             return .image(img)
         }
         do {
