@@ -91,6 +91,7 @@ fun HomeScreen(studio: Studio, open: (String) -> Unit, characters: () -> Unit, s
             val status = when {
                 p.publish.youtubeId != null -> "On YouTube" to Good
                 p.renders.isNotEmpty() -> "Rendered" to Cyan
+                p.kind == app.dipash.pipstudio.edit.ProjectKind.edit && p.edit.shots.isNotEmpty() -> "Storyboard" to Violet
                 p.isSynced -> "Synced" to Violet
                 p.audioFile != null -> "Audio added" to Coral
                 else -> "Draft" to TextLo
@@ -116,11 +117,26 @@ fun HomeScreen(studio: Studio, open: (String) -> Unit, characters: () -> Unit, s
 
     if (creating) {
         var title by remember { mutableStateOf("") }
+        var faceless by remember { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { creating = false },
             title = { Text("New video") },
-            text = { OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { creating = false; open(studio.store.create(title).id) }) { Text("Create") } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                    Chip("Faceless video (photos and clips)", faceless) { faceless = true }
+                    Chip("Animated with Pip", !faceless) { faceless = false }
+                    Hint(if (faceless) "Your script and voice, with photos, clips, motion, captions and music found for each sentence."
+                        else "Your script and voice, acted out by drawn characters.")
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                creating = false
+                val p = studio.store.create(title)
+                if (faceless) studio.store.update(p.id) { it.copy(kind = app.dipash.pipstudio.edit.ProjectKind.edit, narrator = "narrator", cast = emptyList(),
+                    captions = app.dipash.pipstudio.edit.EditRules.PERSONALITIES.getValue("documentary"), endCard = false) }
+                open(p.id)
+            }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } },
         )
     }

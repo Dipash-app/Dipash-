@@ -24,8 +24,25 @@ import kotlin.math.min
  * encoder with an exact timestamp; the owner's audio is decoded and encoded to AAC alongside. Runs on the calling
  * thread; check [cancelled] to stop early.
  */
+/** Anything that can draw every frame of a video. */
+interface FrameSource {
+    val width: Int
+    val height: Int
+    val duration: Double
+    fun draw(ink: Ink, t: Double)
+    fun close() {}
+}
+
+/** Pip's animated episodes. */
+class EpisodeSource(private val d: EpisodeData) : FrameSource {
+    override val width get() = d.width
+    override val height get() = d.height
+    override val duration get() = d.duration
+    override fun draw(ink: Ink, t: Double) = EpisodeFrame.draw(ink, d, t)
+}
+
 class VideoRenderer(
-    private val data: EpisodeData,
+    private val data: FrameSource,
     private val audioFile: File?,
     private val out: File,
     private val cancelled: () -> Boolean,
@@ -130,7 +147,7 @@ class VideoRenderer(
                         inputDone = true
                     } else {
                         val t = frame.toDouble() / FPS
-                        EpisodeFrame.draw(ink, data, t)
+                        data.draw(ink, t)
                         bitmap.getPixels(argb, 0, width, 0, 0, width, height)
                         val image = encoder.getInputImage(i) ?: error("The encoder gave no input image.")
                         Yuv.fill(image, argb, width, height, pool)
@@ -150,6 +167,7 @@ class VideoRenderer(
             ok = true
         } finally {
             pool.shutdownNow()
+            runCatching { data.close() }
             runCatching { encoder.stop() }
             encoder.release()
             runCatching { if (muxing) muxer.stop() }

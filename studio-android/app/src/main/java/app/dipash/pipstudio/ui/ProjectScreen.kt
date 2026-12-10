@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private val TABS = listOf("Script & audio", "Captions", "Scenes", "Video", "Thumbnail", "Publish")
+private val EDIT_TABS = listOf("Script & voice", "Storyboard", "Timeline", "Captions", "Video", "Thumbnail", "Publish")
 
 @Composable
 fun ProjectScreen(studio: Studio, id: String, back: () -> Unit) {
@@ -71,7 +72,7 @@ fun ProjectScreen(studio: Studio, id: String, back: () -> Unit) {
             Text(p.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.weight(1f))
         }
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 12.dp, containerColor = Navy, contentColor = TextHi) {
-            TABS.forEachIndexed { i, name ->
+            (if (p.kind == app.dipash.pipstudio.edit.ProjectKind.edit) EDIT_TABS else TABS).forEachIndexed { i, name ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name, style = MaterialTheme.typography.labelLarge) })
             }
         }
@@ -79,7 +80,15 @@ fun ProjectScreen(studio: Studio, id: String, back: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            when (tab) {
+            if (p.kind == app.dipash.pipstudio.edit.ProjectKind.edit) when (tab) {
+                0 -> EditVoiceTab(studio, p) { tab = 1 }
+                1 -> StoryboardTab(studio, p)
+                2 -> TimelineTab(studio, p, playhead)
+                3 -> EditCaptionsTab(studio, p, playhead)
+                4 -> EditVideoTab(studio, p)
+                5 -> ThumbnailTab(studio, p)
+                6 -> PublishTab(studio, p)
+            } else when (tab) {
                 0 -> ScriptTab(studio, p) { tab = 1 }
                 1 -> CaptionsTab(studio, p, playhead)
                 2 -> ScenesTab(studio, p)

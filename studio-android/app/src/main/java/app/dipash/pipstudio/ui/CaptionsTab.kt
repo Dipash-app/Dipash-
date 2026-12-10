@@ -41,7 +41,7 @@ import app.dipash.pipstudio.model.Project
 import java.io.File
 
 @Composable
-fun CaptionsTab(studio: Studio, p: Project, playhead: Playhead) {
+fun CaptionsTab(studio: Studio, p: Project, playhead: Playhead, preview: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
     val cast by studio.store.characters.collectAsState()
     val brand by studio.store.brand.collectAsState()
@@ -51,7 +51,7 @@ fun CaptionsTab(studio: Studio, p: Project, playhead: Playhead) {
     }
     val data = remember(p, cast, brand) { EpisodeData.of(p, cast, p.aspect, 720, studio.pictures(p.id), brand) }
     val audio = p.audioFile?.let { studio.store.file(p.id, it) }
-    Player(data, audio, playhead)
+    if (preview != null) preview() else Player(data, audio, playhead)
     p.syncMethod?.let { Hint(it, if (it.startsWith("Matched")) Good else Coral) }
 
     fun style(change: (CaptionStyle) -> CaptionStyle) = studio.store.update(p.id) { it.copy(captions = change(it.captions)) }

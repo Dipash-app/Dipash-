@@ -33,7 +33,7 @@ class RenderService : LifecycleService() {
         val jobs = (application as PipApp).studio.jobs
         lifecycleScope.launch {
             jobs.state.collect { all ->
-                val active = all.values.filter { it.running && (it.kind == JobKind.render || it.kind == JobKind.upload || it.kind == JobKind.director) }
+                val active = all.values.filter { it.running && (it.kind == JobKind.render || it.kind == JobKind.upload || it.kind == JobKind.director || it.kind == JobKind.hunt) }
                 if (active.isEmpty()) {
                     ServiceCompat.stopForeground(this@RenderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()

@@ -19,6 +19,9 @@ import app.dipash.pipstudio.ui.PipTheme
 import app.dipash.pipstudio.ui.ScenesTab
 import app.dipash.pipstudio.ui.SettingsScreen
 import org.junit.Assert.assertTrue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,5 +64,45 @@ class ScreensTest {
         rule.setContent { PipTheme { SettingsScreen(studio) {} } }
         rule.waitForIdle()
         rule.onNodeWithText("AI scene director").assertExists()
+    }
+
+    @Test fun facelessScreens() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val studio = Studio(ctx)
+        val text = "In 1906 the city woke to a terrible shaking. Phones rang everywhere as people searched for news."
+        var p = studio.store.create("Quake")
+        val words = text.split(" ").mapIndexed { i, w -> Word(w, i * 0.5, i * 0.5 + 0.4, "narrator", 0) }
+        java.io.File(studio.store.dir(p.id), "assets").mkdirs()
+        ctx.assets.open("pictures/tangle-room.jpg").use { i -> studio.store.file(p.id, "assets/a.jpg").outputStream().use { i.copyTo(it) } }
+        val asset = app.dipash.pipstudio.edit.Asset("a1", app.dipash.pipstudio.edit.AssetKind.image, "Pexels", "Room", "assets/a.jpg", 1920, 1071,
+            licence = app.dipash.pipstudio.edit.Licence.pexels)
+        p = studio.store.update(p.id) { it.copy(kind = app.dipash.pipstudio.edit.ProjectKind.edit, script = text, syncedScript = text, words = words,
+            duration = words.last().end + 0.5, edit = app.dipash.pipstudio.edit.EditTimeline(assets = listOf(asset),
+                shots = listOf(app.dipash.pipstudio.edit.Shot("s1", 0, "a1"), app.dipash.pipstudio.edit.Shot("s2", 9)),
+                overlays = listOf(app.dipash.pipstudio.edit.Overlay("o1", app.dipash.pipstudio.edit.OverlayKind.text, 0, 3, "San Francisco")),
+                voice = listOf(app.dipash.pipstudio.edit.VoiceSegment("voice/t.m4a", 0.0, 9.0)))) }!!
+        val pid = p.id
+        var tab by androidx.compose.runtime.mutableIntStateOf(0)
+        rule.setContent {
+            PipTheme {
+                val cur = studio.store.projects.collectAsState().value.first { it.id == pid }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    when (tab) {
+                        0 -> app.dipash.pipstudio.ui.EditVoiceTab(studio, cur) {}
+                        1 -> app.dipash.pipstudio.ui.StoryboardTab(studio, cur)
+                        2 -> app.dipash.pipstudio.ui.TimelineTab(studio, cur, app.dipash.pipstudio.ui.Playhead())
+                        3 -> app.dipash.pipstudio.ui.EditCaptionsTab(studio, cur, app.dipash.pipstudio.ui.Playhead())
+                        4 -> app.dipash.pipstudio.ui.EditVideoTab(studio, cur)
+                        else -> app.dipash.pipstudio.ui.MediaKeys(studio)
+                    }
+                }
+            }
+        }
+        val expect = listOf("Build narration and sync captions", "Visual hunter", "Timeline", "Caption personality", "Channel end card", "Pexels")
+        expect.forEachIndexed { i, s ->
+            tab = i
+            rule.waitForIdle()
+            assertTrue("tab $i: $s", rule.onAllNodesWithText(s, substring = true).fetchSemanticsNodes().isNotEmpty())
+        }
     }
 }

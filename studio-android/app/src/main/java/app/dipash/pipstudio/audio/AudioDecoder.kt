@@ -132,6 +132,7 @@ class FloatBuilder(capacity: Int = 1 shl 16) {
     fun addAll(v: FloatArray) { for (x in v) add(x) }
     fun addSilence(n: Int) { repeat(n) { add(0f) } }
     fun toArray(): FloatArray = a.copyOf(size)
+    fun clear() { size = 0 }
 }
 
 /** Streaming sample-rate converter: a low-pass (two cascaded biquads) to stop aliasing, then linear interpolation.

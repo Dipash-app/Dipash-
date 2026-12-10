@@ -102,6 +102,7 @@ fun SettingsScreen(studio: app.dipash.pipstudio.Studio, back: () -> Unit) {
                 studio.store.saveBrand(app.dipash.pipstudio.model.Brand(name.trim(), tagline.trim()))
             }
         }
+        Card(title = "Media sources (Faceless videos)") { MediaKeys(studio) }
         Card(title = "AI scene director") {
             Hint("Plans scenes from your script and prompts on the phone itself; nothing is sent anywhere.")
             AiStatus()

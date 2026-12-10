@@ -59,6 +59,44 @@ class Studio(private val context: Context) {
     val secrets = app.dipash.pipstudio.edit.Secrets(context)
     val voice = app.dipash.pipstudio.edit.VoiceStudio(store)
 
+    val history = app.dipash.pipstudio.edit.History(store)
+    val hunter = app.dipash.pipstudio.edit.Hunter(context, store, secrets) { prompt ->
+        if (app.dipash.pipstudio.ai.Brains.engine(context).ready) app.dipash.pipstudio.ai.Brains.generate(context, "", prompt, 60) else null
+    }
+
+    /** Lay out shots from the narration and find visuals for them. */
+    fun findVisuals(id: String, redoAll: Boolean = false): Boolean {
+        val started = jobs.start(id, JobKind.hunt) { report -> hunter.huntAll(id, redoAll, report); null }
+        if (started) RenderService.start(context)
+        return started
+    }
+
+    /** Render a Faceless Studio video: mix the soundtrack, then draw and encode every frame. */
+    fun renderEdit(id: String, aspect: Aspect, height: Int): Boolean {
+        val started = jobs.start(id, JobKind.render) { report ->
+            withContext(Dispatchers.Default) {
+                val p = store.get(id) ?: error("Project not found.")
+                if (p.words.isEmpty()) error("Build and sync your narration first.")
+                val host = store.characters.value.firstOrNull { it.id == "pip" }
+                val frames = app.dipash.pipstudio.edit.EditFrame(p, store.dir(id), aspect, height, forExport = true, store.brand.value, host)
+                if (!VideoRenderer.supports(frames.width, frames.height)) error("This phone can't encode ${frames.width}×${frames.height}. Try a lower quality.")
+                val job = coroutineContext[Job]!!
+                report(0.01f, "Mixing the soundtrack…")
+                val mix = store.file(id, "mix.wav")
+                app.dipash.pipstudio.edit.AudioMix.mix(p, store.dir(id), frames.duration, mix, { !job.isActive }) { report(0.01f + 0.04f * it, "Mixing the soundtrack…") }
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                val name = "video-$stamp-${if (aspect == Aspect.wide) "16x9" else "9x16"}-${height}p.mp4"
+                val out = File(store.dir(id), "renders/$name")
+                VideoRenderer(frames, mix, out, { !job.isActive }) { pr, m -> report(0.05f + 0.95f * pr, m) }.render()
+                mix.delete()
+                store.update(id) { it.copy(renders = listOf(RenderInfo("renders/$name", Date().toString(), aspect, frames.width, frames.height)) + it.renders) }
+                "renders/$name"
+            }
+        }
+        if (started) RenderService.start(context)
+        return started
+    }
+
     /** Rebuild the narration from its pieces, then sync captions (the shots follow the words). */
     fun rebuildVoice(id: String) = jobs.start(id, JobKind.sync) { report ->
         report(0.02f, "Building your narration…")
@@ -89,7 +127,7 @@ class Studio(private val context: Context) {
                 val name = "video-$stamp-${if (aspect == Aspect.wide) "16x9" else "9x16"}-${height}p.mp4"
                 val out = File(store.dir(id), "renders/$name")
                 val job = coroutineContext[Job]!!
-                VideoRenderer(data, p.audioFile?.let { store.file(id, it) }, out, { !job.isActive }, report).render()
+                VideoRenderer(app.dipash.pipstudio.render.EpisodeSource(data), p.audioFile?.let { store.file(id, it) }, out, { !job.isActive }, report).render()
                 store.update(id) { it.copy(renders = listOf(RenderInfo("renders/$name", Date().toString(), aspect, data.width, data.height)) + it.renders) }
                 "renders/$name"
             }
@@ -110,6 +148,26 @@ class Studio(private val context: Context) {
             val dir = File(store.dir(id), "thumbs").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val stamp = System.currentTimeMillis()
+            if (p.kind == app.dipash.pipstudio.edit.ProjectKind.edit) {
+                // faceless: the strongest picture in the video (first matched photo, else a clip frame) behind the title
+                val asset = p.edit.shots.mapNotNull { p.edit.asset(it.assetId) }.firstOrNull { it.kind == app.dipash.pipstudio.edit.AssetKind.image }
+                    ?: p.edit.shots.mapNotNull { p.edit.asset(it.assetId) }.firstOrNull()
+                val photo = asset?.file?.let { f ->
+                    val file = store.file(id, f)
+                    if (asset.kind == app.dipash.pipstudio.edit.AssetKind.video) android.media.MediaMetadataRetriever().run { setDataSource(file.absolutePath); val b = getFrameAtTime(1_000_000); release(); b }
+                    else android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                }
+                val files = listOf(ThumbLayout.photoLeft, ThumbLayout.photoCentre, ThumbLayout.photoRight).mapIndexed { i, layout ->
+                    report(i / 3f, "Drawing thumbnail ${i + 1}…")
+                    val b = Bitmap.createBitmap(ThumbnailPainter.W, ThumbnailPainter.H, Bitmap.Config.ARGB_8888)
+                    ThumbnailPainter.drawPhoto(Canvas(b), p.thumbnail.text.ifBlank { p.title }, p.thumbnail.subtitle, photo, layout)
+                    val name = "thumbs/thumb-${layout.name}-$stamp.jpg"
+                    File(store.dir(id), name).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                    b.recycle(); name
+                }
+                store.update(id) { it.copy(thumbnail = it.thumbnail.copy(files = files, chosen = files.first())) }
+                return@withContext null
+            }
             val files = listOf(ThumbLayout.sketch, ThumbLayout.sketchMirror, ThumbLayout.right).mapIndexed { i, layout ->
                 report(i / 3f, "Drawing ${layout.name} layout…")
                 val b = Bitmap.createBitmap(ThumbnailPainter.W, ThumbnailPainter.H, Bitmap.Config.ARGB_8888)
@@ -163,8 +221,11 @@ class Studio(private val context: Context) {
         val started = jobs.start(id, JobKind.upload) { report ->
             val p = store.get(id) ?: error("Project not found.")
             val pub = p.publish
+            // stock media credits go into the description automatically
+            val credits = app.dipash.pipstudio.edit.EditRules.credits(p)
+            val description = if (credits.isNotBlank() && "Credits" !in pub.description) (pub.description.trimEnd() + "\n\n" + credits).take(5000) else pub.description
             val r = YouTube.upload(token, store.file(id, render), thumbnail?.let { store.file(id, it) },
-                YouTube.Meta(pub.title, pub.description, pub.tags, pub.privacy.name.lowercase(), pub.publishAt, pub.madeForKids), report)
+                YouTube.Meta(pub.title, description, pub.tags, pub.privacy.name.lowercase(), pub.publishAt, pub.madeForKids), report)
             store.update(id) { it.copy(publish = it.publish.copy(youtubeId = r.videoId, uploadedAt = Date().toString())) }
             listOfNotNull("https://youtu.be/${r.videoId}", r.note).joinToString("\n")
         }

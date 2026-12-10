@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class JobKind(val label: String) { sync("Caption sync"), render("Render"), thumbnails("Thumbnails"), upload("YouTube upload"), director("AI scene planning") }
+enum class JobKind(val label: String) { sync("Caption sync"), render("Render"), thumbnails("Thumbnails"), upload("YouTube upload"), director("AI scene planning"), hunt("Finding visuals") }
 
 data class JobState(
     val projectId: String,

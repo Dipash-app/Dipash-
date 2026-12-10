@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import app.dipash.pipstudio.ai.AiState
 import app.dipash.pipstudio.ai.Nano
 import com.google.mlkit.genai.common.DownloadStatus
@@ -130,5 +131,45 @@ fun GemmaSetup() {
         SecondaryButton("Remove the model (frees ${file!!.length() / 1_000_000} MB)", Modifier.fillMaxWidth(), enabled = !busy) {
             app.dipash.pipstudio.ai.Gemma.remove(context); file = null; status = null
         }
+    }
+}
+
+/** Settings: the free media library keys, stored encrypted on the phone. */
+@Composable
+fun MediaKeys(studio: app.dipash.pipstudio.Studio) {
+    val scope = rememberCoroutineScope()
+    data class K(val id: String, val name: String, val where: String)
+    val keys = listOf(
+        K(app.dipash.pipstudio.edit.Secrets.PEXELS, "Pexels", "pexels.com/api → sign in → Your API key (free, about 200 searches an hour)"),
+        K(app.dipash.pipstudio.edit.Secrets.PIXABAY, "Pixabay", "pixabay.com/api/docs → sign in → your key is shown on that page (free)"),
+        K(app.dipash.pipstudio.edit.Secrets.UNSPLASH, "Unsplash", "unsplash.com/developers → Your apps → New application → Access Key (free, 50 searches an hour)"),
+    )
+    Hint("Free keys let the visual hunter search these libraries. They're stored encrypted on this phone and only sent to their own service. " +
+        "Wikimedia Commons needs no key.")
+    keys.forEach { k ->
+        var value by remember { mutableStateOf("") }
+        var has by remember { mutableStateOf(studio.secrets.has(k.id)) }
+        var status by remember { mutableStateOf<String?>(null) }
+        Text(k.name + if (has) " · key saved" else "", style = MaterialTheme.typography.titleMedium, color = if (has) Good else TextHi)
+        Hint("Get one: ${k.where}")
+        androidx.compose.material3.OutlinedTextField(value, { value = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (has) "Paste a new key to replace it" else "Paste your ${k.name} key") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            SecondaryButton("Save", Modifier.weight(1f), enabled = value.length >= 8) { studio.secrets.set(k.id, value); value = ""; has = true; status = null }
+            SecondaryButton("Test", Modifier.weight(1f), enabled = has) {
+                status = "Testing…"
+                scope.launch {
+                    status = runCatching {
+                        val src = when (k.id) { app.dipash.pipstudio.edit.Secrets.PEXELS -> studio.hunter.pexels
+                            app.dipash.pipstudio.edit.Secrets.PIXABAY -> studio.hunter.pixabay; else -> studio.hunter.unsplash }
+                        val n = src.search("ocean waves", app.dipash.pipstudio.edit.AssetKind.image, 3).size
+                        if (n > 0) "Works: found $n photos." else "The key works but nothing came back."
+                    }.getOrElse { "Didn't work: ${it.message}" }
+                }
+            }
+            if (has) SecondaryButton("Remove", Modifier.weight(1f)) { studio.secrets.set(k.id, null); has = false; status = null }
+        }
+        status?.let { Hint(it, if (it.startsWith("Works")) Good else if (it.startsWith("Didn't")) Bad else TextLo) }
     }
 }

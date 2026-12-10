@@ -10,7 +10,7 @@ import app.dipash.pipstudio.model.Viseme
 
 /** sketch: the Sci-Loops format (marker title on the left, Pip and the tangle on the right); sketchMirror flips it;
  *  left/right/center: the bold sticker style. */
-enum class ThumbLayout { sketch, sketchMirror, left, right, center }
+enum class ThumbLayout { sketch, sketchMirror, left, right, center, photoLeft, photoCentre, photoRight }
 
 /** YouTube thumbnail (a port of Thumbnail.tsx): the character big, bold readable text, one accent colour. */
 object ThumbnailPainter {
@@ -204,6 +204,63 @@ object ThumbnailPainter {
             this.text.textSize = fs * 0.62f
             this.text.color = INK
             c.drawText(subtitle, left + big * 0.15f, sy + fs * 0.85f, this.text)
+        }
+    }
+
+    /** Faceless thumbnails: one of the video's shots behind bold lettering (last word in yellow), darkened where the text sits. */
+    fun drawPhoto(c: Canvas, title: String, subtitle: String, photo: android.graphics.Bitmap?, layout: ThumbLayout) {
+        val width = W.toFloat(); val height = H.toFloat()
+        c.drawColor(0xFF101010.toInt())
+        if (photo != null) {
+            val k = maxOf(width / photo.width, height / photo.height) * 1.05f
+            val bw = photo.width * k; val bh = photo.height * k
+            val x = when (layout) { ThumbLayout.photoLeft -> width - bw; ThumbLayout.photoRight -> 0f; else -> (width - bw) / 2 }
+            c.drawBitmap(photo, null, android.graphics.RectF(x, (height - bh) / 2, x + bw, (height + bh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        val shade = Paint()
+        shade.shader = when (layout) {
+            ThumbLayout.photoLeft -> android.graphics.LinearGradient(0f, 0f, width * 0.75f, 0f, 0xE6000000.toInt(), 0x00000000, android.graphics.Shader.TileMode.CLAMP)
+            ThumbLayout.photoRight -> android.graphics.LinearGradient(width, 0f, width * 0.25f, 0f, 0xE6000000.toInt(), 0x00000000, android.graphics.Shader.TileMode.CLAMP)
+            else -> android.graphics.LinearGradient(0f, height, 0f, height * 0.2f, 0xEE000000.toInt(), 0x00000000, android.graphics.Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, 0f, width, height, shade)
+        val words = title.trim().uppercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return
+        val left = when (layout) { ThumbLayout.photoRight -> width * 0.5f; else -> width * 0.05f }
+        val maxW = if (layout == ThumbLayout.photoCentre) width * 0.9f else width * 0.46f
+        this.text.typeface = Fonts.soraExtraBold; this.text.letterSpacing = -0.02f
+        var fs = height * 0.16f
+        var rows: List<String>
+        while (true) {
+            this.text.textSize = fs
+            val r = mutableListOf<String>(); var cur = ""
+            for (w in words) { val n = if (cur.isEmpty()) w else "$cur $w"; if (cur.isNotEmpty() && this.text.measureText(n) > maxW) { r += cur; cur = w } else cur = n }
+            if (cur.isNotEmpty()) r += cur
+            rows = r
+            if ((rows.all { this.text.measureText(it) <= maxW } && rows.size * fs * 1.05f < height * 0.7f) || fs < 30) break
+            fs *= 0.92f
+        }
+        val lh = fs * 1.05f
+        val blockH = rows.size * lh + if (subtitle.isNotBlank()) fs * 0.7f else 0f
+        var y = if (layout == ThumbLayout.photoCentre) height * 0.92f - blockH + fs * 0.85f else (height - blockH) / 2 + fs * 0.85f
+        stroke.typeface = Fonts.soraExtraBold; stroke.textSize = fs; stroke.strokeWidth = fs * 0.1f; stroke.color = 0xFF000000.toInt()
+        var wi = 0
+        for (r in rows) {
+            val rowW = this.text.measureText(r)
+            var x = if (layout == ThumbLayout.photoCentre) (width - rowW) / 2 else left
+            for (w in r.split(' ')) {
+                val last = wi == words.size - 1 && words.size > 1
+                c.drawText(w, x, y, stroke)
+                this.text.color = if (last) 0xFFFFD166.toInt() else 0xFFFFFFFF.toInt()
+                c.drawText(w, x, y, this.text)
+                x += this.text.measureText("$w "); wi++
+            }
+            y += lh
+        }
+        if (subtitle.isNotBlank()) {
+            this.text.typeface = Fonts.kalam; this.text.textSize = fs * 0.5f; this.text.color = 0xFFFFFFFF.toInt()
+            val sw = this.text.measureText(subtitle)
+            c.drawText(subtitle, if (layout == ThumbLayout.photoCentre) (width - sw) / 2 else left, y - lh + fs * 0.75f, this.text)
         }
     }
 }

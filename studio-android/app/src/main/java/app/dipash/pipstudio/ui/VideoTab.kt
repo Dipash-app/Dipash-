@@ -35,23 +35,41 @@ import app.dipash.pipstudio.model.Aspect
 import app.dipash.pipstudio.model.Project
 
 @Composable
-fun VideoTab(studio: Studio, p: Project) {
+fun VideoTab(studio: Studio, p: Project, edit: Boolean = false) {
     val context = LocalContext.current
     val cast by studio.store.characters.collectAsState()
     val brand by studio.store.brand.collectAsState()
     val jobs by studio.jobs.state.collectAsState()
     val job = jobs["${p.id}/${JobKind.render}"]
-    if (p.scenes.isEmpty()) {
+    if (!edit && p.scenes.isEmpty()) {
         Card { Text("Nothing to render yet", style = MaterialTheme.typography.titleMedium); Hint("Sync captions first.") }
         return
     }
     var aspect by rememberSaveable { mutableStateOf(p.aspect) }
     var quality by rememberSaveable { mutableIntStateOf(1080) }
     val data = remember(p, cast, aspect, brand) { EpisodeData.of(p, cast, aspect, 720, studio.pictures(p.id), brand) }
-    Player(data, p.audioFile?.let { studio.store.file(p.id, it) })
+    if (edit) {
+        val source = remember(p, brand, aspect) { app.dipash.pipstudio.edit.EditFrame(p, studio.store.dir(p.id), aspect, 540, false,
+            if (p.endCard) brand else null, cast.firstOrNull { it.id == "pip" }) }
+        FramePlayer(source, p.audioFile?.let { studio.store.file(p.id, it) })
+    } else Player(data, p.audioFile?.let { studio.store.file(p.id, it) })
+    var licenceWarn by remember { mutableStateOf(false) }
+    fun go() = if (edit) studio.renderEdit(p.id, aspect, quality) else studio.render(p.id, aspect, quality)
+    if (licenceWarn) {
+        val issues = app.dipash.pipstudio.edit.EditRules.licenceIssues(p)
+        androidx.compose.material3.AlertDialog(onDismissRequest = { licenceWarn = false }, title = { Text("Check these before publishing") }, text = {
+            androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Hint("These aren't clearly free for a monetised video. Replace them in the Storyboard, or render anyway if you've checked their licence.")
+                issues.forEach { a -> Hint("• ${a.credit}\n  ${a.licence.label}", Bad) }
+            }
+        }, confirmButton = { TextButton(onClick = { licenceWarn = false; go() }) { Text("Render anyway") } },
+            dismissButton = { TextButton(onClick = { licenceWarn = false }) { Text("Go back") } })
+    }
 
     var message by remember { mutableStateOf<String?>(null) }
-    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { studio.render(p.id, aspect, quality) }
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (edit && app.dipash.pipstudio.edit.EditRules.licenceIssues(p).isNotEmpty()) licenceWarn = true else go()
+    }
 
     Card(title = "Render") {
         Chips(Aspect.entries, aspect, { if (it == Aspect.wide) "16:9 video" else "9:16 Short" }) { aspect = it }
@@ -67,7 +85,8 @@ fun VideoTab(studio: Studio, p: Project) {
             "720p is faster. Plugging in saves your battery.")
         JobBar(job, onStop = { studio.jobs.cancel(p.id, JobKind.render) }, onDismiss = { studio.jobs.clear(p.id, JobKind.render) })
         PrimaryButton("Render ${fmtTime(data.duration)} of video", Modifier.fillMaxWidth(), enabled = job?.running != true) {
-            if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) else studio.render(p.id, aspect, quality)
+            if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else if (edit && app.dipash.pipstudio.edit.EditRules.licenceIssues(p).isNotEmpty()) licenceWarn = true else go()
         }
     }
     if (p.renders.isNotEmpty()) Card(title = "Your videos") {
