@@ -253,7 +253,7 @@ workflows:
           if grep -qE "failed to initialize HVF|HV_UNSUPPORTED" /tmp/atv/emulator.log; then
             echo "No HVF here: software emulation (-accel off)"
             mv /tmp/atv/emulator.log /tmp/atv/emulator-hvf.log
-            ANDROID_I_WANT_MY_TCG=yes nohup emulator -avd atv -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -accel off -cores 4 \
+            ANDROID_I_WANT_MY_TCG=yes nohup emulator -avd atv -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -accel off -feature -HVF -cores 4 -qemu -accel tcg,thread=multi \
               > /tmp/atv/emulator.log 2>&1 &
             echo "ATV_SLOW=3" >> $CM_ENV
           fi
@@ -268,6 +268,7 @@ workflows:
           ok=0
           for i in $(seq 1 480); do
             [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && { ok=1; break; }
+            pgrep -f qemu-system >/dev/null || { echo "The emulator process ended"; break; }
             sleep 5
           done
           adb devices
