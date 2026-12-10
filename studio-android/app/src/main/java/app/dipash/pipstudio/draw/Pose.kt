@@ -23,6 +23,13 @@ data class Pose(
     val lLeg: Float = 0f, val rLeg: Float = 0f,
     val squash: Float = 1f,
     val rHand: Hand = Hand.open, val lHand: Hand = Hand.open,
+    /** Sitting on a chair (legs forward, body lowered). */
+    val seated: Boolean = false,
+    /** A table in front, covering the legs. */
+    val atTable: Boolean = false,
+    /** Sitting up in bed, blanket over the legs. */
+    val inBed: Boolean = false,
+    val eyesClosed: Boolean = false,
 )
 
 val REST = Pose()
@@ -41,6 +48,7 @@ fun mixPose(a: Pose, b: Pose, k: Float): Pose {
         m(a.bodyY, b.bodyY), m(a.bodyX, b.bodyX), m(a.bodyTilt, b.bodyTilt),
         m(a.lLeg, b.lLeg), m(a.rLeg, b.rLeg), m(a.squash, b.squash),
         if (k < 0.5f) a.rHand else b.rHand, if (k < 0.5f) a.lHand else b.lHand,
+        b.seated, b.atTable, b.inBed, b.eyesClosed,
     )
 }
 
@@ -93,6 +101,36 @@ fun actionPose(action: Action, t: Double, speaking: Boolean, seed: Double = 0.0)
         }
         Action.lookUp -> REST.copy(lookY = -1f, lookX = 0.2f, headTilt = -10f, rArmRaise = 95f, rArmBend = 55f, rHand = Hand.point)
         Action.sad -> REST.copy(lArmRaise = 4f, lArmBend = 2f, rArmRaise = 4f, rArmBend = 2f, headTilt = 10f, bodyY = 6f, lookY = 0.8f, squash = 0.97f)
+        // with someone (drawn facing right, toward the target; the stage flips it when the target is on the left)
+        Action.tickle -> {
+            val w = s(t, 7.0); val w2 = s(t, 7.0, 1.6)
+            REST.copy(rArmRaise = 92 + w * 6, rArmBend = -8 + w * 14, lArmRaise = -58 + w2 * 6, lArmBend = -30 + w2 * 12,
+                bodyTilt = 6f, headTilt = -4f, lookX = 0.8f, lookY = 0.2f)
+        }
+        Action.hug -> REST.copy(rArmRaise = 82f, rArmBend = 46f, lArmRaise = -70f, lArmBend = -36f, bodyTilt = 5f, headTilt = 6f, lookX = 0.6f)
+        Action.shoulder -> REST.copy(rArmRaise = 98f, rArmBend = 8f, lookX = 0.7f, headTilt = 3f)
+        Action.whisper -> REST.copy(rArmRaise = 138f, rArmBend = 118f, bodyTilt = 9f, headTilt = 10f, lookX = 0.9f)
+        Action.highFive -> REST.copy(rArmRaise = 150f + s(t, 1.0) * 4, rArmBend = -12f, lookX = 0.7f, lookY = -0.4f, bodyTilt = 3f)
+        Action.give -> REST.copy(rArmRaise = 76f, rArmBend = -4f, rHand = Hand.fist, lookX = 0.8f, bodyTilt = 3f)
+        Action.pointAt -> REST.copy(rArmRaise = 96f, rArmBend = -6f, rHand = Hand.point, lookX = 0.9f, headTilt = -3f)
+        Action.talkTo -> talkGesture(t, seed, 1.3f).copy(lookX = 0.7f, headTilt = 2f)
+        // reactions and places
+        Action.wriggle -> {
+            val w = s(t, 3.2)
+            REST.copy(bodyTilt = w * 9, headTilt = -w * 8, lArmRaise = 36 + abs(w) * 26, lArmBend = 96f, rArmRaise = 36 + abs(s(t, 3.2, 1.0)) * 26,
+                rArmBend = 96f, bodyY = -abs(w) * 8, squash = 1 - abs(w) * 0.03f, lLeg = w * 8, rLeg = -w * 8)
+        }
+        Action.sit -> (if (speaking) talkGesture(t, seed, 0.8f) else REST).copy(seated = true)
+        Action.atTable -> (if (speaking) talkGesture(t, seed, 0.8f) else REST.copy(lArmRaise = 24f, lArmBend = 64f, rArmRaise = 24f, rArmBend = 64f))
+            .copy(seated = true, atTable = true)
+        Action.inBed -> (if (speaking) talkGesture(t, seed, 0.8f) else REST.copy(lArmRaise = 18f, lArmBend = 40f, rArmRaise = 18f, rArmBend = 40f))
+            .copy(inBed = true)
+        Action.sleep -> REST.copy(inBed = true, eyesClosed = true, headTilt = 12 + s(t, 0.25) * 2, lArmRaise = 14f, lArmBend = 30f, rArmRaise = 14f, rArmBend = 30f)
+        Action.write -> REST.copy(seated = true, atTable = true, rArmRaise = 30 + s(t, 2.0) * 3, rArmBend = 74f, lArmRaise = 26f, lArmBend = 66f,
+            rHand = Hand.fist, headTilt = 8f, lookY = 0.9f)
+        Action.coverFace -> REST.copy(rArmRaise = -14f, rArmBend = 196f, lArmRaise = -14f, lArmBend = 196f, headTilt = 6 + s(t, 1.5) * 2, lookY = 0.6f)
+        Action.phoneCall -> (if (speaking) talkGesture(t, seed, 0.8f) else REST).copy(rArmRaise = 142f, rArmBend = 150f, rHand = Hand.fist, headTilt = -6f)
+        Action.mirror -> REST.copy(lookX = 0.9f, headTilt = 4f)
     }
     return alive(mixPose(REST, p, enter), t, seed)
 }

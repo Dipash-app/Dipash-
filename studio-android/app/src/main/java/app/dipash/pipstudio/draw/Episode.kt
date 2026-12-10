@@ -160,6 +160,22 @@ object Stage {
                     if (still) Viseme.X else visemeAt(t, m.characterId, d.words, d.cues),
                     if (still) 1f else blink(t, i * 2.3 + 0.4))
             }
+            if (m.action == app.dipash.pipstudio.model.Action.mirror) ink.group {
+                // a standing mirror beside them, with their reflection inside
+                val k = h / Puppet.BOX_H
+                val dir = if (m.flip) -1 else 1
+                val mw = 250 * k; val mh = 560 * k
+                val mx = x + dir * 330 * k - mw / 2
+                val my = floorY - mh - 10 * k
+                val save = c.save()
+                c.clipRect(mx + 12 * k, my + 12 * k, mx + mw - 12 * k, my + mh - 12 * k)
+                c.translate(mx + mw / 2, floorY - 30 * k)
+                c.scale(if (m.flip) k * 0.86f else -k * 0.86f, k * 0.86f)
+                c.translate(-Puppet.BOX_W / 2, -Puppet.BOX_H)
+                Puppet.draw(ink, ch.look, pose, m.expression, Viseme.X, if (still) 1f else blink(t, i * 2.3 + 0.4))
+                c.restoreToCount(save)
+                Furniture.mirrorFrame(ink, mx, my, mw, mh, parseColor(ch.look.accent))
+            }
         }
 
         if (scene.prop != Prop.none && (picture == null || scene.showCast)) {

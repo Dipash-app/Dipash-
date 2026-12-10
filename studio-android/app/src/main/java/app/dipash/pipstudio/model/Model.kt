@@ -9,10 +9,10 @@ import kotlinx.serialization.Serializable
 
 enum class HeadShape { round, oval, square, bean }
 enum class Ears { round, cat, bear, pointy, none }
-enum class Hair { curl, spikes, tuft, bun, bob, bald }
-enum class Outfit { sweater, turtleneck, labcoat, tshirt, dress, hoodie, robot, plain }
+enum class Hair { curl, spikes, tuft, bun, bob, bald, short, side, curly, long, ponytail }
+enum class Outfit { sweater, turtleneck, labcoat, tshirt, dress, hoodie, robot, plain, shirt, apron, pyjamas }
 enum class Glasses { none, round, square }
-enum class Extra { none, mustache, antenna, bowtie, beard }
+enum class Extra { none, mustache, antenna, bowtie, beard, cap, wrinkles }
 /** thin: a short arched line. soft: thick rounded outlined brows (the Sci-Loops look). */
 enum class Brows { thin, soft }
 
@@ -31,6 +31,8 @@ data class CharacterLook(
     /** Head size multiplier, 0.8–1.25. */
     val headSize: Float = 1f,
     val brows: Brows = Brows.thin,
+    /** Body width multiplier, 0.8 (slim) to 1.35 (round). */
+    val build: Float = 1f,
     /** A small "c" nose. */
     val nose: Boolean = false,
 )
@@ -48,7 +50,16 @@ data class Character(
 
 enum class Expression { neutral, happy, sad, surprised, worried, thinking, angry, tired, laughing, curious }
 
-enum class Action { idle, wave, point, think, explain, shrug, scratchHead, jump, laugh, surprised, walk, lookUp, celebrate, sad }
+enum class Action {
+    idle, wave, point, think, explain, shrug, scratchHead, jump, laugh, surprised, walk, lookUp, celebrate, sad,
+    // with someone else (CastMember.target)
+    tickle, hug, shoulder, whisper, highFive, give, pointAt, talkTo,
+    // reactions and places
+    wriggle, sit, atTable, inBed, sleep, write, coverFace, phoneCall, mirror,
+}
+
+/** Actions done to or with another character. */
+val INTERACTIONS = setOf(Action.tickle, Action.hug, Action.shoulder, Action.whisper, Action.highFive, Action.give, Action.pointAt, Action.talkTo)
 
 /** Mouth shapes (Rhubarb names). X = rest. */
 enum class Viseme { A, B, C, D, E, F, G, H, X }
@@ -84,6 +95,8 @@ data class CastMember(
     val scale: Float = 1f,
     /** Mirror horizontally (face left). */
     val flip: Boolean = false,
+    /** Who an interaction (tickle, hug…) is done to. */
+    val target: String? = null,
 )
 
 @Serializable
@@ -103,6 +116,10 @@ data class Scene(
     val image: String? = null,
     /** Draw the cast over the picture. */
     val showCast: Boolean = true,
+    /** The owner's directions for this scene, for the AI director. */
+    val prompt: String = "",
+    /** How the scene was planned: "rules", "ai" or "you". */
+    val plannedBy: String = "rules",
 )
 
 enum class CaptionKind { sentence, word, karaoke, pop, off }
@@ -177,6 +194,10 @@ data class Project(
     val thumbnail: ThumbnailSettings = ThumbnailSettings(),
     val publish: PublishSettings = PublishSettings(),
     val renders: List<RenderInfo> = emptyList(),
+    /** Characters made for this video (from the script or the AI director), on top of the saved ones. */
+    val extraCharacters: List<Character> = emptyList(),
+    /** Directions for the whole video, for the AI director. */
+    val directorPrompt: String = "",
     /** Add the channel's end card (logo + tagline) for a few seconds after the narration. */
     val endCard: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),

@@ -28,16 +28,27 @@ object Puppet {
         val headCy = torsoTop - 108 * hs + 12
         val accent = parseColor(look.accent, 0xFFE8532B.toInt())
 
+        // sitting or in bed: the body sinks, and the furniture is drawn around it
+        val drop = if (pose.seated || pose.inBed) legLen * 0.55f else 0f
+        val build = look.build.coerceIn(0.7f, 1.5f)
         ink.group {
             ink.translate(pose.bodyX, pose.bodyY)
+            if (pose.inBed) Furniture.bedBack(ink, torsoTop + drop)
+            if (pose.seated && !pose.atTable) Furniture.chairBack(ink, torsoTop + drop, hipY + drop)
             ink.translate(200f, 620f)
             ink.rotate(pose.bodyTilt)
             ink.scale(2 - pose.squash, pose.squash)
-            ink.translate(-200f, -620f)
-            legs(ink, look, hipY, pose)
-            torso(ink, look, torsoTop, hipY, accent)
-            arm(ink, true, look, pose, shoulderY)
-            arm(ink, false, look, pose, shoulderY)
+            ink.translate(-200f, -620f + drop)
+            ink.group {
+                ink.canvas.scale(build, 1f, 200f, 620f)
+                if (!pose.inBed) legs(ink, look, hipY, pose, drop)
+                torso(ink, look, torsoTop, hipY, accent)
+            }
+            if (pose.inBed) ink.group { ink.translate(0f, -drop); Furniture.blanket(ink, hipY + drop) }
+            if (pose.atTable) ink.group { ink.translate(0f, -drop); Furniture.tableFront(ink, hipY + drop) }
+            if (pose.seated && !pose.atTable) ink.group { ink.translate(0f, -drop); Furniture.chairSeat(ink, hipY + drop) }
+            arm(ink, true, look, pose, shoulderY, build)
+            arm(ink, false, look, pose, shoulderY, build)
             ink.group {
                 ink.rotate(pose.headTilt, 200f, torsoTop + 10)
                 head(ink, look, headCy, pose, expression, viseme, blinkK, accent)
@@ -48,11 +59,19 @@ object Puppet {
 
     /* legs */
 
-    private fun legs(ink: Ink, look: CharacterLook, hipY: Float, pose: Pose) {
+    private val TUBE = setOf(Outfit.sweater, Outfit.plain, Outfit.shirt, Outfit.apron, Outfit.pyjamas)
+    private val PLAIN_BODY = setOf(Outfit.plain, Outfit.shirt, Outfit.apron, Outfit.pyjamas)
+
+    private fun legs(ink: Ink, look: CharacterLook, hipY: Float, pose: Pose, drop: Float = 0f) {
         val spread = when (look.outfit) { Outfit.dress, Outfit.sweater, Outfit.plain -> 22f; else -> 26f }
-        if (look.outfit == Outfit.sweater || look.outfit == Outfit.plain) {
-            tubeLeg(ink, 200 - spread, pose.lLeg, hipY, -1)
-            tubeLeg(ink, 200 + spread, pose.rLeg, hipY, 1)
+        if (look.outfit in TUBE) {
+            // seated: only the shins show, hanging from the seat
+            val y = hipY + drop * 0.98f
+            ink.group {
+                ink.translate(0f, -drop)
+                tubeLeg(ink, 200 - spread, if (drop > 0) 0f else pose.lLeg, y, -1)
+                tubeLeg(ink, 200 + spread, if (drop > 0) 0f else pose.rLeg, y, 1)
+            }
             return
         }
         leg(ink, look, 200 - spread, pose.lLeg, hipY)
@@ -92,10 +111,27 @@ object Puppet {
                 ink.path("M 138 ${bottom - 12} Q 200 ${bottom - 2} 262 ${bottom - 12}", null, 2.2f)
                 ink.path("M 182 ${top + 74} Q 196 ${top + 68} 210 ${top + 74}", null, 2.2f)
             }
-            Outfit.plain -> {
+            Outfit.plain, Outfit.shirt, Outfit.apron, Outfit.pyjamas -> {
                 ink.path("M 166 ${top + 4} C 136 ${top + 12} 128 ${top + 60} 130 ${bottom - 12} Q 130 ${bottom + 4} 146 ${bottom + 4} " +
                     "L 254 ${bottom + 4} Q 270 ${bottom + 4} 270 ${bottom - 12} C 272 ${top + 60} 264 ${top + 12} 234 ${top + 4} Z", w = 3.6f)
-                ink.path("M 198 ${bottom - 34} q 2 4 4 0", null, 2.2f)
+                when (look.outfit) {
+                    Outfit.plain -> ink.path("M 198 ${bottom - 34} q 2 4 4 0", null, 2.2f)
+                    Outfit.shirt -> {
+                        ink.path("M 172 ${top + 6} L 200 ${top + 32} L 228 ${top + 6}", null, 3f)
+                        ink.path("M 200 ${top + 30} l -9 11 l 9 54 l 9 -54 Z", a, 2.6f)
+                        ink.line(130f, bottom - 22, 270f, bottom - 22, 2f)
+                    }
+                    Outfit.apron -> {
+                        ink.path("M 170 ${top + 6} L 166 ${top + 46} M 230 ${top + 6} L 234 ${top + 46}", null, 2.6f)
+                        ink.path("M 158 ${top + 46} L 242 ${top + 46} L 250 ${bottom + 4} L 150 ${bottom + 4} Z", PAPER, 3f)
+                        ink.rect(178f, top + 92, 44f, 30f, 4f, null, 2.6f, a)
+                    }
+                    Outfit.pyjamas -> {
+                        for (x in listOf(152f, 174f, 226f, 248f)) ink.line(x, top + 20, x, bottom, 1.6f, GREY)
+                        for (k in 0 until 3) ink.circle(200f, top + 40 + k * 34, 3.4f, a, 0f, null)
+                    }
+                    else -> {}
+                }
             }
             Outfit.dress -> {
                 ink.path("M 160 ${top + 6} Q 128 ${top + 14} 130 ${top + 50} L 104 ${bottom + 14} Q 200 ${bottom + 34} 296 ${bottom + 14} " +
@@ -187,7 +223,7 @@ object Puppet {
         }
     }
 
-    private fun arm(ink: Ink, left: Boolean, look: CharacterLook, pose: Pose, shoulderY: Float) = ink.group {
+    private fun arm(ink: Ink, left: Boolean, look: CharacterLook, pose: Pose, shoulderY: Float, build: Float = 1f) = ink.group {
         val raise = if (left) pose.lArmRaise else pose.rArmRaise
         val bend = if (left) pose.lArmBend else pose.rArmBend
         val hand = if (left) pose.lHand else pose.rHand
@@ -195,8 +231,8 @@ object Puppet {
         val robot = look.outfit == Outfit.robot
         val short = look.outfit == Outfit.tshirt || look.outfit == Outfit.dress
         val sweater = look.outfit == Outfit.sweater
-        val plain = look.outfit == Outfit.plain
-        val sx = when { plain -> 54f; sweater -> 86f; else -> 70f }
+        val plain = look.outfit in PLAIN_BODY
+        val sx = build * when { plain -> 54f; sweater -> 86f; else -> 70f }
         ink.translate(if (left) 200 - sx else 200 + sx, shoulderY + if (plain) 8f else 0f)
         ink.rotate(sign * raise)
         if (sweater) {
@@ -245,6 +281,11 @@ object Puppet {
         when (look.hair) {
             Hair.bob -> ink.path("M 92 200 C 80 90 150 66 200 66 C 252 66 322 90 308 200 L 292 236 L 108 236 Z")
             Hair.bun -> ink.circle(200f, 66f, 30f)
+            Hair.long -> ink.path("M 96 196 C 84 96 150 70 200 70 C 252 70 318 96 304 196 L 312 300 Q 290 314 268 298 L 132 298 Q 110 314 88 300 Z")
+            Hair.ponytail -> {
+                ink.path("M 286 118 C 344 104 360 176 334 228 C 324 248 304 238 310 214 C 320 182 314 150 284 140 Z")
+                ink.circle(294f, 126f, 9f, a, 3f)
+            }
             else -> {}
         }
         when (look.headShape) {
@@ -264,12 +305,45 @@ object Puppet {
             Hair.bob -> ink.path("M 118 150 C 140 110 176 100 200 112 C 226 100 262 110 282 150", null)
             Hair.bun -> ink.path("M 150 96 Q 200 80 250 96", null, 3f)
             Hair.bald -> {}
+            Hair.short, Hair.side, Hair.ponytail -> {
+                ink.path("M 104 170 C 98 96 156 70 200 72 C 248 70 304 98 296 170 C 282 128 248 110 200 110 C 156 110 118 128 104 170 Z")
+                if (look.hair == Hair.side) ink.path("M 168 78 C 174 96 182 106 198 110", null, 3f)
+                else ink.path("M 150 98 q 12 8 30 10 M 222 92 q 14 8 32 22", null, 2.4f)
+            }
+            Hair.curly -> ink.path(curlyHair, w = 3.6f)
+            Hair.long -> ink.path("M 104 168 C 112 108 168 92 200 108 C 232 92 288 108 296 168 C 276 132 240 124 200 132 C 160 124 124 132 104 168 Z")
+        }
+        when (look.extra) {
+            Extra.cap -> {
+                ink.path("M 102 150 C 104 70 296 70 298 150 C 260 136 140 136 102 150 Z", a, 3.6f)
+                ink.path("M 286 146 Q 344 146 362 166 Q 324 172 288 162 Z", a, 3.4f)
+            }
+            Extra.wrinkles -> ink.path("M 168 124 q 32 -7 64 0 M 176 136 q 24 -5 48 0 M 150 206 q 8 5 16 2 M 234 208 q 8 3 16 -2", null, 2f)
+            else -> {}
         }
         if (look.extra == Extra.antenna) {
             ink.line(200f, 86f, 200f, 46f)
             ink.circle(200f, 40f, 10f, a, 4f)
         }
         face(ink, look, expression, pose, viseme, blinkK)
+    }
+
+    /** A cap of curls: little bumps along the top of the head. */
+    private val curlyHair: String by lazy {
+        val sb = StringBuilder()
+        val n = 9
+        for (i in 0..n) {
+            val ang = Math.toRadians(195.0 + 150.0 * i / n)
+            val x = 200 + 104 * kotlin.math.cos(ang); val y = 182 + 104 * kotlin.math.sin(ang)
+            if (i == 0) sb.append("M ${x.toFloat()} ${y.toFloat()} ")
+            else {
+                val mid = Math.toRadians(195.0 + 150.0 * (i - 0.5) / n)
+                val cx = 200 + 128 * kotlin.math.cos(mid); val cy = 182 + 128 * kotlin.math.sin(mid)
+                sb.append("Q ${cx.toFloat()} ${cy.toFloat()} ${x.toFloat()} ${y.toFloat()} ")
+            }
+        }
+        sb.append("C 270 128 130 128 ${(200 + 104 * kotlin.math.cos(Math.toRadians(195.0))).toFloat()} ${(182 + 104 * kotlin.math.sin(Math.toRadians(195.0))).toFloat()} Z")
+        sb.toString()
     }
 
     private fun softEars(ink: Ink) {
@@ -307,6 +381,7 @@ object Puppet {
         for (cx in listOf(if (soft) 168f else 165f, if (soft) 232f else 235f)) {
             val x = cx + lx; val y = 182 + ly
             when {
+                pose.eyesClosed -> ink.path("M ${cx - 11} 188 Q $cx 196 ${cx + 11} 188", null, 3.6f)
                 f.happyEyes -> ink.path("M ${cx - 11} 186 Q $cx 170 ${cx + 11} 186", null, 4.5f)
                 open < 0.25f -> ink.line(cx - 9, 184f, cx + 9, 184f, 4f)
                 soft -> {

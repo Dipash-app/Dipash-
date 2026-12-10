@@ -182,4 +182,54 @@ class DrawTest {
         }
         save(sheet, "sci-sheet")
     }
+
+    @Test fun richerCastAndActions() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        Fonts.load(ctx)
+        val pip = BUILT_IN_CHARACTERS[0]
+        // variety: hair, outfits, builds
+        val looks = listOf(
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.short, outfit = app.dipash.pipstudio.model.Outfit.shirt, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#3D7DD8", height = 1.1f),
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.long, outfit = app.dipash.pipstudio.model.Outfit.apron, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#E0457B"),
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.ponytail, outfit = app.dipash.pipstudio.model.Outfit.hoodie, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#2FA36B", height = 0.85f, headSize = 1.1f),
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.curly, outfit = app.dipash.pipstudio.model.Outfit.pyjamas, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#7C5CFF", build = 1.3f),
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.side, outfit = app.dipash.pipstudio.model.Outfit.labcoat, glasses = app.dipash.pipstudio.model.Glasses.round, extra = app.dipash.pipstudio.model.Extra.wrinkles, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#3D7DD8", height = 1.05f),
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.bald, outfit = app.dipash.pipstudio.model.Outfit.tshirt, extra = app.dipash.pipstudio.model.Extra.cap, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#F2A541", height = 0.8f),
+            app.dipash.pipstudio.model.CharacterLook(hair = app.dipash.pipstudio.model.Hair.bald, outfit = app.dipash.pipstudio.model.Outfit.shirt, extra = app.dipash.pipstudio.model.Extra.mustache, brows = app.dipash.pipstudio.model.Brows.soft, nose = true, accent = "#111111", build = 1.25f, height = 1.15f),
+        )
+        val sheet = Bitmap.createBitmap(1400, 360, Bitmap.Config.ARGB_8888)
+        val sc = Canvas(sheet); sc.drawColor(app.dipash.pipstudio.draw.PAPER)
+        val si = Ink(sc)
+        looks.forEachIndexed { i, l -> si.group { sc.translate(i * 200f, 10f); sc.scale(0.5f, 0.5f); Puppet.draw(si, l, REST, Expression.neutral, Viseme.X, 1f) } }
+        save(sheet, "rich-looks")
+
+        // solo actions
+        val solo = listOf(Action.sit, Action.atTable, Action.inBed, Action.sleep, Action.write, Action.coverFace, Action.phoneCall, Action.wriggle)
+        val sb = Bitmap.createBitmap(1600, 360, Bitmap.Config.ARGB_8888)
+        val sc2 = Canvas(sb); sc2.drawColor(app.dipash.pipstudio.draw.PAPER)
+        val si2 = Ink(sc2)
+        solo.forEachIndexed { i, a -> si2.group { sc2.translate(i * 200f, 10f); sc2.scale(0.5f, 0.5f); Puppet.draw(si2, pip.look, actionPose(a, 0.9, false), Expression.worried, Viseme.X, 1f) } }
+        save(sb, "rich-solo")
+
+        // interactions on a stage
+        val friend = app.dipash.pipstudio.model.Character("friend-x", "Sam", look = looks[0])
+        val chars = mapOf("pip" to pip, "friend-x" to friend)
+        val pairs = listOf(Action.tickle, Action.hug, Action.whisper, Action.highFive, Action.shoulder)
+        pairs.forEachIndexed { i, a ->
+            val scene = app.dipash.pipstudio.core.stageScene(app.dipash.pipstudio.model.Scene("s", 0.0, 4.0, "", background = Background.room,
+                cast = listOf(app.dipash.pipstudio.model.CastMember("friend-x", a, Expression.happy, 0.3f, target = "pip"),
+                    app.dipash.pipstudio.model.CastMember("pip", Action.idle, Expression.neutral, 0.7f))))
+            val d = EpisodeData(960, 540, emptyList(), emptyList(), listOf(scene), chars, app.dipash.pipstudio.model.CaptionStyle(), 4.0)
+            val b = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+            EpisodeFrame.draw(Ink(Canvas(b)), d, 1.3)
+            save(b, "rich-pair-${a.name}")
+        }
+        // mirror
+        val ms = app.dipash.pipstudio.model.Scene("m", 0.0, 4.0, "", background = Background.room,
+            cast = listOf(app.dipash.pipstudio.model.CastMember("pip", Action.mirror, Expression.worried, 0.34f)))
+        val dm = EpisodeData(960, 540, emptyList(), emptyList(), listOf(ms), chars, app.dipash.pipstudio.model.CaptionStyle(), 4.0)
+        val bm = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+        EpisodeFrame.draw(Ink(Canvas(bm)), dm, 1.3)
+        save(bm, "rich-mirror")
+    }
 }
