@@ -216,7 +216,8 @@ struct TVDetailsView: View {
         }
     }
 
-    /// "Also together in…": TMDB credits of up to 8 people, fetched only when "Show connections" is clicked.
+    /// "Also together in…": TMDB credits of up to 8 people, fetched by themselves when the section appears (owner: no
+    /// click needed); the button stays for a retry.
     @ViewBuilder private func connections(_ ex: TmdbTitleExtras) -> some View {
         let picked = Connections.pickPeople(cast: ex.cast, crew: ex.crew)
         let key = "\(t.type.rawValue):\(ex.tmdbId)"
@@ -232,14 +233,7 @@ struct TVDetailsView: View {
                         Text("No other titles where two of these people worked together.").font(.callout).foregroundStyle(Theme.secondary)
                     } else {
                         Button {
-                            Task {
-                                connLoading = true
-                                connNote = nil
-                                let map = await app.personWorks.works(picked, tmdb: app.tmdb)
-                                connLoading = false
-                                if map.isEmpty { connNote = "Couldn’t get credits from TMDB. Try again."; return }
-                                together = Connections.togetherIn(people: picked, works: map, excludeKey: key)
-                            }
+                            Task { await loadConnections(picked, key) }
                         } label: {
                             Label(connLoading ? "Finding connections…" : "Show connections", systemImage: "point.3.connected.trianglepath.dotted")
                         }
@@ -249,8 +243,18 @@ struct TVDetailsView: View {
                 }
                 .padding(.horizontal, 80)
                 .focusSection()
+                .task { if together == nil, !connLoading, connNote == nil { await loadConnections(picked, key) } }
             }
         }
+    }
+
+    private func loadConnections(_ picked: [Person], _ key: String) async {
+        connLoading = true
+        connNote = nil
+        let map = await app.personWorks.works(picked, tmdb: app.tmdb)
+        connLoading = false
+        if map.isEmpty { connNote = "Couldn’t get credits from TMDB. Try again."; return }
+        together = Connections.togetherIn(people: picked, works: map, excludeKey: key)
     }
 
     /// "Behind the film": one Wikidata request when first opened (cached 7 days). No Wikipedia link: tvOS has no

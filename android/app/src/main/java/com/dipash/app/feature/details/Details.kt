@@ -695,13 +695,13 @@ private val SPLIT_MIN_WIDTH = 760.dp
 @Composable
 private fun Backdrop(title: Title?, sharedKey: String?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Phones: the whole 16:9 picture under the status bar (a tall box cropped it to a slice, owner); wide screens as before.
+        // Phones: the whole 16:9 picture, edge to edge from the very top (the status bar sits over it on a light shade),
+        // nothing cropped (owner: no strip above it, and no picture cut off at the sides); wide screens as before.
         val phone = maxWidth <= 600.dp
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val h = if (!phone) (maxWidth * 0.45f).coerceAtMost(520.dp) else top + maxWidth * (9f / 16f)
+        val h = if (!phone) (maxWidth * 0.45f).coerceAtMost(520.dp) else maxWidth * (9f / 16f)
         // The artwork fades out at the bottom into the glowing page behind.
         Box(Modifier.fillMaxWidth().height(h).sharedArt(sharedKey)) {
-            Box(Modifier.fillMaxSize().padding(top = if (phone) top else 0.dp).fadeOutBottom(if (phone) 0.25f else 0.5f)) {
+            Box(Modifier.fillMaxSize().fadeOutBottom(if (phone) 0.25f else 0.5f)) {
                 if (title != null) Artwork(title.background ?: title.poster, title.name, Modifier.fillMaxSize(), showFallbackText = false)
                 else Shimmer(Modifier.fillMaxSize())
             }

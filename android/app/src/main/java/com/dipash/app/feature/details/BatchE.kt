@@ -85,11 +85,15 @@ internal fun WhyLine(line: String) {
     }
 }
 
-/** Connections: nothing is fetched until "Show connections" is pressed. */
+/**
+ * Connections load by themselves once the section comes near the screen (owner: no tap needed); the page's list builds
+ * it only then, so titles opened and left at the top cost nothing. A failed try offers Try again.
+ */
 @Composable
 internal fun ConnectionsSection(ui: ConnectionsUi, onShow: () -> Unit, onOpen: (Title) -> Unit) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (!ui.loaded && !ui.loading && ui.error == null) onShow() }
     Column(Modifier.padding(top = s.section).testTag("connections")) {
         SectionHeader("Connections")
         when {
@@ -99,7 +103,7 @@ internal fun ConnectionsSection(ui: ConnectionsUi, onShow: () -> Unit, onOpen: (
                 Text("Looking at who worked together…", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
             !ui.loaded -> {
-                OutlinedButton(onClick = onShow, modifier = Modifier.padding(horizontal = s.screen).testTag("showConnections")) { Text("Show connections") }
+                OutlinedButton(onClick = onShow, modifier = Modifier.padding(horizontal = s.screen).testTag("showConnections")) { Text(if (ui.error != null) "Try again" else "Show connections") }
                 ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.error, modifier = Modifier.padding(horizontal = s.screen, vertical = 6.dp)) }
             }
             else -> {

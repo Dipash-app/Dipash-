@@ -122,14 +122,15 @@ struct DetailsView: View {
 
     @ViewBuilder private func backdrop(top topInset: CGFloat) -> some View {
         if phone {
-            // Phones: the whole 16:9 picture under the status bar (owner: the tall crop showed only a slice), as on Android.
+            // Phones: the whole 16:9 picture, edge to edge from the very top (the status bar sits over it), nothing cropped
+            // (owner: no strip above it and no picture cut off at the sides), as on Android.
             Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay { Artwork(url: t.background, alt: t.poster, fallback: "", requestWidth: ImageUrls.backdrop, maxPixels: 1600) }
                 .clipped()
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.75), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
-                .padding(.top, topInset)
+                .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.3)], startPoint: .top, endPoint: .bottom))
                 .frame(maxWidth: .infinity)
                 .background(GeometryReader { g in Color.clear.preference(key: DetailScrollKey.self, value: g.frame(in: .named("detailScroll")).minY) })
                 .padding(.bottom, -20)

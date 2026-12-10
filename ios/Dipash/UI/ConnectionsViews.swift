@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Batch E on the title page (iPhone and iPad): Connections, "How are these two connected?" and Behind the film.
 
-/// "Connections" under Cast: "Also together in…" (TMDB credits of up to 8 people, fetched only when "Show
-/// connections" is tapped) and "From your history" (worked out on the phone from those same credits).
+/// "Connections" under Cast: "Also together in…" (TMDB credits of up to 8 people, fetched by themselves when the
+/// section appears, owner: no tap needed; the button stays for a retry) and "From your history" (worked out on the phone from those same credits).
 struct ConnectionsSection: View {
     @EnvironmentObject var app: AppModel
     let people: [Person]
@@ -18,6 +18,7 @@ struct ConnectionsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(text: "Connections")
+                .task { if together == nil, !loading, note == nil { await load() } }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Also together in…").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                 if let list = together {
