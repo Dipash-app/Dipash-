@@ -46,6 +46,8 @@ data class Character(
     val look: CharacterLook = CharacterLook(),
     val captionColor: String = "#FFD166",
     val builtIn: Boolean = false,
+    /** Other words the script may use for them ("someone else", "your mum"). */
+    val aliases: List<String> = emptyList(),
 )
 
 enum class Expression { neutral, happy, sad, surprised, worried, thinking, angry, tired, laughing, curious }

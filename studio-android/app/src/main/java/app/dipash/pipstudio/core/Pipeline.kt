@@ -24,7 +24,25 @@ fun castOf(p: Project, all: List<Character>, speakers: Collection<String> = empt
     ids += p.cast
     ids += speakers.filter { it != "narrator" }
     val cast = ids.mapNotNull { id -> all.firstOrNull { it.id == id } }
-    return cast.ifEmpty { all.take(1) }
+    // people made for this video come after the chosen cast (the first is the host)
+    return (cast.ifEmpty { all.take(1) } + p.extraCharacters).distinctBy { it.id }
+}
+
+/** Saved characters plus the ones made for this video. */
+fun charactersFor(p: Project, saved: List<Character>) = (saved + p.extraCharacters).distinctBy { it.id }
+
+/** Draw characters for roles the script needs that the video doesn't have yet. */
+fun castRoles(p: Project, saved: List<Character>): Project {
+    val have = charactersFor(p, saved)
+    // a role is covered only by someone already in this video (not by any saved character)
+    val inVideo = saved.filter { it.id in p.cast } + p.extraCharacters
+    val needed = rolesFromScript(p.script).filter { spec ->
+        inVideo.none { c -> c.aliases.any { a -> a in spec.aliases } || (!c.builtIn && (c.name.equals(spec.name, true) || c.role.equals(spec.role, true))) }
+    }
+    if (needed.isEmpty()) return p
+    val taken = have.map { it.id }.toMutableSet()
+    val made = needed.map { spec -> makeCharacter(spec, taken).also { taken += it.id } }
+    return p.copy(extraCharacters = p.extraCharacters + made)
 }
 
 class Pipeline(private val context: Context, private val store: Store) {
@@ -86,8 +104,8 @@ class Pipeline(private val context: Context, private val store: Store) {
         val cues = LipSync.cues(words, Features.rms(audio), duration)
 
         progress(0.92f, "Planning scenes…")
-        val fresh = store.get(id) ?: error("Project not found.")
-        val cast = castOf(fresh, all, words.map { it.speaker }.toSet())
+        val fresh = store.update(id) { castRoles(it, all) } ?: error("Project not found.")
+        val cast = castOf(fresh, charactersFor(fresh, all), words.map { it.speaker }.toSet())
         val scenes = directScenes(DirectorInput(words, parsed.words.map { it.paragraph }, parsed.directions, cast,
             fresh.narrator, duration, fresh.scenes.filter { it.locked }))
         store.update(id) { cur ->
@@ -103,10 +121,12 @@ class Pipeline(private val context: Context, private val store: Store) {
     fun replan(id: String) {
         val p = store.get(id) ?: return
         if (p.words.isEmpty()) return
-        val all = store.characters.value
+        val saved = store.characters.value
+        val p2 = store.update(id) { castRoles(it, saved) } ?: return
+        val all = charactersFor(p2, saved)
         val parsed = parseScript(p.syncedScript ?: p.script, all, p.narrator)
         if (parsed.words.size != p.words.size) return
-        val cast = castOf(p, all, p.words.map { it.speaker }.toSet())
+        val cast = castOf(p2, all, p.words.map { it.speaker }.toSet())
         val scenes = directScenes(DirectorInput(p.words, parsed.words.map { it.paragraph }, parsed.directions, cast,
             p.narrator, p.duration, p.scenes.filter { it.locked }))
         store.update(id) { it.copy(scenes = scenes) }

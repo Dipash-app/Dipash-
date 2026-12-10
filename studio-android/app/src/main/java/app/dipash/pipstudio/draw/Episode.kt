@@ -59,7 +59,7 @@ class EpisodeData(
                pictures: Pictures? = null, brand: Brand? = null): EpisodeData {
             val (w, h) = videoSize(aspect, height)
             val duration = max(max(p.duration, p.scenes.lastOrNull()?.end ?: 0.0), 1.0)
-            return EpisodeData(w, h, p.words, p.mouthCues, p.scenes, characters.associateBy { it.id }, p.captions, duration,
+            return EpisodeData(w, h, p.words, p.mouthCues, p.scenes, (characters + p.extraCharacters).associateBy { it.id }, p.captions, duration,
                 pictures, if (p.endCard) brand else null)
         }
     }

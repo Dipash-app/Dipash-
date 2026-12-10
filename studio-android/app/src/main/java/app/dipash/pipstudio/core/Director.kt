@@ -208,7 +208,7 @@ fun directScenes(input: DirectorInput): List<Scene> {
         paraSpeakers[para]?.forEach(::add)
         grp.forEach { add(if (it.speaker == "narrator") host else it.speaker) }
         for (c in characters) {
-            val names = listOf(c.name) + c.name.split(Regex("\\s+")).filter { it.length > 2 && !TITLES.matches(it) }
+            val names = listOf(c.name) + c.name.split(Regex("\\s+")).filter { it.length > 2 && !TITLES.matches(it) } + c.aliases
             if (names.any { has(all, listOf(Regex.escape(it))) }) add(c.id)
         }
         if (ids.isEmpty()) add(host)
@@ -242,6 +242,30 @@ fun directScenes(input: DirectorInput): List<Scene> {
             CastMember(id, action, myEmotion, xs[k], 1f, flip)
         }
 
+        var staged = members
+        // who does what to whom: "if anyone else tickles you" brings the other person in to tickle the host
+        detect(all, INTERACTION_WORDS)?.let { act ->
+            val selfish = has(all, listOf("yourself", "myself", "himself", "herself", "themselves", "own"))
+            val hostIdx = staged.indexOfFirst { it.characterId == host }
+            if (selfish && hostIdx >= 0) {
+                staged = staged.mapIndexed { k, m -> if (k == hostIdx) m.copy(action = act, target = null, expression = Expression.curious) else m }
+            } else {
+                var partner = staged.indexOfFirst { it.characterId != host }
+                if (partner < 0) {
+                    // nobody else on stage: bring in whoever the script calls "someone else", or any other cast member
+                    val other = characters.firstOrNull { c -> c.id != host && c.aliases.any { it in setOf("someone else", "anyone else", "friend") } }
+                        ?: characters.firstOrNull { it.id != host }
+                    if (other != null) { staged = staged + CastMember(other.id, act, Expression.happy, 0.3f); partner = staged.size - 1 }
+                }
+                if (partner >= 0 && hostIdx >= 0) staged = staged.mapIndexed { k, m ->
+                    if (k == partner) m.copy(action = act, target = host, expression = if (act == Action.tickle) Expression.happy else m.expression) else m
+                }
+            }
+        }
+        // places and solo actions for the host: in bed, writing, at a table, at the mirror…
+        detect(all, PLACE_ACTION_WORDS)?.let { act ->
+            staged = staged.map { m -> if (m.characterId == host && m.action !in app.dipash.pipstudio.model.INTERACTIONS && m.action != Action.wriggle) m.copy(action = act) else m }
+        }
         val prop = detect(all, PROPS) ?: if ('?' in text && emotion != Expression.happy) Prop.question else Prop.none
         val camera = when {
             cast.size > 1 -> if (i % 2 == 1) Camera.medium else Camera.wide
@@ -250,7 +274,7 @@ fun directScenes(input: DirectorInput): List<Scene> {
         }
         val start = if (i == 0) 0.0 else grp.first().start - 0.08
         starts += start
-        scenes += Scene("s${i + 1}", start, 0.0, text, emotion, background, prop, camera, members)
+        scenes += stageScene(Scene("s${i + 1}", start, 0.0, text, emotion, background, prop, camera, staged.take(4)))
     }
     val tiled = scenes.mapIndexed { i, s ->
         s.copy(end = if (i < scenes.size - 1) scenes[i + 1].start else max(input.duration, s.start + 1))
