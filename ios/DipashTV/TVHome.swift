@@ -86,13 +86,7 @@ struct TVHero: View {
                 .overlay(LinearGradient(colors: [.clear, Theme.background.opacity(0.65), Theme.background], startPoint: .center, endPoint: .bottom))
                 .overlay(LinearGradient(colors: [Theme.background.opacity(0.85), .clear], startPoint: .leading, endPoint: .center))
             VStack(alignment: .leading, spacing: 18) {
-                if let logo = title.logo {
-                    Artwork(url: logo, fallback: title.name, contentMode: .fit, alignment: .leading)
-                        .background(Color.clear)
-                        .frame(maxWidth: 520, maxHeight: 160, alignment: .leading)
-                } else {
-                    Text(title.name).font(Theme.display(64)).foregroundStyle(Theme.text).lineLimit(2)
-                }
+                TVLogo(title: title, width: 520, height: 160, size: 64)
                 Text([title.year, title.rating.map { String(format: "★ %.1f", $0) }, title.genres.prefix(3).joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.callout).foregroundStyle(Theme.secondary)
                 if let o = title.overview {
@@ -196,4 +190,30 @@ struct TVWideCard: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// A title's logo at a fixed size (inside a vertical ScrollView a flexible frame collapsed to a sliver, which cut
+/// the logo off on the title page). See-through, with no box behind it; the name in display type until it loads
+/// or when there is none.
+struct TVLogo: View {
+    let title: Title
+    var width: CGFloat = 560
+    var height: CGFloat = 160
+    var size: CGFloat = 64
+
+    var body: some View {
+        Group {
+            if let logo = title.logo {
+                RemoteImage(url: logo, contentMode: .fit, alignment: .leading, maxPixels: 1200, keepPlaceholder: false) { name }
+            } else {
+                name
+            }
+        }
+        .frame(width: width, height: height, alignment: .bottomLeading)
+    }
+
+    private var name: some View {
+        Text(title.name).font(Theme.display(size)).foregroundStyle(Theme.text).lineLimit(2).minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+    }
 }

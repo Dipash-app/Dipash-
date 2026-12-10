@@ -407,6 +407,7 @@ final class PlayCoordinator: ObservableObject {
     private let longestWait: TimeInterval = 25
 
     private func run(_ target: PlayTarget, app: AppModel, pick: Bool) async {
+        CrashLog.note("Finding sources for \(target.key) (\(pick ? "one-tap" : "list"))")
         // A hand-picked list always asks again, so it shows what the add-ons have right now.
         guard let l = lookup(for: target, app: app, fresh: !pick) else {
             // The list explains it and offers Manage add-ons.
@@ -465,6 +466,7 @@ final class PlayCoordinator: ObservableObject {
     func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel, timing: StartTiming = StartTiming(), watchdog: Bool = false, note: String? = nil) async {
         if let note { status = note }
         let line = StreamPicker.describe(info, addonName: s.addonName)
+        CrashLog.note("Starting \(line) for \(target.key)")
         let resume = app.resumeMs(target.key)
         if let u = s.url, let url = URL(string: u) {
             finding = target; sourcesFor = nil

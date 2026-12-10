@@ -9,6 +9,7 @@ struct DipashApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        CrashLog.install()
         // Sound keeps playing with the silent switch on, like any video app.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     }

@@ -51,13 +51,7 @@ struct TVDetailsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if let logo = t.logo {
-                Artwork(url: logo, fallback: t.name, contentMode: .fit, alignment: .leading)
-                    .background(Color.clear)
-                    .frame(maxWidth: 560, maxHeight: 170, alignment: .leading)
-            } else {
-                Text(t.name).font(Theme.display(66)).foregroundStyle(Theme.text).lineLimit(2)
-            }
+            TVLogo(title: t, width: 560, height: 170, size: 66)
             Text(meta).font(.callout).foregroundStyle(Theme.secondary)
             if let o = t.overview {
                 Text(o).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(5).frame(maxWidth: 1000, alignment: .leading)

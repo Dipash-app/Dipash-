@@ -37,6 +37,9 @@ run home 15
 run title-film 25 -autotest-open tt0133093
 run title-series 25 -autotest-open tt0903747 -autotest-series
 run play-mp4 40 -autotest-play "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4"
+run play-resume 25 -autotest-start 5000 -autotest-play "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4"
+run crash 15 -autotest-crash
+run after-crash 10
 run play-hls 40 -autotest-play "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8"
 run sources 40 -autotest-addon "https://torrentio.strem.fun/manifest.json" -autotest-oneTap tt0133093
 

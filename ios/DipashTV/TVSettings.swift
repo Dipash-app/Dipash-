@@ -8,6 +8,11 @@ struct TVSettingsView: View {
 
     var body: some View {
         List {
+            if CrashLog.last != nil {
+                Section {
+                    NavigationLink { TVLastCrashView() } label: { Label("Last crash", systemImage: "exclamationmark.triangle") }
+                } footer: { Text("Dipash closed unexpectedly. This shows where, to fix it.") }
+            }
             Section {
                 NavigationLink { TVReceiveSetupView(connect: app.connect) } label: {
                     Label("Set up from your phone", systemImage: "iphone.and.arrow.forward")
@@ -223,5 +228,34 @@ struct TVAddonView: View {
         }
         .frame(maxWidth: 1200, alignment: .leading)
         .padding(60)
+    }
+}
+
+/// Where the app was and the stack when it last crashed (`CrashLog`), large enough to photograph from the sofa.
+struct TVLastCrashView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = CrashLog.last ?? ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Dipash closed unexpectedly").font(.title2.bold())
+                Text("Take a photo of this screen and send it, so the cause can be found. Nothing has been sent anywhere.")
+                    .foregroundStyle(Theme.secondary)
+                Text(Self.summary(text)).font(.system(size: 26, design: .monospaced)).textSelection(.enabled)
+                Button("Clear this report") { CrashLog.clear(); text = ""; dismiss() }
+            }
+            .padding(80)
+            .focusable()
+        }
+    }
+
+    /// The signal and last step, then only the app's own frames first (those say where), then the rest.
+    static func summary(_ s: String) -> String {
+        let lines = s.split(separator: "\n").map(String.init)
+        let head = lines.prefix { !$0.contains("0x") }
+        let frames = lines.filter { $0.contains("0x") }
+        let own = frames.filter { $0.contains(" Dipash ") }
+        return (head + ["", "In Dipash:"] + own.prefix(14) + ["", "All:"] + frames.prefix(24)).joined(separator: "\n")
     }
 }

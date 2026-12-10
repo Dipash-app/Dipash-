@@ -86,6 +86,7 @@ targets:
       - path: Dipash/UI/NowPlaying.swift
       - path: Dipash/UI/Theme.swift
       - path: Dipash/UI/StartLabel.swift
+      - path: Dipash/UI/CrashLog.swift
       - path: Dipash/UI/CapsuleCard.swift
       - path: DipashTV
     settings:

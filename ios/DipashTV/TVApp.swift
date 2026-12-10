@@ -10,6 +10,7 @@ struct DipashTVApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        CrashLog.install()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         Theme.registerFonts()
     }
@@ -58,6 +59,9 @@ struct TVRootView: View {
         .fullScreenCover(item: $play.sourcesFor) { t in TVSourcesView(target: t) }
         .fullScreenCover(item: $play.playing) { item in TVPlayerScreen(item: item, settings: app.settings) }
         .modifier(TVHandoffPrompt(connect: app.connect))
+        .task {
+            if CrashLog.crashedLastTime { app.alert = "Dipash closed unexpectedly last time. Settings → Last crash shows where; a photo of it helps fix it." }
+        }
         #if DEBUG
         .task { await TVAutotest.run(app: app, play: play, path: $homePath) }
         #endif
@@ -146,8 +150,15 @@ enum TVAutotest {
         }
         if let link = value("-autotest-play"), let url = URL(string: link) {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            play.playLocal(key: "autotest", name: "Autotest", url: url, origin: "Autotest", app: app)
+            play.playLocal(key: "autotest", name: "Autotest", url: url, origin: "Autotest", app: app,
+                           startMs: Int64(value("-autotest-start") ?? "") ?? nil)
             print("AUTOTEST playing \(link)")
+        }
+        if args.contains("-autotest-crash") {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            CrashLog.note("Autotest: crashing on purpose")
+            let none: Int? = nil
+            print(none!)
         }
         if let id = value("-autotest-oneTap") {
             try? await Task.sleep(nanoseconds: 3_000_000_000)

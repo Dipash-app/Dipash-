@@ -106,6 +106,12 @@ workflows:
             -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/look-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
       - name: Run and screenshot
         script: bash ios/scripts/tvos-look.sh
+      - name: Compile check, iPhone app
+        working_directory: ios
+        script: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme Dipash -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath /tmp/dd-ios CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/look/ios-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
     artifacts:
       - /tmp/look/*
       - /tmp/look-build.log

@@ -223,6 +223,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         startingDelay()
         vlc.onTick = { [weak self] in self?.tick() }
         openedAt = Date()
+        CrashLog.note("Player: opening \(item.url.host ?? item.url.scheme ?? "a file") at \(item.startMs / 1000) s (\(item.line))")
         // Watch tab hook (media sources worker): VLC can't send the Jellyfin/Emby/Plex token or WebDAV login headers,
         // so for those servers the same login goes in the address handed to VLC (in memory only; item.url stays clean).
         vlc.open(MediaSources.isSourceKey(item.target.key) ? SourceLoginURL.embedded(item.url, headers: item.headers) : item.url,
@@ -242,10 +243,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if let n = item.note { flash(n) }
         loadTasks.append(Task { [weak self] in await self?.loadNext() })
         loadTasks.append(Task { [weak self] in await self?.loadFacts() })
+        CrashLog.note("Player: started (\(item.line))")
     }
 
     func stop() {
         guard started else { return }
+        CrashLog.note("Player: closing")
         started = false
         save()
         if scrobbling { app?.scrobble(key: item.target.key, .stop, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
@@ -325,6 +328,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private func playingChanged() {
         let on = vlc.playing
         // Trakt: start when playing, pause when paused (stop is sent when the player closes).
+        CrashLog.note(on ? "Player: playing" : "Player: paused")
         if on { scrobbling = true; app?.scrobble(key: item.target.key, .start, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
         else if scrobbling { app?.scrobble(key: item.target.key, .pause, positionMs: vlc.timeMs, durationMs: vlc.lengthMs) }
         // The screen stays on only while playing, as on Android.
@@ -785,6 +789,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
                 flash(lang != nil && lang == learned ? "Audio: \(label) · Invisible Assistant" : "Audio: \(label)")
             }
         }
+        CrashLog.note("Player: choosing audio and subtitle tracks")
         let subs = vlc.subtitleTracks.filter { $0.id >= 0 }.map { (id: $0.id, name: $0.name) }
         let rememberedSub = settings.rememberTracks ? settings.showSubtitle[showKey] : nil
         if rememberedSub == "off" {
@@ -813,7 +818,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         }
     }
 
-    func addSubtitle(_ file: URL) { vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); lines.use(file); flash("Subtitles added") }
+    func addSubtitle(_ file: URL) { CrashLog.note("Player: adding subtitles \(file.lastPathComponent)"); vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); lines.use(file); flash("Subtitles added") }
 
     /// Find a line / Ask the Movie: "Get subtitles to search" (searching only; nothing goes on screen).
     func fetchLinesToSearch() { if let app { lines.fetch(app: app, item: item) } }
