@@ -159,13 +159,10 @@ struct HeroCarousel: View {
     @State private var autoMoved = false
     private var index: Int { pos ?? 0 }
 
-    /// Wide screens 0.5 × width (380–560). Phones: the whole 16:9 picture, then the logo, facts and buttons under
-    /// it (owner: the tall crop showed only a slice of the picture), as on Android.
-    /// Phones: the poster, whole and as large as fits (2:3, at most 620 pt tall).
-    static func posterHeight(_ width: CGFloat) -> CGFloat { min(620, (width - 40) * 1.5) }
-
+    /// Wide screens 0.5 × width (380–560). Phones: 1.28 × width (440–600), the picture edge to edge from the top of
+    /// the screen, melting into the page (owner's reference picture), as on Android.
     static func height(_ width: CGFloat) -> CGFloat {
-        width > 600 ? min(560, max(380, width * 0.5)) : 36 + posterHeight(width) + 20
+        width > 600 ? min(560, max(380, width * 0.5)) : min(600, max(440, width * 1.28))
     }
 
     var body: some View {
@@ -173,7 +170,7 @@ struct HeroCarousel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
-                        Hero(title: t, wide: width > 600, top: topInset)
+                        Hero(title: t, wide: width > 600)
                             .frame(width: width, height: Self.height(width) + topInset)
                             .id(i)
                     }
@@ -229,39 +226,7 @@ struct Hero: View {
     @EnvironmentObject var play: PlayCoordinator
     let title: Title
     var wide = false
-    /// Status bar height (phones put the picture below it).
-    var top: CGFloat = 0
-
-    var body: some View {
-        if wide { cover } else { phone }
-    }
-
-    /// Phones: the title's whole poster, large and uncropped (owner: the wide picture cropped to a tall box showed a
-    /// slice; shrunk to 16:9 it was too small). The poster carries the title, so no logo; the facts and buttons sit
-    /// over its lower edge on a soft shade.
-    private var phone: some View {
-        GeometryReader { g in
-            let h = HeroCarousel.posterHeight(g.size.width)
-            ZStack(alignment: .bottom) {
-                NavigationLink(value: title) {
-                    Artwork(url: title.poster ?? title.background, fallback: title.name, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
-                }
-                .buttonStyle(.plain)
-                LinearGradient(stops: [.init(color: .clear, location: 0.6), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .allowsHitTesting(false)
-                VStack(spacing: 12) {
-                    Text(meta).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                    buttons
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 18)
-            }
-            .frame(width: h / 1.5, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .frame(maxWidth: .infinity)
-        }
-        .padding(.top, top + 36)
-    }
+    var body: some View { cover }
 
     private var cover: some View {
         ZStack(alignment: .bottom) {
@@ -273,15 +238,15 @@ struct Hero: View {
             LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom)
             // Black, not the page colour, so the shade melts into the coloured wash behind instead of greying it.
             LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.4), location: 1)], startPoint: .top, endPoint: .bottom)
-            // Kept simple, as on Android: the logo, one line of facts and the buttons, centred. No story on the cover.
-            VStack(spacing: 0) {
-                HeroLogo(title: title, maxWidth: wide ? 320 : 240, maxHeight: wide ? 96 : 72)
+            // Kept simple, as on Android: the logo, one line of facts and the buttons; centred on iPad, from the left on phones.
+            VStack(alignment: wide ? .center : .leading, spacing: 0) {
+                HeroLogo(title: title, alignment: wide ? .center : .leading, maxWidth: wide ? 320 : 260, maxHeight: wide ? 96 : 80)
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 2)
                 Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.75))
                     .lineLimit(1).padding(.top, 12)
                 buttons.padding(.top, 16)
             }
-            .frame(maxWidth: wide ? 560 : .infinity)
+            .frame(maxWidth: wide ? 560 : .infinity, alignment: wide ? .center : .leading)
             .padding(.horizontal, 20)
             .padding(.bottom, wide ? 30 : 24)
         }
