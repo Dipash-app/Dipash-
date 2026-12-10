@@ -233,6 +233,9 @@ private fun Hero(
     onToggleWatchlist: (Title) -> Unit,
     onArtwork: (String?) -> Unit,
 ) {
+    if (com.dipash.app.core.design.components.LocalTv.current) {
+        TvHero(featured, watchlistIds, fadeTo, onOpen, onWatch, onToggleWatchlist, onArtwork); return
+    }
     val pager = rememberPagerState { featured.size }
     // Auto-advance only from a settled page, and never while a finger is on the pager: restarting the
     // animation mid-drag is what left the carousel stuck between two slides.
@@ -243,8 +246,10 @@ private fun Hero(
     val scope = rememberCoroutineScope()
     // Page whose Watch button should take the focus once it is on screen (after Right at the last button).
     var focusPage by remember { mutableStateOf(-1) }
+    val context = LocalContext.current
+    val still = remember { runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
     LaunchedEffect(pager.settledPage, featured.size, dragging, focused) {
-        if (featured.size > 1 && !dragging && !focused) {
+        if (featured.size > 1 && !dragging && !focused && !still) {
             delay(8000)
             if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.settledPage + 1) % featured.size)
         }
@@ -283,6 +288,62 @@ private fun Hero(
                         Box(
                             Modifier.size(w, 3.dp).clip(CircleShape)
                                 .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The TV banner holds still: no sliding and no moving by itself (owner: the sliding carousel flickered hard
+ * enough to risk a migraine). Right from the last button, or Left from Watch now when there's a previous one,
+ * changes the title with one slow, soft fade; the next backdrop is fetched first, so it never flashes in empty.
+ */
+@Composable
+private fun TvHero(
+    featured: List<Title>,
+    watchlistIds: Set<String>,
+    fadeTo: Color,
+    onOpen: (Title) -> Unit,
+    onWatch: (Title) -> Unit,
+    onToggleWatchlist: (Title) -> Unit,
+    onArtwork: (String?) -> Unit,
+) {
+    var index by remember(featured) { mutableStateOf(0) }
+    var takeFocus by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val title = featured.getOrNull(index) ?: return
+    LaunchedEffect(title.id) { onArtwork(title.background) }
+    // The one after this is already loading, so the fade never shows an empty frame.
+    LaunchedEffect(index, featured) {
+        val next = featured.getOrNull((index + 1) % featured.size) ?: return@LaunchedEffect
+        com.dipash.app.core.design.components.ImageUrls.sized(next.background, com.dipash.app.core.design.components.ImageUrls.BACKDROP)
+            ?.let { com.dipash.app.core.design.components.ArtworkPrefetch.fetch(context, listOf(it)) }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val height = (maxWidth * 0.42f).coerceIn(300.dp, 440.dp)
+        Box(Modifier.fillMaxWidth().height(height)) {
+            Crossfade(title, animationSpec = tween(700), label = "tvHero") { t ->
+                HeroPage(
+                    t, t.id in watchlistIds, wide = true, fadeTo = fadeTo, onOpen = onOpen, onWatch = onWatch, onToggleWatchlist = onToggleWatchlist,
+                    first = t.id == featured.first().id && !takeFocus, takeFocus = takeFocus && t.id == title.id, onFocusTaken = { takeFocus = false },
+                    onNext = if (featured.size > 1) ({ takeFocus = true; index = (index + 1) % featured.size }) else null,
+                )
+            }
+            Text(
+                "DIPASH",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 4.sp),
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.padding(start = Dipash.spacing.screen, top = 12.dp + Dipash.spacing.safeTop),
+            )
+            if (featured.size > 1) {
+                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(featured.size) { i ->
+                        Box(
+                            Modifier.size(if (i == index) 16.dp else 5.dp, 3.dp).clip(CircleShape)
+                                .background(if (i == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f)),
                         )
                     }
                 }
