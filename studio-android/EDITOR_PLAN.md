@@ -1,4 +1,4 @@
-# Faceless Studio: blueprint (not built yet)
+# Faceless Studio: blueprint (V1 built, see DEVELOPMENT_STATUS.md; V2 and V3 not built)
 
 **Owner's choices**:
 - **Platform**: the Android phone (Galaxy S24 Ultra); Pip Studio grows into this.

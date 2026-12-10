@@ -9,6 +9,48 @@ Last updated 2026-12-10. Version 0.1.0.
 - **Drawing**: video frames (16:9 and 9:16, every caption style), all four characters' expressions, Pip's actions, and thumbnails including Hindi text were drawn with Android's real graphics engine (Skia, through Robolectric) and checked by eye.
 - **Build**: the debug and release (shrunk, 32 MB with the Gemma runtime) APKs build.
 
+## Faceless Studio (V1 of EDITOR_PLAN.md)
+
+Faceless Studio is a second kind of project, **Faceless video**, chosen when you make a new video. It's voice-first: your script and narration first, then visuals found for every sentence, then a real timeline.
+
+- **Voice studio**:
+  - Record one paragraph at a time (redo any one), or import a single recording.
+  - Long pauses are shortened (you choose the maximum), rumble and background noise are reduced (high-pass filter plus a gentle noise gate), and the volume is evened out.
+  - Re-record one sentence: its stretch of narration is replaced, captions re-sync, and the shots follow the words, so everything after it moves on its own.
+  - Narration is stored as pieces of takes, so nothing is ever re-recorded or rebuilt by hand.
+- **Visual hunter**:
+  - Searches Pexels (photos and clips), Pixabay (photos and clips), Wikimedia Commons (historical photos, maps and documents; no key needed) and Unsplash (photos; used for "search everywhere" because its free quota is small).
+  - Your phone and pasted image or MP4 links work too. YouTube, Instagram, TikTok and Facebook links are refused, because their terms forbid downloading.
+  - Search words for each shot come from names, places, years and key nouns, plus phrases from the on-phone AI if it's set up and switched on.
+  - Results are ranked by tag match, a suitable source (historical sentences prefer Wikimedia; action words prefer clips), size, shape and licence. The picks across the video avoid repeats and long runs of stills.
+  - Every asset keeps its source, creator, licence and note, and the download date.
+- **Storyboard**:
+  - One shot per sentence. Very short sentences join the previous shot, and long ones split at a comma.
+  - Each card shows the matched or needs-review status and a licence warning.
+  - The shot sheet has up to 12 alternatives, your own search, phone or link media, camera move, look, transition, zoom and framing, clip start and speed, and split or join.
+- **Timeline**:
+  - A live preview, with tracks V1 (shots), T1 (text, titles, picture-in-picture, arrows, circles), A1 (voice waveform), A2 (music) and A3 (sound effects).
+  - Tap a block to edit it, and add items at the playhead. Everything is anchored to words.
+  - Undo and redo, plus named versions you can restore.
+- **Renderer**:
+  - Photos get slow zoom and pan; "Auto" picks the move from the sentence's mood. Video clip frames are decoded in order.
+  - Transitions: cut, cross-fade, dip to black, slide, zoom, flash.
+  - Looks: archive (sepia, grain, vignette), black and white, warm, cool, muted, paper sketch, cinematic.
+  - Overlays, captions and the channel end card are drawn on top.
+- **Soundtrack**: narration, plus music that ducks under speech and fades in and out, plus sound effects, mixed into stereo with a soft limiter.
+- **Captions**: one-tap personalities (Documentary, Cinematic, Educational, Minimal, Energetic, Storytelling), then the usual controls.
+- **Thumbnails**: three layouts with the video's strongest photo behind bold lettering, the last word in yellow, and an optional handwritten line.
+- **Licence check before rendering**: anything that's not clearly fine for a monetised video is listed (non-commercial, no-changes, unknown links). On upload, credits for stock and Commons media go into the description automatically.
+- **Keys**: Pexels, Pixabay and Unsplash keys are entered in Settings › Media sources and encrypted with the Android Keystore.
+- **Tests**:
+  - Unit tests: voice list editing, pause shortening, silence detection, search words, ranking, varied picks, shot layout, the Pexels, Pixabay and Wikimedia reply parsers, licence mapping, credits and ducking.
+  - Drawn frames: archive, paper and cinematic looks, cross-fade, lower third, arrow, title card and captions, checked by eye.
+  - Every Faceless screen is composed in tests.
+- **Not tested here**:
+  - Live searches: this build machine's network blocks those sites. The parsers are tested against responses shaped like the documented API replies.
+  - Video-clip clip-in and speed, music and sound effects on a real phone.
+  - The clip's own sound isn't mixed in yet.
+
 ## Sci-Loops style (from the owner's channel art)
 
 - Pip is redrawn to match the channel's drawings: cream paper, warm thin ink, an oversized sweater with a big rolled collar and the hanging red-orange tab, balloon sleeves, soft thick brows, a small "c" nose, stick legs and slippers. There's also a plain bald **Friend** character for crowd and table scenes.

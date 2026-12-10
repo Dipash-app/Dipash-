@@ -1,6 +1,9 @@
 # Pip Studio for Android
 
-The whole faceless-YouTube studio as one Android app, with everything done on the phone:
+The whole faceless-YouTube studio as one Android app, with everything done on the phone. There are two kinds of video:
+
+- **Faceless video (Faceless Studio)**: your script and voice first. The app lays out a shot for every sentence, finds photos, clips, maps and archive pictures for each (Pexels, Pixabay, Unsplash, Wikimedia Commons, your phone, links), and gives you a storyboard and a timeline with motion, transitions, looks, text, captions and music that ducks under your voice. It keeps a source and licence record for every asset. See [EDITOR_PLAN.md](EDITOR_PLAN.md).
+- **Animated with Pip**: the steps below.
 
 1. **Script**: write it in the app, with lines like `Pip: Hello!`.
 2. **Your voice**: pick an audio file (mp3, m4a, wav, a video's sound…) or record in the app.
