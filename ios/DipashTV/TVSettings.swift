@@ -242,7 +242,7 @@ struct TVLastCrashView: View {
                 Text("Dipash closed unexpectedly").font(.title2.bold())
                 Text("Take a photo of this screen and send it, so the cause can be found. Nothing has been sent anywhere.")
                     .foregroundStyle(Theme.secondary)
-                Text(Self.summary(text)).font(.system(size: 26, design: .monospaced)).textSelection(.enabled)
+                Text(Self.summary(text)).font(.system(size: 26, design: .monospaced))
                 Button("Clear this report") { CrashLog.clear(); text = ""; dismiss() }
             }
             .padding(80)
