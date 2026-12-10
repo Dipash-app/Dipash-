@@ -202,6 +202,11 @@ data class Project(
     val directorPrompt: String = "",
     /** Add the channel's end card (logo + tagline) for a few seconds after the narration. */
     val endCard: Boolean = true,
+    /** Animated (Pip) or a Faceless Studio edit. */
+    val kind: app.dipash.pipstudio.edit.ProjectKind = app.dipash.pipstudio.edit.ProjectKind.animated,
+    val edit: app.dipash.pipstudio.edit.EditTimeline = app.dipash.pipstudio.edit.EditTimeline(),
+    /** Versions saved with "Save version", newest first. */
+    val versions: List<app.dipash.pipstudio.edit.Snapshot> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {

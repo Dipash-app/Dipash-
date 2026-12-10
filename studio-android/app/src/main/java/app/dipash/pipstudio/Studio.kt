@@ -54,6 +54,20 @@ class Studio(private val context: Context) {
 
     fun replan(id: String) = pipeline.replan(id)
 
+    /* ---------- Faceless Studio ---------- */
+
+    val secrets = app.dipash.pipstudio.edit.Secrets(context)
+    val voice = app.dipash.pipstudio.edit.VoiceStudio(store)
+
+    /** Rebuild the narration from its pieces, then sync captions (the shots follow the words). */
+    fun rebuildVoice(id: String) = jobs.start(id, JobKind.sync) { report ->
+        report(0.02f, "Building your narration…")
+        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]!!
+        kotlinx.coroutines.withContext(Dispatchers.Default) { voice.build(id) { !job.isActive } }
+        pipeline.sync(id) { p, m -> report(0.1f + 0.9f * p, m) }
+        null
+    }
+
     private val director = app.dipash.pipstudio.ai.AiDirector(store) { sys, prompt, max -> app.dipash.pipstudio.ai.Brains.generate(context, sys, prompt, max) }
 
     /** Plan all unlocked scenes (or one scene) with the on-phone AI. */
