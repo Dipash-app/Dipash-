@@ -86,4 +86,24 @@ class EndToEndTest {
         File(out, "report.txt").writeText(report.toString())
         File(out, "words.txt").writeText(p.words.zip(truth).joinToString("\n") { (w, t) -> "%-12s %.2f  truth %.2f".format(w.text, w.start, t) })
     }
+
+    /** Caption sync alone, to measure timing accuracy with the phone's voice. */
+    @Test fun syncOnly() {
+        val testAssets = inst.context.assets
+        val truthJson = testAssets.open("truth.json").bufferedReader().readText()
+        val text = Regex("\"text\": \"([^\"]+)\"\\}\\s*$").find(truthJson)!!.groupValues[1]
+        val truth = Regex("\"start\": ([\\d.]+), \"end\": ([\\d.]+)").findAll(truthJson).map { it.groupValues[1].toDouble() }.toList()
+        var p = studio.store.create("Sync test")
+        testAssets.open("narration.wav").use { input -> studio.store.file(p.id, "voice.wav").outputStream().use { input.copyTo(it) } }
+        studio.store.update(p.id) { it.copy(script = text, audioFile = "voice.wav", narrator = "pip") }
+        val t0 = System.currentTimeMillis()
+        studio.sync(p.id)
+        val sync = waitFor(p.id, JobKind.sync, 30 * 60_000)
+        assertEquals(null, sync.error)
+        p = studio.store.get(p.id)!!
+        val errs = p.words.zip(truth).map { (w, t) -> abs(w.start - t) }.sorted()
+        log("sync only: ${(System.currentTimeMillis() - t0) / 1000} s, method: ${p.syncMethod}")
+        log("caption timing vs truth: median %.0f ms, mean %.0f ms, max %.0f ms".format(errs[errs.size / 2] * 1000, errs.average() * 1000, errs.last() * 1000))
+        studio.store.delete(p.id)
+    }
 }

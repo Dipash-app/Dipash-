@@ -45,7 +45,8 @@ class VideoRenderer(
 
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, if (height >= 1080 || width >= 1080) 8_000_000 else 5_000_000)
+            // about 0.12 bits per pixel per frame: 8 Mbps at 1080p, 3.5 Mbps at 720p
+            setInteger(MediaFormat.KEY_BIT_RATE, (width.toLong() * height * FPS * 0.13).toInt().coerceIn(1_000_000, 10_000_000))
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
         }
