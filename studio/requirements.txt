@@ -1,0 +1,5 @@
+# Python packages for the caption aligner (align/align.py)
+numpy>=2.0
+librosa>=0.10
+numba>=0.60
+soundfile>=0.12

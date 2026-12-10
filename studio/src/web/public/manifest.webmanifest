@@ -1,0 +1,10 @@
+{
+  "name": "Pip Studio",
+  "short_name": "Pip Studio",
+  "description": "Your characters. Your stories. Your channel.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0E1330",
+  "theme_color": "#0E1330",
+  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}
