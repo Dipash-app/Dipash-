@@ -194,6 +194,21 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && !railFocused && currentTab != null) {
         currentTab?.let { runCatching { railRequesters.getValue(it).requestFocus() } }
     }
+    // TV, Back from the side menu: another tab goes to Home first; on Home, Back twice within 2 s leaves the app, so
+    // one Back too many never closes it by surprise (owner: Back from Settings exited the app).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var exitArmedAt by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && railFocused && currentTab != null) {
+        if (currentTab != Tab.Home) {
+            switchTab(nav, Tab.Home)
+            runCatching { railRequesters.getValue(Tab.Home).requestFocus() }
+        } else if (System.currentTimeMillis() - exitArmedAt < 2_000) {
+            (context as? android.app.Activity)?.finish()
+        } else {
+            exitArmedAt = System.currentTimeMillis()
+            android.widget.Toast.makeText(context, "Press Back again to leave Dipash", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     if (rail && showBar) SideRail(route, nav, railRequesters) { railFocused = it }
     Scaffold(
         modifier = Modifier.weight(1f),

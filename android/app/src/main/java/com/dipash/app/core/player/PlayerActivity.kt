@@ -530,6 +530,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.dipash.app.core.diagnostics.CrashLog.note("Player: opening (${intent.getStringExtra(EXTRA_ORIGIN) ?: "link"})")
         playable = Playable(
             uri = intent.getStringExtra(EXTRA_URI).orEmpty(),
             title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
@@ -1161,6 +1162,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             override fun onBandwidthEstimate(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) { bandwidth = bitrateEstimate }
         })
         speechMeter.anchorAt(startMs)
+        com.dipash.app.core.diagnostics.CrashLog.note("Player: preparing the stream at ${startMs / 1000} s")
         exo.setMediaItem(buildItem(), startMs)
         exo.prepare()
         exo.playWhenReady = true

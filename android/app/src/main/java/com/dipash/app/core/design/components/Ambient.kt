@@ -133,8 +133,10 @@ fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Flo
     // Seconds of drift so far; only the draw phase reads it, so a tick redraws the canvas and nothing else.
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(8f) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(moving, still, glow != null) {
-        if (still || !moving || glow == null) return@LaunchedEffect
+    // TV: the light holds still. Redrawing the whole screen ten times a second made weaker TV boxes stutter.
+    val tv = LocalTv.current
+    LaunchedEffect(moving, still, glow != null, tv) {
+        if (still || !moving || glow == null || tv) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while (clock.floatValue < GLOW_REST_S) {
                 kotlinx.coroutines.delay(100)

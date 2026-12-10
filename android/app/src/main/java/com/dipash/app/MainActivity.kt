@@ -27,6 +27,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dipash.app.core.data.settings.AppSettings
 import com.dipash.app.core.data.settings.ThemeMode
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
             DipashTheme(settings.themeMode, settings.accent, wide = config.screenWidthDp >= 600, tv = tv) {
                 androidx.compose.runtime.CompositionLocalProvider(com.dipash.app.core.design.components.LocalTv provides tv) {
                     DipashNav(version) { route = it }
+                    CrashReport()
                 }
             }
         }
@@ -114,4 +117,24 @@ class MainActivity : ComponentActivity() {
         /** "Search for … in Dipash" from the Google Assistant. */
         const val ASSISTANT_SEARCH = "com.google.android.gms.actions.SEARCH_ACTION"
     }
+}
+
+/** After a crash: what failed and where, large enough to photograph from the sofa; nothing is sent anywhere. */
+@androidx.compose.runtime.Composable
+private fun CrashReport() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var text by remember { mutableStateOf(if (com.dipash.app.core.diagnostics.CrashLog.crashedLastTime) com.dipash.app.core.diagnostics.CrashLog.last(context) else null) }
+    val t = text ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { text = null },
+        title = { androidx.compose.material3.Text("Dipash closed unexpectedly") },
+        text = {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                androidx.compose.material3.Text("Take a photo of this and send it, so the cause can be found.")
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(androidx.compose.ui.unit.Dp(12f)))
+                androidx.compose.material3.Text(com.dipash.app.core.diagnostics.CrashLog.summary(t), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp))
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { com.dipash.app.core.diagnostics.CrashLog.clear(context); text = null }) { androidx.compose.material3.Text("Done") } },
+    )
 }

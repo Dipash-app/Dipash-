@@ -133,6 +133,7 @@ class DipashApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        com.dipash.app.core.diagnostics.CrashLog.install(this)
         container = AppContainer(this)
         // Check the encrypted DNS again when the phone moves to another network (the launch network is skipped).
         com.dipash.app.core.network.DnsNetworkWatcher(container.dns).start(this)
