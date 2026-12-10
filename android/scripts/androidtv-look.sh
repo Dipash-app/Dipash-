@@ -9,18 +9,21 @@ SUM="$OUT/summary.txt"
 APK=$(ls android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
 echo "APK: $APK" | tee "$SUM"
 N=0
+# Software emulation (no HVF/KVM): every wait is ATV_SLOW times longer.
+S=${ATV_SLOW:-1}
+sleep() { command sleep "$(awk "BEGIN{print $1*$S}")"; }
 # macOS has no timeout(1).
 command -v timeout >/dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 log() { echo "$*" | tee -a "$SUM"; }
-adbs() { timeout 30 adb shell "$@"; }
+adbs() { timeout $((30 * S)) adb shell "$@"; }
 kc() { case $1 in UP|DOWN|LEFT|RIGHT|CENTER) echo "KEYCODE_DPAD_$1";; *) echo "KEYCODE_$1";; esac; }
 key() { for k in "$@"; do adbs input keyevent "$(kc $k)"; sleep 1.2; done; }
 keyfast() { for k in "$@"; do adbs input keyevent "$(kc $k)"; sleep 0.35; done; }
 shot() { # name: screenshot + UI dump (the UI dump fails while something animates; that is fine)
   N=$((N + 1)); local f; f=$(printf "%03d-%s" "$N" "$1")
   timeout 20 adb exec-out screencap -p > "$OUT/shots/$f.png" 2>/dev/null
-  timeout 12 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && timeout 10 adb pull /sdcard/ui.xml "$OUT/ui/$f.xml" >/dev/null 2>&1
+  timeout $((12 * S)) adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && timeout 10 adb pull /sdcard/ui.xml "$OUT/ui/$f.xml" >/dev/null 2>&1
   echo "  shot $f"
 }
 top() { adbs dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity" | head -2 | tr -s ' ' | tr '\n' ' '; }
@@ -41,7 +44,7 @@ gfx() { # name: frame stats since the last reset
 gfxreset() { adbs dumpsys gfxinfo $PKG reset >/dev/null 2>&1; }
 # Taps the centre of the first UI node whose text or description contains $1 (setup steps only, e.g. dialog buttons).
 tapText() {
-  timeout 12 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
+  timeout $((12 * S)) adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
   local b; b=$(timeout 10 adb shell cat /sdcard/ui.xml | python3 -c "
 import sys,re
 x=sys.stdin.read(); t=sys.argv[1]
