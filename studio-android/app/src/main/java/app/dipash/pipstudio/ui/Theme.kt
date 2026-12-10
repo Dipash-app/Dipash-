@@ -53,6 +53,8 @@ fun PipTheme(content: @Composable () -> Unit) {
         ),
         typography = type,
         shapes = Shapes(small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp)),
-        content = content,
-    )
+    ) {
+        // text without its own colour is light on the dark background (otherwise Compose falls back to black)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides TextHi, content = content)
+    }
 }
