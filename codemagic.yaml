@@ -193,3 +193,51 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+
+  # Android TV emulator look: builds the debug APK, runs it in an Android TV emulator (1080p TV profile), drives it with
+  # the remote (adb key events) and keeps screenshots, logcat crash stacks and frame timing. Ships nothing.
+  androidtv-look:
+    name: Dipash Android TV (emulator look)
+    instance_type: linux_x2
+    max_build_duration: 90
+    environment:
+      java: 17
+      vars:
+        ATV_IMAGE: "system-images;android-34;android-tv;x86_64"
+    scripts:
+      - name: Start the Android TV emulator
+        script: |
+          set -x
+          mkdir -p /tmp/atv
+          SDK=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
+          export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
+          ls -l /dev/kvm || true
+          yes | sdkmanager --licenses >/dev/null 2>&1
+          sdkmanager --install "$ATV_IMAGE" "emulator" "platform-tools" > /tmp/atv/sdkmanager.log 2>&1 || tail -20 /tmp/atv/sdkmanager.log
+          echo no | avdmanager create avd -n atv -k "$ATV_IMAGE" -d tv_1080p --force
+          printf 'hw.ramSize=4096\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> ~/.android/avd/atv.avd/config.ini
+          nohup emulator -avd atv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel auto \
+            > /tmp/atv/emulator.log 2>&1 &
+          echo "PATH=$PATH" >> $CM_ENV
+      - name: Build the debug APK
+        working_directory: android
+        script: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon 2>&1 | tee /tmp/atv/gradle.log | grep -E "error:|^e: |BUILD (SUCCESSFUL|FAILED)" | head -80
+      - name: Wait for the emulator
+        script: |
+          adb wait-for-device
+          for i in $(seq 1 120); do
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          adb shell getprop sys.boot_completed
+          sleep 20
+          adb shell input keyevent KEYCODE_HOME
+          tail -30 /tmp/atv/emulator.log
+      - name: Drive the app with the remote
+        script: bash android/scripts/androidtv-look.sh
+    artifacts:
+      - /tmp/atv/*.txt
+      - /tmp/atv/*.log
+      - /tmp/atv-look.zip
