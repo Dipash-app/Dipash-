@@ -66,7 +66,7 @@ struct DetailsView: View {
         .ignoresSafeArea(edges: .top)
         .coordinateSpace(name: "detailScroll")
         .onPreferenceChange(DetailScrollKey.self) { y in
-            let now = y < -(phone ? 380 : 440)
+            let now = y < -(phone ? 180 : 440)
             if now != collapsed { withAnimation(.easeOut(duration: 0.2)) { collapsed = now } }
         }
         .overlay(alignment: .top) { if collapsed { slimBar(top: geo.safeAreaInsets.top).transition(.opacity) } }
@@ -120,9 +120,27 @@ struct DetailsView: View {
         }
     }
 
-    private func backdrop(top topInset: CGFloat) -> some View {
+    @ViewBuilder private func backdrop(top topInset: CGFloat) -> some View {
+        if phone {
+            // Phones: the whole 16:9 picture under the status bar (owner: the tall crop showed only a slice), as on Android.
+            Color.clear
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay { Artwork(url: t.background, alt: t.poster, fallback: "", requestWidth: ImageUrls.backdrop, maxPixels: 1600) }
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.75), .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .padding(.top, topInset)
+                .frame(maxWidth: .infinity)
+                .background(GeometryReader { g in Color.clear.preference(key: DetailScrollKey.self, value: g.frame(in: .named("detailScroll")).minY) })
+                .padding(.bottom, -20)
+        } else {
+            tallBackdrop(top: topInset)
+        }
+    }
+
+    private func tallBackdrop(top topInset: CGFloat) -> some View {
         Artwork(url: t.background, alt: t.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
-            .frame(height: (phone ? 480 : 540) + topInset)
+            .frame(height: 540 + topInset)
             .frame(maxWidth: .infinity)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))

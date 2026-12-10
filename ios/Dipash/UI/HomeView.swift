@@ -157,9 +157,10 @@ struct HeroCarousel: View {
     @State private var autoMoved = false
     private var index: Int { pos ?? 0 }
 
-    /// Android: phones 1.28 × width (440–600), wide screens 0.5 × width (380–560).
+    /// Wide screens 0.5 × width (380–560). Phones: the whole 16:9 picture, then the logo, facts and buttons under
+    /// it (owner: the tall crop showed only a slice of the picture), as on Android.
     static func height(_ width: CGFloat) -> CGFloat {
-        width > 600 ? min(560, max(380, width * 0.5)) : min(600, max(440, width * 1.28))
+        width > 600 ? min(560, max(380, width * 0.5)) : 36 + (width - 40) * 9 / 16 + 250
     }
 
     var body: some View {
@@ -167,7 +168,7 @@ struct HeroCarousel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(Array(titles.enumerated()), id: \.element.id) { i, t in
-                        Hero(title: t, wide: width > 600)
+                        Hero(title: t, wide: width > 600, top: topInset)
                             .frame(width: width, height: Self.height(width) + topInset)
                             .id(i)
                     }
@@ -223,8 +224,35 @@ struct Hero: View {
     @EnvironmentObject var play: PlayCoordinator
     let title: Title
     var wide = false
+    /// Status bar height (phones put the picture below it).
+    var top: CGFloat = 0
 
     var body: some View {
+        if wide { cover } else { phone }
+    }
+
+    /// Phones: the whole picture, rounded, then the logo, one line of facts and the buttons, centred.
+    private var phone: some View {
+        VStack(spacing: 0) {
+            NavigationLink(value: title) {
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay { Artwork(url: title.background, alt: title.poster, fallback: "", requestWidth: ImageUrls.backdrop, maxPixels: 1600) }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(PressableStyle())
+            .padding(.horizontal, 20)
+            HeroLogo(title: title, maxWidth: 240, maxHeight: 72)
+                .padding(.top, 18)
+            Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.75))
+                .lineLimit(1).padding(.top, 12)
+            buttons.padding(.top, 16)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, top + 36)
+    }
+
+    private var cover: some View {
         ZStack(alignment: .bottom) {
             Artwork(url: title.background, alt: title.poster, fallback: "", alignment: .top, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

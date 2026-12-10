@@ -10,6 +10,7 @@ struct DipashTVApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        CrashLog.install()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         Theme.registerFonts()
     }
@@ -36,11 +37,12 @@ struct TVRootView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
     @State private var tab = 0
+    @State private var homePath = NavigationPath()
 
     var body: some View {
         let _ = Theme.apply(app.settings, systemDark: true)
         TabView(selection: $tab) {
-            NavigationStack { TVHomeView() }.tabItem { Text("Home") }.tag(0)
+            NavigationStack(path: $homePath) { TVHomeView() }.tabItem { Text("Home") }.tag(0)
             NavigationStack { TVDiscoverView() }.tabItem { Text("Discover") }.tag(1)
             NavigationStack { TVSearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
             NavigationStack { TVWatchView() }.tabItem { Text("Watch") }.tag(3)
@@ -57,6 +59,12 @@ struct TVRootView: View {
         .fullScreenCover(item: $play.sourcesFor) { t in TVSourcesView(target: t) }
         .fullScreenCover(item: $play.playing) { item in TVPlayerScreen(item: item, settings: app.settings) }
         .modifier(TVHandoffPrompt(connect: app.connect))
+        .task {
+            if CrashLog.crashedLastTime { app.alert = "Dipash closed unexpectedly last time. Settings → Last crash shows where; a photo of it helps fix it." }
+        }
+        #if DEBUG
+        .task { await TVAutotest.run(app: app, play: play, path: $homePath) }
+        #endif
         .alert("Dipash", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } })) {
             Button("OK", role: .cancel) { app.alert = nil }
         } message: { Text(app.alert ?? "") }
@@ -121,3 +129,42 @@ enum TVFormat {
         return PlayTarget(title: p.title, episode: nil)
     }
 }
+
+#if DEBUG
+/// Simulator checks only (Debug builds; Codemagic's tvos-look workflow): launch arguments open a title page or play a
+/// link, so screenshots show what the TV shows. Never in TestFlight or App Store builds (Release).
+@MainActor
+enum TVAutotest {
+    static func run(app: AppModel, play: PlayCoordinator, path: Binding<NavigationPath>) async {
+        let args = ProcessInfo.processInfo.arguments
+        func value(_ k: String) -> String? { args.firstIndex(of: k).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
+        if let addon = value("-autotest-addon") { _ = try? await app.install(addon); print("AUTOTEST addon installed: \(app.addons.count)") }
+        if let id = value("-autotest-open") {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let isSeries = args.contains("-autotest-series")
+            path.wrappedValue.append(Title(id: id, type: isSeries ? .series : .movie, name: id,
+                                           poster: "https://images.metahub.space/poster/medium/\(id)/img",
+                                           background: "https://images.metahub.space/background/medium/\(id)/img",
+                                           logo: "https://images.metahub.space/logo/medium/\(id)/img"))
+            print("AUTOTEST opened \(id)")
+        }
+        if let link = value("-autotest-play"), let url = URL(string: link) {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            play.playLocal(key: "autotest", name: "Autotest", url: url, origin: "Autotest", app: app,
+                           startMs: Int64(value("-autotest-start") ?? "") ?? nil)
+            print("AUTOTEST playing \(link)")
+        }
+        if args.contains("-autotest-crash") {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            CrashLog.note("Autotest: crashing on purpose")
+            let none: Int? = nil
+            print(none!)
+        }
+        if let id = value("-autotest-oneTap") {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            play.play(PlayTarget(title: Title(id: id, type: .movie, name: id), episode: nil), app: app)
+            print("AUTOTEST one-tap \(id)")
+        }
+    }
+}
+#endif

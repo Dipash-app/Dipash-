@@ -114,6 +114,8 @@ struct TVSourcesView: View {
             .navigationTitle(target.title.name + (target.episode.map { " · \($0.label)" } ?? ""))
             }
         }
+        // Opaque: a full-screen cover is see-through on tvOS, which drew the list over the page underneath.
+        .background(Theme.background.ignoresSafeArea())
         .onExitCommand { play.sourcesFor = nil; play.cancel() }
     }
 

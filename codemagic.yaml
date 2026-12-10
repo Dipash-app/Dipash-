@@ -80,6 +80,42 @@ workflows:
     artifacts:
       - /tmp/tvos-build.log
 
+  # Simulator look: runs the Apple TV app (Debug) in the tvOS simulator and screenshots a title page, the source list
+  # and the player, with the app's log and any crash report. For finding layout bugs and crashes; ships nothing.
+  tvos-look:
+    name: Dipash Apple TV (simulator look)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate the Xcode project
+        working_directory: ios
+        script: xcodegen generate
+      - name: Install VLCKit
+        working_directory: ios
+        script: pod install --repo-update
+      - name: Build for the simulator (Debug)
+        working_directory: ios
+        script: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme DipashTV -configuration Debug -sdk appletvsimulator \
+            -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/look-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
+      - name: Run and screenshot
+        script: bash ios/scripts/tvos-look.sh
+      - name: Compile check, iPhone app
+        working_directory: ios
+        script: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme Dipash -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath /tmp/dd-ios CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/look/ios-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
+    artifacts:
+      - /tmp/look/*
+      - /tmp/look-build.log
+
   # Apple TV to TestFlight. The same app as iPhone and iPad on the App Store (same bundle id), so the Apple TV
   # platform must first be added to the app in App Store Connect.
   tvos-testflight:
@@ -157,3 +193,92 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+
+  # Android TV emulator look: builds the debug APK, runs it in an Android TV emulator (1080p TV profile), drives it with
+  # the remote (adb key events) and keeps screenshots, logcat crash stacks and frame timing. Ships nothing.
+  androidtv-look:
+    name: Dipash Android TV (emulator look)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      java: 17
+      vars:
+        ATV_IMAGE: "system-images;android-34;android-tv;arm64-v8a"
+    scripts:
+      - name: Start the Android TV emulator
+        script: |
+          set -x
+          mkdir -p /tmp/atv
+          SDK=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
+          export PATH="$SDK/emulator:$SDK/platform-tools:$SDK/cmdline-tools/latest/bin:$PATH"
+          uname -m; echo "SDK=$SDK"
+          yes | sdkmanager --licenses >/dev/null 2>&1
+          sdkmanager --install "$ATV_IMAGE" "emulator" "platform-tools" > /tmp/atv/sdkmanager.log 2>&1; tail -5 /tmp/atv/sdkmanager.log
+          IMG="system-images/android-34/android-tv/$(echo "$ATV_IMAGE" | cut -d';' -f4)"
+          ls "$SDK/$IMG"
+          # The AVD by hand (avdmanager can't read the TV image's devices.xml): a 1080p TV, like tv_1080p.
+          mkdir -p ~/.android/avd/atv.avd
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$HOME/.android/avd/atv.avd" > ~/.android/avd/atv.ini
+          cat > ~/.android/avd/atv.avd/config.ini <<CFG
+          AvdId=atv
+          avd.ini.displayname=atv
+          abi.type=$(echo "$ATV_IMAGE" | cut -d';' -f4)
+          hw.cpu.arch=arm64
+          hw.cpu.ncore=4
+          image.sysdir.1=$IMG/
+          tag.id=android-tv
+          tag.display=Android TV
+          hw.device.name=tv_1080p
+          hw.lcd.width=1920
+          hw.lcd.height=1080
+          hw.lcd.density=320
+          hw.initialOrientation=landscape
+          hw.ramSize=4096
+          vm.heapSize=512
+          hw.keyboard=yes
+          hw.dPad=yes
+          hw.mainKeys=yes
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          disk.dataPartition.size=6G
+          PlayStore.enabled=false
+          CFG
+          sed -i '' 's/^ *//' ~/.android/avd/atv.avd/config.ini 2>/dev/null || sed -i 's/^ *//' ~/.android/avd/atv.avd/config.ini
+          cat ~/.android/avd/atv.avd/config.ini
+          emulator -list-avds
+          nohup emulator -avd atv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel auto \
+            > /tmp/atv/emulator.log 2>&1 &
+          sleep 25
+          # Codemagic's Mac VMs may refuse nested virtualisation (HVF): fall back to software emulation, much slower.
+          if grep -qE "failed to initialize HVF|HV_UNSUPPORTED" /tmp/atv/emulator.log; then
+            echo "No HVF here: software emulation (-accel off)"
+            mv /tmp/atv/emulator.log /tmp/atv/emulator-hvf.log
+            nohup emulator -avd atv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -cores 4 \
+              > /tmp/atv/emulator.log 2>&1 &
+            echo "ATV_SLOW=3" >> $CM_ENV
+          fi
+          echo "PATH=$PATH" >> $CM_ENV
+      - name: Build the debug APK
+        working_directory: android
+        script: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon 2>&1 | tee /tmp/atv/gradle.log | grep -E "error:|^e: |BUILD (SUCCESSFUL|FAILED)" | head -80
+      - name: Wait for the emulator
+        script: |
+          ok=0
+          for i in $(seq 1 480); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && { ok=1; break; }
+            sleep 5
+          done
+          adb devices
+          tail -40 /tmp/atv/emulator.log
+          [ $ok = 1 ] || { echo "The emulator did not boot"; exit 1; }
+          echo "booted after about $((i * 5)) s"
+          sleep $((20 * ${ATV_SLOW:-1}))
+          adb shell input keyevent KEYCODE_HOME
+      - name: Drive the app with the remote
+        script: bash android/scripts/androidtv-look.sh
+    artifacts:
+      - /tmp/atv/*.txt
+      - /tmp/atv/*.log
+      - /tmp/atv-look.zip
