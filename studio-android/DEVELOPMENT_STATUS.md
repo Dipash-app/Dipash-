@@ -18,12 +18,20 @@ Last updated 2026-12-10. Version 0.1.0.
 - **End card**: Sci-Loops logo and tagline, Pip and the tangle, for 3.5 s after the narration. It can be turned off per video; the name and tagline can be changed in Settings.
 - All of this was drawn with the real graphics engine in tests and checked by eye against the owner's images.
 
+## Tested on Android (emulator, Android 11, Google voice engine)
+
+These were run with `EndToEndTest` on an emulator in slow software mode (no hardware acceleration):
+
+- **Caption sync with the phone's voice**: on 42 s of narration with known word times, the result was "Matched to your voice", with a median error of 27 ms, a mean of 105 ms and a worst word of 591 ms.
+  - **Bug fixed 1**: the engine wasn't given enough time to start.
+  - **Bug fixed 2**: a voice from another country that wasn't installed could be picked.
+  - **Bug fixed 3**: a voice that fails partway now falls back to estimated timing instead of failing the sync.
+- **Render to MP4**: a valid file with H.264 video and AAC audio of matching length (44.2 s). The sound level matches the recording, and the frames are correct.
+- **Thumbnails**: three made.
+
 ## Built but not yet tested on a phone
 
-Robolectric can't run these, so they're only checked by reading the code against Android's documentation:
-
-- **Caption sync with the phone's voice**: per-sentence reading with word positions, falling back to one word at a time on engines that don't report positions. Accuracy depends on the voice; Google's voices are expected to work best.
-- **Render to MP4**: H.264 via MediaCodec, with AAC audio from your recording. It ran on an Android 11 emulator in slow software mode and the encoder accepted every frame, but the finished file still has to be checked. The speed estimate of 1–3× the video length is a guess until it's measured on a real phone.
+- **Render speed**: on a real phone it should be about 1–3× the video length. The emulator, which is about 50× slower than a phone, took 57× the video's length at 360p.
 - **Foreground service**: renders and uploads keep going with a progress notification when you leave the app.
 - **In-app recording, save to gallery, share.**
 - **YouTube sign-in and upload**: needs your Google Cloud Android OAuth client (see README). Resumable upload in 8 MB chunks, with retries, the thumbnail and scheduling.

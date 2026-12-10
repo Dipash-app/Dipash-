@@ -53,7 +53,7 @@ class Pipeline(private val context: Context, private val store: Store) {
         var method = ""
         val timings = ReferenceVoice.open(context, p.language.locale).fold(
             onSuccess = { voice ->
-                try {
+                try { try {
                     var ref = voice.build(texts, 1f) { progress(0.12f + 0.3f * it, "Reading the script with the phone's voice…") }
                     // read again at a matching speed when the owner speaks much faster or slower
                     val span = Aligner.speechSpan(Aligner.voicedMask(audio))
@@ -66,7 +66,13 @@ class Pipeline(private val context: Context, private val store: Store) {
                     progress(0.65f, "Matching words to your voice…")
                     method = "Matched to your voice"
                     Aligner.align(audio, ref, cancelled)
-                } finally { voice.close() }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                } catch (e: InterruptedException) { throw e
+                } catch (e: Exception) {
+                    // the voice failed partway (no voice data, engine crash): still give captions, with rough timing
+                    method = "Estimated: the phone's voice couldn't read the script (${e.message}). Check Settings › Voice, or nudge lines by hand."
+                    Aligner.estimate(audio, texts)
+                } } finally { voice.close() }
             },
             onFailure = { e ->
                 method = "Estimated: ${e.message} Install a voice in Settings › Text-to-speech for exact timing, or nudge lines by hand."

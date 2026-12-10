@@ -72,7 +72,10 @@ fun SettingsScreen(studio: app.dipash.pipstudio.Studio, back: () -> Unit) {
             voices = if (status != TextToSpeech.SUCCESS || t == null) "No text-to-speech engine found."
             else listOf("English" to Locale.US, "Hindi" to Locale.forLanguageTag("hi-IN")).joinToString("\n") { (name, loc) ->
                 val a = t.isLanguageAvailable(loc)
-                val offline = t.voices?.any { it.locale.language == loc.language && !it.isNetworkConnectionRequired } == true
+                val offline = t.voices?.any {
+                    it.locale.language == loc.language && !it.isNetworkConnectionRequired &&
+                        TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
+                } == true
                 "$name: " + when {
                     a < TextToSpeech.LANG_AVAILABLE -> "not installed"
                     offline -> "ready (works offline)"

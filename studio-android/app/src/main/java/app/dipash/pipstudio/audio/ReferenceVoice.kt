@@ -145,8 +145,13 @@ class ReferenceVoice private constructor(private val tts: TextToSpeech, private 
             }
             tts.language = locale
             // an offline voice if there is one, so syncing works without internet
-            tts.voices?.filter { it.locale.language == locale.language && !it.isNetworkConnectionRequired }
-                ?.maxByOrNull { it.quality }?.let { tts.voice = it }
+            // prefer a voice that's already installed, for this exact country, that works offline
+            val installed = tts.voices.orEmpty().filter {
+                it.locale.language == locale.language && !it.isNetworkConnectionRequired &&
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
+            }
+            (installed.filter { it.locale.country == locale.country }.ifEmpty { installed })
+                .maxByOrNull { it.quality }?.let { tts.voice = it }
             val dir = File(context.cacheDir, "tts").apply { mkdirs() }
             return Result.success(ReferenceVoice(tts, dir))
         }
