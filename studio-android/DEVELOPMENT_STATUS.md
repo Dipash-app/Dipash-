@@ -46,9 +46,10 @@ Faceless Studio is a second kind of project, **Faceless video**, chosen when you
   - Unit tests: voice list editing, pause shortening, silence detection, search words, ranking, varied picks, shot layout, the Pexels, Pixabay and Wikimedia reply parsers, licence mapping, credits and ducking.
   - Drawn frames: archive, paper and cinematic looks, cross-fade, lower third, arrow, title card and captions, checked by eye.
   - Every Faceless screen is composed in tests.
+- **On a device** (Android 11 emulator, `FacelessTest`): a 42.9 s take was tidied to 39.2 s in 12 pieces. The narration was built and synced, and nine shots were laid out from the sentences, alternating a photo and a test video clip, with a cross-fade, the archive look, a lower-third label and music. The render was a valid MP4 (H.264 plus stereo AAC, both 39.2 s). Frames showed the clip playing with its timecode advancing and looping, the cross-fade, the archive look, the label and the captions. Caption timing fell back to the estimate because the emulator's voice engine had no English voice installed this time.
 - **Not tested here**:
   - Live searches: this build machine's network blocks those sites. The parsers are tested against responses shaped like the documented API replies.
-  - Video-clip clip-in and speed, music and sound effects on a real phone.
+  - On a real phone: render speed (the emulator in software mode took 42× the video's length), and how music and sound effects sound.
   - The clip's own sound isn't mixed in yet.
 
 ## Sci-Loops style (from the owner's channel art)
