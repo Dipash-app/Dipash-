@@ -1,56 +1,79 @@
-# Plan: a faceless-video editor inside Pip Studio (not built yet)
+# Faceless Studio: blueprint (not built yet)
 
 **Owner's choices**:
-- Grow Pip Studio rather than make a new app.
-- Sources: the phone's gallery and files, free stock libraries, pasted web links, and suggestions from the script.
-- First version: a timeline with voice-over, effects and motion, text and captions, and music and sound.
+- **Platform**: the Android phone (Galaxy S24 Ultra); Pip Studio grows into this.
+- **AI**: free sources only, no paid AI.
+- **First version**: a voice-first rough cut.
 
-## How it works for you
+Philosophy: the app does the tedious groundwork (finding visuals, placing them on the right sentence, timing, transitions, captions, music), and every automatic choice stays editable.
 
-A new kind of project, **Edit a video**, sits next to the current **Animated (Pip)** one. The work goes script first:
+## V1: Voice-first rough cut
 
-1. **Script and voice**: paste the script, then record the voice-over in the app (one take, or redo a single sentence) or import it. Caption sync, which already works, finds when each sentence is spoken.
-2. **A slot for every sentence**: the timeline is laid out from your narration, so each sentence or group of sentences gets a picture or clip that lasts exactly as long as you speak it.
-3. **Fill the slots**:
-   - **Suggestions from the script**: for each sentence the app picks search words (with the on-phone AI if it's set up, otherwise from the sentence's key words) and shows matching free stock photos and clips. Tap one to use it.
-   - **Your phone**: photos, screenshots, clips, and your Sci-Loops images.
-   - **Stock search**: Pexels and Pixabay photos and videos, searched inside the app.
-   - **Pasted links**: direct image links are saved with a note of where they came from. Videos from YouTube, Instagram and similar sites aren't downloaded, because their terms forbid it.
-   - **Pip scenes**: any slot can be an animated Pip scene instead.
-4. **Polish**:
-   - Slow zoom and pan on pictures (on by default).
-   - Transitions: cut, fade, slide, zoom, wipe.
-   - Filters, including a cream "paper sketch" look that matches your channel.
-   - Clip speed, trimming, and the volume of a clip's own sound.
-   - Text: titles, labels, arrows and circles to point at things, a quick zoom punch, and auto-synced captions in your styles.
-   - Music: background music from your files that automatically gets quieter while you speak, plus sound effects.
-5. **Export and publish**: render the MP4, make the thumbnail and upload to YouTube with what already exists. Credits for stock media are added to the description automatically.
+### 1. Script and narration (the voice studio)
+- Paste or write the script. It's split into sentences and paragraphs (already built).
+- Record in the app one paragraph at a time, or import MP3, WAV or M4A.
+- Re-record a single sentence: only that part of the timeline moves, and everything after it shifts to fit.
+- **Clean-up**, all on the phone: trim long silences (you choose how much), reduce background hiss, and even out the volume.
+- **Caption sync** finds when every word and sentence is spoken (already built and tested on the phone).
 
-## The timeline
+### 2. The visual hunter (free sources)
+| Source | What | Key |
+|---|---|---|
+| Pexels | Photos and stock video (B-roll) | Free key |
+| Pixabay | Photos, illustrations and video | Free key |
+| Wikimedia Commons | Historical photos, maps and documents | No key needed |
+| Unsplash | High-quality photos | Free key |
+| Your phone | Photos, clips, screenshots, your own art | — |
+| Pasted links | Direct image links, saved with their source | — |
 
-- **Picture track**: images, video clips, Pip scenes and colour or title cards.
-- **Overlay track**: text, arrows, stickers and picture-in-picture.
-- **Voice track**: your voice-over takes.
-- **Music track**.
-- **Sound effects track**.
+- **Search words for each sentence**: names, places, years, and the important nouns and verbs. If Gemma is installed, it's also asked for two or three search phrases about what the sentence *means*, which goes beyond plain keywords.
+- **5–10 options per sentence**, searched across all the sources at once. They're ranked by how well their tags match the sentence, their quality, and fit for the frame. Historical sentences (years, names) look in Wikimedia first; scenery and actions look in stock video first.
+- **Variety**: the picks avoid repeating the same kind of image, mixing photos and video, wide shots and close-ups.
+- **Source record for every asset**: link, creator, licence, attribution text, download date, and whether changes are allowed.
+- **Licence check before export**: anything unclear or restricted is flagged. Credits are added to the YouTube description automatically.
 
-Tap a clip to trim it, change its effect, replace it or move it. Pinch to zoom the timeline. Undo and redo throughout.
+### 3. Storyboard
+- Every sentence or group of sentences becomes a card with its time, the chosen visual, and a status of matched or needs review.
+- **One scene, ten alternatives**: open a card to compare the other options, and search again with your own words.
+- Drag to reorder, merge or split scenes, or use an animated Pip scene for any card.
 
-## How it's built
+### 4. Rough-cut timeline (an editor, not a slideshow)
+- **Tracks**: V1 main footage, V2 overlays and picture-in-picture, T1 text and titles, A1 voice-over, A2 music, A3 sound effects.
+- **Editing**: split, trim, extend, crop, move, replace, clip speed, and the volume of a clip's own sound.
+- **Undo and redo, plus saved versions**: nothing is flattened until export.
+- **Motion and effects**:
+  - Slow zoom and pan on photos, chosen from the scene's mood (mystery → slow push-in; discovery → reveal; tragedy → restrained).
+  - Transitions: cut, fade, dip to black, slide, zoom, flash.
+  - Film grain, vignette, black-and-white and sepia for archive footage, and the cream paper look.
+- **Captions**: word highlight, karaoke and sentence styles, Hindi and English, safe-zone placement. Caption "personalities" (Documentary, Cinematic, Educational, Minimal, Energetic) apply a complete style in one tap.
+- **Music**: import tracks you downloaded (for example from the YouTube Audio Library). Music automatically gets quieter while you speak. Sound effects come from your files and Pixabay.
+- **Smooth preview**: Google's Media3 video toolkit.
 
-- **Media3 Transformer and CompositionPlayer**: Google's Android video toolkit for joining clips, effects, overlays, mixing audio and exporting with the phone's hardware encoder. It also gives a smooth preview of the edit. This is faster and more reliable than extending the puppet renderer to decode video.
-- **Pip scenes**: rendered to clips with the existing renderer, then placed on the timeline.
-- **Stock libraries**: Pexels and Pixabay need free API keys. You'd create them on their websites and enter them in Settings, never in chat; they're stored privately on the phone. Their attribution rules are followed.
-- **Projects keep everything they use**: downloaded media is stored in the project with its source and licence note, so a video can always be re-rendered.
+### 5. Export and publish (already built)
+Render 1080p MP4 using the phone's hardware encoder, make thumbnails, then fill in the title, description (with chapters and credits) and tags and upload to YouTube, with scheduling.
 
-## Build order (each step is a usable app)
+## V2: Smarter studio
+- **Find better visuals**: replace a photo with a matching video clip; durations stay locked to your voice.
+- **Dead-air check**: flags still images left too long, repeated visuals, and gaps in the narration.
+- **Documentary graphics**: date counters, location markers on maps, newspaper-headline reveals, number counters, simple charts.
+- **More sources**: Internet Archive and more map sources.
+- **Shorts from a long video**: reframe it to 9:16 and pick the highlights.
+- **Assistant director with Gemma**: requests like "make this scene more dramatic" or "give me five alternatives", applied only after you approve.
 
-1. Timeline, gallery import, voice-over recording, slots from the narration, zoom and pan, transitions, captions, preview and export.
-2. Stock search, suggestions from the script, pasted links, automatic credits.
-3. Music with automatic quieting under speech, sound effects, text, arrows and stickers, filters including the paper look.
+## V3: Dream studio
+- **Parallax**: stills that look 3D.
+- **Removal tools**: green-screen removal, masking and blur.
+- **Character studio**: your Pip and his cast across series, with memory of each character.
+- **Bigger AI**: research from a topic and AI images, if paid AI is ever allowed.
 
-## Limits
+## Honest limits
+- **No paid AI**: matching sentences to visuals uses search words and the small offline model, so some scenes will need you to pick another option. Researching a topic from scratch isn't possible this way.
+- **Phone screen**: the timeline on a phone is usable but tighter than on a computer.
+- **Render time**: a 5–7 minute video with many clips probably takes about as long as the video, maybe a bit more, at 1080p.
+- **Search limits**: stock libraries cap searches per hour (Pexels allows about 200), which is fine for one creator.
 
-- Rendering 5–7 minutes of video clips at 1080p on the phone takes a while. My guess is about the length of the video, or a bit more.
-- Suggestions are only as good as the search words. You can always type your own search.
-- Free stock libraries have limits on how many searches you can make each hour. That's plenty for one person making videos.
+## Build order inside V1
+1. Voice studio (paragraph takes, re-record a sentence, clean-up) and the media library with source records.
+2. The visual hunter (Pexels, Pixabay, Wikimedia, Unsplash, phone, links) with search words and ranking.
+3. Storyboard with alternatives.
+4. Media3 timeline editor: tracks, editing, motion, transitions, captions, music that quiets under speech, preview, export and the licence check.
