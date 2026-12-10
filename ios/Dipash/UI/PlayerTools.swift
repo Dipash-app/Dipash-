@@ -1,40 +1,95 @@
 import SwiftUI
 
-/// The player's own menus (Android's CinemaPanel): a dark glass panel that slides in from the side over the video,
-/// which stays visible and keeps playing. Pages stack (Tools → Sound) with a back arrow; tapping outside closes it.
+/// The player's own menus (Android's CinemaPanel): a see-through glass strip on the right over the video, which
+/// stays visible, undimmed and playing beside it (Batch G). Landscape phones: min(380 pt, 34 % of the width);
+/// iPad: min(420 pt, 34 %); a phone held upright: a sheet from the bottom, at most 45 % of the height. Pages stack
+/// (Tools → Sound) with a back arrow; tapping the film, or swiping the strip right (the sheet down) by its title or
+/// its edge, closes it.
 struct ToolsPanel: View {
     @ObservedObject var model: PlayerModel
+    @State private var drag: CGFloat = 0
 
-    private static let sheet = Color(red: 0.071, green: 0.075, blue: 0.094)
     static let ink = Color(red: 0.945, green: 0.933, blue: 0.906)
     private var vlc: VLCController { model.vlc }
+    private static let corner: CGFloat = 26
 
     var body: some View {
         GeometryReader { geo in
             if let page = model.panel.last {
-                ZStack(alignment: .trailing) {
-                    Color.black.opacity(0.25).ignoresSafeArea()
-                        .contentShape(Rectangle())
+                let pad = UIDevice.current.userInterfaceIdiom == .pad
+                let sheet = !pad && geo.size.height > geo.size.width
+                ZStack(alignment: sheet ? Alignment.bottom : Alignment.trailing) {
+                    // The film stays as it is; a tap on it closes the panel.
+                    Color.clear.contentShape(Rectangle()).ignoresSafeArea()
                         .onTapGesture { model.closePanel() }
-                    VStack(spacing: 0) {
-                        header(page)
-                        ScrollView(showsIndicators: false) {
-                            VStack(alignment: .leading, spacing: 2) { content(page) }
-                                .padding(.horizontal, 8).padding(.bottom, 16)
+                    if sheet {
+                        VStack(spacing: 0) {
+                            VStack(spacing: 0) {
+                                Capsule().fill(Self.ink.opacity(0.35)).frame(width: 40, height: 5).padding(.top, 8)
+                                header(page)
+                            }
+                            .contentShape(Rectangle())
+                            .gesture(closeSwipe(down: true))
+                            pages(page)
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: geo.size.height * 0.45, alignment: .top)
+                        .background(glass(UnevenRoundedRectangle(topLeadingRadius: Self.corner, topTrailingRadius: Self.corner, style: .continuous)))
+                        .offset(y: max(0, drag))
+                        .transition(.move(edge: .bottom))
+                    } else {
+                        VStack(spacing: 0) {
+                            header(page).contentShape(Rectangle()).gesture(closeSwipe(down: false))
+                            pages(page)
+                        }
+                        .frame(width: min(pad ? 420 : 380, geo.size.width * 0.34))
+                        .frame(maxHeight: .infinity)
+                        // The strip's left edge also takes the swipe (the pages' sliders keep theirs).
+                        .overlay(alignment: .leading) {
+                            Color.clear.frame(width: 18).contentShape(Rectangle()).gesture(closeSwipe(down: false))
+                        }
+                        .background(glass(UnevenRoundedRectangle(topLeadingRadius: Self.corner, bottomLeadingRadius: Self.corner, style: .continuous)))
+                        .offset(x: max(0, drag))
+                        .transition(.move(edge: .trailing))
                     }
-                    .frame(width: min(400, geo.size.width * 0.92))
-                    .frame(maxHeight: .infinity)
-                    .background(
-                        RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Self.sheet.opacity(0.95))
-                            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
-                    )
-                    .padding(12)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
                 .foregroundStyle(Self.ink)
+                .environment(\.colorScheme, .dark)
             }
         }
+        .onChange(of: model.panel.isEmpty) { _, _ in drag = 0 }
+    }
+
+    private func pages(_ page: ToolPage) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 2) { content(page) }
+                .padding(.horizontal, 8).padding(.bottom, 16)
+        }
+    }
+
+    /// Dark glass: the thin material with 55 % black over it, full height, round on the inner side.
+    private func glass<S: Shape>(_ shape: S) -> some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Color.black.opacity(0.55))
+            shape.stroke(Color.white.opacity(0.1), lineWidth: 1)
+        }
+        .ignoresSafeArea()
+    }
+
+    /// Follows the finger right (or down); far or fast enough closes the panel, otherwise it springs back.
+    private func closeSwipe(down: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { v in
+                let along = down ? v.translation.height : v.translation.width
+                let across = down ? v.translation.width : v.translation.height
+                if abs(along) > abs(across) { drag = max(0, along) }
+            }
+            .onEnded { v in
+                let along = down ? v.predictedEndTranslation.height : v.predictedEndTranslation.width
+                if along > 120 { model.closePanel() }
+                withAnimation(.easeOut(duration: 0.2)) { drag = 0 }
+            }
     }
 
     private func header(_ page: ToolPage) -> some View {
@@ -115,6 +170,12 @@ struct ToolsPanel: View {
         toggle("Immersive Cinema Mode", "No title bar, controls hide sooner, no info notes", model.immersive) { on in model.updateSettings { $0.immersive = on } }
         toggle("Clock", "The current time at the top. Tap the time by the timeline for when the video ends", model.settings.showClock) { on in model.updateSettings { $0.showClock = on } }
         row("Controls", model.mode.label, icon: "square.grid.2x2") { model.push(.controls) }
+        if model.hasCast {
+            section("Who's who on screen")
+            let whoAll = WhoCards.allCases
+            chips(whoAll.map(\.label), selected: whoAll.firstIndex(of: model.settings.whoCards)) { model.setWhoCards(whoAll[$0]) }
+            note(model.settings.whoCards.line + ". " + WhoCardsNote.text)
+        }
         section("Expert")
         row("Playback info", nil, icon: "chart.bar.xaxis") { model.push(.info) }
         note("Gestures and the seek step are in Settings → Player.")

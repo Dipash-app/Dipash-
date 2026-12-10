@@ -106,6 +106,7 @@ struct TVDestinations: ViewModifier {
             .navigationDestination(for: Person.self) { TVPersonView(person: $0) }
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
+            .navigationDestination(for: ScenesLink.self) { _ in TVScenesPage() }
     }
 }
 

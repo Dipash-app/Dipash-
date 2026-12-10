@@ -83,6 +83,8 @@ struct HomeView: View {
             }
             let cont = app.library.continueWatching
             if !cont.isEmpty { ContinueRow(items: cont) }
+            // Batch G: saved moments, newest first, only when there are any.
+            if !app.momentList.isEmpty { ScenesRow(moments: Array(app.momentList.prefix(20))) }
             if !model.upNext.isEmpty { upNextRow }
             if let p = model.pick {
                 TitleLink(title: p) { BackdropCard(title: model.filled(p), label: "Tonight’s pick") }
@@ -159,8 +161,11 @@ struct HeroCarousel: View {
 
     /// Wide screens 0.5 × width (380–560). Phones: the whole 16:9 picture, then the logo, facts and buttons under
     /// it (owner: the tall crop showed only a slice of the picture), as on Android.
+    /// Phones: the poster, whole and as large as fits (2:3, at most 620 pt tall).
+    static func posterHeight(_ width: CGFloat) -> CGFloat { min(620, (width - 40) * 1.5) }
+
     static func height(_ width: CGFloat) -> CGFloat {
-        width > 600 ? min(560, max(380, width * 0.5)) : 36 + (width - 40) * 9 / 16 + 250
+        width > 600 ? min(560, max(380, width * 0.5)) : 36 + posterHeight(width) + 20
     }
 
     var body: some View {
@@ -231,23 +236,29 @@ struct Hero: View {
         if wide { cover } else { phone }
     }
 
-    /// Phones: the whole picture, rounded, then the logo, one line of facts and the buttons, centred.
+    /// Phones: the title's whole poster, large and uncropped (owner: the wide picture cropped to a tall box showed a
+    /// slice; shrunk to 16:9 it was too small). The poster carries the title, so no logo; the facts and buttons sit
+    /// over its lower edge on a soft shade.
     private var phone: some View {
-        VStack(spacing: 0) {
-            NavigationLink(value: title) {
-                Color.clear
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay { Artwork(url: title.background, alt: title.poster, fallback: "", requestWidth: ImageUrls.backdrop, maxPixels: 1600) }
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        GeometryReader { g in
+            let h = HeroCarousel.posterHeight(g.size.width)
+            ZStack(alignment: .bottom) {
+                NavigationLink(value: title) {
+                    Artwork(url: title.poster ?? title.background, fallback: title.name, requestWidth: ImageUrls.backdrop, maxPixels: 1600)
+                }
+                .buttonStyle(.plain)
+                LinearGradient(stops: [.init(color: .clear, location: 0.6), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                VStack(spacing: 12) {
+                    Text(meta).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                    buttons
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 18)
             }
-            .buttonStyle(PressableStyle())
-            .padding(.horizontal, 20)
-            HeroLogo(title: title, maxWidth: 240, maxHeight: 72)
-                .padding(.top, 18)
-            Text(meta).font(.footnote.weight(.medium)).foregroundStyle(Theme.text.opacity(0.75))
-                .lineLimit(1).padding(.top, 12)
-            buttons.padding(.top, 16)
-            Spacer(minLength: 0)
+            .frame(width: h / 1.5, height: h)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .frame(maxWidth: .infinity)
         }
         .padding(.top, top + 36)
     }
@@ -380,5 +391,146 @@ struct ContinueRow: View {
             ep = Episode(id: p.key, season: s, number: n, name: p.episodeLine?.components(separatedBy: " · ").dropFirst().joined(separator: " · ") ?? "Episode \(n)")
         }
         play.play(PlayTarget(title: p.title, episode: ep), app: app)
+    }
+}
+
+/// Batch G: "Your scenes" on Home — saved moments (Player → Time Machine → Save this moment), newest first, up to 20.
+/// Tap plays from that place; long-press: Play from here, Show the scene, a note, Delete. "See all" opens every moment.
+struct ScenesRow: View {
+    let moments: [Moment]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Your scenes").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
+                Spacer()
+                NavigationLink { MomentsListView() } label: {
+                    Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                }
+            }
+            .padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(moments) { m in SceneCard(moment: m) }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+}
+
+/// A saved moment as a 16:9 card: its frame picture (else the title's backdrop) with the name small over the bottom,
+/// then the line in quotes (else the note, else the time) and "1:42:10 · S1 E2".
+struct SceneCard: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    let moment: Moment
+    var width: CGFloat = 240
+    @State private var showScene = false
+    @State private var confirmDelete = false
+    @State private var editing = false
+    @State private var note = ""
+
+    var body: some View {
+        Button { play.play(moment: moment, app: app) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Artwork(url: app.moments.picture(moment.id).absoluteString, alt: moment.backdrop, fallback: moment.displayName,
+                        requestWidth: 780, maxPixels: 640)
+                    .frame(width: width, height: width * 9 / 16)
+                    .overlay(alignment: .bottomLeading) {
+                        Text(moment.displayName).font(.caption2.weight(.semibold)).foregroundStyle(Color.white).lineLimit(1)
+                            .padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text(moment.cardTitle).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(moment.cardDetail).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary).lineLimit(1)
+            }
+            .frame(width: width, alignment: .leading)
+        }
+        .buttonStyle(PressableStyle())
+        .contextMenu {
+            Button { play.play(moment: moment, app: app) } label: { Label("Play from here", systemImage: "play.fill") }
+            if !moment.scene.isEmpty {
+                Button { showScene = true } label: { Label("Show the scene", systemImage: "text.quote") }
+            }
+            Button { note = moment.note; editing = true } label: { Label(moment.note.isEmpty ? "Add a note" : "Edit note", systemImage: "square.and.pencil") }
+            Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+        }
+        .sheet(isPresented: $showScene) { SceneSheet(moment: moment) }
+        .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\(moment.displayName) at \(Moment.clock(moment.positionMs))") }
+        .alert("Note", isPresented: $editing) {
+            TextField("Favourite dialogue…", text: $note)
+            Button("Save") { app.setMomentNote(moment.id, note) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Up to \(Moment.noteMax) characters.") }
+        .accessibilityLabel("\(moment.displayName), \(moment.cardTitle), \(moment.cardDetail)")
+    }
+}
+
+/// The lines saved with a moment (10 seconds either side), with their times; tap one to play from there.
+struct SceneSheet: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var play: PlayCoordinator
+    @Environment(\.dismiss) private var dismiss
+    let moment: Moment
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(moment.scene.enumerated()), id: \.offset) { _, l in
+                        Button { start(l.ms) } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(Moment.clock(l.ms)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
+                                    .frame(width: 64, alignment: .leading)
+                                Text(l.text).foregroundStyle(l.text == moment.line ? Theme.gold : Theme.text)
+                                    .multilineTextAlignment(.leading)
+                            }
+                        }
+                    }
+                } footer: { Text("Saved from the subtitles at \(Moment.clock(moment.positionMs)). Tap a line to play from there.") }
+            }
+            .navigationTitle(moment.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func start(_ ms: Int64) {
+        dismiss()
+        // After the sheet has gone, so the player can come up.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            play.play(moment: moment, app: app, at: ms)
+        }
+    }
+}
+
+/// Every saved moment ("See all" from Your scenes): the same cards as Library → Moments.
+struct MomentsListView: View {
+    @EnvironmentObject var app: AppModel
+    private let columns = [GridItem(.adaptive(minimum: 200), spacing: 12)]
+
+    var body: some View {
+        ScrollView {
+            if app.momentList.isEmpty {
+                Text("Save a moment while watching (Tools → Time Machine → Save this moment) and it will appear here.")
+                    .font(.subheadline).foregroundStyle(Theme.secondary).padding(20)
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                ForEach(app.momentList) { m in MomentCard(moment: m) }
+            }
+            .padding(20)
+        }
+        .background(Theme.background)
+        .navigationTitle("Moments")
+        .toolbar(.visible, for: .navigationBar)
     }
 }

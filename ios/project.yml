@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.10.2"
+    MARKETING_VERSION: "0.11.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -78,6 +78,7 @@ targets:
       - path: Dipash/UI/PlayFlow.swift
       - path: Dipash/UI/PlayerModel.swift
       - path: Dipash/UI/PlayerDialogue.swift
+      - path: Dipash/UI/WhoCardView.swift
       - path: Dipash/UI/PlayerGestures.swift
       - path: Dipash/UI/PlayerScreen.swift
       - path: Dipash/UI/VLCController.swift

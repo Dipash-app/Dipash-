@@ -11,17 +11,26 @@ struct TVCinemaPanel: View {
     @FocusState private var top: Bool
 
     var body: some View {
-        HStack {
-            Spacer()
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                List { content }
-                    .id(page)
-                    .defaultFocus($top, true)
+        // Batch G: a see-through strip on the right, 30 % of the screen (at least 520), so the film stays in view.
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    List { content }
+                        .id(page)
+                        .defaultFocus($top, true)
+                }
+                .frame(width: max(520, geo.size.width * 0.30))
+                .frame(maxHeight: .infinity)
+                .background {
+                    let shape = UnevenRoundedRectangle(topLeadingRadius: 36, bottomLeadingRadius: 36, style: .continuous)
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Color.black.opacity(0.45))
+                    }
+                }
             }
-            .frame(width: 780)
-            .frame(maxHeight: .infinity)
-            .background(.ultraThinMaterial)
         }
         .ignoresSafeArea()
         .onAppear { focusTop() }
@@ -43,7 +52,7 @@ struct TVCinemaPanel: View {
             }
             if let h = headline { Text(h).font(.title2.monospacedDigit()).foregroundStyle(Theme.gold) }
         }
-        .padding(.horizontal, 50).padding(.top, 60).padding(.bottom, 10)
+        .padding(.horizontal, 40).padding(.top, 60).padding(.bottom, 10)
     }
 
     /// The value the page is about, large under its title.
@@ -99,6 +108,11 @@ struct TVCinemaPanel: View {
         }
         Section("Viewing") {
             nav("Sleep timer", sleepSummary, icon: "moon.zzz", .sleep)
+            if model.hasCast {
+                stepper("Who's who", model.settings.whoCards.label) { d in
+                    model.setWhoCards(RemoteStep.pick(model.settings.whoCards, d, in: WhoCards.allCases))
+                } reset: { model.setWhoCards(.slide) }
+            }
             if let e = model.nextEpisode {
                 action("Next episode", e.label, icon: "forward.end") { model.closePanel(); model.startNext() }
             }

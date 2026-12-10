@@ -66,6 +66,8 @@ struct AppSettings: Codable, Equatable {
     var pictureMode = PictureMode.fit
     var resumeOnHeadphones = true
     var assistant = true
+    /// Batch G: "Who's who on screen" (slide, ring or off). Android's `whoCards`.
+    var whoCards = WhoCards.slide
     var eqPreset = EqPreset.flat
     var bass = 0
     /// Remembered per film or series / per file: speed, subtitle delay (ms) and Time Machine bookmarks (ms).
@@ -150,6 +152,7 @@ struct AppSettings: Codable, Equatable {
         pictureMode = v(.pictureMode, d.pictureMode)
         resumeOnHeadphones = v(.resumeOnHeadphones, d.resumeOnHeadphones)
         assistant = v(.assistant, d.assistant)
+        whoCards = v(.whoCards, d.whoCards)
         eqPreset = v(.eqPreset, d.eqPreset)
         bass = v(.bass, d.bass)
         showSpeed = v(.showSpeed, d.showSpeed)

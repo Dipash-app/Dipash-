@@ -54,6 +54,9 @@ struct PlayerSettingsView: View {
                 Toggle("Resume where I stopped", isOn: $app.settings.resume)
             } footer: { Text(app.settings.controlMode.detail + ".") }
             Section {
+                Picker("Who's who on screen", selection: $app.settings.whoCards) { ForEach(WhoCards.allCases) { Text($0.label).tag($0) } }
+            } footer: { Text(app.settings.whoCards.line + ". " + WhoCardsNote.text + " Not in the first 20 seconds or the last tenth of a film, at most one card every 40 seconds, each character once.") }
+            Section {
                 Toggle(isOn: $app.settings.doubleTapSeek) { label("Double-tap to seek", "On the left or right half; keep tapping to go further") }
                 Toggle(isOn: $app.settings.swipeSeek) { label("Swipe sideways to seek", "A full swipe moves 90 seconds") }
                 Toggle(isOn: $app.settings.holdBoost) { label("Hold for 2× speed", "Plays faster while your finger is down") }

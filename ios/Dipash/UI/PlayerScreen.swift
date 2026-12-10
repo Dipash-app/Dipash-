@@ -32,6 +32,8 @@ struct PlayerScreen: View {
                 })
             PlayerGestureLayer(handler: model).ignoresSafeArea()
             PlayerOverlays(model: model)
+            // Batch G: Who's who on screen (hidden while the controls or a panel are up).
+            WhoCardOverlay(model: model)
             if model.showControls && !model.locked && model.panel.isEmpty {
                 PlayerControlsView(model: model) { close() }.transition(.opacity)
             }

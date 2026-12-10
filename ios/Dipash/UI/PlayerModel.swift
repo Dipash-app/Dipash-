@@ -35,6 +35,13 @@ enum ToolPage: Hashable {
     }
 }
 
+/// Batch G: a Who's who card on screen: the person, and whether it is the small ring (tap for the card).
+struct WhoCardShow: Identifiable, Equatable {
+    let id = UUID()
+    let person: Person
+    let ring: Bool
+}
+
 /// Everything the player does, apart from drawing: VLC, gestures, tools, timers, lock screen. One object so the
 /// screen's views stay simple. All periodic work rides on VLC's twice-a-second poll; no other timer runs.
 @MainActor
@@ -95,8 +102,19 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     @Published private(set) var dialogue: Bool
     @Published private(set) var eqPreset: EqPreset
     @Published private(set) var bass: Int
-    /// The subtitle file's lines for Find a line and Ask the Movie; read only when one of them opens.
+    /// The subtitle file's lines for Find a line and Ask the Movie; read when a file is added or one of them opens.
     let lines = PlayerDialogue()
+    /// Batch G: the Who's who card (or ring) on screen now.
+    @Published private(set) var whoCard: WhoCardShow?
+    private var whoPlan = WhoCardPlan()
+    private var whoMatcher: CharacterMatcher?
+    private var whoLastCue: Int?
+    private var whoTask: Task<Void, Never>?
+    static let whoSeen: WhoSeenStore = {
+        let base = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent("Dipash", isDirectory: true)
+        return WhoSeenStore(file: base.appendingPathComponent("who-shown.json"))
+    }()
 
     var viewSize: CGSize = .zero { didSet { if oldValue != viewSize { applyPicture() } } }
     private(set) var history = SeekHistory()
@@ -241,6 +259,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             Task { @MainActor in self?.restoreBrightness(); self?.save() }
         })
         if let n = item.note { flash(n) }
+        whoPlan = WhoCardPlan(shown: PlayerModel.whoSeen.recent(whoKey))
         loadTasks.append(Task { [weak self] in await self?.loadNext() })
         loadTasks.append(Task { [weak self] in await self?.loadFacts() })
         CrashLog.note("Player: started (\(item.line))")
@@ -259,7 +278,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         lines.cancel()
         pictures?.cancel()
         pictures = nil
-        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask] { t?.cancel() }
+        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask, whoTask] { t?.cancel() }
         for o in appObservers { NotificationCenter.default.removeObserver(o) }
         appObservers = []
         vlc.stop()
@@ -321,6 +340,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         updateCorner(t)
         updateCountdown(t)
         assistantTick(t)
+        whoTick(t)
         if statsOverlay || panel.last == .info { stats = statsText() }
         if Date().timeIntervalSince(lastInfo) > 5 { updateNowPlaying() }
     }
@@ -1023,8 +1043,18 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         let k = fileKey, list = bookmarks
         updateSettings { $0.bookmarks[k] = list }
         let title = heading + (subline.map { " · \($0)" } ?? "")
-        let m = app.addMoment(Moment(key: item.target.key, title: title, uri: item.stream == nil ? item.url.absoluteString : "",
-                                     origin: item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), positionMs: pos, durationMs: vlc.lengthMs))
+        var fresh = Moment(key: item.target.key, title: title, uri: item.stream == nil ? item.url.absoluteString : "",
+                         origin: item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), positionMs: pos, durationMs: vlc.lengthMs)
+        // Batch G: the line on screen and the lines around it, from the subtitle file already read (no download).
+        // Cue times are the file's; with Subtitle timing moved, the screen shows them at time + shift.
+        let cues = lines.cues
+        if !cues.isEmpty {
+            let shift = Int64(subDelayMs)
+            let cap = SceneText.capture(cues, atMs: pos - shift)
+            fresh.line = cap.line
+            fresh.scene = cap.scene.map { SceneLine(ms: max(0, $0.ms + shift), text: $0.text) }
+        }
+        let m = app.addMoment(fresh)
         vlc.snapshot(to: app.moments.picture(m.id))
         flash("Moment saved at \(PlayerMath.clock(pos))")
     }
@@ -1068,6 +1098,67 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     }
 
     func person(_ id: Int) -> Person? { cast?.first { $0.id == id } }
+
+    // ---------- Who's who cards (Batch G) ----------
+
+    /// Shown people are remembered per title (a series by its show) for 24 hours.
+    private var whoKey: String { item.target.title.id.isEmpty ? item.target.key : item.target.title.id }
+
+    /// On the tick: a line that just came on screen naming one of the first 15 billed characters may bring a card.
+    /// Nothing runs while the setting is off, without subtitle lines, or without TMDB character names.
+    private func whoTick(_ t: Int64) {
+        guard settings.whoCards != .off, hasCast else { return }
+        let cues = lines.cues
+        guard !cues.isEmpty else { return }
+        guard let cast = self.cast else {
+            // The same cast Who's in this loads, fetched once here only with a TMDB key (character names).
+            if app?.tmdbConnected == true { loadCast() }
+            return
+        }
+        if whoMatcher == nil { whoMatcher = CharacterMatcher(cast: cast) }
+        guard let matcher = whoMatcher, !matcher.isEmpty else { return }
+        var text: String?
+        if let i = CharacterCues.cueIndex(cues, at: t - Int64(subDelayMs)), i != whoLastCue {
+            whoLastCue = i
+            // Subtitles turned off: the lines aren't on screen, so nothing is named.
+            if vlc.currentSubtitle >= 0 { text = cues[i].text }
+        }
+        let blocked = showControls || !panel.isEmpty || vlc.pipActive || locked || apple != nil || whoCard != nil
+        guard let p = whoPlan.tick(nowMs: t, durationMs: vlc.lengthMs, cueText: text, matcher: matcher, blocked: blocked) else { return }
+        PlayerModel.whoSeen.record(whoKey, id: p.id)
+        showWho(WhoCardShow(person: p, ring: settings.whoCards == .ring))
+    }
+
+    private func showWho(_ card: WhoCardShow) {
+        withAnimation(.easeOut(duration: 0.35)) { whoCard = card }
+        whoTask?.cancel()
+        let ns: UInt64 = card.ring ? 6_000_000_000 : 4_000_000_000
+        whoTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: ns)
+            guard let self, !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.35)) { self.whoCard = nil }
+        }
+    }
+
+    /// The ring was tapped: the card for the same person (iPhone and iPad).
+    func expandWho() {
+        guard let c = whoCard, c.ring else { return }
+        showWho(WhoCardShow(person: c.person, ring: false))
+    }
+
+    /// The card was tapped: Who's in this, at that person when there is a page for them.
+    func openWho() {
+        guard let c = whoCard else { return }
+        whoTask?.cancel()
+        whoCard = nil
+        open(.people)
+        if c.person.id > 0 && tmdbConnected { push(.person(c.person.id)) }
+    }
+
+    func setWhoCards(_ w: WhoCards) {
+        updateSettings { $0.whoCards = w }
+        if w == .off { whoTask?.cancel(); whoCard = nil }
+    }
     var tmdbConnected: Bool { app?.tmdbConnected ?? false }
     var castIsEpisode: Bool { item.target.episode != nil }
 
