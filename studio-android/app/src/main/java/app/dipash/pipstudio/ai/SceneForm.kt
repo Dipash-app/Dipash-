@@ -133,7 +133,7 @@ At most 5 people. Use roles the script mentions or implies (a friend, a doctor, 
         appendLine("Host: $host")
         if (videoPrompt.isNotBlank()) appendLine("Directions: ${videoPrompt.trim()}")
         appendLine("Script:")
-        appendLine(script.trim().take(5000))
+        appendLine(script.trim().take(3500))
         append("List the people now.")
     }
 

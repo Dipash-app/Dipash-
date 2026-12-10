@@ -33,6 +33,8 @@ android {
 
     buildTypes {
         release {
+            // phones are 64-bit ARM; leaving out the other engine builds keeps the APK small
+            ndk { abiFilters += listOf("arm64-v8a") }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -77,6 +79,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     // Gemini Nano, the on-phone AI built into newer Android phones (Galaxy S24, Pixel 9…), for the scene director
     implementation("com.google.mlkit:genai-prompt:1.0.0")
+    // Gemma and other open models from a model file, offline, on phones without Gemini Nano for apps (Galaxy S24…)
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

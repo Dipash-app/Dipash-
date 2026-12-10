@@ -55,7 +55,8 @@ fun ScenesTab(studio: Studio, p: Project) {
     val data = remember(p, cast, brand) { EpisodeData.of(p, cast, p.aspect, 360, studio.pictures(p.id), brand) }
     val jobs by studio.jobs.state.collectAsState()
     val aiJob = jobs["${p.id}/${app.dipash.pipstudio.JobKind.director}"]
-    var ai by remember { mutableStateOf(app.dipash.pipstudio.ai.AiState.Checking) }
+    val engine = rememberEngine()
+    val aiReady = engine?.ready == true
     var videoPrompt by remember(p.id) { mutableStateOf(p.directorPrompt) }
     LaunchedEffect(videoPrompt) {
         kotlinx.coroutines.delay(600)
@@ -68,7 +69,11 @@ fun ScenesTab(studio: Studio, p: Project) {
         onDispose { view.keepScreenOn = false }
     }
     Card(title = "AI director") {
-        AiStatus { ai = it }
+        Text(when {
+            engine == null -> "Checking the on-phone AI…"
+            engine.ready -> "On-phone AI: ${engine.name}, ready (${engine.detail})"
+            else -> "On-phone AI: not set up. ${engine.detail}"
+        }, style = MaterialTheme.typography.bodyMedium, color = if (aiReady) Good else Coral)
         androidx.compose.material3.OutlinedTextField(videoPrompt, { videoPrompt = it.take(600) }, Modifier.fillMaxWidth().heightIn(min = 90.dp),
             label = { Text("Directions for the whole video (optional)") },
             placeholder = { Text("e.g. Pip explains this to two school friends. Show a doctor in the brain part.") })
@@ -76,7 +81,7 @@ fun ScenesTab(studio: Studio, p: Project) {
             onDismiss = { studio.jobs.clear(p.id, app.dipash.pipstudio.JobKind.director) })
         aiJob?.result?.takeIf { !aiJob.running }?.let { Hint(it, Good) }
         PrimaryButton("Plan all unlocked scenes with the AI", Modifier.fillMaxWidth(),
-            enabled = ai == app.dipash.pipstudio.ai.AiState.Ready && aiJob?.running != true) {
+            enabled = aiReady && aiJob?.running != true) {
             studio.store.update(p.id) { it.copy(directorPrompt = videoPrompt) }
             studio.planWithAi(p.id)
         }
@@ -119,7 +124,7 @@ fun ScenesTab(studio: Studio, p: Project) {
             Hint("“${s.text.take(160)}”")
             Badge(when (s.plannedBy) { "ai" -> "Planned by the AI"; "you" -> "Edited by you"; else -> "Built-in planner" },
                 when (s.plannedBy) { "ai" -> Cyan; "you" -> Coral; else -> TextLo })
-            ScenePrompt(s.prompt, enabled = ai == app.dipash.pipstudio.ai.AiState.Ready && aiJob?.running != true,
+            ScenePrompt(s.prompt, enabled = aiReady && aiJob?.running != true,
                 onSave = { text -> studio.store.update(p.id) { cur -> cur.copy(scenes = cur.scenes.map { if (it.id == s.id) it.copy(prompt = text) else it }) } },
                 onRedo = { text ->
                     studio.store.update(p.id) { cur -> cur.copy(scenes = cur.scenes.map { if (it.id == s.id) it.copy(prompt = text) else it }) }

@@ -54,7 +54,7 @@ class Studio(private val context: Context) {
 
     fun replan(id: String) = pipeline.replan(id)
 
-    private val director = app.dipash.pipstudio.ai.AiDirector(store) { sys, prompt, max -> app.dipash.pipstudio.ai.Nano.generate(sys, prompt, max) }
+    private val director = app.dipash.pipstudio.ai.AiDirector(store) { sys, prompt, max -> app.dipash.pipstudio.ai.Brains.generate(context, sys, prompt, max) }
 
     /** Plan all unlocked scenes (or one scene) with the on-phone AI. */
     fun planWithAi(id: String, sceneId: String? = null): Boolean {

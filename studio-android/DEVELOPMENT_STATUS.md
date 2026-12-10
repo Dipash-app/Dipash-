@@ -7,7 +7,7 @@ Last updated 2026-12-10. Version 0.1.0.
 - **Script parsing, caption lines, SRT/VTT and the scene planner**: unit tests, the same cases as the web studio plus Hindi.
 - **Alignment maths** (MFCC, DTW, snapping): on synthetic speech with known word times, the median error was 9 ms, the mean 22 ms and the worst word 422 ms, in 0.2 s on a computer. This matches the web studio's aligner.
 - **Drawing**: video frames (16:9 and 9:16, every caption style), all four characters' expressions, Pip's actions, and thumbnails including Hindi text were drawn with Android's real graphics engine (Skia, through Robolectric) and checked by eye.
-- **Build**: the debug and release (shrunk, 5 MB) APKs build.
+- **Build**: the debug and release (shrunk, 32 MB with the Gemma runtime) APKs build.
 
 ## Sci-Loops style (from the owner's channel art)
 
@@ -43,7 +43,9 @@ These were run with `EndToEndTest` on an emulator in slow software mode (no hard
   - It casts the video first, then fills in a short form for each scene, with the story so far.
   - Answers are checked word by word against the app's lists. Messy answers are repaired; unusable ones keep the built-in plan. Locked scenes are left alone, and progress is saved after every scene.
 - **Tests**: the form parser, the casting and the full director run (with a stand-in model), the tickling scenes, the new screens (composed in tests), and drawings of every new action, all reviewed by eye.
-- **Not tested**: the real Gemini Nano. It only runs on supported phones (the owner's Galaxy S24 Ultra is one), not on a computer or the emulator. Settings shows whether it's ready, needs a download, or isn't available.
+- **Engines**: Gemini Nano when the phone offers it to apps (Google's list includes the Galaxy S25 and Pixel 9, but **not the owner's Galaxy S24 Ultra**). Otherwise **Gemma** runs through MediaPipe LLM Inference 0.10.35 from a `.task` model file. The owner downloads the file (accepting Google's licence) and chooses it in Settings › AI scene director, which also has **Test it** (it plans a sample tickle scene and shows the result and the time) and **Remove**. Gemma uses the GPU when it can and falls back to the CPU.
+- **Not tested**: real inference with either engine. Gemini Nano needs a supported phone. Gemma needs an ARM phone and a model file, and huggingface.co is blocked from the build machine. The director logic around them is tested with a stand-in model.
+- **APK size**: the release APK is now about 32 MB (64-bit ARM only), because the Gemma runtime is 26 MB.
 
 ## Built but not yet tested on a phone
 

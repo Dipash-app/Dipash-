@@ -105,6 +105,7 @@ fun SettingsScreen(studio: app.dipash.pipstudio.Studio, back: () -> Unit) {
         Card(title = "AI scene director") {
             Hint("Plans scenes from your script and prompts on the phone itself; nothing is sent anywhere.")
             AiStatus()
+            GemmaSetup()
         }
         Card(title = "Caption sync voice") {
             Hint("Pip Studio reads your script with the phone's own voice to find where each word is in your recording. Nothing is sent anywhere.")
