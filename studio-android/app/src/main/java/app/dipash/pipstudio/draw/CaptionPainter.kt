@@ -116,5 +116,8 @@ object CaptionPainter {
     }
 
     /** Hand font names for the UI. */
-    fun label(f: CaptionFont) = when (f) { CaptionFont.Sora -> "Sora"; CaptionFont.Inter -> "Inter"; CaptionFont.PatrickHand -> "Hand-drawn" }
+    fun label(f: CaptionFont) = when (f) {
+        CaptionFont.Sora -> "Sora"; CaptionFont.Inter -> "Inter"; CaptionFont.Poppins -> "Poppins"
+        CaptionFont.PatrickHand -> "Hand-drawn"; CaptionFont.Kalam -> "Handwriting"
+    }
 }

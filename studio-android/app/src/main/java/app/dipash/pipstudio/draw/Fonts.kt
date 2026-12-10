@@ -12,6 +12,10 @@ object Fonts {
     lateinit var interBold: Typeface; private set
     lateinit var interRegular: Typeface; private set
     lateinit var patrickHand: Typeface; private set
+    lateinit var poppinsBold: Typeface; private set
+    lateinit var poppinsSemi: Typeface; private set
+    lateinit var marker: Typeface; private set
+    lateinit var kalam: Typeface; private set
     @Volatile private var loaded = false
 
     fun load(context: Context) {
@@ -25,6 +29,10 @@ object Fonts {
             interBold = f("Inter-Bold.ttf")
             interRegular = f("Inter-Regular.ttf")
             patrickHand = f("PatrickHand.ttf")
+            poppinsBold = f("Poppins-Bold.ttf")
+            poppinsSemi = f("Poppins-SemiBold.ttf")
+            marker = f("PermanentMarker.ttf")
+            kalam = f("Kalam-Bold.ttf")
             loaded = true
         }
     }
@@ -33,5 +41,7 @@ object Fonts {
         CaptionFont.Sora -> soraBold
         CaptionFont.Inter -> interBold
         CaptionFont.PatrickHand -> patrickHand
+        CaptionFont.Poppins -> poppinsBold
+        CaptionFont.Kalam -> kalam
     }
 }

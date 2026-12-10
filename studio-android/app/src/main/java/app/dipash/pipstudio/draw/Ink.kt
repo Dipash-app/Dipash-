@@ -7,12 +7,12 @@ import android.graphics.Path
 import android.graphics.RectF
 import androidx.core.graphics.PathParser
 
-/** Black ink on white with one accent colour: the look of every drawing in the studio. */
-const val INK = 0xFF141414.toInt()
-const val PAPER = 0xFFFFFFFF.toInt()
-const val DARK = 0xFF1E1E1E.toInt()
-const val GREY = 0xFF8A8A8A.toInt()
-const val LINE_W = 5f
+/** Warm ink on cream paper with one red-orange accent: the Sci-Loops look of every drawing in the studio. */
+const val INK = 0xFF231A17.toInt()
+const val PAPER = 0xFFFAF7F0.toInt()
+const val DARK = 0xFF2A201C.toInt()
+const val GREY = 0xFF8A8580.toInt()
+const val LINE_W = 4.2f
 
 fun parseColor(hex: String, fallback: Int = INK): Int = runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
 

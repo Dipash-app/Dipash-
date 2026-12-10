@@ -50,7 +50,7 @@ fun FrameView(data: EpisodeData, t: Double, modifier: Modifier, scene: Scene? = 
             nc.translate(size.width / 2 - data.width * k / 2, size.height / 2 - data.height * k / 2)
             nc.scale(k, k)
             nc.clipRect(0f, 0f, data.width.toFloat(), data.height.toFloat())
-            if (scene != null) { nc.drawColor(android.graphics.Color.WHITE); Stage.draw(ink, data, scene, scene.start, still = true) }
+            if (scene != null) { nc.drawColor(app.dipash.pipstudio.draw.PAPER); Stage.draw(ink, data, scene, scene.start, still = true) }
             else EpisodeFrame.draw(ink, data, t)
             nc.restoreToCount(save)
         }

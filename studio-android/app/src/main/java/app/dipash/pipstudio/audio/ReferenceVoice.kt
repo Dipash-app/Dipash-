@@ -52,7 +52,7 @@ class ReferenceVoice private constructor(private val tts: TextToSpeech, private 
         ranges.remove(id)
         val r = tts.synthesizeToFile(text, Bundle(), file, id)
         if (r != TextToSpeech.SUCCESS) { waiting.remove(id); error("The voice engine refused the text.") }
-        withTimeout(60_000) { done.await() }
+        withTimeout(120_000) { done.await() }
         val wav = readWav(file)
         file.delete()
         val scale = AudioDecoder.ANALYSIS_RATE.toDouble() / wav.rate
@@ -126,10 +126,16 @@ class ReferenceVoice private constructor(private val tts: TextToSpeech, private 
         suspend fun open(context: Context, language: String): Result<ReferenceVoice> {
             val ready = CompletableDeferred<Int>()
             val tts = TextToSpeech(context.applicationContext) { ready.complete(it) }
-            val status = runCatching { withTimeout(15_000) { ready.await() } }.getOrDefault(TextToSpeech.ERROR)
+            // the first start of an engine can take a while on slow phones
+            val status = runCatching { withTimeout(60_000) { ready.await() } }.getOrNull()
             if (status != TextToSpeech.SUCCESS) {
+                val engines = tts.engines.size
                 tts.shutdown()
-                return Result.failure(IllegalStateException("No text-to-speech engine is installed."))
+                return Result.failure(IllegalStateException(when {
+                    engines == 0 -> "No text-to-speech engine is installed."
+                    status == null -> "The phone's voice engine didn't start in time."
+                    else -> "The phone's voice engine couldn't start."
+                }))
             }
             val locale = Locale.forLanguageTag(language)
             val avail = tts.isLanguageAvailable(locale)

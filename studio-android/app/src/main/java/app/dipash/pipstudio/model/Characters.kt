@@ -2,14 +2,14 @@ package app.dipash.pipstudio.model
 
 const val PIP_ACCENT = "#E8532B"
 
-/** Built-in cast. Pip: round head, ears, one curled hair strand, short soft arched brows, dot eyes, oversized
- *  turtleneck with puffed sleeves, red-orange collar tab with one dot (viewer's right), thin straight legs,
- *  white sneakers. Black ink on white, one red-orange accent. */
+/** Built-in cast. Pip follows the Sci-Loops drawings: round head, one curl, soft thick brows, dot eyes, a small "c"
+ *  nose, an oversized sweater with a rolled collar and a hanging red-orange tab, puffy sleeves, stick legs, slippers. */
 val BUILT_IN_CHARACTERS: List<Character> = listOf(
     Character(
         id = "pip", name = "Pip", personality = "Curious, funny, a little anxious", role = "Main host",
         captionColor = "#FFD166", builtIn = true,
-        look = CharacterLook(HeadShape.round, Ears.round, Hair.curl, Outfit.turtleneck, Glasses.none, Extra.none, PIP_ACCENT, 1f, 1f),
+        look = CharacterLook(HeadShape.round, Ears.round, Hair.curl, Outfit.sweater, Glasses.none, Extra.none, PIP_ACCENT, 0.92f, 1.08f,
+            Brows.soft, nose = true),
     ),
     Character(
         id = "max", name = "Professor Max", personality = "Patient, clever, loves facts", role = "Explains facts",
@@ -20,6 +20,12 @@ val BUILT_IN_CHARACTERS: List<Character> = listOf(
         id = "coco", name = "Coco", personality = "Cute, innocent, easily amazed", role = "Comic relief",
         captionColor = "#FF9EC7", builtIn = true,
         look = CharacterLook(HeadShape.round, Ears.cat, Hair.bob, Outfit.dress, Glasses.none, Extra.none, "#E0457B", 0.82f, 1.1f),
+    ),
+    Character(
+        id = "extra", name = "Friend", personality = "Anyone: a classmate, a stranger, the crowd", role = "Extra",
+        captionColor = "#E6E1D6", builtIn = true,
+        look = CharacterLook(HeadShape.round, Ears.round, Hair.bald, Outfit.plain, Glasses.none, Extra.none, PIP_ACCENT, 0.92f, 1.04f,
+            Brows.soft, nose = true),
     ),
     Character(
         id = "robo", name = "Robo", personality = "Precise, literal, secretly kind", role = "Technology expert",

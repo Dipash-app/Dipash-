@@ -44,11 +44,12 @@ import java.io.File
 fun CaptionsTab(studio: Studio, p: Project, playhead: Playhead) {
     val context = LocalContext.current
     val cast by studio.store.characters.collectAsState()
+    val brand by studio.store.brand.collectAsState()
     if (p.words.isEmpty()) {
         Card { Text("No captions yet", style = MaterialTheme.typography.titleMedium); Hint("Add your audio and press Sync on the first tab.") }
         return
     }
-    val data = remember(p, cast) { EpisodeData.of(p, cast, height = 720) }
+    val data = remember(p, cast, brand) { EpisodeData.of(p, cast, p.aspect, 720, studio.pictures(p.id), brand) }
     val audio = p.audioFile?.let { studio.store.file(p.id, it) }
     Player(data, audio, playhead)
     p.syncMethod?.let { Hint(it, if (it.startsWith("Matched")) Good else Coral) }

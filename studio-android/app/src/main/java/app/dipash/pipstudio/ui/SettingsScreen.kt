@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,7 @@ import java.security.MessageDigest
 import java.util.Locale
 
 @Composable
-fun SettingsScreen(back: () -> Unit) {
+fun SettingsScreen(studio: app.dipash.pipstudio.Studio, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var channel by remember { mutableStateOf<String?>(null) }
@@ -86,6 +87,17 @@ fun SettingsScreen(back: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextHi) }
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        }
+        Card(title = "Your channel") {
+            val brand by studio.store.brand.collectAsState()
+            var name by remember(brand) { mutableStateOf(brand.name) }
+            var tagline by remember(brand) { mutableStateOf(brand.tagline) }
+            Hint("Used on the end card. A hyphen splits the name into the orange part and the dark part, like Sci-Loops.")
+            androidx.compose.material3.OutlinedTextField(name, { name = it.take(30) }, Modifier.fillMaxWidth(), label = { Text("Channel name") }, singleLine = true)
+            androidx.compose.material3.OutlinedTextField(tagline, { tagline = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Tagline") }, singleLine = true)
+            SecondaryButton("Save", Modifier.fillMaxWidth(), enabled = name.isNotBlank() && (name != brand.name || tagline != brand.tagline)) {
+                studio.store.saveBrand(app.dipash.pipstudio.model.Brand(name.trim(), tagline.trim()))
+            }
         }
         Card(title = "Caption sync voice") {
             Hint("Pip Studio reads your script with the phone's own voice to find where each word is in your recording. Nothing is sent anywhere.")

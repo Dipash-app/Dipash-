@@ -52,16 +52,22 @@ fun ThumbnailTab(studio: Studio, p: Project) {
     val jobs by studio.jobs.state.collectAsState()
     val job = jobs["${p.id}/${JobKind.thumbnails}"]
     var text by remember(p.id) { mutableStateOf(p.thumbnail.text.ifBlank { p.title }) }
-    LaunchedEffect(text) { delay(500); if (text != p.thumbnail.text) studio.store.update(p.id) { it.copy(thumbnail = it.thumbnail.copy(text = text)) } }
+    var subtitle by remember(p.id) { mutableStateOf(p.thumbnail.subtitle) }
+    LaunchedEffect(text, subtitle) {
+        delay(500)
+        if (text != p.thumbnail.text || subtitle != p.thumbnail.subtitle) studio.store.update(p.id) { it.copy(thumbnail = it.thumbnail.copy(text = text, subtitle = subtitle)) }
+    }
 
     Card(title = "Thumbnail") {
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Big text (3–5 words read best)") })
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Big text (3–5 words; the last word gets the orange)") })
+        OutlinedTextField(subtitle, { subtitle = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Small handwritten line, e.g. Can't sleep?") })
         Text("Expression", style = MaterialTheme.typography.bodySmall, color = TextLo)
         Chips(listOf(Expression.surprised, Expression.happy, Expression.laughing, Expression.thinking, Expression.curious, Expression.worried),
             p.thumbnail.expression, { it.name.replaceFirstChar(Char::uppercase) }) { e ->
             studio.store.update(p.id) { it.copy(thumbnail = it.thumbnail.copy(expression = e)) }
         }
         JobBar(job, onDismiss = { studio.jobs.clear(p.id, JobKind.thumbnails) })
+        Hint("Makes the Sci-Loops format (both ways round) and a bold sticker version.")
         PrimaryButton(if (p.thumbnail.files.isEmpty()) "Make 3 thumbnails" else "Make them again", Modifier.fillMaxWidth(),
             enabled = job?.running != true) { studio.thumbnails(p.id) }
     }

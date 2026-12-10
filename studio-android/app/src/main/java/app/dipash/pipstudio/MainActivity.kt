@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
                             ProjectScreen(studio, e.arguments?.getString("id") ?: "", back = { nav.popBackStack() })
                         }
                         composable("characters") { CharactersScreen(studio, back = { nav.popBackStack() }) }
-                        composable("settings") { SettingsScreen(back = { nav.popBackStack() }) }
+                        composable("settings") { SettingsScreen(studio, back = { nav.popBackStack() }) }
                     }
                 }
             }

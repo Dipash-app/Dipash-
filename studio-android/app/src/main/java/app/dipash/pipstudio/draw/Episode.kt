@@ -6,6 +6,7 @@ import app.dipash.pipstudio.core.captionLines
 import app.dipash.pipstudio.core.isSpeaking
 import app.dipash.pipstudio.core.visemeAt
 import app.dipash.pipstudio.model.Aspect
+import app.dipash.pipstudio.model.Brand
 import app.dipash.pipstudio.model.Camera
 import app.dipash.pipstudio.model.CaptionStyle
 import app.dipash.pipstudio.model.Character
@@ -38,18 +39,28 @@ class EpisodeData(
     val scenes: List<Scene>,
     val characters: Map<String, Character>,
     val captions: CaptionStyle,
-    val duration: Double,
+    /** Length of the narrated part. */
+    val contentDuration: Double,
+    /** Scene pictures (null in tests and previews without a project). */
+    val pictures: Pictures? = null,
+    /** The channel's end card after the narration, or null for none. */
+    val brand: Brand? = null,
 ) {
+    val duration: Double = contentDuration + if (brand != null) END_CARD_SECONDS else 0.0
     val portrait = height > width
     val lines: List<CaptionLine> = captionLines(words, if (portrait) 24 else 38, if (portrait) 4 else 7)
 
     fun sceneAt(t: Double): Scene? = scenes.firstOrNull { t >= it.start && t < it.end } ?: scenes.lastOrNull()
 
     companion object {
-        fun of(p: Project, characters: List<Character>, aspect: Aspect = p.aspect, height: Int = 1080): EpisodeData {
+        const val END_CARD_SECONDS = 3.5
+
+        fun of(p: Project, characters: List<Character>, aspect: Aspect = p.aspect, height: Int = 1080,
+               pictures: Pictures? = null, brand: Brand? = null): EpisodeData {
             val (w, h) = videoSize(aspect, height)
             val duration = max(max(p.duration, p.scenes.lastOrNull()?.end ?: 0.0), 1.0)
-            return EpisodeData(w, h, p.words, p.mouthCues, p.scenes, characters.associateBy { it.id }, p.captions, duration)
+            return EpisodeData(w, h, p.words, p.mouthCues, p.scenes, characters.associateBy { it.id }, p.captions, duration,
+                pictures, if (p.endCard) brand else null)
         }
     }
 }
@@ -66,6 +77,8 @@ fun spring(t: Double): Float {
 }
 
 object Stage {
+    private val bitmapPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
+
     private fun xFor(x: Float, width: Float, portrait: Boolean) = if (portrait) width * (0.5f + (x - 0.5f) * 1.1f) else width * x
 
     /** Free-standing props go in the widest empty stretch of the stage, away from the cast. */
@@ -116,8 +129,15 @@ object Stage {
         c.scale(zoom, zoom)
         c.translate(-camX, -camY)
 
-        // background: the 1920 × 1080 art covering the frame
-        ink.group {
+        // the owner's picture, covering the frame, or the drawn place
+        val picture = scene.image?.let { d.pictures?.get(it, d.width, d.height) }
+        if (picture != null) ink.group {
+            val k = max(width / picture.width, height / picture.height)
+            c.drawColor(PAPER)
+            c.translate(width / 2 - picture.width * k / 2, height / 2 - picture.height * k / 2)
+            c.scale(k, k)
+            c.drawBitmap(picture, 0f, 0f, bitmapPaint)
+        } else ink.group {
             val (s, vx, vy) = Backgrounds.cover(width, height)
             c.scale(s, s); c.translate(-vx, -vy)
             // paper beyond the art when zoomed out
@@ -125,7 +145,7 @@ object Stage {
             Backgrounds.drawArt(c, scene.background)
         }
 
-        scene.cast.forEachIndexed { i, m ->
+        if (picture == null || scene.showCast) scene.cast.forEachIndexed { i, m ->
             val ch = d.characters[m.characterId] ?: return@forEachIndexed
             val speaking = isSpeaking(t, m.characterId, d.words)
             val pose = actionPose(effectiveAction(m.action, local, speaking), if (still) 0.9 else local, speaking && !still, i * 1.7 + ch.id.length)
@@ -142,11 +162,11 @@ object Stage {
             }
         }
 
-        if (scene.prop != Prop.none) {
+        if (scene.prop != Prop.none && (picture == null || scene.showCast)) {
             val propIn = if (still) 1f else spring(round(local * FPS) / FPS - round(0.4 * FPS) / FPS)
             val headProp = scene.prop in Props.HEAD_PROPS
             val host: CastMember? = if (headProp) scene.cast.firstOrNull { it.expression.name == "thinking" || it.action.name == "think" } ?: main else null
-            val size = height * if (headProp) 0.16f else 0.22f
+            val size = height * when { scene.prop == Prop.tangle -> 0.26f; headProp -> 0.16f; else -> 0.22f }
             val px = host?.let { xFor(it.x, width, portrait) + charH * 0.22f } ?: xFor(freeSpotX(scene.cast), width, portrait)
             val visibleTop = camY - (height / 2) / zoom
             val py = if (host != null) max(floorY - charH * 1.12f, visibleTop + size * 0.62f)
@@ -167,6 +187,12 @@ object EpisodeFrame {
     /** The whole frame at time t: the scene, then captions on top. */
     fun draw(ink: Ink, d: EpisodeData, t: Double) {
         ink.canvas.drawColor(PAPER)
+        val brand = d.brand
+        if (brand != null && t >= d.contentDuration) {
+            val host = d.characters["pip"] ?: d.characters.values.firstOrNull()
+            EndCard.draw(ink, d.width.toFloat(), d.height.toFloat(), brand, host, t - d.contentDuration)
+            return
+        }
         d.sceneAt(t)?.let { Stage.draw(ink, d, it, t) }
         CaptionPainter.draw(ink.canvas, d, t)
     }

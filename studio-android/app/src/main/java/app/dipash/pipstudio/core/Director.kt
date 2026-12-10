@@ -40,12 +40,20 @@ private val BACKGROUNDS: List<Pair<Background, List<String>>> = listOf(
     Background.desk to listOf("desk", "work", "office", "coffee", "laptop", "computer", "study", "morning", "काम"),
     Background.kitchen to listOf("kitchen", "cook", "food", "eat", "breakfast", "lunch", "dinner", "खाना"),
     Background.space to listOf("space", "planet", "star", "moon", "rocket", "galaxy", "universe", "अंतरिक्ष"),
+    Background.room to listOf("empty room", "alone", "by yourself", "nobody", "silence"),
     Background.stage to listOf("welcome", "subscribe", "episode", "today we", "hello everyone", "namaste", "see you next"),
 )
 
 private val PROPS: List<Pair<Prop, List<String>>> = listOf(
+    // Sci-Loops motifs first: the tangle is the loop of thoughts that won't stop
+    Prop.tangle to listOf("worr", "overthink", "anxious", "anxiety", "loop", "stuck", "racing", "rumina", "spiral", "can't sleep",
+        "cannot sleep", "can't stop thinking", "what if", "stress", "चिंता", "सोचता"),
+    Prop.journal to listOf("journal", "diary", "write it down", "writing down", "notebook", "write down"),
+    Prop.phone to listOf("phone", "call", "notification", "message", "texted", "ringing"),
+    Prop.speech to listOf("talk to", "talking", "conversation", "tell someone", "told", "say it", "said"),
+    Prop.thought to listOf("imagine", "thought", "dream", "remember", "memory", "memories", "wonder"),
     Prop.lightbulb to listOf("idea", "realis", "realiz", "understand", "figured", "answer", "solution", "aha"),
-    Prop.spiral to listOf("worr", "overthink", "anxious", "confus", "dizzy", "spiral"),
+    Prop.spiral to listOf("confus", "dizzy"),
     Prop.clock to listOf("time", "clock", "late", "hour", "minute", "deadline", "alarm"),
     Prop.mug to listOf("coffee", "tea", "mug", "चाय"),
     Prop.book to listOf("book", "read", "study", "page", "story"),

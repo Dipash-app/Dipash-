@@ -38,6 +38,7 @@ import app.dipash.pipstudio.model.Project
 fun VideoTab(studio: Studio, p: Project) {
     val context = LocalContext.current
     val cast by studio.store.characters.collectAsState()
+    val brand by studio.store.brand.collectAsState()
     val jobs by studio.jobs.state.collectAsState()
     val job = jobs["${p.id}/${JobKind.render}"]
     if (p.scenes.isEmpty()) {
@@ -46,7 +47,7 @@ fun VideoTab(studio: Studio, p: Project) {
     }
     var aspect by rememberSaveable { mutableStateOf(p.aspect) }
     var quality by rememberSaveable { mutableIntStateOf(1080) }
-    val data = remember(p, cast, aspect) { EpisodeData.of(p, cast, aspect, 720) }
+    val data = remember(p, cast, aspect, brand) { EpisodeData.of(p, cast, aspect, 720, studio.pictures(p.id), brand) }
     Player(data, p.audioFile?.let { studio.store.file(p.id, it) })
 
     var message by remember { mutableStateOf<String?>(null) }
@@ -55,6 +56,13 @@ fun VideoTab(studio: Studio, p: Project) {
     Card(title = "Render") {
         Chips(Aspect.entries, aspect, { if (it == Aspect.wide) "16:9 video" else "9:16 Short" }) { aspect = it }
         Chips(listOf(1080, 720), quality, { "${it}p" }) { quality = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${brand.name} end card", style = MaterialTheme.typography.bodyMedium)
+                Hint("Logo and tagline for ${EpisodeData.END_CARD_SECONDS} s after the narration. Change the words in Settings.")
+            }
+            androidx.compose.material3.Switch(p.endCard, { v -> studio.store.update(p.id) { it.copy(endCard = v) } })
+        }
         Hint("Rendering happens on this phone and keeps going if you leave the app. It takes roughly 1–3× the video's length; " +
             "720p is faster. Plugging in saves your battery.")
         JobBar(job, onStop = { studio.jobs.cancel(p.id, JobKind.render) }, onDismiss = { studio.jobs.clear(p.id, JobKind.render) })

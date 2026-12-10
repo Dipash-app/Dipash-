@@ -133,4 +133,53 @@ class DrawTest {
         ThumbnailPainter.draw(Canvas(b), "आसमान नीला क्यों है?", BUILT_IN_CHARACTERS[1], Expression.thinking, Background.park, Prop.lightbulb, ThumbLayout.right)
         save(b, "thumb-hindi")
     }
+
+    @Test fun sciLoopsStyle() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        Fonts.load(ctx)
+        val script = """
+            [bedroom]
+            Pip: It's 2am. I'm so tired, but my brain won't stop thinking. What if I said the wrong thing?
+
+            [room]
+            The worry loop: one thought pulls the next, round and round.
+
+            Pip: Maybe I should write it down in my journal.
+        """.trimIndent()
+        val cast = BUILT_IN_CHARACTERS
+        val parsed = parseScript(script, cast, "pip")
+        val words = parsed.words.mapIndexed { i, w -> Word(w.text, 0.3 + i * 0.42, 0.3 + i * 0.42 + 0.34, w.speaker, w.line) }
+        val duration = words.last().end + 1
+        var scenes = directScenes(DirectorInput(words, parsed.words.map { it.paragraph }, parsed.directions, listOf(cast[0]), "pip", duration))
+        // the middle scene uses one of the owner's pictures
+        scenes = scenes.mapIndexed { i, sc -> if (i == 1) sc.copy(image = "asset:pictures/tangle-room.jpg", showCast = false) else sc }
+        val p = Project(id = "s", title = "Stuck in the loop", script = script, words = words,
+            mouthCues = LipSync.cues(words, FloatArray(0), duration), scenes = scenes, duration = duration)
+        val d = EpisodeData.of(p, cast, Aspect.wide, 540, app.dipash.pipstudio.draw.Pictures(ctx, null), app.dipash.pipstudio.model.Brand())
+        val b = Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888)
+        val ink = Ink(Canvas(b))
+        val times = scenes.map { (it.start + it.end) / 2 } + (d.duration - 0.5)
+        times.forEachIndexed { i, t ->
+            EpisodeFrame.draw(ink, d, t)
+            assertTrue(inkChanged(b))
+            save(b, "sci-frame-$i")
+        }
+        scenes.forEachIndexed { i, sc -> save(b.also { EpisodeFrame.draw(ink, d, sc.start + 0.05) }, "sci-start-$i") }
+        for (layout in listOf(ThumbLayout.sketch, ThumbLayout.sketchMirror)) {
+            val tb = Bitmap.createBitmap(ThumbnailPainter.W, ThumbnailPainter.H, Bitmap.Config.ARGB_8888)
+            ThumbnailPainter.draw(Canvas(tb), "Stuck in the loop", cast[0], Expression.worried, Background.bedroom, Prop.tangle, layout, "Can't sleep?")
+            save(tb, "sci-thumb-${layout.name}")
+        }
+        // Pip and the extra, expressions and actions
+        val sheet = Bitmap.createBitmap(1400, 700, Bitmap.Config.ARGB_8888)
+        val sc = Canvas(sheet); sc.drawColor(app.dipash.pipstudio.draw.PAPER)
+        val si = Ink(sc)
+        val poses = listOf(Expression.neutral to Action.idle, Expression.worried to Action.idle, Expression.happy to Action.wave,
+            Expression.angry to Action.idle, Expression.thinking to Action.think, Expression.sad to Action.sad, Expression.surprised to Action.surprised)
+        poses.forEachIndexed { i, (e, a) ->
+            si.group { sc.translate(i * 200f, 0f); sc.scale(0.5f, 0.5f); Puppet.draw(si, cast[0].look, actionPose(a, 0.9, false), e, Viseme.X, 1f) }
+            si.group { sc.translate(i * 200f, 350f); sc.scale(0.5f, 0.5f); Puppet.draw(si, cast.first { it.id == "extra" }.look, REST, e, Viseme.X, 1f) }
+        }
+        save(sheet, "sci-sheet")
+    }
 }

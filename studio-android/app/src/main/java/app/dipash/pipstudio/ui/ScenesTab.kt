@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,17 +42,25 @@ private fun words(s: String) = s.replace(Regex("([a-z])([A-Z])"), "$1 $2").repla
 @Composable
 fun ScenesTab(studio: Studio, p: Project) {
     val cast by studio.store.characters.collectAsState()
+    val brand by studio.store.brand.collectAsState()
     if (p.scenes.isEmpty()) {
         Card { Text("No scenes yet", style = MaterialTheme.typography.titleMedium); Hint("Sync captions first: the scenes are planned from the timed script.") }
         return
     }
-    val data = remember(p, cast) { EpisodeData.of(p, cast, height = 360) }
+    val data = remember(p, cast, brand) { EpisodeData.of(p, cast, p.aspect, 360, studio.pictures(p.id), brand) }
     Card {
         Hint("Change anything below. Lock a scene to keep it when you plan again.")
         SecondaryButton("Plan the unlocked scenes again", Modifier.fillMaxWidth()) { studio.replan(p.id) }
     }
     fun edit(s: Scene, change: (Scene) -> Scene) = studio.store.update(p.id) { cur ->
         cur.copy(scenes = cur.scenes.map { if (it.id == s.id) change(it).copy(locked = true) else it })
+    }
+    var picking by remember { mutableStateOf<String?>(null) }
+    picking?.let { sid ->
+        PicturePicker(studio, p.id, onPick = { ref ->
+            studio.store.update(p.id) { cur -> cur.copy(scenes = cur.scenes.map { if (it.id == sid) it.copy(image = ref, locked = true) else it }) }
+            picking = null
+        }, onDismiss = { picking = null })
     }
     p.scenes.forEachIndexed { i, s ->
         Card {
@@ -61,6 +71,14 @@ fun ScenesTab(studio: Studio, p: Project) {
             }
             FrameView(data, s.start, Modifier.fillMaxWidth().aspectRatio(data.width.toFloat() / data.height).clip(RoundedCornerShape(14.dp)).background(Color.White), scene = s)
             Hint("“${s.text.take(160)}”")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(if (s.image == null) "Use a picture" else "Change picture", Modifier.weight(1f)) { picking = s.id }
+                if (s.image != null) TextButton(onClick = { edit(s) { it.copy(image = null) } }) { Text("Remove", color = TextLo) }
+            }
+            if (s.image != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Draw the characters on the picture", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(s.showCast, { v -> edit(s) { it.copy(showCast = v) } })
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Picker("Place", Background.entries, s.background, { words(it.name) }, onSelect = { v -> edit(s) { it.copy(background = v) } })
                 Picker("Prop", Prop.entries, s.prop, { if (it == Prop.none) "None" else words(it.name) }, onSelect = { v -> edit(s) { it.copy(prop = v) } })

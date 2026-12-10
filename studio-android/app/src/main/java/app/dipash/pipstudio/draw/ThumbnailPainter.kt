@@ -8,7 +8,9 @@ import app.dipash.pipstudio.model.Expression
 import app.dipash.pipstudio.model.Prop
 import app.dipash.pipstudio.model.Viseme
 
-enum class ThumbLayout { left, right, center }
+/** sketch: the Sci-Loops format (marker title on the left, Pip and the tangle on the right); sketchMirror flips it;
+ *  left/right/center: the bold sticker style. */
+enum class ThumbLayout { sketch, sketchMirror, left, right, center }
 
 /** YouTube thumbnail (a port of Thumbnail.tsx): the character big, bold readable text, one accent colour. */
 object ThumbnailPainter {
@@ -27,7 +29,12 @@ object ThumbnailPainter {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; color = INK }
 
-    fun draw(c: Canvas, text: String, character: Character, expression: Expression, background: Background, prop: Prop, layout: ThumbLayout) {
+    fun draw(c: Canvas, text: String, character: Character, expression: Expression, background: Background, prop: Prop,
+             layout: ThumbLayout, subtitle: String = "") {
+        if (layout == ThumbLayout.sketch || layout == ThumbLayout.sketchMirror) {
+            sketch(c, text, subtitle, character, expression, background, prop, layout == ThumbLayout.sketchMirror)
+            return
+        }
         val width = W.toFloat(); val height = H.toFloat()
         val ink = Ink(c)
         val accent = parseColor(character.look.accent, 0xFFE8532B.toInt())
@@ -40,7 +47,7 @@ object ThumbnailPainter {
             Backgrounds.drawArt(c, background)
         }
         c.drawColor(0x26FFFFFF)
-        val charX = when (layout) { ThumbLayout.left -> width * 0.25f; ThumbLayout.right -> width * 0.75f; ThumbLayout.center -> width * 0.5f }
+        val charX = when (layout) { ThumbLayout.left -> width * 0.25f; ThumbLayout.right -> width * 0.75f; else -> width * 0.5f }
         ink.circle(charX, height * 0.55f, height * 0.42f, accent, 6f)
 
         val h = height * 1.35f
@@ -64,9 +71,9 @@ object ThumbnailPainter {
         var fs = height * 0.15f * big
         val left: Float; val right: Float; val top: Float; val centred: Boolean
         when (layout) {
-            ThumbLayout.center -> { left = width * 0.05f; right = width * 0.95f; top = height * 0.05f; centred = true }
             ThumbLayout.left -> { left = width * 0.47f; right = width * 0.96f; top = height * 0.12f; centred = false }
             ThumbLayout.right -> { left = width * 0.04f; right = width * 0.53f; top = height * 0.12f; centred = false }
+            else -> { left = width * 0.05f; right = width * 0.95f; top = height * 0.05f; centred = true }
         }
         this.text.typeface = Fonts.soraExtraBold
         this.text.letterSpacing = -0.02f
@@ -109,6 +116,94 @@ object ThumbnailPainter {
                 x += this.text.measureText(wd) + space
                 wi++
             }
+        }
+    }
+
+    private val swoosh = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    /** The Sci-Loops thumbnail: pencil room, a hand-lettered title with the key word in an orange shadow and an orange
+     *  swoosh under it, a handwritten question, and the character with the tangle over their head. */
+    private fun sketch(c: Canvas, title: String, subtitle: String, character: Character, expression: Expression,
+                       background: Background, prop: Prop, mirror: Boolean) {
+        val width = W.toFloat(); val height = H.toFloat()
+        val ink = Ink(c)
+        val orange = 0xFFE8532B.toInt()
+        c.drawColor(PAPER)
+        ink.group {
+            val (s, vx, vy) = Backgrounds.cover(width, height)
+            if (mirror) c.scale(-1f, 1f, width / 2, 0f)
+            c.scale(s, s); c.translate(-vx, -vy)
+            Backgrounds.drawArt(c, background)
+        }
+        val charX = if (mirror) width * 0.28f else width * 0.72f
+        ink.group {
+            val h = height * 1.55f
+            val k = h / Puppet.BOX_H
+            c.translate(charX, height * 1.5f)
+            c.scale(if (mirror) -k else k, k)
+            c.translate(-Puppet.BOX_W / 2, -Puppet.BOX_H)
+            Puppet.draw(ink, character.look, POSES[expression] ?: REST, expression, Viseme.X, 1f)
+        }
+        val motif = if (prop == Prop.none) Prop.tangle else prop
+        ink.group {
+            val size = height * 0.36f
+            c.translate(charX + if (mirror) -height * 0.38f else height * 0.38f, height * 0.16f)
+            c.scale(size / 200f, size / 200f)
+            c.translate(-100f, -100f)
+            Props.draw(ink, motif, orange, 0.4, Fonts.patrickHand)
+        }
+
+        val words = title.trim().uppercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return
+        val left = if (mirror) width * 0.5f else width * 0.05f
+        val maxW = width * 0.38f
+        val key = words.last()
+        val lead = words.dropLast(1)
+        this.text.typeface = Fonts.marker
+        this.text.letterSpacing = 0f
+        // size the lead lines and the big key word to fit the column
+        var fs = height * 0.15f
+        var rows: List<String>
+        while (true) {
+            this.text.textSize = fs
+            val r = mutableListOf<String>()
+            var cur = ""
+            for (w in lead) {
+                val next = if (cur.isEmpty()) w else "$cur $w"
+                if (cur.isNotEmpty() && this.text.measureText(next) > maxW) { r += cur; cur = w } else cur = next
+            }
+            if (cur.isNotEmpty()) r += cur
+            rows = r
+            this.text.textSize = fs * 1.45f
+            val keyW = this.text.measureText(key)
+            this.text.textSize = fs
+            val leadW = rows.maxOfOrNull { this.text.measureText(it) } ?: 0f
+            val total = rows.size * fs * 1.05f + fs * 1.5f + (if (subtitle.isNotBlank()) fs * 0.8f else 0f)
+            if ((keyW <= maxW && leadW <= maxW && total < height * 0.82f) || fs < 30) break
+            fs *= 0.92f
+        }
+        var y = height * 0.12f + fs * 0.85f
+        this.text.textSize = fs
+        this.text.color = INK
+        for (r in rows) { c.drawText(r, left, y, this.text); y += fs * 1.05f }
+        val big = fs * 1.45f
+        this.text.textSize = big
+        y += big * 0.12f
+        val keyW = this.text.measureText(key)
+        this.text.color = orange
+        c.drawText(key, left + big * 0.06f, y + big * 0.05f, this.text)
+        this.text.color = INK
+        c.drawText(key, left, y, this.text)
+        swoosh.color = orange
+        swoosh.strokeWidth = fs * 0.12f
+        val sy = y + big * 0.2f
+        val sp = android.graphics.Path().apply { moveTo(left + big * 0.1f, sy + fs * 0.06f); quadTo(left + keyW * 0.5f, sy - fs * 0.08f, left + keyW * 0.95f, sy - fs * 0.02f) }
+        c.drawPath(sp, swoosh)
+        if (subtitle.isNotBlank()) {
+            this.text.typeface = Fonts.kalam
+            this.text.textSize = fs * 0.62f
+            this.text.color = INK
+            c.drawText(subtitle, left + big * 0.15f, sy + fs * 0.85f, this.text)
         }
     }
 }

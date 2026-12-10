@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import app.dipash.pipstudio.model.BUILT_IN_CHARACTERS
+import app.dipash.pipstudio.model.Brand
 import app.dipash.pipstudio.model.Character
 import app.dipash.pipstudio.model.Project
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,4 +105,19 @@ class Store(private val context: Context) {
     }
 
     fun character(id: String): Character? = _characters.value.firstOrNull { it.id == id }
+
+    /* channel branding */
+
+    private val brandFile = File(context.filesDir, "brand.json")
+    private val _brand = MutableStateFlow(runCatching { JSON.decodeFromString<Brand>(brandFile.readText()) }.getOrDefault(Brand()))
+    val brand: StateFlow<Brand> = _brand
+    fun saveBrand(b: Brand) { brandFile.writeText(JSON.encodeToString(Brand.serializer(), b)); _brand.value = b }
+
+    /** Copy a picture the owner chose into the project; returns its path inside the project. */
+    fun importPicture(id: String, uri: Uri): String {
+        val name = "pictures/pic-${System.currentTimeMillis()}.jpg"
+        val f = file(id, name).apply { parentFile?.mkdirs() }
+        context.contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
+        return name
+    }
 }

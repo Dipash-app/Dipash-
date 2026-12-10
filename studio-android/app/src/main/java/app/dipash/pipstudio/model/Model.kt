@@ -10,9 +10,11 @@ import kotlinx.serialization.Serializable
 enum class HeadShape { round, oval, square, bean }
 enum class Ears { round, cat, bear, pointy, none }
 enum class Hair { curl, spikes, tuft, bun, bob, bald }
-enum class Outfit { turtleneck, labcoat, tshirt, dress, hoodie, robot }
+enum class Outfit { sweater, turtleneck, labcoat, tshirt, dress, hoodie, robot, plain }
 enum class Glasses { none, round, square }
 enum class Extra { none, mustache, antenna, bowtie, beard }
+/** thin: a short arched line. soft: thick rounded outlined brows (the Sci-Loops look). */
+enum class Brows { thin, soft }
 
 @Serializable
 data class CharacterLook(
@@ -28,6 +30,9 @@ data class CharacterLook(
     val height: Float = 1f,
     /** Head size multiplier, 0.8–1.25. */
     val headSize: Float = 1f,
+    val brows: Brows = Brows.thin,
+    /** A small "c" nose. */
+    val nose: Boolean = false,
 )
 
 @Serializable
@@ -63,9 +68,9 @@ data class Word(
     val line: Int,
 )
 
-enum class Background { plain, bedroom, street, classroom, park, desk, kitchen, space, stage }
+enum class Background { plain, room, bedroom, street, classroom, park, desk, kitchen, space, stage }
 
-enum class Prop { none, lightbulb, question, spiral, clock, mug, book, heart, star, coin, exclaim, globe, rain, zzz }
+enum class Prop { none, tangle, thought, speech, journal, phone, lightbulb, question, spiral, clock, mug, book, heart, star, coin, exclaim, globe, rain, zzz }
 
 enum class Camera { wide, medium, close, pushIn, pullOut, panLeft, panRight }
 
@@ -94,10 +99,14 @@ data class Scene(
     val cast: List<CastMember> = emptyList(),
     /** Locked scenes are kept when the planner runs again. */
     val locked: Boolean = false,
+    /** A picture filling the frame instead of the drawn place: "asset:pictures/x.jpg" or a file in the project. */
+    val image: String? = null,
+    /** Draw the cast over the picture. */
+    val showCast: Boolean = true,
 )
 
 enum class CaptionKind { sentence, word, karaoke, pop, off }
-enum class CaptionFont { Sora, Inter, PatrickHand }
+enum class CaptionFont { Sora, Inter, Poppins, PatrickHand, Kalam }
 enum class CaptionPosition { bottom, middle, top }
 
 @Serializable
@@ -120,7 +129,9 @@ enum class Privacy { @SerialName("private") Private, @SerialName("unlisted") Unl
 @Serializable
 data class ThumbnailSettings(
     val text: String = "",
-    val expression: Expression = Expression.surprised,
+    val expression: Expression = Expression.worried,
+    /** A smaller handwritten line under the title, like "Can't sleep?". */
+    val subtitle: String = "",
     val files: List<String> = emptyList(),
     val chosen: String? = null,
 )
@@ -166,8 +177,17 @@ data class Project(
     val thumbnail: ThumbnailSettings = ThumbnailSettings(),
     val publish: PublishSettings = PublishSettings(),
     val renders: List<RenderInfo> = emptyList(),
+    /** Add the channel's end card (logo + tagline) for a few seconds after the narration. */
+    val endCard: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val isSynced: Boolean get() = words.isNotEmpty() && syncedScript == script
 }
+
+/** The channel's branding, used by the end card. */
+@Serializable
+data class Brand(
+    val name: String = "Sci-Loops",
+    val tagline: String = "everyday psychology, drawn simply",
+)

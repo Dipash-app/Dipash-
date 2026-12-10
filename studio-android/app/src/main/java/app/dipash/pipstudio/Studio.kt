@@ -45,6 +45,11 @@ class Studio(private val context: Context) {
 
     init { Fonts.load(context) }
 
+    /** Picture loader for a project (one per project, so its cache is shared by previews). */
+    private val pictureLoaders = HashMap<String, app.dipash.pipstudio.draw.Pictures>()
+    fun pictures(id: String) = synchronized(pictureLoaders) { pictureLoaders.getOrPut(id) { app.dipash.pipstudio.draw.Pictures(context, store.dir(id)) } }
+    val library by lazy { app.dipash.pipstudio.draw.Pictures.library(context) }
+
     fun sync(id: String) = jobs.start(id, JobKind.sync) { report -> pipeline.sync(id, report); null }
 
     fun replan(id: String) = pipeline.replan(id)
@@ -55,7 +60,7 @@ class Studio(private val context: Context) {
             withContext(Dispatchers.Default) {
                 val p = store.get(id) ?: error("Project not found.")
                 if (p.scenes.isEmpty()) error("Sync captions first.")
-                val data = EpisodeData.of(p, store.characters.value, aspect, height)
+                val data = EpisodeData.of(p, store.characters.value, aspect, height, pictures(id), store.brand.value)
                 if (!VideoRenderer.supports(data.width, data.height)) error("This phone can't encode ${data.width}×${data.height}. Try a lower quality.")
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                 val name = "video-$stamp-${if (aspect == Aspect.wide) "16x9" else "9x16"}-${height}p.mp4"
@@ -78,14 +83,14 @@ class Studio(private val context: Context) {
             val host = all.firstOrNull { it.id == hostId } ?: all.first()
             // the most common place and the first prop in the video set the scene
             val bg = p.scenes.groupingBy { it.background }.eachCount().maxByOrNull { it.value }?.key ?: Background.stage
-            val prop = p.scenes.firstOrNull { it.prop != Prop.none }?.prop ?: Prop.question
+            val prop = p.scenes.firstOrNull { it.prop in setOf(Prop.tangle, Prop.thought, Prop.lightbulb, Prop.question) }?.prop ?: Prop.tangle
             val dir = File(store.dir(id), "thumbs").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val stamp = System.currentTimeMillis()
-            val files = ThumbLayout.entries.mapIndexed { i, layout ->
+            val files = listOf(ThumbLayout.sketch, ThumbLayout.sketchMirror, ThumbLayout.right).mapIndexed { i, layout ->
                 report(i / 3f, "Drawing ${layout.name} layout…")
                 val b = Bitmap.createBitmap(ThumbnailPainter.W, ThumbnailPainter.H, Bitmap.Config.ARGB_8888)
-                ThumbnailPainter.draw(Canvas(b), p.thumbnail.text.ifBlank { p.title }, host, p.thumbnail.expression, bg, prop, layout)
+                ThumbnailPainter.draw(Canvas(b), p.thumbnail.text.ifBlank { p.title }, host, p.thumbnail.expression, bg, prop, layout, p.thumbnail.subtitle)
                 val name = "thumbs/thumb-${layout.name}-$stamp.jpg"
                 File(store.dir(id), name).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                 b.recycle()

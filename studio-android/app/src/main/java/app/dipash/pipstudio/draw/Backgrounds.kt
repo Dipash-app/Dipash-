@@ -15,8 +15,8 @@ import kotlin.math.sin
  * slight hand wobble, drawn in a 1920 × 1080 space. Seeded, so every frame matches. */
 
 const val FLOOR_Y = 900f
-private const val PENCIL = 0xFFA3A3A3.toInt()
-private const val PENCIL_LIGHT = 0xFFC9C9C9.toInt()
+private const val PENCIL = 0xFFB3ADA5.toInt()
+private const val PENCIL_LIGHT = 0xFFD3CEC6.toInt()
 
 private class Rng(seed: Int) {
     private var s = seed.toLong() and 0xFFFFFFFFL
@@ -125,6 +125,12 @@ private fun build(kind: Background): Art {
                 l.moveTo(1790f - i * 40, 90f); l.quadTo(1760f - i * 40, 500f, 1790f - i * 40, FLOOR_Y)
             }
             l.pcircle(r, 1450f, 330f, 150f); l.pcircle(r, 1450f, 330f, 110f)
+        }
+        Background.room -> {
+            // an empty room seen from inside: back wall and the edges running out to the corners
+            m.prect(r, 400f, 140f, 1120f, 600f)
+            m.pline(r, 400f, 140f, 0f, -60f); m.pline(r, 1520f, 140f, 1920f, -60f)
+            m.pline(r, 400f, 740f, 0f, 1000f); m.pline(r, 1520f, 740f, 1920f, 1000f)
         }
         Background.plain -> {
             m.pline(r, 0f, FLOOR_Y, 1920f, FLOOR_Y)
