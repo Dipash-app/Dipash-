@@ -210,12 +210,42 @@ workflows:
           set -x
           mkdir -p /tmp/atv
           SDK=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
+          export PATH="$SDK/emulator:$SDK/platform-tools:$SDK/cmdline-tools/latest/bin:$PATH"
           uname -m; echo "SDK=$SDK"
           yes | sdkmanager --licenses >/dev/null 2>&1
-          sdkmanager --install "$ATV_IMAGE" "emulator" "platform-tools" > /tmp/atv/sdkmanager.log 2>&1 || tail -20 /tmp/atv/sdkmanager.log
-          echo no | avdmanager create avd -n atv -k "$ATV_IMAGE" -d tv_1080p --force
-          printf 'hw.ramSize=4096\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> ~/.android/avd/atv.avd/config.ini
+          sdkmanager --install "$ATV_IMAGE" "emulator" "platform-tools" > /tmp/atv/sdkmanager.log 2>&1; tail -5 /tmp/atv/sdkmanager.log
+          IMG="system-images/android-34/android-tv/$(echo "$ATV_IMAGE" | cut -d';' -f4)"
+          ls "$SDK/$IMG"
+          # The AVD by hand (avdmanager can't read the TV image's devices.xml): a 1080p TV, like tv_1080p.
+          mkdir -p ~/.android/avd/atv.avd
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$HOME/.android/avd/atv.avd" > ~/.android/avd/atv.ini
+          cat > ~/.android/avd/atv.avd/config.ini <<CFG
+          AvdId=atv
+          avd.ini.displayname=atv
+          abi.type=$(echo "$ATV_IMAGE" | cut -d';' -f4)
+          hw.cpu.arch=arm64
+          hw.cpu.ncore=4
+          image.sysdir.1=$IMG/
+          tag.id=android-tv
+          tag.display=Android TV
+          hw.device.name=tv_1080p
+          hw.lcd.width=1920
+          hw.lcd.height=1080
+          hw.lcd.density=320
+          hw.initialOrientation=landscape
+          hw.ramSize=4096
+          vm.heapSize=512
+          hw.keyboard=yes
+          hw.dPad=yes
+          hw.mainKeys=yes
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          disk.dataPartition.size=6G
+          PlayStore.enabled=false
+          CFG
+          sed -i '' 's/^ *//' ~/.android/avd/atv.avd/config.ini 2>/dev/null || sed -i 's/^ *//' ~/.android/avd/atv.avd/config.ini
+          cat ~/.android/avd/atv.avd/config.ini
+          emulator -list-avds
           nohup emulator -avd atv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel auto \
             > /tmp/atv/emulator.log 2>&1 &
           echo "PATH=$PATH" >> $CM_ENV
@@ -226,15 +256,16 @@ workflows:
           ./gradlew assembleDebug --no-daemon 2>&1 | tee /tmp/atv/gradle.log | grep -E "error:|^e: |BUILD (SUCCESSFUL|FAILED)" | head -80
       - name: Wait for the emulator
         script: |
-          adb wait-for-device
+          ok=0
           for i in $(seq 1 120); do
-            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && { ok=1; break; }
             sleep 5
           done
-          adb shell getprop sys.boot_completed
+          adb devices
+          tail -40 /tmp/atv/emulator.log
+          [ $ok = 1 ] || { echo "The emulator did not boot"; exit 1; }
           sleep 20
           adb shell input keyevent KEYCODE_HOME
-          tail -30 /tmp/atv/emulator.log
       - name: Drive the app with the remote
         script: bash android/scripts/androidtv-look.sh
     artifacts:
