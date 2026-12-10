@@ -17,6 +17,7 @@ android {
         targetSdk = 35
         versionCode = (setting("VERSION_CODE") ?: "1").toInt()
         versionName = setting("VERSION_NAME") ?: "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Release signing comes from environment variables or Gradle properties only, never from files in the repo.
@@ -78,4 +79,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

@@ -1,0 +1,49 @@
+name: Pip Studio Android APK
+
+# Builds the Pip Studio app (studio-android/) and attaches the APK to the run. Separate from the Dipash app's
+# workflow; nothing is published to releases.
+on:
+  push:
+    branches: [main, 'claude/ai-youtube-studio-*']
+    paths: ['studio-android/**', '.github/workflows/studio-android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # A stable key keeps the signing SHA-1 the same, so updates install over each other and the
+      # YouTube sign-in (Android OAuth client) keeps working. Reuses the repository's release key secrets if set.
+      - name: Restore signing key
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE != ''
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "PIP_SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Test and build
+        working-directory: studio-android
+        env:
+          PIP_SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          PIP_SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          PIP_SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+          mv app/build/outputs/apk/release/app-release.apk PipStudio.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PipStudio.apk
+          path: studio-android/PipStudio.apk
