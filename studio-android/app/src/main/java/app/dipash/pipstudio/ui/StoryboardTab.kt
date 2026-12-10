@@ -61,9 +61,12 @@ fun StoryboardTab(studio: Studio, p: Project) {
         Card { Text("No narration yet", style = MaterialTheme.typography.titleMedium); Hint("Record or import your voice and press Build on the first tab: shots follow your sentences.") }
         return
     }
-    val noKeys = !studio.secrets.has(Secrets.PEXELS) && !studio.secrets.has(Secrets.PIXABAY)
+    val noKeys = !studio.secrets.has(Secrets.PEXELS) && !studio.secrets.has(Secrets.PIXABAY) && !studio.secrets.has(Secrets.UNSPLASH)
+    val unsplashOnly = !studio.secrets.has(Secrets.PEXELS) && !studio.secrets.has(Secrets.PIXABAY) && studio.secrets.has(Secrets.UNSPLASH)
     Card(title = "Visual hunter") {
-        if (noKeys) Hint("Add your free Pexels and/or Pixabay keys in Settings › Media sources for photos and video clips. " +
+        if (unsplashOnly) Hint("Searching Unsplash (photos) and Wikimedia Commons. Unsplash's free limit is 50 searches an hour, " +
+            "so long videos may need two goes; finished shots are kept. Video clips need a Pexels or Pixabay key.", TextLo)
+        if (noKeys) Hint("Add a free Unsplash, Pexels or Pixabay key in Settings › Media sources for photos and video clips. " +
             "Without them only Wikimedia Commons (historical photos and maps) is searched.", Coral)
         JobBar(hunt, onStop = { studio.jobs.cancel(p.id, JobKind.hunt) }, onDismiss = { studio.jobs.clear(p.id, JobKind.hunt) })
         PrimaryButton(if (p.edit.shots.any { it.assetId != null }) "Find visuals for empty shots" else "Lay out shots and find visuals", Modifier.fillMaxWidth(),

@@ -107,9 +107,19 @@ class Pixabay(private val key: () -> String?) : MediaSource {
 class Unsplash(private val key: () -> String?) : MediaSource {
     override val name = "Unsplash"
     override fun ready() = key() != null
+    /** Set when Unsplash says the hourly limit is used up (free "demo" apps get 50 searches an hour). */
+    @Volatile var limitedUntil = 0L
+    val limited get() = System.currentTimeMillis() < limitedUntil
     override suspend fun search(query: String, kind: AssetKind, count: Int): List<Candidate> {
         if (kind == AssetKind.video) return emptyList()
         val k = key() ?: return emptyList()
+        if (limited) return emptyList()
+        return try { searchNow(k, query, count) } catch (e: IllegalStateException) {
+            if ("too many" in (e.message ?: "")) { limitedUntil = System.currentTimeMillis() + 60 * 60_000L; emptyList() } else throw e
+        }
+    }
+
+    private suspend fun searchNow(k: String, query: String, count: Int): List<Candidate> {
         val url = "https://api.unsplash.com/search/photos".toHttpUrl().newBuilder().addQueryParameter("query", query)
             .addQueryParameter("per_page", "$count").addQueryParameter("orientation", "landscape").build()
         return getJson(url.toString(), mapOf("Authorization" to "Client-ID $k", "Accept-Version" to "v1"))["results"].arr.map { p ->

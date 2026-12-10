@@ -25,7 +25,11 @@ class Hunter(private val context: Context, private val store: Store, secrets: Se
     val unsplash = Unsplash { secrets.get(Secrets.UNSPLASH) }
     val wikimedia = Wikimedia()
     /** Sources used for the automatic pass (Unsplash's free quota is small, so it's used for alternatives). */
-    private val bulk get() = listOf(pexels, pixabay, wikimedia).filter { it.ready() }
+    private val bulk get() = listOf(pexels, pixabay, wikimedia).filter { it.ready() } +
+        // when Unsplash is the only stock key, the automatic pass uses it too (one search per shot, to stay within its hourly limit)
+        (if (!pexels.ready() && !pixabay.ready() && unsplash.ready()) listOf(unsplash) else emptyList())
+    /** Only Unsplash among the stock libraries: searches must be rationed. */
+    val unsplashOnly get() = !pexels.ready() && !pixabay.ready() && unsplash.ready()
     private val all get() = listOf(pexels, pixabay, unsplash, wikimedia).filter { it.ready() }
 
     fun shotText(words: List<app.dipash.pipstudio.model.Word>, shots: List<Shot>, i: Int): String {
@@ -50,9 +54,9 @@ class Hunter(private val context: Context, private val store: Store, secrets: Se
         if (!extraQuery.isNullOrBlank()) plan = plan.copy(queries = listOf(extraQuery.trim()) + plan.queries,
             terms = plan.terms + extraQuery.split(' ').map { Queries.stem(it) }.filter { it.length >= 3 })
         val sources = if (everywhere) all else bulk
-        if (sources.isEmpty()) error("No media sources yet: add free Pexels or Pixabay keys in Settings (Wikimedia needs none but may be offline).")
+        if (sources.isEmpty()) error("No media sources yet: add a free Unsplash, Pexels or Pixabay key in Settings (Wikimedia needs none but may be offline).")
         val results = coroutineScope {
-            plan.queries.take(if (everywhere) 3 else 2).flatMap { q ->
+            plan.queries.take(if (everywhere) 3 else if (unsplashOnly) 1 else 2).flatMap { q ->
                 sources.flatMap { s ->
                     buildList {
                         add(async { runCatching { s.search(q, AssetKind.image, 6) }.getOrDefault(emptyList()) })
@@ -61,6 +65,8 @@ class Hunter(private val context: Context, private val store: Store, secrets: Se
                 }
             }.flatMap { it.await() }
         }
+        if (results.isEmpty() && unsplashOnly && unsplash.limited)
+            error("Unsplash's free limit (50 searches an hour) is used up. Try again in an hour, or pick from your phone or a link.")
         val ranked = results.distinctBy { "${it.provider}:${it.providerId}" }.map { it.copy(score = Queries.score(it, plan)) }
             .sortedByDescending { it.score }.take(12)
         return plan to ranked
@@ -82,8 +88,12 @@ class Hunter(private val context: Context, private val store: Store, secrets: Se
         if (p.edit.shots.isEmpty()) { planShots(id); p = store.get(id)!! }
         val todo = p.edit.shots.indices.filter { redoAll || p.edit.shots[it].assetId == null }
         val gathered = HashMap<Int, List<Candidate>>()
+        var stoppedAt: Int? = null
         todo.forEachIndexed { n, i ->
             coroutineContext.ensureActive()
+            if (stoppedAt != null) return@forEachIndexed
+            // Unsplash only, and its hourly limit is used up: keep what we have, finish the rest later
+            if (unsplashOnly && unsplash.limited) { stoppedAt = n; return@forEachIndexed }
             report(0.02f + 0.6f * n / todo.size, "Searching for shot ${n + 1} of ${todo.size}…")
             val cur = store.get(id)!!
             val text = shotText(cur.words, cur.edit.shots, i)
@@ -106,6 +116,10 @@ class Hunter(private val context: Context, private val store: Store, secrets: Se
             runCatching { choose(id, i, c) }
         }
         report(1f, "Done")
+        stoppedAt?.let { n ->
+            error("Unsplash's free limit (50 searches an hour) is used up: ${todo.size - n} shots still need visuals. " +
+                "Press the button again in an hour; finished shots are kept. Wikimedia was searched too.")
+        }
     }
 
     /** Use a candidate for shot [i]: download it, record its source, and mark the shot reviewed if it fits well. */

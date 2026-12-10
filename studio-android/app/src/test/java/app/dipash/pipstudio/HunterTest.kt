@@ -99,3 +99,13 @@ class HunterTest {
         assertEquals(Licence.ccByNd, Wikimedia.licenceOf("CC BY-ND 2.0"))
     }
 }
+
+class UnsplashLimitTest {
+    @Test fun limitedUnsplashReturnsNothingWithoutCalling() = kotlinx.coroutines.runBlocking {
+        val u = app.dipash.pipstudio.edit.Unsplash { "dummy-key-123" }
+        u.limitedUntil = System.currentTimeMillis() + 60_000
+        assertTrue(u.limited)
+        assertEquals(0, u.search("mountain", AssetKind.image, 6).size)
+        assertEquals(0, u.search("mountain", AssetKind.video, 6).size)
+    }
+}

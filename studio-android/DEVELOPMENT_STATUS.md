@@ -20,6 +20,7 @@ Faceless Studio is a second kind of project, **Faceless video**, chosen when you
   - Narration is stored as pieces of takes, so nothing is ever re-recorded or rebuilt by hand.
 - **Visual hunter**:
   - Searches Pexels (photos and clips), Pixabay (photos and clips), Wikimedia Commons (historical photos, maps and documents; no key needed) and Unsplash (photos; used for "search everywhere" because its free quota is small).
+  - **Unsplash alone works**: if Unsplash is the only key, the automatic pass uses Unsplash + Wikimedia with one search per shot. If Unsplash's free limit (50 searches an hour) runs out, the hunt stops, keeps the finished shots and says how many are left; press again an hour later. Unsplash has no video clips, so those shots are photos with motion. Tested with unit tests only (no live Unsplash call from the build machine).
   - Your phone and pasted image or MP4 links work too. YouTube, Instagram, TikTok and Facebook links are refused, because their terms forbid downloading.
   - Search words for each shot come from names, places, years and key nouns, plus phrases from the on-phone AI if it's set up and switched on.
   - Results are ranked by tag match, a suitable source (historical sentences prefer Wikimedia; action words prefer clips), size, shape and licence. The picks across the video avoid repeats and long runs of stills.

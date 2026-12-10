@@ -145,7 +145,8 @@ fun MediaKeys(studio: app.dipash.pipstudio.Studio) {
         K(app.dipash.pipstudio.edit.Secrets.UNSPLASH, "Unsplash", "unsplash.com/developers → Your apps → New application → Access Key (free, 50 searches an hour)"),
     )
     Hint("Free keys let the visual hunter search these libraries. They're stored encrypted on this phone and only sent to their own service. " +
-        "Wikimedia Commons needs no key.")
+        "Any one key is enough. Wikimedia Commons needs no key. Unsplash has photos only (no video clips) and its free limit is " +
+        "50 searches an hour; the hunter uses one search per shot and keeps finished shots if the limit is reached.")
     keys.forEach { k ->
         var value by remember { mutableStateOf("") }
         var has by remember { mutableStateOf(studio.secrets.has(k.id)) }
