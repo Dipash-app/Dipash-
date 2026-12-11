@@ -34,9 +34,9 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
 ## TV app, stage 1: side menu and Home (not built yet)
 A separate TV layout, not the phone screens stretched. On a TV (and only there) the app now has its own side menu and
 its own Home; phones and tablets are unchanged. Built on androidx.tv:tv-material 1.0.0.
-- **Side menu** (`navigation/TvRail.kt`): a thin column of icons (Home, Search, Watch, Library, Settings) on the left.
-  Pressing Left from the first card opens it to 230 dp with names on a solid background; the current tab is focused
-  first; Right goes back to the card you left.
+- **Side menu** (`navigation/TvRail.kt`): a thin column of icons only (Home, Search, Watch, Library, Settings) on the
+  left, always 76 dp wide, so it never covers the page (owner: no names). Pressing Left from the first card focuses
+  the current tab (white circle; the current tab's icon is gold); Right goes back to the card you left.
 - **Home** (`feature/tv/TvHome.kt`): the focused title's picture fills the right of the screen and fades into the
   page; its logo or name, year, genres, rating and story sit top-left (or "49 min left" for Continue Watching). Rows
   below: Continue Watching (wide cards with a progress bar), Up next, Featured, Watchlist, Because you watched,

@@ -154,7 +154,7 @@ class TvAppTest {
         compose.waitForIdle()
         press(Key.DirectionLeft)
         compose.onNodeWithTag("tvRailItem:home").assertIsFocused()
-        compose.onNodeWithText("Library").assertExists()
+        compose.onNodeWithText("Library").assertDoesNotExist() // icons only, no names
         shot("menu_open")
         press(Key.DirectionDown, 3)
         compose.onNodeWithTag("tvRailItem:library").assertIsFocused()
