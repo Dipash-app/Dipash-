@@ -1,5 +1,11 @@
 package com.dipash.app.feature.tv
 
+import com.dipash.app.core.design.components.AmbientGlow
+import com.dipash.app.core.design.components.rememberArtworkGlow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -104,8 +110,14 @@ fun TvHome(
     val restore = remember { FocusRequester() }
     var restored by remember { mutableStateOf(false) }
 
+    // The colours of the focused title's picture spread over the whole page as a soft glow, as on the phone Home.
+    // On TV the glow holds still (AmbientGlow's TV rule), so it costs one redraw per title.
+    val wash = rememberArtworkGlow(hero?.backdrop ?: hero?.poster)
     Box(modifier.fillMaxSize().background(bg).testTag("tvHome")) {
-        TvHeroBackdrop(hero, bg)
+        AmbientGlow(wash)
+        // The glow eases in from the side menu's dark edge instead of starting at a hard line.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.09f to bg.copy(alpha = 0f))))
+        TvHeroBackdrop(hero)
         Column(Modifier.fillMaxSize()) {
             TvHeroInfo(hero, Modifier.padding(start = TvDims.edge, top = 30.dp, end = TvDims.edge, bottom = 22.dp).height(TvDims.heroInfo))
             if (rows.isEmpty()) {
@@ -241,14 +253,22 @@ object TvDims {
 private const val HERO_SETTLE_MS = 380L
 
 @Composable
-private fun TvHeroBackdrop(hero: TvCardItem?, bg: Color) {
+private fun TvHeroBackdrop(hero: TvCardItem?) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.70f).aspectRatio(16f / 9f)) {
+        // The picture melts away to the left and bottom (a mask, not a painted fade), so the glow shows through
+        // instead of a dark band.
+        Box(
+            Modifier.align(Alignment.TopEnd).fillMaxWidth(0.70f).aspectRatio(16f / 9f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.4f), 0.7f to Color.Black), blendMode = BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(0.4f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                },
+        ) {
             Crossfade(hero?.backdrop, animationSpec = tween(600), label = "tvHero") { url ->
                 if (url != null) Artwork(url, "", Modifier.fillMaxSize(), showFallbackText = false, requestWidth = ImageUrls.BACKDROP)
             }
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.35f to bg.copy(alpha = 0.6f), 0.7f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to bg)))
         }
     }
 }

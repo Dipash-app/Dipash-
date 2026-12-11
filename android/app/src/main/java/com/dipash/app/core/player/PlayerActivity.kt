@@ -1992,8 +1992,11 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         fun show(id: Int, on: Boolean) { playerView.findViewById<View>(id)?.visibility = if (on) View.VISIBLE else View.GONE }
         val pip = packageManager.hasSystemFeature("android.software.picture_in_picture")
         show(R.id.cin_speed, m != ControlMode.Simple)
-        show(R.id.cin_fit, m != ControlMode.Simple)
-        show(R.id.cin_pip, m != ControlMode.Simple && pip)
+        // TV: the picture size (Fit, Fill, Zoom, Stretch) is always on screen; lock and picture-in-picture are for
+        // touch screens and phones, so they're left off.
+        show(R.id.cin_fit, m != ControlMode.Simple || isTv)
+        show(R.id.cin_pip, m != ControlMode.Simple && pip && !isTv)
+        show(R.id.cin_lock, !isTv)
         val power = m == ControlMode.Power || m == ControlMode.Expert
         show(R.id.cin_chapters, power && markers.chapters.isNotEmpty())
         show(R.id.cin_timer, power)

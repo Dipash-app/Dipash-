@@ -44,8 +44,13 @@ its own Home; phones and tablets are unchanged. Built on androidx.tv:tv-material
   once the cursor rests 0.38 s (so fast scrolling doesn't load every picture). Down/Up go row by row and come back to
   the card you left in that row; OK on Continue Watching resumes, on Up next plays the next episode, elsewhere opens
   the title page. The app returns to the same row and card after the title page.
-- Checked by `TvAppTest` at 1920 × 1080 (Robolectric + Roborazzi pictures, D-pad presses): 5 tests. Pictures show
-  placeholder colours because the test sandbox can't load artwork. 469 unit tests in all, passing. **Not tried on a
+- **Cover colours glow over the page** (as on the phone Home): the focused title's picture colours wash the whole
+  Home softly (`AmbientGlow`, still on TV); the picture itself melts away with a mask instead of a dark painted fade,
+  and the glow eases in from the side menu. A test draws a sunset picture on the spot to show it (`home_glow`).
+- **TV player: picture size always on screen.** The Fit button (OK cycles Fit, Fill, Zoom, Stretch; long press for
+  16:9, 4:3, Original) now shows on TV even with Simple controls. Lock and picture-in-picture are hidden on TV.
+- Checked by `TvAppTest` at 1920 × 1080 (Robolectric + Roborazzi pictures, D-pad presses): 6 tests. Pictures show
+  placeholder colours because the test sandbox can't load artwork. 470 unit tests in all, passing. **Not tried on a
   real TV yet.** Stage 2 (title page, seasons, sources) and stage 3 (Search, Library, Settings, player) still use the
   interim TV versions of the older screens.
 - The 2.9.3 changes (TV title page column, Watch-now crash fix) stay in the code but 2.9.3 was never shipped.

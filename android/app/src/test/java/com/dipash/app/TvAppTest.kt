@@ -149,6 +149,38 @@ class TvAppTest {
         assertEquals(listOf("Paper Moon Road"), opened)
     }
 
+    /** A picture made on the spot (sunset colours), so the glow can be seen without the artwork server. */
+    private fun sunset(): String {
+        val w = 640; val h = 360
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint().apply {
+            shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0xFFE8743B.toInt(), 0xFFB0324A.toInt(), 0xFF3A1F5C.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        val f = java.io.File.createTempFile("sunset", ".png")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return android.net.Uri.fromFile(f).toString()
+    }
+
+    @Test fun theCoverColoursGlowOverThePage() {
+        val art = sunset()
+        val glowing = state.copy(continueWatching = emptyList(), feeds = state.feeds.copy(featured = featured.map { it.copy(background = art, poster = art) }))
+        compose.setContent {
+            DipashTheme(tv = true) {
+                CompositionLocalProvider(LocalTv provides true) {
+                    Box(Modifier.fillMaxSize()) {
+                        val requesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
+                        TvHome(glowing, onOpen = {}, onResume = {}, onUpNext = {}, modifier = Modifier.padding(start = TV_RAIL_WIDTH))
+                        TvRail(tab.route, { tab = it }, requesters, {})
+                    }
+                }
+            }
+        }
+        repeat(20) { compose.mainClock.advanceTimeBy(500); Thread.sleep(100); compose.waitForIdle() }
+        shot("home_glow")
+    }
+
     @Test fun leftOpensTheMenuOnTheCurrentTabAndRightGoesBack() {
         shell()
         compose.waitForIdle()
