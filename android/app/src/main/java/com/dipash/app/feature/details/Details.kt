@@ -154,8 +154,6 @@ data class DetailsState(
     val universe: com.dipash.app.feature.universe.Universe? = null,
     /** Batch E: Connections (fetched only when the user taps "Show connections"). */
     val connections: ConnectionsUi = ConnectionsUi(),
-    /** Batch E: Behind the film (Wikidata, loaded on tap). */
-    val behind: BehindUi = BehindUi(),
     /** Batch E: "How are these two connected?". */
     val link: LinkUi = LinkUi(),
     /** Batch E: Déjà vu, "Why you might like it" (only with real keyword overlap). */
@@ -333,18 +331,6 @@ class DetailsViewModel(
         }
     }
 
-    fun loadBehind() {
-        val wd = wikidata ?: return
-        val rid = resolvedId.value.takeIf { com.dipash.app.core.data.metadata.WikidataQueries.isImdbId(it) } ?: return
-        if (loaded.value.behind.loading || loaded.value.behind.facts != null) return
-        loaded.value = loaded.value.copy(behind = BehindUi(loading = true))
-        viewModelScope.launch {
-            loaded.value = loaded.value.copy(
-                behind = runCatching { BehindUi(facts = wd.facts(rid)) }.getOrElse { BehindUi(error = it.message ?: "Couldn't reach Wikidata. Check your connection.") }
-            )
-        }
-    }
-
     fun searchLink(query: String) {
         val api = tmdb ?: return
         val q = query.trim().takeIf { it.isNotEmpty() } ?: return
@@ -428,7 +414,6 @@ fun DetailsContent(
     sharedKey: String? = null,
     /** Batch E. */
     onShowConnections: () -> Unit = {},
-    onBehind: () -> Unit = {},
     onLinkSearch: (String) -> Unit = {},
     onLinkPick: (Title) -> Unit = {},
     onLinkReset: () -> Unit = {},
@@ -650,11 +635,10 @@ fun DetailsContent(
                             PeopleRow(photosFirst(cast), onPerson, "castRow")
                         }
                     }
-                    // Batch E: Connections (TMDB key, like the rows above) and Behind the film (Wikidata, IMDb ids only).
+                    // Batch E: Connections (TMDB key, like the rows above).
                     if (ex != null && com.dipash.app.core.data.metadata.Connections.pickPeople(ex.cast, ex.crew).size >= 2) item("connections") {
                         ConnectionsSection(state.connections, onShowConnections, onOpen)
                     }
-                    if (com.dipash.app.core.data.metadata.WikidataQueries.isImdbId(t.id)) item("behind") { BehindTheFilm(state.behind, onBehind) }
                     if (d.episodes.isNotEmpty()) item("episodes") {
                         Episodes(
                             d, state.watched, ex?.seasons.orEmpty(),

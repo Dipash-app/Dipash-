@@ -41,7 +41,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Batch E: Connections, Déjà vu, Behind the film (Wikidata) and Wikidata photos. */
+/** Batch E: Connections, Déjà vu and Wikidata photos. */
 class BatchETest {
     private val server = MockWebServer()
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -291,88 +291,12 @@ class BatchETest {
         override suspend fun portable() = map.values.toList()
     }
 
-    // ---------- Behind the film (Wikidata) ----------
-
-    @Test fun factsQueryOnlyForImdbIds() {
-        val q = WikidataQueries.factsQuery("tt1160419")
-        assertTrue(q.contains("wdt:P345 \"tt1160419\""))
-        listOf("P144", "P941", "P915", "P840", "P921", "P364", "P495", "P50", "schema:about", "https://en.wikipedia.org/", "wikibase:label").forEach { assertTrue(it, q.contains(it)) }
-        listOf("tt", "nm123", "tt12a", "tt1\" } DELETE {", "", " tt123").forEach { bad ->
-            assertTrue(bad, runCatching { WikidataQueries.factsQuery(bad) }.isFailure)
-        }
-    }
-
-    private val factsFixture = """
-        {"head":{"vars":["item","prop","value","valueLabel","ownLabel","author","authorLabel","article"]},
-         "results":{"bindings":[
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P144"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q190192"},"valueLabel":{"type":"literal","value":"Dune","xml:lang":"en"},"author":{"type":"uri","value":"http://www.wikidata.org/entity/Q7934"},"authorLabel":{"type":"literal","value":"Frank Herbert"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P144"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q190192"},"valueLabel":{"type":"literal","value":"Dune"},"author":{"type":"uri","value":"http://www.wikidata.org/entity/Q7934"},"authorLabel":{"type":"literal","value":"Frank Herbert"},"ownLabel":{"type":"literal","value":"Dune"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P915"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q1"},"valueLabel":{"type":"literal","value":"Wadi Rum"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P915"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q2"},"valueLabel":{"type":"literal","value":"Budapest"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P915"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q3"},"valueLabel":{"type":"literal","value":"Abu Dhabi"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P915"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q4"},"valueLabel":{"type":"literal","value":"Jordan"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P915"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q5"},"valueLabel":{"type":"literal","value":"Norway"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P915"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q6"},"valueLabel":{"type":"literal","value":"Origo Studios"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P840"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q7"},"valueLabel":{"type":"literal","value":"Q7"},"ownLabel":{"type":"literal","value":"Arrakis"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P921"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q8"},"valueLabel":{"type":"literal","value":"Q8"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P364"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q1860"},"valueLabel":{"type":"literal","value":"English"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P495"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q30"},"valueLabel":{"type":"literal","value":"United States"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q19544"},"article":{"type":"uri","value":"https://en.wikipedia.org/wiki/Dune_(2021_film)"}},
-          {"item":{"type":"uri","value":"http://www.wikidata.org/entity/Q99"},"prop":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P364"},"value":{"type":"uri","value":"http://www.wikidata.org/entity/Q150"},"valueLabel":{"type":"literal","value":"French"}}
-         ]}}
-    """.trimIndent()
-
-    @Test fun factsParseDedupeOrderAndLabelFallback() {
-        val f = WikidataQueries.parseFacts(factsFixture)!!
-        assertEquals(listOf("Dune by Frank Herbert"), f.basedOn)
-        assertEquals(listOf("Arrakis"), f.setIn) // no English label: the title's own language
-        assertTrue(f.about.isEmpty()) // a bare Q-id is never shown
-        assertEquals(listOf("English"), f.languages) // other items' rows ignored
-        assertEquals(listOf("United States"), f.countries)
-        assertEquals("https://en.wikipedia.org/wiki/Dune_(2021_film)", f.wikipedia)
-        assertEquals(
-            listOf(
-                "Based on" to "Dune by Frank Herbert",
-                "Filmed in" to "Wadi Rum, Budapest, Abu Dhabi, Jordan, Norway",
-                "Set in" to "Arrakis",
-                "Original language" to "English",
-            ),
-            f.lines,
-        )
-    }
-
-    @Test fun emptyAnswerMeansNothingRecorded() {
-        val f = WikidataQueries.parseFacts("""{"head":{"vars":["item"]},"results":{"bindings":[]}}""")!!
-        assertTrue(f.isEmpty)
-        assertNull(f.wikipedia)
-        assertEquals("Nothing recorded for this title yet.", WikidataQueries.NOTHING)
-        assertNull(WikidataQueries.parseFacts("<html>busy</html>"))
-    }
-
-    @Test fun factsRequestCarriesAgentAndIsCachedSevenDays() = runBlocking {
-        routes = { json(factsFixture) }
-        var now = 1_000_000_000_000L
-        val wd = Wikidata(OkHttpClient(), "2.7.0", tmp, server.url("/sparql").toString(), clock = { now })
-        assertEquals("Dune by Frank Herbert", wd.facts("tt1160419").basedOn.single())
-        val r = requests.single()
-        assertEquals("Dipash/2.7.0 (movie app)", r.getHeader("User-Agent"))
-        assertEquals("application/sparql-results+json", r.getHeader("Accept"))
-        assertEquals("json", r.requestUrl!!.queryParameter("format"))
-        assertTrue(r.requestUrl!!.queryParameter("query")!!.contains("\"tt1160419\""))
-        wd.facts("tt1160419")
-        // Next launch, within 7 days: the disk copy, no request.
-        Wikidata(OkHttpClient(), "2.7.0", tmp, server.url("/sparql").toString(), clock = { now }).facts("tt1160419")
-        assertEquals(1, requests.size)
-        File(tmp, "facts_tt1160419.json").setLastModified(now)
-        now += WikidataQueries.FACTS_STORE_MS + 1
-        Wikidata(OkHttpClient(), "2.7.0", tmp, server.url("/sparql").toString(), clock = { now }).facts("tt1160419")
-        assertEquals(2, requests.size)
-    }
+    // ---------- Wikidata requests ----------
 
     @Test fun agentOverridesTheAppsOwnAgent() = runBlocking {
         routes = { json("""{"head":{"vars":[]},"results":{"bindings":[]}}""") }
         val app = OkHttpClient.Builder().addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Mozilla/5.0 Dipash").build()) }.build()
-        Wikidata(app, "2.7.0-noai", null, server.url("/sparql").toString()).facts("tt0133093")
+        Wikidata(app, "2.7.0-noai", null, server.url("/sparql").toString()).photos(listOf(31))
         assertEquals("Dipash/2.7.0-noai (movie app)", requests.single().getHeader("User-Agent"))
     }
 

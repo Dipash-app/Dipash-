@@ -49,8 +49,11 @@ its own Home; phones and tablets are unchanged. Built on androidx.tv:tv-material
   and the glow eases in from the side menu. A test draws a sunset picture on the spot to show it (`home_glow`).
 - **TV player: picture size always on screen.** The Fit button (OK cycles Fit, Fill, Zoom, Stretch; long press for
   16:9, 4:3, Original) now shows on TV even with Simple controls. Lock and picture-in-picture are hidden on TV.
+- **Behind the film removed** (owner: it mostly showed only a Wikipedia link). Wikidata records the facts for few
+  titles, and TVs can't open the link. The row, its state, the facts query and its 4 tests are gone; the Wikidata
+  photos for cast without a TMDB photo stay.
 - Checked by `TvAppTest` at 1920 × 1080 (Robolectric + Roborazzi pictures, D-pad presses): 6 tests. Pictures show
-  placeholder colours because the test sandbox can't load artwork. 470 unit tests in all, passing. **Not tried on a
+  placeholder colours because the test sandbox can't load artwork. 466 unit tests in all, passing. **Not tried on a
   real TV yet.** Stage 2 (title page, seasons, sources) and stage 3 (Search, Library, Settings, player) still use the
   interim TV versions of the older screens.
 - The 2.9.3 changes (TV title page column, Watch-now crash fix) stay in the code but 2.9.3 was never shipped.
@@ -164,7 +167,7 @@ against hand-written answers in Wikidata's documented JSON shape only. Same spec
   remake, biography, 3d, anime, live action). The 2 rarest shared keywords are named, with up to 2 finished titles that
   have both. The page's own keywords come with the existing details request (series now ask for keywords too).
   Recommended titles show the line on their own title page, not under the cards (that would need a request per card).
-- **Behind the film** (title page, IMDb-id titles, no key; `Wikidata.kt`): a collapsed row; opening it sends one SPARQL
+- **Behind the film** (removed after 2.9.2; kept here as history) (title page, IMDb-id titles, no key; `Wikidata.kt`): a collapsed row; opening it sends one SPARQL
   request to query.wikidata.org (User-Agent "Dipash/<version> (movie app)", through the app's OkHttp client and DNS),
   cached 7 days per IMDb id. Lines only when Wikidata has them: Based on (with the author), Inspired by, Filmed in (up
   to 5), Set in, About, Original language; English labels, else the label in the title's original language. Footer

@@ -438,7 +438,6 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onToggleWatched = vm::toggleWatched,
                     sharedKey = SharedArt.key(id),
                     onShowConnections = vm::showConnections,
-                    onBehind = vm::loadBehind,
                     onLinkSearch = vm::searchLink,
                     onLinkPick = vm::pickLink,
                     onLinkReset = vm::resetLink,

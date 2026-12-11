@@ -78,7 +78,7 @@ class AppContainer(context: Context) {
     val tmdb by lazy { Tmdb(http, secrets, dir = context.cacheDir.resolve("tmdb-people")) }
     /** Batch E: keywords of finished titles (Déjà vu), kept on this device. */
     val keywords by lazy { com.dipash.app.core.data.metadata.KeywordStore(context.filesDir.resolve("dejavu/keywords.json")) { tmdb } }
-    /** Batch E: Behind the film and people's photos from Wikidata (no key; cached on disk). */
+    /** Batch E: people's photos from Wikidata (no key; cached on disk). */
     val wikidata by lazy { com.dipash.app.core.data.metadata.Wikidata(http, version, context.cacheDir.resolve("wikidata")) }
     val mdbList by lazy { com.dipash.app.core.data.metadata.MdbList(http, secrets, dir = context.cacheDir.resolve("ratings")) }
     val playlists by lazy { com.dipash.app.core.data.sources.PlaylistRepository(http, secrets) }

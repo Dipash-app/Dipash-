@@ -32,15 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dipash.app.core.data.metadata.FilmFacts
 import com.dipash.app.core.data.metadata.Together
-import com.dipash.app.core.data.metadata.WikidataQueries
 import com.dipash.app.core.design.Dipash
 import com.dipash.app.core.design.components.Artwork
 import com.dipash.app.core.design.components.OutlinedButton
@@ -59,9 +56,6 @@ data class ConnectionsUi(
     val history: List<String> = emptyList(),
     val error: String? = null,
 )
-
-/** Batch E · Behind the film state. */
-data class BehindUi(val loading: Boolean = false, val facts: FilmFacts? = null, val error: String? = null)
 
 /** Batch E · "How are these two connected?" state. */
 data class LinkUi(
@@ -140,56 +134,6 @@ private fun TogetherCard(t: Together, onClick: () -> Unit) {
         Text(t.entry.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         t.entry.year?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant) }
         Text(t.line, style = MaterialTheme.typography.labelSmall, color = c.primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Behind the film: a collapsed row that asks Wikidata only when opened. */
-@Composable
-internal fun BehindTheFilm(ui: BehindUi, onLoad: () -> Unit) {
-    val s = Dipash.spacing
-    val c = MaterialTheme.colorScheme
-    var open by rememberSaveable { mutableStateOf(false) }
-    val uri = LocalUriHandler.current
-    Column(Modifier.padding(top = s.section).testTag("behindTheFilm")) {
-        Row(
-            Modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small, grow = 1f).clickable { open = !open; if (open) onLoad() }.padding(horizontal = s.screen, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Behind the film", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.weight(1f))
-            Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = c.primary)
-        }
-        if (!open) return@Column
-        val f = ui.facts
-        when {
-            ui.loading -> Row(Modifier.padding(horizontal = s.screen), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Asking Wikidata…", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            }
-            ui.error != null -> Column(Modifier.padding(horizontal = s.screen)) {
-                Text(ui.error, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                TextButton(onClick = onLoad) { Text("Try again") }
-            }
-            f != null -> Column(Modifier.padding(horizontal = s.screen)) {
-                if (f.isEmpty) Text(WikidataQueries.NOTHING, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                f.lines.forEach { (label, value) ->
-                    Text(
-                        androidx.compose.ui.text.buildAnnotatedString {
-                            pushStyle(androidx.compose.ui.text.SpanStyle(color = c.onBackground.copy(alpha = 0.55f))); append("$label: "); pop()
-                            append(value)
-                        },
-                        style = MaterialTheme.typography.bodyMedium, color = c.onBackground, modifier = Modifier.padding(vertical = 3.dp),
-                    )
-                }
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("From Wikidata", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                    f.wikipedia?.let { link ->
-                        Spacer(Modifier.width(12.dp))
-                        TextButton(onClick = { runCatching { uri.openUri(link) } }, modifier = Modifier.testTag("readOnWikipedia")) { Text("Read on Wikipedia") }
-                    }
-                }
-            }
-        }
     }
 }
 
