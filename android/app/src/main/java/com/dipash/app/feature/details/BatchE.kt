@@ -48,6 +48,7 @@ import com.dipash.app.core.design.components.SectionHeader
 import com.dipash.app.core.design.components.TextButton
 import com.dipash.app.core.design.components.focusRow
 import com.dipash.app.core.design.components.pressable
+import com.dipash.app.core.design.components.focusRing
 import com.dipash.app.core.model.Title
 
 /** Batch E · Connections section state. */
@@ -151,7 +152,7 @@ internal fun BehindTheFilm(ui: BehindUi, onLoad: () -> Unit) {
     val uri = LocalUriHandler.current
     Column(Modifier.padding(top = s.section).testTag("behindTheFilm")) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open; if (open) onLoad() }.padding(horizontal = s.screen, vertical = 10.dp),
+            Modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small, grow = 1f).clickable { open = !open; if (open) onLoad() }.padding(horizontal = s.screen, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Behind the film", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.weight(1f))

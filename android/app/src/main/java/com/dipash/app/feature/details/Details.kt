@@ -3,6 +3,8 @@ package com.dipash.app.feature.details
 import com.dipash.app.core.design.components.menuKey
 import androidx.compose.ui.platform.testTag
 import com.dipash.app.core.design.components.initialFocus
+import com.dipash.app.core.design.components.focusRing
+import com.dipash.app.core.design.components.LocalTv
 import com.dipash.app.core.design.components.focusRow
 import com.dipash.app.core.data.metadata.ExternalRating
 import com.dipash.app.core.data.metadata.MdbList
@@ -132,6 +134,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
 
 data class DetailsState(
     val loading: Boolean = true,
@@ -442,9 +446,14 @@ fun DetailsContent(
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         val wash = rememberArtworkGlow(art)
         AmbientGlow(wash, moving = !list.isScrollInProgress)
+        val tv = LocalTv.current
+        // TV: the picture stays behind the page on the right, fading into it on the left and bottom, and the title, buttons
+        // and story sit in a left column over it (owner: the phone layout stretched across the TV).
+        if (tv) TvBackdrop(d?.title, scrolled = list.firstVisibleItemIndex > 1)
+        val scope = rememberCoroutineScope()
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
             item("backdrop") {
-                Backdrop(d?.title, sharedKey)
+                if (tv) Spacer(Modifier.height(TV_TOP)) else Backdrop(d?.title, sharedKey)
             }
             when {
                 state.error != null -> item { ErrorState(state.error, onRetry) }
@@ -453,12 +462,15 @@ fun DetailsContent(
                     val t = d.title
                     item("head") {
                         // Wide screens (tablets): the title, buttons and story on the left, the people beside them.
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val split = maxWidth >= SPLIT_MIN_WIDTH
+                        // TV: one left column of at most TV_COLUMN; while the remote is in it the page stays at the top.
+                        BoxWithConstraints(Modifier.fillMaxWidth().then(if (tv) Modifier.onFocusChanged { f ->
+                            if (f.hasFocus && list.firstVisibleItemIndex > 0) scope.launch { list.animateScrollToItem(0) }
+                        } else Modifier)) {
+                        val split = maxWidth >= SPLIT_MIN_WIDTH && !tv
                         Row(Modifier.padding(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.section)) {
                         // Phones: the title block is centred under the artwork, like Home; the story below stays left-aligned.
-                        val centre = !split
-                        Column(if (split) Modifier.weight(1.2f) else Modifier.fillMaxWidth()) {
+                        val centre = !split && !tv
+                        Column(if (split) Modifier.weight(1.2f) else if (tv) Modifier.widthIn(max = TV_COLUMN) else Modifier.fillMaxWidth()) {
                             // Logo and genres over the bottom of the artwork.
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centre) Alignment.CenterHorizontally else Alignment.Start) {
                                 HeroLogo(t, centered = centre)
@@ -479,13 +491,14 @@ fun DetailsContent(
                             val inList = state.entry?.watchlist == true
                             val fav = state.entry?.favourite == true
                             // A wide white Play button with ⋯ beside it (all sources, favourite, trailer).
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(if (tv) Modifier else Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (playTarget != null) {
                                     androidx.compose.runtime.LaunchedEffect(playTarget.videoId) { onPrefetch(playTarget) }
                                     val starting = startingId == playTarget.videoId
                                     Button(
                                         onClick = { onPlay(playTarget) },
-                                        modifier = Modifier.weight(1f).height(54.dp).initialFocus().testTag("detailsPlay"),
+                                        // TV: a normal-width button (owner: a pill across the whole screen), with the focus ring.
+                                        modifier = (if (tv) Modifier.focusRing(RoundedCornerShape(50)).widthIn(min = 240.dp) else Modifier.weight(1f)).height(54.dp).initialFocus().testTag("detailsPlay"),
                                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                                     ) {
                                         if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
@@ -502,7 +515,7 @@ fun DetailsContent(
                                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                } else {
+                                } else if (!tv) {
                                     Spacer(Modifier.weight(1f))
                                 }
                                 Box {
@@ -510,7 +523,7 @@ fun DetailsContent(
                                     var linkOpen by rememberSaveable { mutableStateOf(false) }
                                     if (linkOpen) LinkDialog(t.name, state.link, onLinkSearch, onLinkPick, onBack = onLinkReset, onDismiss = { linkOpen = false; onLinkReset() })
                                     Box(
-                                        Modifier.size(54.dp).clip(CircleShape).background(c.onBackground.copy(alpha = 0.14f)).clickable { menu = true },
+                                        Modifier.focusRing(CircleShape, grow = 1.1f).size(54.dp).clip(CircleShape).background(c.onBackground.copy(alpha = 0.14f)).clickable(onClickLabel = "More") { menu = true },
                                         contentAlignment = Alignment.Center,
                                     ) { Icon(Icons.Filled.MoreVert, "More", tint = c.onBackground, modifier = Modifier.rotate(90f)) }
                                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -529,24 +542,26 @@ fun DetailsContent(
                             capsulePrompt?.let { Spacer(Modifier.height(14.dp)); it() }
                             Spacer(Modifier.height(18.dp))
                             // Labelled round buttons.
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                LabelledAction(if (inList) "In My List" else "My List", Modifier.weight(1f)) {
+                            // TV: the buttons side by side at their own width, not spread across the screen.
+                            val each = if (tv) Modifier.width(88.dp) else null
+                            Row(if (tv) Modifier else Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = if (tv) Arrangement.spacedBy(8.dp) else Arrangement.Start) {
+                                LabelledAction(if (inList) "In My List" else "My List", each ?: Modifier.weight(1f)) {
                                     RoundIcon(
                                         if (inList) Icons.Filled.Check else Icons.Filled.Add,
                                         if (inList) "Remove from Watchlist" else "Add to Watchlist",
                                         tint = if (inList) c.primary else c.onBackground,
                                     ) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onToggleWatchlist() }
                                 }
-                                if (playTarget != null) LabelledAction("Download", Modifier.weight(1f)) {
+                                if (playTarget != null) LabelledAction("Download", each ?: Modifier.weight(1f)) {
                                     com.dipash.app.feature.downloads.DownloadButton(playTarget, t, onSources)
                                 }
-                                if (playTarget != null) LabelledAction("Sources", Modifier.weight(1f)) {
+                                if (playTarget != null) LabelledAction("Sources", each ?: Modifier.weight(1f)) {
                                     RoundIcon(Icons.AutoMirrored.Filled.List, "All sources") { onSources(playTarget) }
                                 }
                                 officialTrailer(state.extras?.videos, d.trailerYoutubeId)?.let { yt ->
-                                    LabelledAction("Trailer", Modifier.weight(1f)) { RoundIcon(ImageVector.vectorResource(R.drawable.ic_trailer), "Trailer") { onTrailer(yt) } }
+                                    LabelledAction("Trailer", each ?: Modifier.weight(1f)) { RoundIcon(ImageVector.vectorResource(R.drawable.ic_trailer), "Trailer") { onTrailer(yt) } }
                                 }
-                                LabelledAction("Favourite", Modifier.weight(1f)) {
+                                LabelledAction("Favourite", each ?: Modifier.weight(1f)) {
                                     RoundIcon(
                                         if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                         if (fav) "Remove from favourites" else "Add to favourites",
@@ -590,12 +605,13 @@ fun DetailsContent(
                             if (!t.overview.isNullOrBlank()) {
                                 var open by rememberSaveable(t.id) { mutableStateOf(false) }
                                 Spacer(Modifier.height(12.dp))
-                                Column(Modifier.clickable { open = !open }) {
+                                // TV: four lines and no stop for the remote (a focus with no ring looked like the cursor vanishing).
+                                Column(if (tv) Modifier else Modifier.clickable { open = !open }) {
                                     Text(
                                         t.overview, style = MaterialTheme.typography.bodyLarge, color = c.onBackground.copy(alpha = 0.9f),
-                                        maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                                        maxLines = if (tv) 4 else if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (t.overview.length > 160) {
+                                    if (t.overview.length > 160 && !tv) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(if (open) "Show less" else "Show more", style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.6f))
                                     }
@@ -691,6 +707,26 @@ fun DetailsContent(
 
 /** Content width from which the title page puts the cast and crew beside the story. */
 private val SPLIT_MIN_WIDTH = 760.dp
+/** TV: room above the title for the picture to show, and the width of the left column. */
+private val TV_TOP = 150.dp
+private val TV_COLUMN = 560.dp
+
+/**
+ * TV: the title's picture behind the page, on the right two thirds, fading into the page on the left and at the bottom
+ * so the text in the left column stays readable. It dims once the page has scrolled down to the rows.
+ */
+@Composable
+private fun TvBackdrop(title: Title?, scrolled: Boolean) {
+    val bg = MaterialTheme.colorScheme.background
+    val dim by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 0.35f else 1f, label = "tvBackdropDim")
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }) {
+        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).aspectRatio(16f / 9f)) {
+            if (title != null) Artwork(title.background ?: title.poster, title.name, Modifier.fillMaxSize(), showFallbackText = false)
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.38f to bg.copy(alpha = 0.55f), 0.7f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to bg)))
+        }
+    }
+}
 
 @Composable
 private fun Backdrop(title: Title?, sharedKey: String?) {
@@ -810,7 +846,7 @@ private fun PeopleRow(items: List<CrewItem>, onPerson: (Int) -> Unit, tag: Strin
             val id = item.personId
             Column(
                 // No box around each person (owner): a larger photo with the name under it.
-                Modifier.width(104.dp).clip(MaterialTheme.shapes.small)
+                Modifier.width(104.dp).then(if (id != null) Modifier.focusRing(MaterialTheme.shapes.small) else Modifier).clip(MaterialTheme.shapes.small)
                     .then(if (id != null) Modifier.clickable { onPerson(id) } else Modifier)
                     .padding(horizontal = 2.dp, vertical = 6.dp)
                     .testTag("personBox"),
@@ -927,7 +963,7 @@ private fun Episodes(d: TitleDetails, watched: Set<Pair<Int, Int>>, seasonInfo: 
 private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFiles: () -> Unit, hidden: Boolean = false) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().menuKey(onLongClick).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = s.screen, vertical = 8.dp)) {
+    Row(Modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small, grow = 1f).menuKey(onLongClick).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = s.screen, vertical = 8.dp)) {
         Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
             if (hidden) {
                 // Picture withheld (Safe Story Mode), not just blurred, so nothing leaks on older phones either.
@@ -953,7 +989,7 @@ private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLong
         }
         // Every file for this episode, with sizes, instead of the one-tap pick.
         Box(
-            Modifier.padding(start = 6.dp).align(Alignment.CenterVertically).size(40.dp).clip(CircleShape)
+            Modifier.padding(start = 6.dp).align(Alignment.CenterVertically).focusRing(CircleShape, grow = 1.1f).size(40.dp).clip(CircleShape)
                 .background(c.surfaceVariant.copy(alpha = 0.7f)).clickable(onClickLabel = "Choose a file", onClick = onFiles),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.AutoMirrored.Filled.List, "Files for episode ${e.number}", Modifier.size(20.dp), tint = c.onBackground) }

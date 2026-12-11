@@ -66,6 +66,7 @@ fun Pill(text: String, selected: Boolean = false, onClick: () -> Unit, modifier:
     val fg by animateColorAsState(if (selected) c.onPrimary else c.onSurface, label = "pillText")
     Box(
         modifier
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .background(bg)
             .clickable(onClick = onClick)
