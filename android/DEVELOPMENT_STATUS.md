@@ -31,6 +31,25 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## TV app, stage 1: side menu and Home (not built yet)
+A separate TV layout, not the phone screens stretched. On a TV (and only there) the app now has its own side menu and
+its own Home; phones and tablets are unchanged. Built on androidx.tv:tv-material 1.0.0.
+- **Side menu** (`navigation/TvRail.kt`): a thin column of icons (Home, Search, Watch, Library, Settings) on the left.
+  Pressing Left from the first card opens it to 230 dp with names on a solid background; the current tab is focused
+  first; Right goes back to the card you left.
+- **Home** (`feature/tv/TvHome.kt`): the focused title's picture fills the right of the screen and fades into the
+  page; its logo or name, year, genres, rating and story sit top-left (or "49 min left" for Continue Watching). Rows
+  below: Continue Watching (wide cards with a progress bar), Up next, Featured, Watchlist, Because you watched,
+  Movies, Series, New, Top, then add-on rows. The focused row moves to just under the title; the picture changes
+  once the cursor rests 0.38 s (so fast scrolling doesn't load every picture). Down/Up go row by row and come back to
+  the card you left in that row; OK on Continue Watching resumes, on Up next plays the next episode, elsewhere opens
+  the title page. The app returns to the same row and card after the title page.
+- Checked by `TvAppTest` at 1920 × 1080 (Robolectric + Roborazzi pictures, D-pad presses): 5 tests. Pictures show
+  placeholder colours because the test sandbox can't load artwork. 469 unit tests in all, passing. **Not tried on a
+  real TV yet.** Stage 2 (title page, seasons, sources) and stage 3 (Search, Library, Settings, player) still use the
+  interim TV versions of the older screens.
+- The 2.9.3 changes (TV title page column, Watch-now crash fix) stay in the code but 2.9.3 was never shipped.
+
 ## 2.9.0 (Batch G; not built yet: the key window builds and signs it)
 versionCode 50, versionName "2.9.0" ("2.9.0-noai" with `-PnoAsk`). Compiled and unit-tested only (458 unit tests, all
 passing, 13 of them new in `BatchGTest`; `assembleDebug` passes with and without `-PnoAsk`). **Not tried on a phone or

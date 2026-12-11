@@ -116,6 +116,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     // Android TV / Google TV home screen: the Watch Next (Continue watching) row. Unused on phones and Fire TV.
     implementation("androidx.tvprovider:tvprovider:1.1.0")
+    // The TV app (feature/tv): Compose for TV cards and surfaces, with their own focus scale, border and glow.
+    implementation("androidx.tv:tv-material:1.0.0")
     // Ask the Movie: Google's on-device Gemini Nano (ML Kit GenAI Prompt API, through the phone's AICore). Answers are
     // worked out on the phone; nothing is sent anywhere. Unavailable phones and TVs simply don't show the feature.
     // Ask the Movie (on-device Gemini Nano). Left out with -PnoAsk: ML Kit reports usage metrics to Google.

@@ -184,12 +184,12 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     // One-tap Play finding a stream, by stream host: drives the "Hunting for sources…" line at the lower centre.
     val looking = remember { androidx.compose.runtime.mutableStateMapOf<Any, Boolean>() }
     CompositionLocalProvider(LocalStartLooking provides looking) {
-    Box(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     // TV: Back from a tab's content goes to the side menu (at the tab you are on); Back from the menu leaves as usual.
     val tv = com.dipash.app.core.design.components.LocalTv.current
     val railRequesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     var railFocused by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     val currentTab = Tab.entries.firstOrNull { it.route == route }
     androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && !railFocused && currentTab != null) {
         currentTab?.let { runCatching { railRequesters.getValue(it).requestFocus() } }
@@ -209,9 +209,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             android.widget.Toast.makeText(context, "Press Back again to leave Dipash", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    if (rail && showBar) SideRail(route, nav, railRequesters) { railFocused = it }
+    // TV: its own menu (TvRail), drawn over the page below; phones and tablets keep this one.
+    if (rail && showBar && !tv) SideRail(route, nav, railRequesters) { railFocused = it }
     Scaffold(
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).then(if (tv && showBar) Modifier.padding(start = TV_RAIL_WIDTH) else Modifier),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0.dp),
         bottomBar = {
@@ -240,6 +241,12 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val homeMoments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
                 val homeScope = rememberCoroutineScope()
+                // TV: its own Home, made for the remote (feature/tv); phones and tablets keep theirs.
+                if (tv) CompositionLocalProvider(com.dipash.app.feature.tv.LocalTvMenu provides { runCatching { railRequesters.getValue(Tab.Home).requestFocus() } }) {
+                    com.dipash.app.feature.tv.TvHome(
+                        state, onOpen = open, onResume = { play(it.toPlayable()) }, onUpNext = { streamsVm.autoPlay(it.target) },
+                    )
+                } else
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                     HomeContent(
                         state, padding, open, vm::toggleWatchlist, vm::refresh, onPlay = { play(it.toPlayable()) },
@@ -623,6 +630,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         }
     }
     }
+    // TV: the side menu, closed to icons, opening over the page when the remote moves into it.
+    if (tv && showBar) TvRail(route, { switchTab(nav, it) }, railRequesters, { railFocused = it })
     // Screen Handoff: another device asked this one to continue a title.
     val handoff by container.connect.incoming.collectAsStateWithLifecycle()
     val handoffVm = viewModel(key = "handoff") { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }

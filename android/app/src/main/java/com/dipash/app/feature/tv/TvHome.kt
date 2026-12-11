@@ -1,0 +1,361 @@
+package com.dipash.app.feature.tv
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import com.dipash.app.core.data.playback.PlaybackEntry
+import com.dipash.app.core.design.components.Artwork
+import com.dipash.app.core.design.components.ImageUrls
+import com.dipash.app.core.model.Title
+import com.dipash.app.core.model.TitleType
+import com.dipash.app.feature.home.HeroLogo
+import com.dipash.app.feature.home.HomeUiState
+import com.dipash.app.feature.home.UpNext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * The TV Home screen, made for a remote from the sofa (owner: "a perfect TV app, not patch work").
+ *
+ * The top of the screen shows the title the remote is on: its picture on the right, fading into the page, and its
+ * logo, facts and story on the left. Below, rows of cards, Continue Watching first. Moving down brings the next row up
+ * to the same place, so the eye never chases the focus around the screen. The picture changes only once the remote
+ * has rested on a card for a moment, with one soft fade, and nothing moves by itself (owner: the sliding carousel's
+ * flicker could set off a migraine).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun TvHome(
+    state: HomeUiState,
+    onOpen: (Title) -> Unit,
+    onResume: (PlaybackEntry) -> Unit,
+    onUpNext: (UpNext) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rows = remember(state) { tvRows(state) }
+    val bg = MaterialTheme.colorScheme.background
+    // Where the remote was (row, card), kept with the screen so Back from a title page lands on the same card.
+    var savedRow by rememberSaveable { mutableStateOf(0) }
+    var savedItem by rememberSaveable { mutableStateOf(0) }
+    var focused by remember { mutableStateOf<TvCardItem?>(null) }
+    // The hero follows the focus after it rests for a moment, so flicking along a row doesn't flash pictures past.
+    var hero by remember { mutableStateOf<TvCardItem?>(null) }
+    LaunchedEffect(focused) {
+        if (hero == null) hero = focused else { delay(HERO_SETTLE_MS); hero = focused }
+    }
+    LaunchedEffect(rows) { if (hero == null) hero = rows.firstOrNull()?.items?.firstOrNull() }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = savedRow.coerceAtMost((rows.size - 1).coerceAtLeast(0)))
+    val scope = rememberCoroutineScope()
+    val restore = remember { FocusRequester() }
+    var restored by remember { mutableStateOf(false) }
+
+    Box(modifier.fillMaxSize().background(bg).testTag("tvHome")) {
+        TvHeroBackdrop(hero, bg)
+        Column(Modifier.fillMaxSize()) {
+            TvHeroInfo(hero, Modifier.padding(start = TvDims.edge, top = 30.dp, end = TvDims.edge, bottom = 22.dp).height(TvDims.heroInfo))
+            if (rows.isEmpty()) {
+                Text(
+                    if (state.feeds.loading) "Loading…" else state.feeds.error ?: "Nothing to show yet. Add a catalogue in Settings → Add-ons.",
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = TvDims.edge, top = 24.dp),
+                )
+            }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("tvRows"),
+                contentPadding = PaddingValues(bottom = 200.dp),
+                verticalArrangement = Arrangement.spacedBy(TvDims.rowGap),
+            ) {
+                itemsIndexed(rows, key = { _, r -> r.key }) { rowIndex, row ->
+                    TvCardRow(
+                        row = row,
+                        restoreAt = if (rowIndex == savedRow && !restored) savedItem else -1,
+                        restore = restore,
+                        onFocused = { itemIndex, item ->
+                            focused = item
+                            savedRow = rowIndex; savedItem = itemIndex
+                            // The focused row moves up to the top of the rows area.
+                            if (list.firstVisibleItemIndex != rowIndex || list.firstVisibleItemScrollOffset != 0) {
+                                scope.launch { list.animateScrollToItem(rowIndex) }
+                            }
+                        },
+                        onClick = { item ->
+                            when (val a = item.action) {
+                                is TvCardAction.Open -> onOpen(a.title)
+                                is TvCardAction.Resume -> onResume(a.entry)
+                                is TvCardAction.Next -> onUpNext(a.upNext)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        // Start on the card the remote was on (the first card the first time), once the rows exist.
+        LaunchedEffect(rows.isNotEmpty()) {
+            if (rows.isNotEmpty() && !restored) {
+                delay(50)
+                runCatching { restore.requestFocus() }
+                restored = true
+            }
+        }
+    }
+}
+
+/** One card on TV Home: what it shows and what OK does. */
+@Stable
+data class TvCardItem(
+    val key: String,
+    val title: String,
+    /** Under the title on the info side: "2024 · Drama · ★ 7.9", or "S2 E3 · 24 min left". */
+    val facts: String,
+    val story: String?,
+    val poster: String?,
+    val backdrop: String?,
+    /** For the logo in the info area. */
+    val heroTitle: Title?,
+    val progress: Float? = null,
+    val wide: Boolean = false,
+    val action: TvCardAction,
+)
+
+sealed interface TvCardAction {
+    data class Open(val title: Title) : TvCardAction
+    data class Resume(val entry: PlaybackEntry) : TvCardAction
+    data class Next(val upNext: UpNext) : TvCardAction
+}
+
+data class TvRowModel(val key: String, val heading: String, val items: List<TvCardItem>)
+
+/** The rows in order: Continue Watching, Continue Series, Featured, Your Watchlist, then the catalogues. */
+fun tvRows(state: HomeUiState): List<TvRowModel> {
+    val f = state.feeds
+    val out = mutableListOf<TvRowModel>()
+    fun titles(key: String, heading: String, list: List<Title>) {
+        if (list.isNotEmpty()) out += TvRowModel(key, heading, list.distinctBy { it.id }.map { it.toCard(key) })
+    }
+    if (state.continueWatching.isNotEmpty()) out += TvRowModel("continue", "Continue Watching", state.continueWatching.map { e ->
+        val poster = e.imdbId?.let { state.posters[it] } ?: e.poster
+        val left = e.remainingMs / 60_000
+        TvCardItem(
+            key = "continue:" + e.key, title = e.displayName,
+            facts = listOfNotNull(e.episode?.let { (s, n) -> "S$s E$n" }, if (left > 0) "$left min left" else null).joinToString("  ·  "),
+            story = e.episodeLine?.substringAfter(" · ", "")?.ifEmpty { null },
+            poster = poster, backdrop = e.artwork, heroTitle = e.imdbId?.let { Title(it, if (e.episode != null) TitleType.Series else TitleType.Movie, e.displayName) },
+            progress = e.progress, wide = true, action = TvCardAction.Resume(e),
+        )
+    })
+    if (state.upNext.isNotEmpty()) out += TvRowModel("upnext", "Continue Series", state.upNext.map { u ->
+        TvCardItem(
+            key = "upnext:" + u.target.videoId, title = u.show.name,
+            facts = "Next  ·  S${u.episode.season} E${u.episode.number}  ·  ${u.episode.name}",
+            story = u.show.overview, poster = u.show.poster, backdrop = u.show.background, heroTitle = u.show,
+            action = TvCardAction.Next(u),
+        )
+    })
+    titles("featured", "Featured", f.featured)
+    titles("watchlist", "Your Watchlist", state.watchlist)
+    state.because.forEach { titles("because-" + it.heading, it.heading, it.items) }
+    titles("movies", "Trending Movies", f.trendingMovies)
+    titles("series", "Trending Series", f.trendingSeries)
+    titles("new", "New This Year", f.newReleases)
+    titles("top", "All-Time Greats", f.topRated)
+    state.addonRows.forEach { titles("addon-" + it.catalog.key, it.catalog.name, it.items) }
+    return out
+}
+
+private fun Title.toCard(row: String) = TvCardItem(
+    key = "$row:$id", title = name,
+    facts = listOfNotNull(year, genres.take(2).joinToString(" · ").ifEmpty { null }, if (type == TitleType.Series) "Series" else null, rating?.let { "★ %.1f".format(it) })
+        .joinToString("  ·  "),
+    story = overview, poster = poster ?: background, backdrop = background ?: poster, heroTitle = this,
+    action = TvCardAction.Open(this),
+)
+
+/** Moves the remote into the TV side menu, at the tab that is open; null outside the TV app. */
+val LocalTvMenu = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
+/** Sizes for a 1080p TV (960 × 540 dp), kept inside the screen's safe area. */
+object TvDims {
+    val edge = 48.dp
+    val heroInfo = 236.dp
+    val rowGap = 18.dp
+    val poster = 98.dp
+    val wide = 200.dp
+}
+
+private const val HERO_SETTLE_MS = 380L
+
+@Composable
+private fun TvHeroBackdrop(hero: TvCardItem?, bg: Color) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.70f).aspectRatio(16f / 9f)) {
+            Crossfade(hero?.backdrop, animationSpec = tween(600), label = "tvHero") { url ->
+                if (url != null) Artwork(url, "", Modifier.fillMaxSize(), showFallbackText = false, requestWidth = ImageUrls.BACKDROP)
+            }
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.35f to bg.copy(alpha = 0.6f), 0.7f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to bg)))
+        }
+    }
+}
+
+@Composable
+private fun TvHeroInfo(hero: TvCardItem?, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    Crossfade(hero, animationSpec = tween(400), label = "tvHeroInfo", modifier = modifier.widthIn(max = 470.dp)) { h ->
+        Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
+            if (h == null) return@Column
+            val t = h.heroTitle
+            if (t?.logo != null) HeroLogo(t)
+            else Text(h.title, style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (h.facts.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(h.facts, style = MaterialTheme.typography.titleSmall, color = c.onBackground.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            h.story?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun TvCardRow(
+    row: TvRowModel,
+    restoreAt: Int,
+    restore: FocusRequester,
+    onFocused: (Int, TvCardItem) -> Unit,
+    onClick: (TvCardItem) -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    val rowState = rememberLazyListState(initialFirstVisibleItemIndex = restoreAt.coerceAtLeast(0))
+    // Coming into a row lands on the card last focused in it, or its first card the first time (not whichever card
+    // happens to sit below the focus). Only a card on screen can take it; otherwise the usual search decides.
+    val requesters = remember(row.key) { HashMap<Int, FocusRequester>() }
+    var last by rememberSaveable(row.key) { mutableStateOf(restoreAt.coerceAtLeast(0)) }
+    val menu = LocalTvMenu.current
+    val rowScope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            row.heading, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp), color = c.onBackground,
+            modifier = Modifier.padding(start = TvDims.edge, bottom = 10.dp),
+        )
+        LazyRow(
+            state = rowState,
+            // Coming back into a row lands on the card last focused in it, not the first one.
+            modifier = Modifier.fillMaxWidth()
+                .focusProperties {
+                    enter = {
+                        val target = last.takeIf { i -> rowState.layoutInfo.visibleItemsInfo.any { it.index == i } } ?: rowState.firstVisibleItemIndex
+                        requesters[target] ?: FocusRequester.Default
+                    }
+                }
+                .focusGroup()
+                .testTag("tvRow:" + row.key),
+            contentPadding = PaddingValues(horizontal = TvDims.edge, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            itemsIndexed(row.items, key = { _, it -> it.key }) { i, item ->
+                TvCard(
+                    item,
+                    Modifier.then(if (i == restoreAt) Modifier.focusRequester(restore) else Modifier)
+                        .focusRequester(requesters.getOrPut(i) { FocusRequester() })
+                        .onFocusChanged { if (it.isFocused) { last = i; onFocused(i, item) } }
+                        // Left from the first card opens the side menu.
+                        .then(if (i == 0 && menu != null) Modifier.onPreviewKeyEvent {
+                            // After the key has been handled: a focus move asked for in the middle of one is dropped.
+                            if (it.key == Key.DirectionLeft) { if (it.type == KeyEventType.KeyDown) rowScope.launch { menu() }; true } else false
+                        } else Modifier),
+                ) { onClick(item) }
+            }
+        }
+    }
+}
+
+/** A poster (2:3) or, for Continue Watching, a wide picture with the progress under it. Focus: grows, gold edge, soft glow. */
+@Composable
+fun TvCard(item: TvCardItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    val width: Dp = if (item.wide) TvDims.wide else TvDims.poster
+    Column(Modifier.width(width)) {
+        Card(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth().aspectRatio(if (item.wide) 16f / 9f else 2f / 3f).testTag("tvCard:" + item.key),
+            shape = CardDefaults.shape(shape),
+            scale = CardDefaults.scale(focusedScale = 1.08f),
+            border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.5.dp, c.primary), shape = shape)),
+            colors = CardDefaults.colors(containerColor = c.surfaceVariant),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Artwork(if (item.wide) item.backdrop ?: item.poster else item.poster, item.title, Modifier.fillMaxSize(),
+                    requestWidth = if (item.wide) ImageUrls.BACKDROP else 0)
+                item.progress?.let { p ->
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.5f)))
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0.02f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.primary))
+                }
+            }
+        }
+        if (item.wide) {
+            Text(item.title, style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+        }
+    }
+}
+
