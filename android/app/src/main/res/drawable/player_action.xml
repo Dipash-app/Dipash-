@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Player action under the seek bar: the usual borderless ripple, a gold outline while the remote is on it. -->
+<!--
+  Player action under the seek bar: a soft ripple on touch, a gold outline while the remote is on it.
+  No theme attributes (?attr) in here: a selector item can't resolve one when it is inflated, and that stopped the
+  player from opening on TV (owner's crash report: Resources$NotFoundException for this drawable).
+-->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape>
@@ -8,5 +12,14 @@
             <stroke android:width="2dp" android:color="#FFE6C27A" />
         </shape>
     </item>
-    <item android:drawable="?android:attr/selectableItemBackgroundBorderless" />
+    <item>
+        <ripple android:color="#33FFFFFF">
+            <item android:id="@android:id/mask">
+                <shape>
+                    <corners android:radius="14dp" />
+                    <solid android:color="#FFFFFFFF" />
+                </shape>
+            </item>
+        </ripple>
+    </item>
 </selector>
