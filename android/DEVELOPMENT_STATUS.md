@@ -31,7 +31,7 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## TV app, stage 1: side menu and Home (not built yet)
+## 2.10.0 — TV app, stage 1: side menu and Home (versionCode 54; built by the key window)
 A separate TV layout, not the phone screens stretched. On a TV (and only there) the app now has its own side menu and
 its own Home; phones and tablets are unchanged. Built on androidx.tv:tv-material 1.0.0.
 - **Side menu** (`navigation/TvRail.kt`): a thin column of icons only (Home, Search, Watch, Library, Settings) on the
