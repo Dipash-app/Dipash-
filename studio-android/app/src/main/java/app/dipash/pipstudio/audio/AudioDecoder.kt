@@ -7,6 +7,7 @@ import java.io.File
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -103,7 +104,9 @@ object AudioDecoder {
 
     /** The whole file as mono float samples at 16 kHz, for analysis. 10 minutes is about 38 MB. */
     fun decodeMono16k(file: File, cancelled: () -> Boolean = { false }): FloatArray {
-        val out = FloatBuilder()
+        // sized from the file's length up front, so the array isn't regrown (and copied) while decoding
+        val expected = runCatching { info(file).durationUs * ANALYSIS_RATE / 1_000_000 + ANALYSIS_RATE }.getOrDefault(0L)
+        val out = FloatBuilder(expected.coerceIn(1L shl 16, Int.MAX_VALUE / 2L).toInt())
         var resampler: Resampler? = null
         decode(file, cancelled) { pcm, count, rate, channels ->
             val r = resampler?.takeIf { it.inRate == rate } ?: Resampler(rate, ANALYSIS_RATE).also { resampler = it }
@@ -126,12 +129,14 @@ class FloatBuilder(capacity: Int = 1 shl 16) {
     private var a = FloatArray(capacity)
     var size = 0; private set
     fun add(v: Float) {
-        if (size == a.size) a = a.copyOf(a.size * 2)
+        if (size == a.size) a = a.copyOf(a.size + max(a.size shr 1, 1024))
         a[size++] = v
     }
     fun addAll(v: FloatArray) { for (x in v) add(x) }
     fun addSilence(n: Int) { repeat(n) { add(0f) } }
-    fun toArray(): FloatArray = a.copyOf(size)
+    fun toArray(): FloatArray = if (size == a.size) a else a.copyOf(size)
+    /** The backing array (valid up to [size]); for handing a block on without copying. */
+    fun raw(): FloatArray = a
     fun clear() { size = 0 }
 }
 

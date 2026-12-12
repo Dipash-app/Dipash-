@@ -15,8 +15,7 @@ class VoiceStudio(private val store: Store) {
 
     /** Pause-shorten a fresh take using its own silences. */
     private fun tidy(id: String, seg: VoiceSegment, settings: VoiceSettings): List<VoiceSegment> {
-        val mono = Voice.decodeMono(store.file(id, seg.file))
-        val sil = Voice.silences(mono, Voice.RATE)
+        val sil = Voice.silences(store.file(id, seg.file))
         return Voice.shortenPauses(seg, sil, settings.maxPause)
     }
 
@@ -59,7 +58,7 @@ class VoiceStudio(private val store: Store) {
         val p = store.get(id) ?: return
         val byFile = p.edit.voice.groupBy { it.file }
         val rebuilt = mutableListOf<VoiceSegment>()
-        val sil = byFile.keys.associateWith { f -> Voice.silences(Voice.decodeMono(store.file(id, f)), Voice.RATE) }
+        val sil = byFile.keys.associateWith { f -> Voice.silences(store.file(id, f)) }
         // rejoin neighbouring pieces of the same file, then shorten again with the new setting
         var cur: VoiceSegment? = null
         for (s in p.edit.voice) {

@@ -50,19 +50,32 @@ object AudioMix {
         return env
     }
 
-    private fun readWavShorts(f: File): ShortArray {
-        val bytes = f.readBytes()
-        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        var pos = 12
-        while (pos + 8 <= bytes.size) {
-            val id = String(bytes, pos, 4); val size = bb.getInt(pos + 4)
+    /** The samples of a 16-bit mono WAV, read straight into one array (the file itself is not loaded first). */
+    private fun readWavShorts(f: File): ShortArray = RandomAccessFile(f, "r").use { raf ->
+        val hdr = ByteArray(8)
+        val hb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+        val len = raf.length()
+        var pos = 12L
+        while (pos + 8 <= len) {
+            raf.seek(pos); raf.readFully(hdr)
+            val id = String(hdr, 0, 4, Charsets.US_ASCII); val size = hb.getInt(4).toLong() and 0xFFFFFFFFL
             if (id == "data") {
-                val n = min(size, bytes.size - pos - 8) / 2
-                return ShortArray(n) { bb.getShort(pos + 8 + it * 2) }
+                val n = (min(size, len - pos - 8) / 2).toInt()
+                val out = ShortArray(n)
+                val buf = ByteArray(1 shl 16)
+                val bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
+                var i = 0
+                while (i < n) {
+                    val m = min(buf.size / 2, n - i)
+                    raf.readFully(buf, 0, m * 2)
+                    for (j in 0 until m) out[i + j] = bb.getShort(j * 2)
+                    i += m
+                }
+                return@use out
             }
-            pos += 8 + size + (size and 1)
+            pos += 8 + size + (size and 1L)
         }
-        return ShortArray(0)
+        ShortArray(0)
     }
 
     /** Decode any audio file to raw 44.1 kHz stereo 16-bit in a temp file; returns frames. */
