@@ -182,3 +182,11 @@ iOS version is already bumped to **0.6.0** in `ios/project.yml`.
   - `tvos-testflight`: signs with a TVOS_APP_STORE profile and uploads.
 - **Owner action:** TestFlight needs the Apple TV platform added to the Dipash app in App Store Connect.
 - **Codemagic minutes:** builds can sit in "waiting" for a while, so start only the builds that are needed.
+
+## Android TV emulator look moved to GitHub (12 Dec 2026, owner)
+- It used ~150 of the 500 free Codemagic Mac minutes in early December. Now `.github/workflows/androidtv-look.yml`
+  (Linux + KVM, free for this public repo), started by hand only: Actions → "Dipash Android TV (emulator look)" →
+  Run workflow (branch input, default `android-local`), or
+  `gh api -X POST repos/Dipash-app/Dipash-/actions/workflows/androidtv-look.yml/dispatches -f ref=main -f inputs[branch]=android-local`.
+  Results: the run's `atv-look` artifact. Same script (android/scripts/androidtv-look.sh, on android-local).
+- Codemagic keeps only the Mac jobs: ios-testflight, tvos-testflight, tvos-look, tvos-check.

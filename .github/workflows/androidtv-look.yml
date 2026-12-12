@@ -1,0 +1,68 @@
+name: Dipash Android TV (emulator look)
+
+# Runs the debug Android app in an Android TV emulator (Linux + KVM), drives it with the remote and keeps
+# screenshots, UI dumps, logcat and frame timing (android/scripts/androidtv-look.sh). Ships nothing.
+# Moved here from Codemagic (12 Dec 2026): it needs no Mac and took 30-45 Codemagic Mac minutes a run.
+# Started by hand only: Actions -> "Dipash Android TV (emulator look)" -> Run workflow, or
+#   gh api -X POST repos/Dipash-app/Dipash-/actions/workflows/androidtv-look.yml/dispatches -f ref=main -f inputs[branch]=android-local
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch with the Android code to look at
+        default: android-local
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build the debug APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/atv
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon 2>&1 | tee /tmp/atv/gradle.log | grep -E "error:|^e: |BUILD (SUCCESSFUL|FAILED)" | head -80
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Drive the app with the remote in the Android TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          ram-size: 4096M
+          disk-size: 6G
+          force-avd-creation: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          disable-animations: false
+          script: bash android/scripts/androidtv-look.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atv-look
+          path: |
+            /tmp/atv/*.txt
+            /tmp/atv/*.log
+            /tmp/atv-look.zip
