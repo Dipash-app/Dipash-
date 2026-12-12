@@ -22,23 +22,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # A stable key keeps the signing SHA-1 the same, so updates install over each other and the
-      # YouTube sign-in (Android OAuth client) keeps working. Reuses the repository's release key secrets if set.
+      # A stable key keeps the signing SHA-1 the same, so updates install over each other (keeping the owner's
+      # projects) and the YouTube sign-in (Android OAuth client) keeps working. Pip Studio has its own key, kept in
+      # the PIP_STUDIO_* secrets, separate from the Dipash app's SIGNING_* secrets. Without it every build gets a
+      # throwaway key and cannot be installed over the previous one.
       - name: Restore signing key
         env:
-          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-        if: env.KEYSTORE != ''
+          KEYSTORE: ${{ secrets.PIP_STUDIO_KEYSTORE_BASE64 }}
         run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::PIP_STUDIO_KEYSTORE_BASE64 is not set: this APK has a throwaway key and will not install over an earlier one."
+            exit 0
+          fi
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "PIP_SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Test and build
         working-directory: studio-android
         env:
-          PIP_SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          PIP_SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          PIP_SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          PIP_SIGNING_STORE_PASSWORD: ${{ secrets.PIP_STUDIO_KEY_PASSWORD }}
+          PIP_SIGNING_KEY_ALIAS: pipstudio
+          PIP_SIGNING_KEY_PASSWORD: ${{ secrets.PIP_STUDIO_KEY_PASSWORD }}
         run: |
+          # every build a higher version, so Android installs it as an update
+          export VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk PipStudio.apk
