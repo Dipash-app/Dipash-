@@ -62,7 +62,7 @@ fun restartApp(context: Context) {
 private fun Header(title: String, text: String, onBack: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val s = Dipash.spacing
-    Row(Modifier.statusBarsPadding().padding(start = s.screen - 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (!com.dipash.app.feature.tv.LocalInTvPage.current) Row(Modifier.statusBarsPadding().padding(start = s.screen - 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
         Text(title, style = MaterialTheme.typography.headlineSmall, color = c.onBackground)
     }

@@ -69,12 +69,13 @@ fun PassportContent(state: PassportState, contentPadding: PaddingValues, onBack:
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
     val sum = state.summary
+    val inTvPage = com.dipash.app.feature.tv.LocalInTvPage.current
     LazyColumn(
         Modifier.fillMaxSize().background(c.background),
         contentPadding = PaddingValues(start = s.screen, end = s.screen, bottom = contentPadding.calculateBottomPadding() + s.xl),
         verticalArrangement = Arrangement.spacedBy(s.lg),
     ) {
-        item {
+        if (!inTvPage) item {
             Row(Modifier.statusBarsPadding().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
                 Text("Cinema passport", style = MaterialTheme.typography.headlineSmall, color = c.onBackground, modifier = Modifier.padding(start = 4.dp))

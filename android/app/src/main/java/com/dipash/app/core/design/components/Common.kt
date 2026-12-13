@@ -207,6 +207,8 @@ fun CollapsibleCard(title: String, summary: String?, expanded: Boolean, onToggle
 /** Title row with a back arrow, for screens opened from a tab. */
 @Composable
 fun BackHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    // TV page layout: the left pane already names the page, and Back works without an arrow.
+    if (com.dipash.app.feature.tv.LocalInTvPage.current) return
     androidx.compose.foundation.layout.Row(
         modifier.statusBarsPadding().padding(start = 4.dp + Dipash.spacing.safeTop, top = 4.dp + Dipash.spacing.safeTop, bottom = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,

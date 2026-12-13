@@ -234,7 +234,7 @@ fun ConnectContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Row(Modifier.statusBarsPadding().padding(start = s.screen - 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!com.dipash.app.feature.tv.LocalInTvPage.current) Row(Modifier.statusBarsPadding().padding(start = s.screen - 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
                     Text("Dipash Connect", style = MaterialTheme.typography.headlineSmall, color = c.onBackground)
                 }
@@ -497,7 +497,8 @@ fun RemoteContent(
 ) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (com.dipash.app.feature.tv.LocalInTvPage.current) Text(deviceName, style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(top = 8.dp))
+        else Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
             Text("Remote · $deviceName", style = MaterialTheme.typography.titleLarge, color = c.onBackground)
         }

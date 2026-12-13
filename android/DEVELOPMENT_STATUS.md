@@ -31,6 +31,29 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Unreleased — TV app, stage 5: the rest (not built yet; would be 2.13.0 with stage 4)
+With this, no screen on a TV uses a phone layout as it stands.
+- **Title page, the rest:** "Why you might like it" under the story; a Memory capsule button among the round icons
+  (titles finished or with history); the season's own story under the season chips; a Trailers & teasers row
+  (16:9 pictures, OK opens the video); Connections (load by themselves, as on phones): titles where two of the
+  people worked together as posters with who, lines from your history, and a "How are these two connected?" button
+  that opens the phone's search-and-compare dialog. A series with no episode known yet starts on the first button
+  that exists (it could start with nothing focused before).
+- **Account, sign-in, setup and list screens** (`feature/tv/TvPage.kt`): Cinema passport, TMDB, MDBList,
+  OpenSubtitles, Trakt, the four debrid services, Add-ons, Your devices (Connect), set up from / to another device,
+  Remote, your own sources, Playlists and Memory capsule now use one TV layout, as TV settings apps do: the page's
+  name and what it is for on the left, its controls on the right at a readable width (not stretched across the
+  screen), no phone back arrow (Back works), and the remote starting on the first control. The controls themselves
+  are the phone's, so nothing is missing; they are not redesigned beyond that.
+- **Full lists** ("See all", genres, catalogues): a TV poster grid (`feature/tv/TvBrowse.kt`) that loads more near
+  the end.
+- **Back lands where you were:** from a title back to a full list or a person's page, the remote returns to the
+  poster you left.
+- Checked by `TvStage5Test` (4 tests: the new title-page parts, the page layout with the real TMDB screen in it,
+  page words for every such screen, the poster grid). 486 unit tests in all, passing. Not covered by a test: the compare dialog itself (it never
+  settles under the test framework, on phones too), and Back landing on the card you left. Pictures in `docs/tv/`.
+  **Not tried on a real TV yet.**
+
 ## Unreleased — TV app, stage 4: Watch, people, Search catalogues (not built yet; would be 2.13.0)
 On a TV the Watch tab and a person's page are now their own screens, and Search has the phone's catalogues.
 - **Watch** (`feature/tv/TvWatch.kt`): a row of wide buttons (Open a video, Play a link, your own sources such as a
@@ -43,9 +66,7 @@ On a TV the Watch tab and a person's page are now their own screens, and Search 
 - **Search catalogues:** two buttons next to Movies / Series. Catalog opens a list from the right with the phone's
   choices (Popular, Top Rated, New this year, streaming services and region, your add-ons' catalogues, moods,
   decades, languages); Year offers Best of a year or a decade. The remote starts on the current choice; OK picks.
-- **Still phone layouts on a TV:** Film passport, add-ons, debrid and account screens, playlists, your own sources'
-  browser, Connect and setup. Coming back from a title to a person's page starts again on Known for (the card you
-  left is not remembered there yet).
+- What stage 4 left in phone layouts, and Back to a person's page, are done in stage 5 (above).
 - Checked by `TvStage4Test` (4 tests: Watch buttons and rows, removing with Menu, a person's rows and biography,
   picking a catalogue and a year). 482 unit tests in all, passing. Pictures in `docs/tv/`. **Not tried on a real TV yet.**
 

@@ -152,12 +152,16 @@ class TvTitleTest {
         shot("title_cast")
         press(Key.DirectionCenter)
         assertEquals(listOf(101), persons)
+        press(Key.DirectionDown) // Connections (stage 5): not loaded here, so its button, then the compare button
+        compose.onNodeWithTag("tvConnRetry").assertIsFocused()
+        press(Key.DirectionDown)
+        compose.onNodeWithTag("tvConnLink").assertIsFocused()
         press(Key.DirectionDown)
         compose.onNodeWithTag("tvCard:recs:tt301").assertIsFocused()
         shot("title_more")
         press(Key.DirectionCenter)
         assertEquals(listOf("Paper Moon"), opened)
-        press(Key.DirectionUp)
+        press(Key.DirectionUp, 3)
         compose.onNodeWithTag("tvPerson:Vikram Sen").assertIsFocused() // the cast row remembers its card
         press(Key.DirectionUp)
         compose.onNodeWithTag("tvPlay").assertIsFocused()

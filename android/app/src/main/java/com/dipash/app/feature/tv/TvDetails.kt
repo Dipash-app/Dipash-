@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -119,6 +120,14 @@ fun TvDetails(
     startingId: String? = null,
     /** Called once the Play target is known, so streams are fetched before OK. */
     onPrefetch: (StreamTarget) -> Unit = {},
+    /** Connections: load them (called when the row is first built), and "How are these two connected?". */
+    onShowConnections: () -> Unit = {},
+    onLinkSearch: (String) -> Unit = {},
+    onLinkPick: (Title) -> Unit = {},
+    onLinkReset: () -> Unit = {},
+    /** "Memory capsule" (titles finished or with history): a button among the others. */
+    capsuleMenu: Boolean = false,
+    onCapsule: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val d = state.details
@@ -167,6 +176,20 @@ fun TvDetails(
                     ex?.similar?.takeIf { it.isNotEmpty() }?.let { add(Triple("similar", "More like this", it)) }
                 }
 
+                val connections = ex != null && com.dipash.app.core.data.metadata.Connections.pickPeople(ex.cast, ex.crew).size >= 2
+                val videos = ex?.videos.orEmpty()
+                // The rows in order, so each knows its place when it comes up to the top.
+                val order = buildList {
+                    add("head")
+                    if (d.episodes.isNotEmpty()) { add("seasons"); add("episodes") }
+                    if (castSorted.isNotEmpty()) add("cast")
+                    if (videos.isNotEmpty()) add("videos")
+                    if (connections) add("connections")
+                    rows.forEach { add(it.first) }
+                }
+                fun at(k: String) = order.indexOf(k)
+                var linkOpen by rememberSaveable { mutableStateOf(false) }
+
                 LazyColumn(Modifier.fillMaxSize(), state = list,
                     // Room below the last row, so every row can come up to the top of the screen.
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 300.dp)) {
@@ -175,18 +198,24 @@ fun TvDetails(
                             state, playTarget, startingId == playTarget?.videoId,
                             onPlay = { playTarget?.let(onPlay) }, onSources = { playTarget?.let(onSources) },
                             onToggleWatchlist = onToggleWatchlist, onToggleFavourite = onToggleFavourite, onTrailer = onTrailer,
+                            onCapsule = if (capsuleMenu) onCapsule else null,
                             keyed = { k -> Modifier.tvKey(k) }, enterAction = { k -> keys[k] },
                             onFocused = { if (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0) scope.launch { list.animateScrollToItem(0) } },
                         )
                     }
                     if (d.episodes.isNotEmpty()) {
                         item("seasons") {
-                            val index = 1
+                            val index = at("seasons")
                             Column(Modifier.padding(top = 4.dp)) {
                                 TvRowHeading("Episodes")
                                 TvFocusRow(seasons, key = { it }, tag = "tvSeasons", startAt = seasons.indexOf(season).coerceAtLeast(0), spacing = 10.dp,
                                     onRowFocused = { rowToTop(index) }) { _, n, m ->
                                     TvSeasonChip(if (n == 0) "Specials" else "Season $n", selected = n == season, m.tvKey("season:$n")) { season = n }
+                                }
+                                // The season's own story, when TMDB has one.
+                                ex?.seasons?.firstOrNull { it.number == season }?.overview?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = TvDims.edge, end = 240.dp, top = 6.dp).testTag("tvSeasonStory"))
                                 }
                             }
                         }
@@ -197,7 +226,7 @@ fun TvDetails(
                             val start = episodes.indexOfFirst { up != null && it.season == up.episode.season && it.number == up.episode.number }.coerceAtLeast(0)
                             Column {
                                 TvFocusRow(episodes, key = { "${it.season}:${it.number}" }, tag = "tvEpisodes:$season", startAt = start,
-                                    onRowFocused = { rowToTop(1) }) { _, e, m ->
+                                    onRowFocused = { rowToTop(at("seasons")) }) { _, e, m ->
                                     val k = e.season to e.number
                                     TvEpisodeCard(
                                         e, watched = k in state.watched, hidden = k in hidden,
@@ -215,7 +244,7 @@ fun TvDetails(
                         }
                     }
                     if (castSorted.isNotEmpty()) item("cast") {
-                        val index = if (d.episodes.isNotEmpty()) 3 else 1
+                        val index = at("cast")
                         Column(Modifier.padding(top = 18.dp)) {
                             TvRowHeading("Cast")
                             TvFocusRow(castSorted, key = { it.name + it.role }, tag = "tvCast", spacing = 10.dp,
@@ -224,9 +253,21 @@ fun TvDetails(
                             }
                         }
                     }
-                    rows.forEachIndexed { r, (rowKey, heading, titles) ->
+                    if (videos.isNotEmpty()) item("videos") {
+                        Column(Modifier.padding(top = 18.dp)) {
+                            TvRowHeading(if (videos.size > 1) "Trailers & teasers · ${videos.size}" else "Trailers & teasers")
+                            TvFocusRow(videos, key = { it.key }, tag = "tvVideos", onRowFocused = { rowToTop(at("videos")) }) { i, v, m ->
+                                TvVideoCard(v, m.tvKey("video:$i")) { onTrailer(v.key) }
+                            }
+                        }
+                    }
+                    if (connections) item("connections") {
+                        TvConnections(state.connections, onShowConnections, onOpen, onLink = { linkOpen = true },
+                            keyed = { k -> Modifier.tvKey(k) }, onRowFocused = { rowToTop(at("connections")) })
+                    }
+                    rows.forEachIndexed { _, (rowKey, heading, titles) ->
                         item(rowKey) {
-                            val index = 1 + (if (d.episodes.isNotEmpty()) 2 else 0) + (if (castSorted.isNotEmpty()) 1 else 0) + r
+                            val index = at(rowKey)
                             Column(Modifier.padding(top = 18.dp)) {
                                 TvRowHeading(heading)
                                 val cards = remember(titles) { titles.map { it.toCard(rowKey) } }
@@ -238,11 +279,17 @@ fun TvDetails(
                         }
                     }
                 }
+                if (linkOpen) com.dipash.app.feature.details.LinkDialog(
+                    t.name, state.link, onLinkSearch, onLinkPick, onBack = onLinkReset,
+                    onDismiss = { linkOpen = false; onLinkReset() },
+                )
                 // The first time: Play (or the first button). After Back: the button, episode or card the remote left.
                 LaunchedEffect(t.id) {
                     delay(60)
                     val want = saved?.takeIf { keys.has(it) } ?: if (playTarget != null) "play" else "action:list"
-                    runCatching { keys[want].requestFocus() }.onFailure { runCatching { keys["play"].requestFocus() } }
+                    // Without Play (no episode known yet) the first button that exists takes it.
+                    listOf(want, "play", "action:list", "action:trailer", "action:watchlist").distinct()
+                        .firstOrNull { k -> keys.has(k) && runCatching { keys[k].requestFocus() }.isSuccess }
                 }
             }
         }
@@ -263,6 +310,7 @@ private fun TvDetailsHead(
     onToggleWatchlist: () -> Unit,
     onToggleFavourite: () -> Unit,
     onTrailer: (String) -> Unit,
+    onCapsule: (() -> Unit)?,
     keyed: (String) -> Modifier,
     /** The focus requester for a key given to [keyed], to come back into the row there. */
     enterAction: (String) -> androidx.compose.ui.focus.FocusRequester,
@@ -303,7 +351,18 @@ private fun TvDetailsHead(
             }
             if (!t.overview.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(t.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(t.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = if (state.why != null) 2 else 3, overflow = TextOverflow.Ellipsis)
+            }
+            // "Why you might like it" (only with real overlap with what you watched).
+            state.why?.let { why ->
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = c.primary)); append("Why you might like it  "); pop()
+                        append(why)
+                    },
+                    style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp).testTag("tvWhy"),
+                )
             }
             if (d.directors.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -318,7 +377,7 @@ private fun TvDetailsHead(
         // named under the row (owner: icons are enough, names only where they help).
         var label by remember { mutableStateOf<String?>(null) }
         // Up from the rows below comes back to the button last used here (Play the first time).
-        var lastAction by rememberSaveable { mutableStateOf(if (playTarget != null) "play" else "action:list") }
+        var lastAction by rememberSaveable { mutableStateOf(if (playTarget != null) "play" else "action:watchlist") }
         val inList = state.entry?.watchlist == true
         val fav = state.entry?.favourite == true
         val trailer = officialTrailer(ex?.videos, d.trailerYoutubeId)
@@ -327,6 +386,7 @@ private fun TvDetailsHead(
             if (trailer != null) add(TvAction("trailer", "Trailer", null, R.drawable.ic_trailer, onClick = { onTrailer(trailer) }))
             add(TvAction("watchlist", if (inList) "In My List" else "Add to My List", if (inList) Icons.Filled.Check else Icons.Filled.Add, null, onToggleWatchlist, on = inList))
             add(TvAction("favourite", if (fav) "Favourite" else "Add to favourites", if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null, onToggleFavourite, on = fav))
+            if (onCapsule != null) add(TvAction("capsule", "Memory capsule", Icons.Filled.Star, null, onCapsule))
         }
         Row(
             Modifier.focusProperties { enter = { enterAction(lastAction) } }

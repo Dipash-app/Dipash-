@@ -456,6 +456,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onToggleWatched = vm::toggleWatched,
                         startingId = detailStreams.starting,
                         onPrefetch = streamsVm::prefetch,
+                        onShowConnections = vm::showConnections,
+                        onLinkSearch = vm::searchLink, onLinkPick = vm::pickLink, onLinkReset = vm::resetLink,
+                        capsuleMenu = capsule.menu,
+                        onCapsule = { capsule.key?.let { openCapsule(it, type) } },
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
@@ -672,7 +676,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 )
                 val vm = viewModel { BrowseViewModel(container.metadata, spec, container.addons, container.tmdb, seenTitles(container)) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                BrowseContent(spec.title, state, padding, { nav.popBackStack() }, open, vm::loadMore, vm::loadMore)
+                if (tv) com.dipash.app.feature.tv.TvBrowse(spec.title, state, open, vm::loadMore, vm::loadMore)
+                else BrowseContent(spec.title, state, padding, { nav.popBackStack() }, open, vm::loadMore, vm::loadMore)
             }
         }
         }
@@ -761,7 +766,11 @@ private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackS
     composable(route) { entry ->
         // Each screen remembers where the remote was, for Back on TV.
         val memory = com.dipash.app.core.design.components.rememberFocusMemory()
-        CompositionLocalProvider(LocalNavScope provides this, com.dipash.app.core.design.components.LocalFocusMemory provides memory) { content(entry) }
+        CompositionLocalProvider(LocalNavScope provides this, com.dipash.app.core.design.components.LocalFocusMemory provides memory) {
+            // TV: account, setup and list screens sit in the TV page layout (stage 5).
+            val page = if (com.dipash.app.core.design.components.LocalTv.current) com.dipash.app.feature.tv.tvPageFor(route) else null
+            if (page != null) com.dipash.app.feature.tv.TvPage(page) { content(entry) } else content(entry)
+        }
     }
 
 private fun switchTab(nav: NavHostController, tab: Tab) {

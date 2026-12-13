@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -65,6 +66,10 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
     val scope = rememberCoroutineScope()
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
     var bioOpen by rememberSaveable { mutableStateOf(false) }
+    // After Back from a title: the row and card you left ("known:tt…" or "Acting:tt…"); null the first time.
+    var saved by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedRow by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val back = remember { androidx.compose.ui.focus.FocusRequester() }
     Box(modifier.fillMaxSize().background(c.background).testTag("tvPerson")) {
         Box(Modifier.fillMaxWidth().height(320.dp).background(Brush.verticalGradient(listOf(c.primary.copy(alpha = 0.16f), Color.Transparent))))
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 40.dp, bottom = 300.dp), verticalArrangement = Arrangement.spacedBy(TvDims.rowGap)) {
@@ -133,7 +138,9 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
                     Column {
                         TvRowHeading("Known for")
                         TvFocusRow(p.knownFor, key = { it.id }, tag = "tvKnown", onRowFocused = { rowToTop(i) }) { idx, t, m ->
-                            TvCard(t.toCard("known"), if (idx == 0) m.focusRequester(first) else m) { onOpen(t) }
+                            val k = "known:${t.id}"
+                            TvCard(t.toCard("known"), (if (idx == 0) m.focusRequester(first) else m).then(if (k == saved) Modifier.focusRequester(back) else Modifier)
+                                .onFocusChanged { if (it.isFocused) { saved = k; savedRow = i } }) { onOpen(t) }
                         }
                     }
                 }
@@ -145,7 +152,10 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
                     Column {
                         TvRowHeading("${PersonFacts.job(dept) ?: dept} · ${unique.size}")
                         TvFocusRow(unique, key = { it.title.id }, tag = "tvCredits:$dept", onRowFocused = { rowToTop(i) }) { idx, cr, m ->
-                            TvCredit(cr, "credit:$dept", if (p.knownFor.isEmpty() && i == 1 && idx == 0) m.focusRequester(first) else m) { onOpen(cr.title) }
+                            val k = "$dept:${cr.title.id}"
+                            TvCredit(cr, "credit:$dept", (if (p.knownFor.isEmpty() && i == 1 && idx == 0) m.focusRequester(first) else m)
+                                .then(if (k == saved) Modifier.focusRequester(back) else Modifier)
+                                .onFocusChanged { if (it.isFocused) { saved = k; savedRow = i } }) { onOpen(cr.title) }
                         }
                     }
                 }
@@ -156,7 +166,14 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
         }
     }
     // The remote starts on their first title (or Try again); the biography is one press Up.
-    LaunchedEffect(p != null, state.error) { delay(80); runCatching { first.requestFocus() } }
+    LaunchedEffect(p != null, state.error) {
+        if (saved != null && p != null) {
+            list.scrollToItem(if (savedRow <= 1) 0 else savedRow)
+            delay(80)
+            if (runCatching { back.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+        delay(80); runCatching { first.requestFocus() }
+    }
 }
 
 /** A poster with the year and the role under it. */
