@@ -31,7 +31,7 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## TV app, stage 2: title page and sources (not built yet)
+## 2.11.0 — TV app, stage 2: title page and sources (versionCode 55; built by the key window)
 On a TV the title page and the list of sources are now their own screens (`feature/tv/TvDetails.kt`,
 `feature/tv/TvSources.kt`); phones and tablets keep theirs. Same data and actions as the phone pages.
 - **Title page.** The title's picture fills the right of the screen and melts (masked) into a glow in its colours;
