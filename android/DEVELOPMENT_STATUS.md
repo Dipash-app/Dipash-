@@ -31,8 +31,8 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
-Not built yet; no version bump until the owner says "Build". Found by reading the code: this session has no TV and
+## 2.13.1 (versionCode 58; built by the key window from 8c9ad23) — TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
+Owner said "Build". Found by reading the code: this session has no TV and
 no emulator, so there are no frame timings from a device yet. The new Frame meter is how to get them.
 - **Watch now froze the screen (owner: "it hangs on watch now... and crashes").** One-tap Play looks through every
   stream each time an add-on answers, and it did so on the main thread, reading each stream's text from scratch every
