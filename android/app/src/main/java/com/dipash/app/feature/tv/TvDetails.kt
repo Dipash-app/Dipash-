@@ -523,7 +523,7 @@ private fun TvEpisodeCard(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("E${e.number}", style = MaterialTheme.typography.titleLarge, color = c.onSurfaceVariant)
                     }
-                } else Artwork(e.thumbnail, "E${e.number}", Modifier.fillMaxSize(), requestWidth = ImageUrls.BACKDROP)
+                } else Artwork(e.thumbnail, "E${e.number}", Modifier.fillMaxSize(), requestWidth = ImageUrls.WIDE_CARD)
                 if (watched) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
                     Icon(

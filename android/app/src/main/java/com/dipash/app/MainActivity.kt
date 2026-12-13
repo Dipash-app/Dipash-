@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(com.dipash.app.core.design.components.LocalTv provides tv) {
                     DipashNav(version) { route = it }
                     CrashReport()
+                    if (settings.frameMeter) com.dipash.app.core.diagnostics.FrameMeter(window)
                 }
             }
         }

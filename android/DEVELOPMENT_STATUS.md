@@ -31,6 +31,30 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
+Not built yet; no version bump until the owner says "Build". Found by reading the code: this session has no TV and
+no emulator, so there are no frame timings from a device yet. The new Frame meter is how to get them.
+- **Card pictures were fetched full size.** TV cards (98 dp, about 210 px) asked hosts for no size, so some catalogues
+  sent 2000 px originals (1–2 MB each). They now ask for 400 px (posters) and 780 px (wide cards, episode pictures). The
+  colour glow now uses the same sized address as the backdrop, so the disk copy is shared instead of a second download.
+- **Home recomposed on every remote press.** The focused card and the saved spot were read at the top of TvHome, so
+  every arrow press rebuilt the whole screen and every row. They are now plain fields or read only by the hero parts.
+- **The hero did too much after each move.** The backdrop's 600 ms cross-fade kept two big pictures alive inside a
+  masked offscreen layer. It is now one picture with a 250 ms fade from the old one, which stays up while the new one
+  loads, and keeps the TMDB fallback. The text block swaps at once; its 400 ms cross-fade is gone.
+- **The colour glow was redrawn over the whole screen on every frame.** That was four full-screen gradient fills each
+  frame of any animation, including card focus, row scroll and the glow's own 900 ms colour change. On TV it is now
+  painted once into a 192 px picture and stretched (one cheap copy per frame), and the colours change at once. Phones
+  are unchanged.
+- **Page changes cross-faded two full pages** (320 ms in, 200 ms out). On TV the new page now fades in over 150 ms
+  and the old one goes at once.
+- **Baseline profile** now covers the TV screens and tv-material, which ran interpreted at first. A sideloaded APK
+  gets this after Android's background compile, not at the first launch.
+- **Settings → Diagnostics → Frame meter** (off by default, real): counts frames, slow frames (over one refresh) and
+  very slow ones (over two) from the system's own frame timings (Window frame metrics). It shows them every 2 s in a
+  corner and logs a line every 10 s (tag DipashFrames). Nothing leaves the device.
+- Not done yet: the Watch tab's first shortcut card can rest half cut off (waiting for the owner's TV feedback).
+
 ## 2.13.0 — TV app, stage 5: the rest (versionCode 57, with stage 4; built by the key window)
 With this, no screen on a TV uses a phone layout as it stands.
 - **Title page, the rest:** "Why you might like it" under the story; a Memory capsule button among the round icons

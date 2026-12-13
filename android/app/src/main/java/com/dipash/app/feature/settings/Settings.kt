@@ -142,6 +142,7 @@ class SettingsViewModel(
     fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a) } }
     fun setAutoSubtitles(on: Boolean) { viewModelScope.launch { settings.setAutoSubtitles(on) } }
     fun setSafeStory(on: Boolean) { viewModelScope.launch { settings.setSafeStory(on) } }
+    fun setFrameMeter(on: Boolean) { viewModelScope.launch { settings.setFrameMeter(on) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
     fun setOneTapOrder(codes: List<String>) { viewModelScope.launch { settings.setOneTapOrder(codes) } }
@@ -215,6 +216,7 @@ fun SettingsContent(
     /** Which service answers right now (after the reachability check); null hides the line. */
     dnsStatus: com.dipash.app.core.network.DnsStatus? = null,
     onSafeStory: (Boolean) -> Unit = {},
+    onFrameMeter: (Boolean) -> Unit = {},
     /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
     learned: List<String> = emptyList(),
     onForgetLearned: () -> Unit = {},
@@ -571,7 +573,8 @@ fun SettingsContent(
             }
         }
         item {
-            Section("Diagnostics", "Check the artwork servers") {
+            Section("Diagnostics", "Artwork servers and the frame meter") {
+                ToggleRow("Frame meter", "Shows how smoothly this device draws Dipash (frames, slow frames) in a corner, for checking speed", state.frameMeter, onFrameMeter)
                 Row(Modifier.fillMaxWidth().clickable(onClick = onTestImages).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Test image loading", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)

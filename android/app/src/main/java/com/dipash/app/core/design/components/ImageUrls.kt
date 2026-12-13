@@ -25,4 +25,6 @@ object ImageUrls {
     /** Pixel widths used across the app. */
     const val POSTER = 400
     const val BACKDROP = 1280
+    /** Wide cards (Continue Watching, episodes) on TV: about 430 px on screen. */
+    const val WIDE_CARD = 780
 }

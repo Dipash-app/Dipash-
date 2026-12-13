@@ -22,3 +22,14 @@ HSPLcom/dipash/app/core/data/debrid/**;->**(**)**
 HSPLcom/dipash/app/feature/details/**;->**(**)**
 HSPLcom/dipash/app/feature/streams/**;->**(**)**
 HSPLcom/dipash/app/core/player/**;->**(**)**
+
+# The TV app: its menu, every TV screen and the TV parts it shares (added in the TV speed pass; these screens
+# ran interpreted on first use before). The tv-material library ships no profile of its own, so its cards are listed.
+HSPLcom/dipash/app/feature/tv/**;->**(**)**
+HSPLcom/dipash/app/feature/discover/**;->**(**)**
+HSPLcom/dipash/app/feature/library/**;->**(**)**
+HSPLcom/dipash/app/feature/watch/**;->**(**)**
+HSPLcom/dipash/app/feature/person/**;->**(**)**
+HSPLcom/dipash/app/feature/settings/**;->**(**)**
+HSPLcom/dipash/app/core/tv/**;->**(**)**
+HSPLandroidx/tv/material3/**;->**(**)**

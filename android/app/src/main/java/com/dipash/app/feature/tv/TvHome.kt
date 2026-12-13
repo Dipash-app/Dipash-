@@ -6,8 +6,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +71,9 @@ import com.dipash.app.feature.home.HeroLogo
 import com.dipash.app.feature.home.HomeUiState
 import com.dipash.app.feature.home.UpNext
 import kotlinx.coroutines.delay
+import coil3.request.crossfade
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.key
 import kotlinx.coroutines.launch
 
 /**
@@ -96,25 +97,28 @@ fun TvHome(
     val rows = remember(state) { tvRows(state) }
     val bg = MaterialTheme.colorScheme.background
     // Where the remote was (row, card), kept with the screen so Back from a title page lands on the same card.
-    var savedRow by rememberSaveable { mutableStateOf(0) }
-    var savedItem by rememberSaveable { mutableStateOf(0) }
-    var focused by remember { mutableStateOf<TvCardItem?>(null) }
+    // Plain fields, not observed state: a remote press must not recompose the whole screen (owner: "it hangs").
+    val spot = rememberSaveable(saver = TvSpot.Saver) { TvSpot() }
+    // The card the remote is on, and the title shown at the top. Only the hero parts read them.
+    val focused = remember { mutableStateOf<TvCardItem?>(null) }
     // The hero follows the focus after it rests for a moment, so flicking along a row doesn't flash pictures past.
-    var hero by remember { mutableStateOf<TvCardItem?>(null) }
-    LaunchedEffect(focused) {
-        if (hero == null) hero = focused else { delay(HERO_SETTLE_MS); hero = focused }
+    val hero = remember { mutableStateOf<TvCardItem?>(null) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { focused.value }.collectLatest { f ->
+            if (f == null) return@collectLatest
+            if (hero.value != null) delay(HERO_SETTLE_MS)
+            hero.value = f
+        }
     }
-    LaunchedEffect(rows) { if (hero == null) hero = rows.firstOrNull()?.items?.firstOrNull() }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = savedRow.coerceAtMost((rows.size - 1).coerceAtLeast(0)))
+    LaunchedEffect(rows) { if (hero.value == null) hero.value = rows.firstOrNull()?.items?.firstOrNull() }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = spot.row.coerceAtMost((rows.size - 1).coerceAtLeast(0)))
     val scope = rememberCoroutineScope()
     val restore = remember { FocusRequester() }
     var restored by remember { mutableStateOf(false) }
 
-    // The colours of the focused title's picture spread over the whole page as a soft glow, as on the phone Home.
-    // On TV the glow holds still (AmbientGlow's TV rule), so it costs one redraw per title.
-    val wash = rememberArtworkGlow(hero?.backdrop ?: hero?.poster)
     Box(modifier.fillMaxSize().background(bg).testTag("tvHome")) {
-        AmbientGlow(wash)
+        // The colours of the focused title's picture spread over the whole page as a soft glow, as on the phone Home.
+        TvHeroGlow(hero)
         // The glow eases in from the side menu's dark edge instead of starting at a hard line.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.09f to bg.copy(alpha = 0f))))
         TvHeroBackdrop(hero)
@@ -136,11 +140,11 @@ fun TvHome(
                 itemsIndexed(rows, key = { _, r -> r.key }) { rowIndex, row ->
                     TvCardRow(
                         row = row,
-                        restoreAt = if (rowIndex == savedRow && !restored) savedItem else -1,
+                        restoreAt = if (!restored && rowIndex == spot.row) spot.item else -1,
                         restore = restore,
                         onFocused = { itemIndex, item ->
-                            focused = item
-                            savedRow = rowIndex; savedItem = itemIndex
+                            focused.value = item
+                            spot.row = rowIndex; spot.item = itemIndex
                             // The focused row moves up to the top of the rows area.
                             if (list.firstVisibleItemIndex != rowIndex || list.firstVisibleItemScrollOffset != 0) {
                                 scope.launch { list.animateScrollToItem(rowIndex) }
@@ -252,11 +256,24 @@ object TvDims {
 
 private const val HERO_SETTLE_MS = 380L
 
+/** Where the remote was on Home: plain fields, saved with the screen, never observed. */
+internal class TvSpot(var row: Int = 0, var item: Int = 0) {
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.listSaver<TvSpot, Int>({ listOf(it.row, it.item) }, { TvSpot(it[0], it[1]) })
+    }
+}
+
 @Composable
-private fun TvHeroBackdrop(hero: TvCardItem?) {
+private fun TvHeroGlow(hero: androidx.compose.runtime.State<TvCardItem?>) {
+    val h = hero.value
+    AmbientGlow(rememberArtworkGlow(h?.backdrop ?: h?.poster))
+}
+
+@Composable
+private fun TvHeroBackdrop(hero: androidx.compose.runtime.State<TvCardItem?>) {
     Box(Modifier.fillMaxSize()) {
         // The picture melts away to the left and bottom (a mask, not a painted fade), so the glow shows through
-        // instead of a dark band.
+        // instead of a dark band. The masked layer is kept as one picture, so it costs nothing while it stays put.
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.70f).aspectRatio(16f / 9f)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -266,19 +283,51 @@ private fun TvHeroBackdrop(hero: TvCardItem?) {
                     drawRect(Brush.verticalGradient(0.4f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 },
         ) {
-            Crossfade(hero?.backdrop, animationSpec = tween(600), label = "tvHero") { url ->
-                if (url != null) Artwork(url, "", Modifier.fillMaxSize(), showFallbackText = false, requestWidth = ImageUrls.BACKDROP)
-            }
+            TvBackdropImage(hero.value?.backdrop)
         }
     }
 }
 
+/**
+ * A big backdrop that changes in one short fade from the old picture to the new (the old one stays up while the new
+ * one loads), with a single image on screen: no second picture kept alive, no placeholder flash.
+ */
 @Composable
-private fun TvHeroInfo(hero: TvCardItem?, modifier: Modifier) {
+internal fun TvBackdropImage(url: String?, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var shown by remember { mutableStateOf<coil3.memory.MemoryCache.Key?>(null) }
+    // As with other artwork: if Cinemeta's image server has no picture, another source (TMDB, with the user's key) is asked once.
+    var alternative by remember(url) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val model = remember(url, alternative) {
+        (alternative ?: url)?.let {
+            coil3.request.ImageRequest.Builder(context).data(ImageUrls.sized(it, ImageUrls.BACKDROP))
+                .placeholderMemoryCacheKey(shown)
+                .crossfade(TV_BACKDROP_FADE_MS)
+                .build()
+        }
+    }
+    if (model != null) coil3.compose.AsyncImage(
+        model = model, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = modifier.fillMaxSize(),
+        onSuccess = { shown = it.result.memoryCacheKey },
+        onError = {
+            if (alternative == null && com.dipash.app.core.design.components.ArtworkFallback.parse(url) != null) scope.launch {
+                com.dipash.app.core.design.components.ArtworkFallback.alternative(url)?.let { alternative = it }
+            }
+        },
+    )
+}
+
+private const val TV_BACKDROP_FADE_MS = 250
+
+@Composable
+private fun TvHeroInfo(hero: androidx.compose.runtime.State<TvCardItem?>, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
-    Crossfade(hero, animationSpec = tween(400), label = "tvHeroInfo", modifier = modifier.widthIn(max = 470.dp)) { h ->
-        Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-            if (h == null) return@Column
+    // The text changes at once: a cross-fade kept two copies of it drawing for 400 ms after every move.
+    Column(modifier.widthIn(max = 470.dp).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
+        val h = hero.value ?: return@Column
+        key(h.key) {
             val t = h.heroTitle
             if (t?.logo != null) HeroLogo(t)
             else Text(h.title, style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -364,8 +413,9 @@ fun TvCard(item: TvCardItem, modifier: Modifier = Modifier, onClick: () -> Unit)
             colors = CardDefaults.colors(containerColor = c.surfaceVariant),
         ) {
             Box(Modifier.fillMaxSize()) {
+                // Ask for a copy near the card's size: some catalogues link 2000 px originals (1-2 MB each).
                 Artwork(if (item.wide) item.backdrop ?: item.poster else item.poster, item.title, Modifier.fillMaxSize(),
-                    requestWidth = if (item.wide) ImageUrls.BACKDROP else 0)
+                    requestWidth = if (item.wide) ImageUrls.WIDE_CARD else ImageUrls.POSTER)
                 item.progress?.let { p ->
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.5f)))
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0.02f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.primary))

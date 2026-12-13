@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -49,7 +51,8 @@ fun rememberArtworkGlow(url: String?): ArtworkGlow? {
     LaunchedEffect(url) {
         if (url == null || glow != null) return@LaunchedEffect
         val result = SingletonImageLoader.get(context).execute(
-            ImageRequest.Builder(context).data(url).size(Size(24, 24)).allowHardware(false).build()
+            // The same sized address the pictures use, so the disk copy is shared instead of fetching an original.
+            ImageRequest.Builder(context).data(ImageUrls.sized(url, ImageUrls.BACKDROP)).size(Size(24, 24)).allowHardware(false).build()
         )
         val bitmap = (result as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
         glow = withContext(Dispatchers.Default) { glowColors(bitmap) }?.also { AmbientCache.put(url, it) }
@@ -123,9 +126,13 @@ fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Flo
         else -> glow.bottom
     }
     val lightTarget = glow?.top?.shade(0.4f, 0.75f, 0.5f, 0.65f) ?: bg
-    val top by animateColorAsState(topTarget, tween(900), label = "washTop")
-    val bottom by animateColorAsState(bottomTarget, tween(900), label = "washBottom")
-    val light by animateColorAsState(lightTarget, tween(900), label = "washLight")
+    // TV: the colours change at once. Easing them over 900 ms redrew the whole screen every frame, which weaker TV
+    // boxes couldn't keep up with while the remote moved (owner: "it hangs too much").
+    val tv = LocalTv.current
+    val spec: androidx.compose.animation.core.AnimationSpec<Color> = if (tv) androidx.compose.animation.core.snap() else tween(900)
+    val top by animateColorAsState(topTarget, spec, label = "washTop")
+    val bottom by animateColorAsState(bottomTarget, spec, label = "washBottom")
+    val light by animateColorAsState(lightTarget, spec, label = "washLight")
     val context = LocalContext.current
     val still = remember {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
@@ -134,7 +141,6 @@ fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Flo
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(8f) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     // TV: the light holds still. Redrawing the whole screen ten times a second made weaker TV boxes stutter.
-    val tv = LocalTv.current
     LaunchedEffect(moving, still, glow != null, tv) {
         if (still || !moving || glow == null || tv) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
@@ -144,10 +150,37 @@ fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Flo
             }
         }
     }
+    if (tv) {
+        // TV: the glow is painted once into a small picture (it is all soft gradients, so nothing is lost) and
+        // stretched over the screen. Every frame then copies one picture instead of filling the screen four times
+        // with gradients, which is what made focus moves stutter on weaker TV boxes.
+        val ld = androidx.compose.ui.platform.LocalLayoutDirection.current
+        Box(modifier.fillMaxSize().drawWithCache {
+            val w = GLOW_TV_PX
+            val h = (w * size.height / size.width.coerceAtLeast(1f)).toInt().coerceIn(1, w * 3)
+            val bitmap = androidx.compose.ui.graphics.ImageBitmap(w, h)
+            val small = androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat())
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, ld, androidx.compose.ui.graphics.Canvas(bitmap), small) {
+                paintGlow(bg, glow != null, dark, top, bottom, light, strength, clock.floatValue, still)
+            }
+            val dst = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+            onDrawBehind { drawImage(bitmap, dstSize = dst, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low) }
+        })
+        return
+    }
     Canvas(modifier.fillMaxSize()) {
+        paintGlow(bg, glow != null, dark, top, bottom, light, strength, clock.floatValue, still)
+    }
+}
+
+/** Width in pixels of the TV glow's picture (stretched over the screen). */
+private const val GLOW_TV_PX = 192
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.paintGlow(
+    bg: Color, hasGlow: Boolean, dark: Boolean, top: Color, bottom: Color, light: Color, strength: Float, sec: Float, still: Boolean,
+) {
         drawRect(bg)
-        if (glow == null) return@Canvas
-        val sec = clock.floatValue
+        if (!hasGlow) return
         val k = if (still) 0.3f else triangle(sec / 26f)
         val p = if (still) 0.5f else (1 - cos(sec / 9f * 3.1416f)) / 2
         val w = size.width
@@ -164,7 +197,6 @@ fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Flo
             drawCircle(Brush.radialGradient(listOf(top.copy(alpha = 0.16f * strength), Color.Transparent), a, ra), ra, a)
             drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.12f * strength), Color.Transparent), b, rb), rb, b)
         }
-    }
 }
 
 /** After this long on one page the glow comes to rest, so a page left open doesn't keep drawing. */

@@ -105,6 +105,8 @@ data class AppSettings(
     val autoSubtitles: Boolean = false,
     /** Safe Story Mode: hide names, descriptions and pictures of episodes past where you are. */
     val safeStory: Boolean = false,
+    /** Settings → Diagnostics: the frame meter readout (how smoothly this device draws Dipash). */
+    val frameMeter: Boolean = false,
     val player: PlayerPrefs = PlayerPrefs(),
     val audio: AudioPrefs = AudioPrefs(),
     /** One-tap Play's order as step codes ("TB:1080p,RD:720p"); empty means the default order (see StreamPicker). */
@@ -198,6 +200,7 @@ class SettingsRepository(private val context: Context) {
     private val langKey = stringPreferencesKey("audio_languages")
     private val autoSubKey = androidx.datastore.preferences.core.booleanPreferencesKey("auto_subtitles")
     private val safeStoryKey = androidx.datastore.preferences.core.booleanPreferencesKey("safe_story")
+    private val frameMeterKey = androidx.datastore.preferences.core.booleanPreferencesKey("frame_meter")
     private val oneTapOrderKey = stringPreferencesKey("one_tap_order")
     private val oneTapRemuxKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_remux")
     private val oneTap4KKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_4k")
@@ -263,6 +266,7 @@ class SettingsRepository(private val context: Context) {
             audioLanguages = p[langKey]?.split(',')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("en", "hi"),
             autoSubtitles = p[autoSubKey] ?: false,
             safeStory = p[safeStoryKey] ?: false,
+            frameMeter = p[frameMeterKey] ?: false,
             oneTapOrder = p[oneTapOrderKey] ?: "",
             oneTapRemux = p[oneTapRemuxKey] ?: false,
             oneTap4K = p[oneTap4KKey] ?: false,
@@ -338,6 +342,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoSubtitles(on: Boolean) { context.dataStore.edit { it[autoSubKey] = on } }
     suspend fun setSafeStory(on: Boolean) { context.dataStore.edit { it[safeStoryKey] = on } }
+    suspend fun setFrameMeter(on: Boolean) { context.dataStore.edit { it[frameMeterKey] = on } }
     /** Step codes in order; an empty list goes back to the default order. */
     suspend fun setOneTapOrder(codes: List<String>) {
         context.dataStore.edit { if (codes.isEmpty()) it.remove(oneTapOrderKey) else it[oneTapOrderKey] = codes.distinct().joinToString(",") }

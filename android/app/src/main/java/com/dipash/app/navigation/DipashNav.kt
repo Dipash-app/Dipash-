@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
@@ -227,8 +228,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         CompositionLocalProvider(LocalSharedScope provides this, com.dipash.app.core.design.components.LocalSafeStory provides appSettings.safeStory) {
         NavHost(
             nav, startDestination = Tab.Home.route,
-            enterTransition = { fadeIn(tween(320, easing = FastOutSlowInEasing)) }, exitTransition = { fadeOut(tween(200)) },
-            popEnterTransition = { fadeIn(tween(320, easing = FastOutSlowInEasing)) }, popExitTransition = { fadeOut(tween(200)) },
+            // TV: a quick fade in and the old page goes at once. Cross-fading two full pages (each with its glow and
+            // picture) for 320 ms was too much for weaker TV boxes.
+            enterTransition = { fadeIn(tween(if (tv) 150 else 320, easing = FastOutSlowInEasing)) }, exitTransition = { if (tv) ExitTransition.None else fadeOut(tween(200)) },
+            popEnterTransition = { fadeIn(tween(if (tv) 150 else 320, easing = FastOutSlowInEasing)) }, popExitTransition = { if (tv) ExitTransition.None else fadeOut(tween(200)) },
         ) {
             screen(Tab.Home.route) {
                 val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb) }
@@ -404,6 +407,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onDns = { vm.setDns(it); dnsChoice = it },
                     dnsStatus = dnsStatus,
                     onSafeStory = vm::setSafeStory,
+                    onFrameMeter = vm::setFrameMeter,
                     learned = learned,
                     onForgetLearned = { container.assistant.forget(); learned = emptyList() },
                     addonCount = addons.size,
