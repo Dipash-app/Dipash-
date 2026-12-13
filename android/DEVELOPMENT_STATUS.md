@@ -31,6 +31,35 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## TV app, stage 2: title page and sources (not built yet)
+On a TV the title page and the list of sources are now their own screens (`feature/tv/TvDetails.kt`,
+`feature/tv/TvSources.kt`); phones and tablets keep theirs. Same data and actions as the phone pages.
+- **Title page.** The title's picture fills the right of the screen and melts (masked) into a glow in its colours;
+  logo, year, length, seasons, age rating with reasons, up to 5 scores, genres, story (3 lines) and director on the
+  left. Buttons: a white Watch now / Resume S1 E3 / Play S2 E1 pill (focused first, spinner while starting, OK again
+  stops), then round icons: All sources, Trailer (when there is one), My List, Favourite. The name of the icon the
+  remote is on shows under the row. Rows below, each coming up to the top when the remote moves into it: **Episodes**
+  (season chips that follow the remote, then wide episode cards: picture, Next/Resume mark, watched tick, number and
+  name, two lines of story; Safe Story Mode hides later ones as on phones; OK plays, holding OK opens all sources,
+  the Menu button marks watched), **Cast** (round photos, OK opens the person), then the film's collection,
+  Recommendations and More like this as poster rows. Every row comes back to the card you left; Up from the rows
+  returns to the button last used; Back from sources or a person lands on the same button, episode or card.
+- **Sources.** Two panes. Left: the picture, S1 E3 and episode name, show name; the add-ons as a list with their
+  counts ("…" while searching, "!" on an error), All, and Refresh. Right: each source as a card with quality and
+  service ("2160p · TorBox ⚡ Instant"), "Probably another title" when it is, two lines from the add-on, and up to 8
+  badges. The remote starts on the first source as soon as one arrives; Left goes to the add-ons, Right back to the
+  source you were on. OK plays (with the Real-Debrid WEB warning as on phones); holding OK offers Download. Notes
+  for no stream add-ons and for torrents without a debrid account have a button to fix it.
+- **Not on the TV title page (still on phones):** Connections and "How are these two connected?", Memory capsule,
+  the Download button (Download stays on a source, by holding OK), the Trailers & teasers row (the Trailer button
+  plays the official one), watched ticks in the collection row, the season poster and story, and "Why you might
+  like it".
+- Checked by `TvTitleTest` (7 tests: Watch now plays, the buttons and their names, down to cast and recommendations
+  and back up, a series resuming on S1 E3, seasons following the remote, the first source playing, filtering by
+  add-on). Pictures use artwork drawn on the spot (`FakeArt`); the stage 1 Home pictures now do too. Small JPEG
+  copies are in `docs/tv/`. 473 unit tests in all, passing. **Not tried on a real TV yet.** Stage 3 (Search,
+  Library, Settings, player) still uses the interim TV versions.
+
 ## 2.10.0 — TV app, stage 1: side menu and Home (versionCode 54; built by the key window)
 A separate TV layout, not the phone screens stretched. On a TV (and only there) the app now has its own side menu and
 its own Home; phones and tablets are unchanged. Built on androidx.tv:tv-material 1.0.0.

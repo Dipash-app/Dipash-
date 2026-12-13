@@ -230,7 +230,7 @@ fun tvRows(state: HomeUiState): List<TvRowModel> {
     return out
 }
 
-private fun Title.toCard(row: String) = TvCardItem(
+internal fun Title.toCard(row: String) = TvCardItem(
     key = "$row:$id", title = name,
     facts = listOfNotNull(year, genres.take(2).joinToString(" · ").ifEmpty { null }, if (type == TitleType.Series) "Series" else null, rating?.let { "★ %.1f".format(it) })
         .joinToString("  ·  "),

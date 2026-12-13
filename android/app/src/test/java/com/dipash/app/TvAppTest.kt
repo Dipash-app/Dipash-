@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
 /**
  * The TV app, stage 1 (side menu and Home), on a 1080p TV (960 × 540 dp at xhdpi = 1920 × 1080 px), driven only with
  * the remote's arrows and OK. Pictures go to build/outputs/roborazzi/tv/ for a look before anything reaches a TV.
- * Artwork can't load in a JVM test, so cards show their placeholder with the name.
+ * Artwork is drawn on the spot ([FakeArt]); Continue Watching keeps its placeholders (its pictures come from the server).
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -56,6 +56,7 @@ class TvAppTest {
 
     private fun movie(i: Int, name: String, story: String? = null) = Title(
         id = "tt10$i", type = TitleType.Movie, name = name, year = "${2015 + i % 10}", genres = listOf("Drama", "Thriller"), rating = 6.5 + (i % 30) / 10.0,
+        poster = FakeArt.poster(name, i), background = FakeArt.backdrop(i),
         overview = story ?: "A quiet town keeps a secret for thirty years, until a stranger arrives asking the one question nobody wants answered.",
     )
     private val featured = listOf(movie(1, "The Long Night"), movie(2, "Harbour Lights"), movie(3, "Paper Moon Road"))
@@ -95,8 +96,8 @@ class TvAppTest {
     }
 
     private fun shot(name: String) {
-        compose.mainClock.advanceTimeBy(1_500)
-        compose.waitForIdle()
+        // Coil loads the drawn pictures on its own threads: give it real time as well as frames.
+        repeat(12) { compose.mainClock.advanceTimeBy(250); Thread.sleep(60); compose.waitForIdle() }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/tv/$name.png")
     }
 

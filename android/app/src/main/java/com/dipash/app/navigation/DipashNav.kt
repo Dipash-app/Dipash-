@@ -423,6 +423,21 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val detailStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
                 val capsule = com.dipash.app.feature.capsules.rememberTitleCapsule(state.details, state.watched, openCapsule)
+                if (tv) {
+                    // TV: the title page made for the remote (stage 2), not the phone page.
+                    com.dipash.app.feature.tv.TvDetails(
+                        state, onRetry = vm::load,
+                        onPlay = { target -> if (detailStreams.starting == target.videoId) streamsVm.cancelAuto() else streamsVm.autoPlay(target) },
+                        onSources = { target -> streamsVm.open(target); nav.navigate("streams") },
+                        onToggleWatchlist = vm::toggleWatchlist, onToggleFavourite = vm::toggleFavourite,
+                        onTrailer = { yt -> uri.openUri("https://www.youtube.com/watch?v=$yt") },
+                        onPerson = { nav.navigate("person/$it") },
+                        onOpen = open,
+                        onToggleWatched = vm::toggleWatched,
+                        startingId = detailStreams.starting,
+                        onPrefetch = streamsVm::prefetch,
+                    )
+                } else
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                 DetailsContent(
                     state, padding, onBack = { nav.popBackStack() }, onRetry = vm::load,
@@ -563,6 +578,21 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 streamsVm.deviceSupportsDolbyVision = DolbyVisionFallbackRenderer.deviceSupportsDolbyVision
                 val streams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = {})
+                val downloadSource: (com.dipash.app.core.data.addons.AddonStream) -> Unit = { s ->
+                    streams.target?.let { t ->
+                        val why = container.downloads.add(s, com.dipash.app.core.data.downloads.DownloadManager.target(t, null))
+                        streamsVm.setNotice(why ?: "Downloading ${com.dipash.app.feature.streams.StreamPicker.describe(s.info(), s.addonName)}. It's in Library → Downloads.")
+                    }
+                }
+                if (tv) com.dipash.app.feature.tv.TvSources(
+                    streams,
+                    onPick = streamsVm::pick, onFilter = streamsVm::setFilter, onRefresh = streamsVm::refresh,
+                    onCancelResolve = streamsVm::cancelResolve,
+                    onManageAddons = { nav.navigate("addons") },
+                    onConnectDebrid = { nav.navigate("debrid") },
+                    deviceSupportsDolbyVision = DolbyVisionFallbackRenderer.deviceSupportsDolbyVision,
+                    onDownload = downloadSource,
+                ) else
                 StreamsContent(
                     streams, padding,
                     onBack = { nav.popBackStack() },

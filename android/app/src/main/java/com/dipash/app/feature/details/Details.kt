@@ -734,7 +734,7 @@ private fun Backdrop(title: Title?, sharedKey: String?) {
 @OptIn(ExperimentalLayoutApi::class)
 /** The official age rating as an outlined plate, with the board's reasons beside it ("Violence · Language"). */
 @Composable
-private fun AgeBadge(r: com.dipash.app.core.data.metadata.ContentRating, centre: Boolean) {
+internal fun AgeBadge(r: com.dipash.app.core.data.metadata.ContentRating, centre: Boolean) {
     val c = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.semantics(mergeDescendants = true) {}) {
@@ -750,7 +750,7 @@ private fun AgeBadge(r: com.dipash.app.core.data.metadata.ContentRating, centre:
 }
 
 @Composable
-private fun RatingBadges(scores: List<ExternalRating>, centre: Boolean = false) {
+internal fun RatingBadges(scores: List<ExternalRating>, centre: Boolean = false) {
     // One line, centred when it fits; when a title has more scores than fit it scrolls sideways, and the edges fade so a
     // badge is never simply cut off.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1002,5 +1002,5 @@ private fun LabelledAction(label: String, modifier: Modifier = Modifier, content
 }
 
 /** The Trailer button: the studio's own trailer from TMDB when there is one, else the catalogue's trailer. */
-private fun officialTrailer(videos: List<com.dipash.app.core.data.metadata.TmdbVideo>?, fallback: String?): String? =
+internal fun officialTrailer(videos: List<com.dipash.app.core.data.metadata.TmdbVideo>?, fallback: String?): String? =
     videos?.firstOrNull { it.type == "Trailer" }?.key ?: videos?.firstOrNull()?.key ?: fallback

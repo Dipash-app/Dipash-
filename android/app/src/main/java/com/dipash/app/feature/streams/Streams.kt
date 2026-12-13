@@ -638,10 +638,7 @@ fun StreamsContent(
             dismissButton = { TextButton(onClick = { blocked.value = null }) { Text("Cancel") } },
         )
     }
-    fun ordered(g: AddonStreams): List<AddonStream> = g.streams.filter { !it.isAction }.let { list ->
-        if (state.languages.isEmpty()) list
-        else list.sortedBy { it.info().languageRank(state.languages) }
-    }.sortedBy { StreamMatch.mismatch(it, match) != null } // Probably another title: last.
+    fun ordered(g: AddonStreams): List<AddonStream> = orderedStreams(g, state, match)
     // TV: the remote starts on the first source, and the list keeps clear of the screen's edges.
     val firstStream = groups.firstNotNullOfOrNull { ordered(it).firstOrNull() }
     val tvInset = if (com.dipash.app.core.design.components.LocalTv.current) 32.dp else 0.dp
@@ -714,6 +711,13 @@ fun StreamsContent(
     ResolveDialogs(state, onCancelResolve, onConnectDebrid)
 }
 
+/** One add-on's sources in the order shown: preferred languages first, ones probably for another title last. */
+internal fun orderedStreams(g: AddonStreams, state: StreamsState, match: StreamMatch.Expected): List<AddonStream> =
+    g.streams.filter { !it.isAction }.let { list ->
+        if (state.languages.isEmpty()) list
+        else list.sortedBy { it.info().languageRank(state.languages) }
+    }.sortedBy { StreamMatch.mismatch(it, match) != null }
+
 @Composable
 private fun Header(target: StreamTarget, onBack: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
@@ -740,7 +744,7 @@ private fun Header(target: StreamTarget, onBack: () -> Unit) {
 }
 
 /** "2160p · TorBox ⚡ Instant", from the stream's own tags plus what Dipash knows (cached check, connected service). */
-private fun heading(s: AddonStream, info: StreamInfo, state: StreamsState): String {
+internal fun heading(s: AddonStream, info: StreamInfo, state: StreamsState): String {
     val via = when {
         s.url != null && info.debrid != null -> StreamInfo.debridName(info.debrid) + if (info.cached) " ⚡ Instant" else ""
         s.infoHash != null && state.debridName != null -> state.debridName + when {
@@ -796,7 +800,7 @@ private fun StreamCard(
 }
 
 @Composable
-private fun BadgeChip(b: Badge) {
+internal fun BadgeChip(b: Badge) {
     val p = Dipash.palette
     // Calm, tinted chips: the accent marks what matters most, a few soft hues mark picture formats, the rest stay neutral.
     val color = when (b.kind) {
@@ -831,7 +835,7 @@ private fun StreamSkeleton() {
 }
 
 @Composable
-private fun ResolveDialogs(state: StreamsState, onCancelResolve: () -> Unit, onConnectDebrid: () -> Unit) {
+internal fun ResolveDialogs(state: StreamsState, onCancelResolve: () -> Unit, onConnectDebrid: () -> Unit) {
     when (val r = state.resolve) {
         is ResolveState.Working -> AlertDialog(
             onDismissRequest = {},
