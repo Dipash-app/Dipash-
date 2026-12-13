@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -219,6 +220,8 @@ fun SettingsContent(
     onForgetLearned: () -> Unit = {},
     /** Sections to show open (screenshots and tests); null uses what the user opened last time. */
     openSections: Set<String>? = null,
+    /** TV: two panes, the sections on the left (moving over one shows it) and its settings on the right. */
+    tvPane: Boolean = false,
 ) {
     val s = Dipash.spacing
     // Sections start closed; the ones you open stay open next time (kept on this device).
@@ -228,8 +231,11 @@ fun SettingsContent(
         if (name in open) open.remove(name) else open.add(name)
         if (openSections == null) uiPrefs.edit().putStringSet("settings_open", open.toSet()).apply()
     }
-    @Composable fun Section(name: String, summary: String, content: @Composable () -> Unit) =
-        com.dipash.app.core.design.components.CollapsibleCard(name, summary, name in open, { toggle(name) }, startsFocused = name == "Appearance", content = content)
+    var tvSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(openSections?.firstOrNull() ?: "Appearance") }
+    @Composable fun Section(name: String, summary: String, content: @Composable () -> Unit) {
+        if (tvPane) { if (tvSection == name) com.dipash.app.feature.tv.TvSettingsCard(content) }
+        else com.dipash.app.core.design.components.CollapsibleCard(name, summary, name in open, { toggle(name) }, startsFocused = name == "Appearance", content = content)
+    }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmHistory by remember { mutableStateOf(false) }
     var askBackup by remember { mutableStateOf(false) }
@@ -240,12 +246,14 @@ fun SettingsContent(
     val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onRestore(uri) }
+    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    if (tvPane) com.dipash.app.feature.tv.TvSettingsPane(tvSection, device != null) { tvSection = it }
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("settingsList"),
-        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.weight(1f).fillMaxHeight().testTag("settingsList"),
+        contentPadding = PaddingValues(top = if (tvPane) 32.dp else 0.dp, end = if (tvPane) 24.dp else 0.dp, bottom = contentPadding.calculateBottomPadding() + s.xl),
+        verticalArrangement = Arrangement.spacedBy(if (tvPane) 0.dp else 12.dp),
     ) {
-        item { ScreenTitle("Settings") }
+        item { if (tvPane) com.dipash.app.feature.tv.TvSettingsHeading(tvSection) else ScreenTitle("Settings") }
         item {
             Section("Appearance", "Theme, accent colour and spoilers") {
                 Label("Theme")
@@ -308,7 +316,10 @@ fun SettingsContent(
                 NavRow("Add-ons", if (addonCount == 0) "Stremio & Nuvio compatible · none installed" else "$addonCount installed", onAddons)
             }
         }
-        item { com.dipash.app.feature.downloads.DownloadsSettingsSection("Downloads" in open) { toggle("Downloads") } }
+        item {
+            if (!tvPane) com.dipash.app.feature.downloads.DownloadsSettingsSection("Downloads" in open) { toggle("Downloads") }
+            else if (tvSection == "Downloads") com.dipash.app.feature.tv.TvSettingsCard { com.dipash.app.feature.downloads.DownloadsSettingsBody() }
+        }
         item {
             Section("Language", "Audio and subtitle languages") {
                 val langs = state.audioLanguages
@@ -588,6 +599,7 @@ fun SettingsContent(
                 Text("Your Personal Cinema.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
     }
     if (diagnostic != null) {
         AlertDialog(

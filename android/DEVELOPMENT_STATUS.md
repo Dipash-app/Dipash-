@@ -31,6 +31,29 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Unreleased — TV app, stage 3: Search, Library, Settings, player (not built yet; would be 2.12.0)
+On a TV, Search, Library and Settings are now their own screens; phones and tablets keep theirs.
+- **Search** (`feature/tv/TvSearch.kt`): a search box at the top. The remote passing over it doesn't open the
+  keyboard: OK does (and the remote's search key), Down or Back closes it. The microphone button next to it searches
+  by voice when the TV has a voice search app. With nothing typed: Movies / Series, a genre row, and a grid of
+  popular posters (more load near the end). With 2 letters or more: rows of Movies, Series and People (round
+  photos; OK opens the person), with "Searching…", errors and "Nothing found" shown in words.
+- **Library** (`feature/tv/TvLibrary.kt`): two panes. Left: Watchlist, Favourites (with counts), Moments, Museum and
+  Film passport; moving over a shelf shows it, Right goes into it, Left comes back to the same shelf. Right:
+  All / Movies / Series, downloads (when there are some), then posters; Moments and Museum use the phone's cards.
+- **Settings** (`feature/tv/TvSettings.kt`, `SettingsContent(tvPane = true)`): two panes. Left: the 13 sections
+  (This device only when known); moving over one shows it on the right, open, without the fold. The settings
+  themselves are the phone's, so nothing is missing or duplicated. The downloads line says "on this TV".
+- **Player:** holding Left / Right (controls hidden) now speeds up like rewind / fast-forward (10 s, then 30 s,
+  then 60 s steps, added up in the label); one press still jumps by the seek step. OK play/pause, focusable Skip
+  intro / Next episode and media-key speed-up were already there.
+- **Not on the TV Search (still on phones):** Top Rated, streaming services, add-on catalogs, Best of a year, region
+  and languages. The search and the popular grid use the same data as phones.
+- Checked by `TvStage3Test` (5 tests: the search box and browsing by type, genre and poster; result rows down to a
+  person; OK opening the typing field; shelves following the remote, filtering and back to the shelf; settings
+  sections following the remote). The hold-to-seek change has no automated test (it is in the player activity).
+  478 unit tests in all, passing. Pictures in `docs/tv/`. **Not tried on a real TV yet.**
+
 ## 2.11.0 — TV app, stage 2: title page and sources (versionCode 55; built by the key window)
 On a TV the title page and the list of sources are now their own screens (`feature/tv/TvDetails.kt`,
 `feature/tv/TvSources.kt`); phones and tablets keep theirs. Same data and actions as the phone pages.
@@ -57,8 +80,7 @@ On a TV the title page and the list of sources are now their own screens (`featu
 - Checked by `TvTitleTest` (7 tests: Watch now plays, the buttons and their names, down to cast and recommendations
   and back up, a series resuming on S1 E3, seasons following the remote, the first source playing, filtering by
   add-on). Pictures use artwork drawn on the spot (`FakeArt`); the stage 1 Home pictures now do too. Small JPEG
-  copies are in `docs/tv/`. 473 unit tests in all, passing. **Not tried on a real TV yet.** Stage 3 (Search,
-  Library, Settings, player) still uses the interim TV versions.
+  copies are in `docs/tv/`. 473 unit tests in all, passing. **Not tried on a real TV yet.** Stage 3 followed (above).
 
 ## 2.10.0 — TV app, stage 1: side menu and Home (versionCode 54; built by the key window)
 A separate TV layout, not the phone screens stretched. On a TV (and only there) the app now has its own side menu and

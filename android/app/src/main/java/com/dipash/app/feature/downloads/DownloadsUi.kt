@@ -175,7 +175,7 @@ fun DownloadsSection(filter: TitleType?, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         Text("Downloads", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
         Text(
-            "${DownloadRules.bytes(DownloadRules.storageUsed(all))} on this phone",
+            "${DownloadRules.bytes(DownloadRules.storageUsed(all))} on this " + if (com.dipash.app.core.design.components.LocalTv.current) "TV" else "phone",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.padding(top = 10.dp))
@@ -255,12 +255,18 @@ private fun RowButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 /** Settings → Downloads: Wi-Fi only (on by default) and the space downloads take. */
 @Composable
 fun DownloadsSettingsSection(expanded: Boolean, onToggle: () -> Unit) {
+    CollapsibleCard("Downloads", "Wi-Fi only and space used", expanded, onToggle) { DownloadsSettingsBody() }
+}
+
+/** What Settings → Downloads holds (the TV settings show it in their right-hand pane). */
+@Composable
+fun DownloadsSettingsBody() {
     val downloads = LocalContext.current.container.downloads
     val wifiOnly by downloads.wifiOnly.collectAsStateWithLifecycle()
     val items by downloads.items.collectAsStateWithLifecycle()
     val used = DownloadRules.storageUsed(items)
     val count = items.count { it.state == DownloadState.Done }
-    CollapsibleCard("Downloads", "Wi-Fi only and space used", expanded, onToggle) {
+    run {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Switch) { downloads.setWifiOnly(!wifiOnly) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

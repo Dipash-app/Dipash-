@@ -283,7 +283,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         if (q.isNotEmpty()) vm.setQuery(q) else focusSearch++
                     }
                 }
-                DiscoverContent(
+                if (tv) com.dipash.app.feature.tv.TvSearch(
+                    state, results, vm.genres, vm::setQuery, vm::setType, vm::setGenre, vm::loadMore, open,
+                    onPerson = { nav.navigate("person/$it") }, focusSearch = focusSearch,
+                ) else DiscoverContent(
                     state, results, vm.genres, padding, vm::setQuery, vm::setType, vm::setCatalog, vm::setGenre, vm::loadMore, open, catalogs,
                     onPerson = { nav.navigate("person/$it") }, onRegion = vm::setRegion, onYear = vm::setYear, focusSearch = focusSearch,
                 )
@@ -316,7 +319,18 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 var yearInFilm by remember { mutableStateOf<com.dipash.app.core.data.capsules.Museum.YearInFilm?>(null) }
                 val scope = rememberCoroutineScope()
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
-                LibraryContent(
+                if (tv) com.dipash.app.feature.tv.TvLibrary(
+                    state, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
+                    moments = moments,
+                    momentPicture = { container.moments.picture(it) },
+                    onMoment = { m -> playMoment(m, streamsVm, play) },
+                    onMomentNote = { id, note -> scope.launch { container.moments.setNote(id, note) } },
+                    onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
+                    onPassport = { nav.navigate("passport") },
+                    museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
+                    onExhibit = openExhibit,
+                    onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
+                ) else LibraryContent(
                     state, padding, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
                     moments = moments,
                     momentPicture = { container.moments.picture(it) },
@@ -410,6 +424,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     backupMessage = backupMessage,
                     onDismissBackupMessage = vm::dismissBackupMessage,
                     device = device,
+                    tvPane = tv,
                 )
             }
             screen("details/{type}/{id}") { e ->

@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -94,4 +95,13 @@ internal fun TvContent(content: @Composable () -> Unit) {
         androidx.compose.material3.LocalContentColor provides androidx.tv.material3.LocalContentColor.current,
         content = content,
     )
+}
+
+/** Widens a row by [x] on both sides past its parent's padding, so a scrolling row runs to the screen's edges. */
+internal fun Modifier.tvBleed(x: Dp): Modifier = layout { m, c ->
+    val px = x.roundToPx()
+    val wide = if (c.hasBoundedWidth) c.copy(minWidth = c.minWidth + 2 * px, maxWidth = c.maxWidth + 2 * px) else c
+    val p = m.measure(wide)
+    val w = if (c.hasBoundedWidth) c.maxWidth else p.width
+    layout(w, p.height) { p.place(-px, 0) }
 }

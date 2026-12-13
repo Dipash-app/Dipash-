@@ -473,7 +473,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modi
 }
 
 /** A microphone (material-icons-core has none; the extended set would add megabytes for one icon). */
-private val MicIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+internal val MicIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
     androidx.compose.ui.graphics.vector.ImageVector.Builder("Mic", 24.dp, 24.dp, 24f, 24f).apply {
         addPath(
             androidx.compose.ui.graphics.vector.PathParser().parsePathString(

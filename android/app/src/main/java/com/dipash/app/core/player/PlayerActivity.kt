@@ -2772,8 +2772,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             TvKey.Play -> { if (event.repeatCount == 0) { exo.play(); if (!panelOpen) playerView.showController() } }
             TvKey.Pause -> { if (event.repeatCount == 0) { exo.pause(); if (!panelOpen) playerView.showController() } }
             TvKey.PressPrompt -> { if (event.repeatCount == 0) prompt?.performClick() }
-            TvKey.SeekBack -> onDoubleTap(false)
-            TvKey.SeekForward -> onDoubleTap(true)
+            // A press jumps by the seek step; holding Left / Right speeds up like rewind / fast-forward, added up in the label.
+            TvKey.SeekBack -> if (event.repeatCount > 0) scrubKey(false, event.repeatCount) else onDoubleTap(false)
+            TvKey.SeekForward -> if (event.repeatCount > 0) scrubKey(true, event.repeatCount) else onDoubleTap(true)
             TvKey.ScrubBack -> scrubKey(false, event.repeatCount)
             TvKey.ScrubForward -> scrubKey(true, event.repeatCount)
             TvKey.ShowControls -> playerView.showController()
