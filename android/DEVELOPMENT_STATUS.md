@@ -31,7 +31,7 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## Unreleased — TV app, stage 3: Search, Library, Settings, player (not built yet; would be 2.12.0)
+## 2.12.0 — TV app, stage 3: Search, Library, Settings, player (versionCode 56; built by the key window)
 On a TV, Search, Library and Settings are now their own screens; phones and tablets keep theirs.
 - **Search** (`feature/tv/TvSearch.kt`): a search box at the top. The remote passing over it doesn't open the
   keyboard: OK does (and the remote's search key), Down or Back closes it. The microphone button next to it searches
