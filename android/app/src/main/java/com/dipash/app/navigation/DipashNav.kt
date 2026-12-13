@@ -286,6 +286,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 if (tv) com.dipash.app.feature.tv.TvSearch(
                     state, results, vm.genres, vm::setQuery, vm::setType, vm::setGenre, vm::loadMore, open,
                     onPerson = { nav.navigate("person/$it") }, focusSearch = focusSearch,
+                    addonCatalogs = catalogs, onCatalog = vm::setCatalog, onRegion = vm::setRegion, onYear = vm::setYear,
                 ) else DiscoverContent(
                     state, results, vm.genres, padding, vm::setQuery, vm::setType, vm::setCatalog, vm::setGenre, vm::loadMore, open, catalogs,
                     onPerson = { nav.navigate("person/$it") }, onRegion = vm::setRegion, onYear = vm::setYear, focusSearch = focusSearch,
@@ -299,7 +300,11 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     val st by src.status.collectAsStateWithLifecycle()
                     Triple(src.id, src.title, st)
                 }
-                WatchContent(
+                if (tv) com.dipash.app.feature.tv.TvWatch(
+                    state, play, vm::remove, { switchTab(nav, Tab.Discover) },
+                    sources = sourceTiles, playlistCount = playlists.size,
+                    onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
+                ) else WatchContent(
                     state, padding, play, vm::remove, { switchTab(nav, Tab.Discover) },
                     sources = sourceTiles, playlistCount = playlists.size,
                     onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
@@ -499,7 +504,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val pid = e.arguments?.getString("id")?.toIntOrNull() ?: 0
                 val vm = viewModel { PersonViewModel(container.tmdb, pid, container.wikidata) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                PersonContent(state, padding, { nav.popBackStack() }, vm::load, open)
+                if (tv) com.dipash.app.feature.tv.TvPerson(state, vm::load, open) else PersonContent(state, padding, { nav.popBackStack() }, vm::load, open)
             }
             screen("tmdb") {
                 val vm = viewModel { TmdbViewModel(container.tmdb) }

@@ -100,6 +100,8 @@ class TvStage3Test {
         compose.onNodeWithTag("tvSearchBox").assertIsFocused()
         shot("search")
         press(Key.DirectionDown)
+        compose.onNodeWithTag("tvCatalog").assertIsFocused() // the chip under the middle of the box
+        press(Key.DirectionLeft)
         compose.onNodeWithTag("tvType:Series").assertIsFocused()
         press(Key.DirectionCenter)
         assertEquals(TitleType.Series, search.type)

@@ -31,6 +31,24 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Unreleased — TV app, stage 4: Watch, people, Search catalogues (not built yet; would be 2.13.0)
+On a TV the Watch tab and a person's page are now their own screens, and Search has the phone's catalogues.
+- **Watch** (`feature/tv/TvWatch.kt`): a row of wide buttons (Open a video, Play a link, your own sources such as a
+  home share or media server, Playlists), then Continue Watching and Recently Played as rows of wide pictures with
+  progress. OK plays; the Menu button asks before removing one. The remote starts on the first button.
+- **Person** (`feature/tv/TvPerson.kt`): photo, name, job, age and birthplace, film / series counts and years
+  active on the left; the biography on the right (7 lines; OK shows the rest). Rows: Known for, then one row per
+  job (Actor · 9, Director · 2 …), each poster with its year and role. The remote starts on Known for, with the
+  photo and biography still in view; Up reaches the biography.
+- **Search catalogues:** two buttons next to Movies / Series. Catalog opens a list from the right with the phone's
+  choices (Popular, Top Rated, New this year, streaming services and region, your add-ons' catalogues, moods,
+  decades, languages); Year offers Best of a year or a decade. The remote starts on the current choice; OK picks.
+- **Still phone layouts on a TV:** Film passport, add-ons, debrid and account screens, playlists, your own sources'
+  browser, Connect and setup. Coming back from a title to a person's page starts again on Known for (the card you
+  left is not remembered there yet).
+- Checked by `TvStage4Test` (4 tests: Watch buttons and rows, removing with Menu, a person's rows and biography,
+  picking a catalogue and a year). 482 unit tests in all, passing. Pictures in `docs/tv/`. **Not tried on a real TV yet.**
+
 ## 2.12.0 — TV app, stage 3: Search, Library, Settings, player (versionCode 56; built by the key window)
 On a TV, Search, Library and Settings are now their own screens; phones and tablets keep theirs.
 - **Search** (`feature/tv/TvSearch.kt`): a search box at the top. The remote passing over it doesn't open the

@@ -186,7 +186,7 @@ private fun ActionTile(icon: ImageVector, title: String, subtitle: String, modif
 }
 
 @Composable
-private fun LinkDialog(onDismiss: () -> Unit, onPlay: (Playable) -> Unit) {
+internal fun LinkDialog(onDismiss: () -> Unit, onPlay: (Playable) -> Unit) {
     var text by remember { mutableStateOf("") }
     val playable = playableFromLink(text)
     AlertDialog(

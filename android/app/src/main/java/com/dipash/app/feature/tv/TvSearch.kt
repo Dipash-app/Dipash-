@@ -88,7 +88,13 @@ fun TvSearch(
     modifier: Modifier = Modifier,
     /** Bumped by the remote's search key: open the keyboard. */
     focusSearch: Int = 0,
+    /** The add-ons' own catalogues, offered under Catalog. */
+    addonCatalogs: List<com.dipash.app.core.data.addons.AddonCatalog> = emptyList(),
+    onCatalog: (com.dipash.app.feature.discover.CatalogChoice) -> Unit = {},
+    onRegion: (String) -> Unit = {},
+    onYear: (String?) -> Unit = {},
 ) {
+    var picker by rememberSaveable { mutableStateOf<String?>(null) }
     val c = MaterialTheme.colorScheme
     val searching = state.query.trim().length >= 2
     val grid = rememberLazyGridState()
@@ -135,6 +141,10 @@ fun TvSearch(
                             TitleType.entries.map { it to it.label }.forEach { (t, label) ->
                                 TvChip(label, state.type == t, Modifier.testTag("tvType:$label")) { onType(t) }
                             }
+                            Spacer(Modifier.width(14.dp))
+                            TvChip((if (state.year != null) "Catalog" else state.catalog.label) + "  ▾", state.year == null && state.catalog != com.dipash.app.feature.discover.CatalogChoice.Popular,
+                                Modifier.testTag("tvCatalog")) { picker = "catalog" }
+                            TvChip((state.year?.let { state.yearLabel } ?: "Any year") + "  ▾", state.year != null, Modifier.testTag("tvYear")) { picker = "year" }
                         }
                         Spacer(Modifier.height(12.dp))
                         val all = listOf<String?>(null) + genres
@@ -145,7 +155,7 @@ fun TvSearch(
                 }
                 item("heading", span = full) {
                     Text(
-                        listOfNotNull(state.genre, if (state.type == TitleType.Movie) "Popular movies" else "Popular series").joinToString(" · "),
+                        if (state.genreEnabled) state.spec.title else "${state.catalog.label} · ${state.type.label}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground,
                     )
                 }
@@ -160,6 +170,41 @@ fun TvSearch(
         }
     }
     LaunchedEffect(Unit) { delay(60); runCatching { box.requestFocus() } }
+    when (picker) {
+        "catalog" -> TvPicker("Catalog", com.dipash.app.feature.discover.catalogEntries(state, addonCatalogs, onCatalog, onRegion)) { picker = null }
+        "year" -> TvPicker("Year", com.dipash.app.feature.discover.yearEntries(state, onYear)) { picker = null }
+    }
+}
+
+/**
+ * A list of choices sliding in from the right (Catalog, Year), with headings between groups. The remote starts on the
+ * current choice; OK picks and closes, Back closes.
+ */
+@Composable
+internal fun TvPicker(title: String, entries: List<com.dipash.app.feature.discover.MenuEntry>, onClose: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.CenterEnd) {
+            val start = entries.indexOfFirst { it.selected && !it.header }.coerceAtLeast(entries.indexOfFirst { !it.header }.coerceAtLeast(0))
+            val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
+            val first = remember { FocusRequester() }
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.width(380.dp).fillMaxSize().background(c.surface).testTag("tvPicker"),
+                state = list,
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                item("title") { Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onSurface, modifier = Modifier.padding(start = 14.dp, bottom = 12.dp)) }
+                entries.forEachIndexed { i, e ->
+                    item("e$i") {
+                        if (e.header) Text(e.label, style = MaterialTheme.typography.labelLarge, color = c.primary, modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp))
+                        else TvPaneItem(e.label, if (e.selected) "✓" else null, e.selected, (if (i == start) Modifier.focusRequester(first) else Modifier).testTag("tvPick:${e.label}")) { e.onClick(); onClose() }
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
+        }
+    }
 }
 
 /** The search box: a button showing what's typed; OK turns it into the text field with the keyboard up. */

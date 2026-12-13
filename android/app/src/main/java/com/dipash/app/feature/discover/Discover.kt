@@ -329,9 +329,7 @@ fun DiscoverContent(
                     )
                     FilterMenu(
                         state.year ?: "Year",
-                        listOf(MenuEntry("Any year", state.year == null) { onYear(null) }, MenuEntry("Best of the year", false, header = true)) +
-                            BestOf.choices().map { y -> MenuEntry(BestOf.parse(y)!!.label, y == state.year) { onYear(y) } }
-                                .let { all -> val split = all.indexOfFirst { it.label.startsWith("Best of the ") }; if (split < 0) all else all.take(split) + MenuEntry("Best of the decade", false, header = true) + all.drop(split) },
+                        yearEntries(state, onYear),
                         modifier = Modifier.weight(0.85f), active = state.year != null,
                     )
                 }
@@ -361,9 +359,15 @@ private fun Modifier.bleed(side: Dp) = layout { m, cons ->
     layout(cons.maxWidth, p.height) { p.place(-extra / 2, 0) }
 }
 
-private class MenuEntry(val label: String, val selected: Boolean, val header: Boolean = false, val onClick: () -> Unit = {})
+internal class MenuEntry(val label: String, val selected: Boolean, val header: Boolean = false, val onClick: () -> Unit = {})
 
-private fun catalogEntries(state: DiscoverState, addonCatalogs: List<AddonCatalog>, onCatalog: (CatalogChoice) -> Unit, onRegion: (String) -> Unit): List<MenuEntry> {
+/** Year menu: Any year, then Best of each year, then Best of each decade. */
+internal fun yearEntries(state: DiscoverState, onYear: (String?) -> Unit): List<MenuEntry> =
+    listOf(MenuEntry("Any year", state.year == null) { onYear(null) }, MenuEntry("Best of the year", false, header = true)) +
+        BestOf.choices().map { y -> MenuEntry(BestOf.parse(y)!!.label, y == state.year) { onYear(y) } }
+            .let { all -> val split = all.indexOfFirst { it.label.startsWith("Best of the ") }; if (split < 0) all else all.take(split) + MenuEntry("Best of the decade", false, header = true) + all.drop(split) }
+
+internal fun catalogEntries(state: DiscoverState, addonCatalogs: List<AddonCatalog>, onCatalog: (CatalogChoice) -> Unit, onRegion: (String) -> Unit): List<MenuEntry> {
     fun e(choice: CatalogChoice) = MenuEntry(choice.label, state.year == null && choice == state.catalog) { onCatalog(choice) }
     val out = ArrayList<MenuEntry>()
     out += listOf(CatalogChoice.Popular, CatalogChoice.TopRated, CatalogChoice.New).map(::e)
