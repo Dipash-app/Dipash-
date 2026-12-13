@@ -31,7 +31,7 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## Unreleased — TV app, stage 5: the rest (not built yet; would be 2.13.0 with stage 4)
+## 2.13.0 — TV app, stage 5: the rest (versionCode 57, with stage 4; built by the key window)
 With this, no screen on a TV uses a phone layout as it stands.
 - **Title page, the rest:** "Why you might like it" under the story; a Memory capsule button among the round icons
   (titles finished or with history); the season's own story under the season chips; a Trailers & teasers row
@@ -54,7 +54,7 @@ With this, no screen on a TV uses a phone layout as it stands.
   settles under the test framework, on phones too), and Back landing on the card you left. Pictures in `docs/tv/`.
   **Not tried on a real TV yet.**
 
-## Unreleased — TV app, stage 4: Watch, people, Search catalogues (not built yet; would be 2.13.0)
+## 2.13.0 — TV app, stage 4: Watch, people, Search catalogues (versionCode 57, with stage 5)
 On a TV the Watch tab and a person's page are now their own screens, and Search has the phone's catalogues.
 - **Watch** (`feature/tv/TvWatch.kt`): a row of wide buttons (Open a video, Play a link, your own sources such as a
   home share or media server, Playlists), then Continue Watching and Recently Played as rows of wide pictures with
