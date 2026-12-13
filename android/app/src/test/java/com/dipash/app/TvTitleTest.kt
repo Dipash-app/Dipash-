@@ -193,6 +193,8 @@ class TvTitleTest {
 
     // ---------- Sources ----------
 
+    /** Add-ons write sizes in binary gigabytes with a "GB" label, as Dipash does. */
+    private val GIB = 1_073_741_824.0
     private fun stream(addon: String, name: String, description: String, size: Long) =
         AddonStream(addon, name, description, "https://example.invalid/$addon/${name.hashCode()}/${description.hashCode()}.mkv", null, null, null, null, null, emptyMap(), emptyList(), size)
 
@@ -202,13 +204,13 @@ class TvTitleTest {
             target = target,
             groups = listOf(
                 AddonStreams("Comet", false, listOf(
-                    stream("Comet", "[TB+] Comet\n2160p", "Harbour.Lights.S01E03.2160p.WEB-DL.DV.HDR10.DDP5.1.Atmos.H.265\n💾 8.4 GB 👤 412", 8_400_000_000),
-                    stream("Comet", "[TB+] Comet\n1080p", "Harbour.Lights.S01E03.1080p.BluRay.x264.DTS-HD.MA.5.1\n💾 4.1 GB 👤 230", 4_100_000_000),
-                    stream("Comet", "[TB+] Comet\n720p", "Harbour.Lights.S01E03.720p.WEB.h264.AAC\n💾 1.2 GB 👤 88", 1_200_000_000),
+                    stream("Comet", "[TB+] Comet\n2160p", "Harbour.Lights.S01E03.2160p.WEB-DL.DV.HDR10.DDP5.1.Atmos.H.265\n💾 8.4 GB 👤 412", (8.4 * GIB).toLong()),
+                    stream("Comet", "[TB+] Comet\n1080p", "Harbour.Lights.S01E03.1080p.BluRay.x264.DTS-HD.MA.5.1\n💾 4.1 GB 👤 230", (4.1 * GIB).toLong()),
+                    stream("Comet", "[TB+] Comet\n720p", "Harbour.Lights.S01E03.720p.WEB.h264.AAC\n💾 1.2 GB 👤 88", (1.2 * GIB).toLong()),
                 )),
                 AddonStreams("Torrentio", false, listOf(
-                    stream("Torrentio", "Torrentio\n4k HDR", "Harbour.Lights.S01E03.2160p.BluRay.REMUX.HEVC.TrueHD.7.1.Atmos\n💾 32.6 GB ⚙️ RARBG", 32_600_000_000),
-                    stream("Torrentio", "Torrentio\n1080p", "Harbour.Lights.S01E03.1080p.AMZN.WEB-DL.DDP5.1.H.264 [Hindi + English]\n💾 3.0 GB", 3_000_000_000),
+                    stream("Torrentio", "Torrentio\n4k HDR", "Harbour.Lights.S01E03.2160p.BluRay.REMUX.HEVC.TrueHD.7.1.Atmos\n💾 32.6 GB ⚙️ RARBG", (32.6 * GIB).toLong()),
+                    stream("Torrentio", "Torrentio\n1080p", "Harbour.Lights.S01E03.1080p.AMZN.WEB-DL.DDP5.1.H.264 [Hindi + English]\n💾 3.0 GB", (3.0 * GIB).toLong()),
                 )),
                 AddonStreams("MediaFusion", true),
             ),
