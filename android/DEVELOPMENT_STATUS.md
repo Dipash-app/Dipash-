@@ -34,6 +34,21 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
 ## TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
 Not built yet; no version bump until the owner says "Build". Found by reading the code: this session has no TV and
 no emulator, so there are no frame timings from a device yet. The new Frame meter is how to get them.
+- **Watch now froze the screen (owner: "it hangs on watch now... and crashes").** One-tap Play looks through every
+  stream each time an add-on answers, and it did so on the main thread, reading each stream's text from scratch every
+  time. Measured on the build machine: 319 ms per look at 600 streams (seconds on a TV box, again and again, while
+  Prepare links did the same alongside). Each stream's facts are now read once and kept (11 ms per look, test
+  StreamPickSpeedTest), and all the looking (one-tap Play, Prepare links, relink, slow start) runs off the main
+  thread. A long freeze ends in Android closing the app, which is likely the "crash".
+- **The player was checked on a TV.** New test PlayerTvLaunchTest opens the player at 1080p TV the way one-tap Play
+  does, presses OK and the arrows, and closes it. It passes, so no TV-only resource fails to load there now.
+- **Freezes leave a report.** A watchdog thread checks that the main thread answers. If it hasn't for 3 s, the main
+  thread's stack and the last step are saved, and the next launch shows them as "Dipash froze" (photo to send).
+  It is off in tests and skips times when the system paused the whole app.
+- **Title page head cut off (owner's photo).** The head had a fixed height. With a lot to show (several ratings, a
+  long story, larger system text) it either pushed off the screen or squeezed the buttons to a sliver (reproduced at
+  1.7× text, test TvTitleTest.aTallHeadIsNeverCutOff, which fails on 2.13.0). It now grows. Focus on the buttons keeps
+  as much of it on screen as fits, and Up on the buttons shows the very top.
 - **Card pictures were fetched full size.** TV cards (98 dp, about 210 px) asked hosts for no size, so some catalogues
   sent 2000 px originals (1–2 MB each). They now ask for 400 px (posters) and 780 px (wide cards, episode pictures). The
   colour glow now uses the same sized address as the backdrop, so the disk copy is shared instead of a second download.

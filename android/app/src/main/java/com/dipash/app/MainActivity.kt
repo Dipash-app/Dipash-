@@ -128,7 +128,7 @@ private fun CrashReport() {
     val t = text ?: return
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { text = null },
-        title = { androidx.compose.material3.Text("Dipash closed unexpectedly") },
+        title = { androidx.compose.material3.Text(if (com.dipash.app.core.diagnostics.CrashLog.isFreeze(t)) "Dipash froze" else "Dipash closed unexpectedly") },
         text = {
             androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 androidx.compose.material3.Text("Take a photo of this and send it, so the cause can be found.")

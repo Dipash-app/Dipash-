@@ -52,6 +52,11 @@ import org.robolectric.annotation.Config
 class TvTitleTest {
     @get:Rule val compose = createComposeRule()
 
+    /** See TvStage3Test: the native graphics library must look up its buffer classes on the test thread first. */
+    @org.junit.Before fun warmUpNativeGraphics() {
+        android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.IntBuffer.allocate(1))
+    }
+
     private val story = "A lighthouse keeper's daughter finds letters hidden in the walls, and follows them across a coast that remembers more than its people do."
     private fun film(i: Int, name: String) = Title("tt30$i", TitleType.Movie, name, poster = FakeArt.poster(name, i), background = FakeArt.backdrop(i), year = "${2010 + i % 14}", rating = 6.8)
     private val people = listOf("Asha Rao", "Vikram Sen", "Meera Iyer", "Tom Hale", "Lena Park", "Omar Diaz", "Kiran Bedi", "Sam Cole", "Nina Roy")
@@ -116,6 +121,52 @@ class TvTitleTest {
     }
 
     private fun settle() { repeat(6) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() } }
+
+    /**
+     * Owner's photo (2.13.0, a documentary page): with several ratings, a long story and larger system text, the top of
+     * the page (logo, year, ratings) was cut off above the screen. The head now grows, the buttons stay on screen,
+     * and Up on the buttons shows the very top.
+     */
+    @Test fun aTallHeadIsNeverCutOff() {
+        val long = story + " " + story + " " + story
+        val tall = movieState.copy(
+            details = movieState.details!!.copy(title = movie.copy(overview = long)),
+            ratings = listOf(
+                com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Imdb, 7.9, "7.9"),
+                com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Tomatoes, 92.0, "92%"),
+                com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Audience, 88.0, "88%"),
+                com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Metacritic, 81.0, "81"),
+                com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Letterboxd, 3.9, "3.9"),
+            ),
+            why = "You watched three films by Ritu Kapoor and two with Asha Rao, and you finish most slow-burn mysteries.",
+        )
+        compose.setContent {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            // Much larger system text, so the head is taller than the screen.
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.7f)) {
+                DipashTheme(tv = true) {
+                    CompositionLocalProvider(LocalTv provides true) {
+                        TvDetails(tall, onRetry = {}, onPlay = { played += it.videoId }, onSources = {}, onToggleWatchlist = {}, onToggleFavourite = {},
+                            onTrailer = {}, onPerson = {}, onOpen = {}, onToggleWatched = {})
+                    }
+                }
+            }
+        }
+        settle()
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("tvPlay").assertIsFocused()
+        val play = compose.onNodeWithTag("tvPlay").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("Watch now is on screen: $play in $screen", play.top >= screen.top && play.bottom <= screen.bottom)
+        // Full height (46 dp = 92 px): 2.13.0 squeezed the buttons to a sliver when the head had too much to show.
+        org.junit.Assert.assertTrue("Watch now keeps its height: $play", play.height >= 88f)
+        press(Key.DirectionUp)
+        settle()
+        val year = compose.onNodeWithText("2023").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("the year is on screen after Up: $year", year.top >= screen.top)
+        shot("title_tall_head")
+        press(Key.DirectionCenter)
+        assertEquals(listOf("tt0000101"), played)
+    }
 
     @Test fun filmStartsOnWatchNowAndOkPlays() {
         title(movieState)

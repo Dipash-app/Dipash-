@@ -114,8 +114,13 @@ data class AddonStream(
     /** File size in bytes from behaviorHints.videoSize, when the add-on sends it. */
     val videoSize: Long? = null,
 ) {
-    /** Facts read from the add-on's text, with the exact size from [videoSize] when there is one. */
-    fun info(): StreamInfo = StreamInfo.parse(name, description, filename, addonName, videoSize)
+    /**
+     * Facts read from the add-on's text, with the exact size from [videoSize] when there is one. Read once per stream
+     * and kept: one-tap Play looks at every stream again each time an add-on answers, and reading the text each
+     * time was the main cost of the freeze on pressing Watch now on TV boxes.
+     */
+    fun info(): StreamInfo = parsed
+    private val parsed: StreamInfo by lazy(LazyThreadSafetyMode.PUBLICATION) { StreamInfo.parse(name, description, filename, addonName, videoSize) }
 
     val label: String get() = name?.replace('\n', ' ')?.trim().orEmpty().ifEmpty { addonName }
 

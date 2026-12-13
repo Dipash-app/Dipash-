@@ -1,5 +1,7 @@
 package com.dipash.app.feature.streams
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -234,11 +236,14 @@ class StreamsViewModel(
             val match = StreamMatch.expected(target)
             val like = BingeMatch.likeFor(target.showId)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
-            kotlinx.coroutines.withTimeoutOrNull(com.dipash.app.core.data.addons.PreparedLinks.WAIT_MS) {
-                flow.first { it.done || StreamPicker.ideal(StreamMatch.screen(it.groups, match), it.cached, it.debridConnected, dv, tag(it), rules, like) != null }
+            // Looking through the streams is done off the main thread, so the screen never waits for it.
+            val picks = withContext(Dispatchers.Default) {
+                kotlinx.coroutines.withTimeoutOrNull(com.dipash.app.core.data.addons.PreparedLinks.WAIT_MS) {
+                    flow.first { it.done || StreamPicker.ideal(StreamMatch.screen(it.groups, match), it.cached, it.debridConnected, dv, tag(it), rules, like) != null }
+                }
+                val r = flow.value
+                StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
             }
-            val r = flow.value
-            val picks = StreamPicker.top(com.dipash.app.core.data.addons.PreparedLinks.COUNT, StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, tag(r), rules, like)
             for (c in picks) {
                 val hash = c.stream.infoHash ?: continue
                 // Only a torrent the service reported cached (instant), with no direct link of its own.
@@ -280,6 +285,7 @@ class StreamsViewModel(
         resumeAt = startMs?.let { target.videoId to it }
         _state.value = _state.value.copy(starting = target.videoId)
         val tapped = nowMs()
+        com.dipash.app.core.diagnostics.CrashLog.note("One-tap Play: looking for a stream")
         autoJob = viewModelScope.launch {
             val flow = prefetch.get(target.type, target.videoId)
             val dv = deviceSupportsDolbyVision
@@ -292,17 +298,22 @@ class StreamsViewModel(
             // A saved moment: the very file it was saved in, when an add-on still lists it (waits for all add-ons, up to 8 s).
             val same = target.release?.takeIf { it.isNotBlank() }?.let { rel ->
                 fun find(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = r.groups.firstNotNullOfOrNull { g -> g.streams.firstOrNull { MomentFile.same(it, rel) } }
-                kotlinx.coroutines.withTimeoutOrNull(8_000) { flow.first { find(it) != null || it.done }.let(::find) }
+                withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeoutOrNull(8_000) { flow.first { find(it) != null || it.done }.let(::find) } }
             }
             if (same != null) {
                 pick(same, quiet = true, note = "The same file as your saved scene", watchdog = true)
                 return@launch
             }
-            var choice = kotlinx.coroutines.withTimeoutOrNull(IDEAL_WAIT_MS) { flow.first { ideal(it) != null || it.done }.let(::ideal) }
-            if (choice == null) choice = best(flow.value)
-            if (choice == null) {
-                // Nothing yet: take the first playable stream to arrive, up to the add-ons' own timeout.
-                choice = kotlinx.coroutines.withTimeoutOrNull(25_000) { flow.first { best(it) != null || it.done }.let(::best) }
+            // Looking through the streams (hundreds, each time an add-on answers) is done off the main thread: on TV boxes
+            // it froze the screen after pressing Watch now (owner: "it hangs on watch now").
+            val choice = withContext(Dispatchers.Default) {
+                var c = kotlinx.coroutines.withTimeoutOrNull(IDEAL_WAIT_MS) { flow.first { ideal(it) != null || it.done }.let(::ideal) }
+                if (c == null) c = best(flow.value)
+                if (c == null) {
+                    // Nothing yet: take the first playable stream to arrive, up to the add-ons' own timeout.
+                    c = kotlinx.coroutines.withTimeoutOrNull(25_000) { flow.first { best(it) != null || it.done }.let(::best) }
+                }
+                c
             }
             if (choice == null) {
                 val r = flow.value
@@ -523,7 +534,9 @@ class StreamsViewModel(
             val r = if (secondTry || last == null) freshResult(target) else prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
             val tag = StreamPicker.serviceTag(r.debridName)
-            val next = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, StreamPicker.rules(settings.settings.first()), BingeMatch.likeFor(target.showId))
+            val rules = StreamPicker.rules(settings.settings.first())
+            val like = BingeMatch.likeFor(target.showId)
+            val next = withContext(Dispatchers.Default) { StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, rules, like) }
             if (next != null) {
                 val who = last?.addonName ?: "The source"
                 pick(next.stream, quiet = true, note = "$who couldn't serve that file · playing ${StreamPicker.describe(next)}")
@@ -550,10 +563,14 @@ class StreamsViewModel(
         autoJob = viewModelScope.launch {
             val r = prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
-            val next = StreamPicker.best(
-                StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision,
-                StreamPicker.serviceTag(r.debridName), StreamPicker.rules(settings.settings.first()), BingeMatch.likeFor(target.showId),
-            )
+            val rules = StreamPicker.rules(settings.settings.first())
+            val like = BingeMatch.likeFor(target.showId)
+            val next = withContext(Dispatchers.Default) {
+                StreamPicker.best(
+                    StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision,
+                    StreamPicker.serviceTag(r.debridName), rules, like,
+                )
+            }
             if (next != null) {
                 pick(next.stream, quiet = true, note = StartWatchdog.note(last?.addonName ?: "That source", StreamPicker.describe(next)))
             } else {

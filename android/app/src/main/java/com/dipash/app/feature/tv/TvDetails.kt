@@ -1,5 +1,10 @@
 package com.dipash.app.feature.tv
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -200,7 +205,8 @@ fun TvDetails(
                             onToggleWatchlist = onToggleWatchlist, onToggleFavourite = onToggleFavourite, onTrailer = onTrailer,
                             onCapsule = if (capsuleMenu) onCapsule else null,
                             keyed = { k -> Modifier.tvKey(k) }, enterAction = { k -> keys[k] },
-                            onFocused = { if (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0) scope.launch { list.animateScrollToItem(0) } },
+                            onFocused = { scope.launch { showHead(list, wholeHead = false) } },
+                            onUpFromActions = { scope.launch { showHead(list, wholeHead = true) } },
                         )
                     }
                     if (d.episodes.isNotEmpty()) {
@@ -315,6 +321,8 @@ private fun TvDetailsHead(
     /** The focus requester for a key given to [keyed], to come back into the row there. */
     enterAction: (String) -> androidx.compose.ui.focus.FocusRequester,
     onFocused: () -> Unit,
+    /** Up on the buttons (nothing to focus above): show the top of the page. */
+    onUpFromActions: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val d = state.details ?: return
@@ -322,7 +330,9 @@ private fun TvDetailsHead(
     val ex = state.extras
     val up = state.nextUp
     Column(
-        Modifier.fillMaxWidth().height(TV_HEAD).padding(start = TvDims.edge + 8.dp, top = 40.dp, end = TvDims.edge),
+        // At least the usual height, and taller when a title has more to say (several ratings, a long story, larger
+        // system text): with a fixed height the top spilled off the screen (owner's photo: the logo and year cut off).
+        Modifier.fillMaxWidth().heightIn(min = TV_HEAD).padding(start = TvDims.edge + 8.dp, top = 40.dp, end = TvDims.edge),
         verticalArrangement = Arrangement.Bottom,
     ) {
         Column(Modifier.widthIn(max = 520.dp)) {
@@ -390,7 +400,9 @@ private fun TvDetailsHead(
         }
         Row(
             Modifier.focusProperties { enter = { enterAction(lastAction) } }
-                .onFocusChanged { if (it.hasFocus) onFocused() else label = null }.focusGroup().testTag("tvActions"),
+                .onFocusChanged { if (it.hasFocus) onFocused() else label = null }
+                .onPreviewKeyEvent { if (it.key == Key.DirectionUp && it.type == KeyEventType.KeyDown) onUpFromActions(); false }
+                .focusGroup().testTag("tvActions"),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             if (playTarget != null) {
@@ -452,6 +464,18 @@ private data class TvAction(
 
 /** How tall the top of the page is: the next row's heading peeks in under it, inviting the remote down. */
 private val TV_HEAD = 452.dp
+
+/**
+ * Brings the title's head into view. When it fits on the screen the page goes to the very top. When it is taller,
+ * the buttons stay on screen with as much above them as fits ([wholeHead]: the very top, for Up on the buttons).
+ */
+private suspend fun showHead(list: androidx.compose.foundation.lazy.LazyListState, wholeHead: Boolean) {
+    val info = list.layoutInfo
+    val head = info.visibleItemsInfo.firstOrNull { it.index == 0 }
+    val viewport = info.viewportEndOffset - info.viewportStartOffset
+    val target = if (wholeHead || head == null || head.size <= viewport) 0 else head.size - viewport
+    if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != target) list.animateScrollToItem(0, target)
+}
 
 @Composable
 internal fun TvRowHeading(text: String) {
