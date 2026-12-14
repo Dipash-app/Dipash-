@@ -31,7 +31,7 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.2 (not built yet; waiting for "Build")
+## 2.13.3 (versionCode 60; built by the key window from e12f821)
 - **The side menu from every page (owner: "Back does goes back one step a time and I dont know how to go to home, it
   takes multiple clicks, the left button in the remote should open it").** Back itself was working one step at a time
   (TvBackTest, TvTitleBackTest). What was missing was a short way home: the menu existed only on the five tabs.
