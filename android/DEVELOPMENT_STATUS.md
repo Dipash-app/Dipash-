@@ -31,6 +31,23 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.2 (not built yet; waiting for "Build")
+- **The title page still opened with its top cut off (owner's photo, Harold and Maude, 2.13.1).** Found: on devices that
+  report the leanback feature (Google TVs), Compose 1.7's own default keeps the focused item about 30% down every list
+  (its "pivot"). Robolectric doesn't report that feature, so the tests never saw it. On the TV, focusing Watch now
+  pushed the head up, and on Home it fought the app's own "bring the row up" (extra scrolling on every move). The TV
+  theme now sets the plain rule (scroll only as much as needed), so the TV behaves like the tested layout. The head's
+  "show the top" also waits a moment after the focus move, as the rows already did.
+  The head also fits one screen: system text followed up to 1.15×, logo or title up to 80 dp, genres and director on
+  one line, story 2 lines, "why" 1 line. The test now also checks the first view (no key pressed) with a tall logo,
+  1.7× text and the leanback feature on. It does not reproduce the TV's timing, so the photo case isn't proven by a
+  test; the cause (the pivot) is confirmed in the library's code.
+- **Back from the title page (owner: "from movie page, back button doesnt take to home screen").** Not reproduced:
+  TvBackTest opens a title page in the whole app on a TV (leanback on) and Back returns to Home; TvTitleBackTest
+  presses Back on a loaded title page with Watch now focused, inside a real back stack, and it returns too. Nothing in
+  the TV code takes the Back key. The owner's exact steps (how the title was opened, whether a video had played) are
+  needed.
+
 ## 2.13.2 (versionCode 59; built by the key window from bd9d8bb plus the TvSettings fix)
 The APK holds everything up to bd9d8bb (one-tap: ready links only, the "not available" clip guard, prepared links per
 episode, Playback info "Chosen") plus the TvSettings fix below. It does NOT hold c097766 (no TV pivot, title head fits
@@ -57,16 +74,6 @@ Without the owner's photo the exact add-on isn't known, so three causes are clos
   ready (or a torrent through the service), and its name. A photo of it on the phone and the TV shows why they differ
   (owner: "It never does that on mobile").
 Tests: OneTapClipTest (6).
-- **The title page still opened with its top cut off (owner's photo, Harold and Maude, 2.13.1).** Found: on devices that
-  report the leanback feature (Google TVs), Compose 1.7's own default keeps the focused item about 30% down every list
-  (its "pivot"). Robolectric doesn't report that feature, so the tests never saw it. On the TV, focusing Watch now
-  pushed the head up, and on Home it fought the app's own "bring the row up" (extra scrolling on every move). The TV
-  theme now sets the plain rule (scroll only as much as needed), so the TV behaves like the tested layout. The head's
-  "show the top" also waits a moment after the focus move, as the rows already did.
-  The head also fits one screen: system text followed up to 1.15×, logo or title up to 80 dp, genres and director on
-  one line, story 2 lines, "why" 1 line. The test now also checks the first view (no key pressed) with a tall logo,
-  1.7× text and the leanback feature on. It does not reproduce the TV's timing, so the photo case isn't proven by a
-  test; the cause (the pivot) is confirmed in the library's code.
 - **Setup transfer** carries the debrid keys (tb_key, ad_key, pm_key, the Real-Debrid tokens) and the one-tap order and
   rules, so the TV and the phone should pick alike. The only device difference in the choice is Dolby Vision support.
 
