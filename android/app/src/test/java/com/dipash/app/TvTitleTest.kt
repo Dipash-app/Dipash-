@@ -124,13 +124,14 @@ class TvTitleTest {
 
     /**
      * Owner's photo (2.13.0, a documentary page): with several ratings, a long story and larger system text, the top of
-     * the page (logo, year, ratings) was cut off above the screen. The head now grows, the buttons stay on screen,
-     * and Up on the buttons shows the very top.
+     * the page (logo, year, ratings) was cut off above the screen. The head now fits one screen (system text followed
+     * up to 1.15×, shorter lines), opens at its top with the buttons on screen, and Up on the buttons shows the top.
      */
     @Test fun aTallHeadIsNeverCutOff() {
         val long = story + " " + story + " " + story
         val tall = movieState.copy(
-            details = movieState.details!!.copy(title = movie.copy(overview = long)),
+            // A tall logo (square art, up to the logo box), as many real logos are.
+            details = movieState.details!!.copy(title = movie.copy(overview = long, logo = FakeArt.face(5))),
             ratings = listOf(
                 com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Imdb, 7.9, "7.9"),
                 com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Tomatoes, 92.0, "92%"),
@@ -140,9 +141,14 @@ class TvTitleTest {
             ),
             why = "You watched three films by Ritu Kapoor and two with Asha Rao, and you finish most slow-burn mysteries.",
         )
+        org.robolectric.Shadows.shadowOf(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().packageManager)
+            .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
         compose.setContent {
             val d = androidx.compose.ui.platform.LocalDensity.current
             // Much larger system text, so the head is taller than the screen.
+            // A real Google TV reports the leanback feature, and Compose then keeps the focused item a third of the
+            // way down every list (its "pivot"). Robolectric's TV doesn't report it unless told to.
+            run {
             CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.7f)) {
                 DipashTheme(tv = true) {
                     CompositionLocalProvider(LocalTv provides true) {
@@ -152,6 +158,7 @@ class TvTitleTest {
                 }
             }
         }
+        }
         settle()
         val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("tvPlay").assertIsFocused()
@@ -159,6 +166,10 @@ class TvTitleTest {
         org.junit.Assert.assertTrue("Watch now is on screen: $play in $screen", play.top >= screen.top && play.bottom <= screen.bottom)
         // Full height (46 dp = 92 px): 2.13.0 squeezed the buttons to a sliver when the head had too much to show.
         org.junit.Assert.assertTrue("Watch now keeps its height: $play", play.height >= 88f)
+        // 2.13.1 (owner's photo, Harold and Maude): the page opened with the logo and year above the screen. The head
+        // now fits one screen, so the very first view shows its top, before any key is pressed.
+        val first = compose.onNodeWithText("2023").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("the year is on screen at open: $first", first.top >= screen.top)
         press(Key.DirectionUp)
         settle()
         val year = compose.onNodeWithText("2023").fetchSemanticsNode().boundsInRoot
@@ -312,3 +323,4 @@ class TvTitleTest {
         compose.onAllNodesWithTag("tvSource")[0].assertIsFocused()
     }
 }
+

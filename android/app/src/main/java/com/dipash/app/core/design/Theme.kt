@@ -223,10 +223,25 @@ fun DipashTheme(
             // Every plain clickable shows a gold ring when the remote or a keyboard focuses it.
             val ring = target.primary
             val indication = remember(ring) { com.dipash.app.core.design.components.FocusRingIndication(ring) }
-            CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication, content = content)
+            // TV: Compose's own default on TVs keeps the focused item about a third of the way down every list, which
+            // fought the app's own "bring the row up" and pushed the title page's top off the screen (owner's photo).
+            // The TV screens place rows themselves, so lists only scroll as much as needed, as on the tested layout.
+            @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+            val scrolling = if (tv) PlainBringIntoView
+                else androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+            @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+            CompositionLocalProvider(
+                androidx.compose.foundation.LocalIndication provides indication,
+                androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides scrolling,
+                content = content,
+            )
         }
     }
 }
+
+/** Lists scroll only as much as needed to show the focused item (the interface's own defaults, no pivot). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+val PlainBringIntoView: androidx.compose.foundation.gestures.BringIntoViewSpec = object : androidx.compose.foundation.gestures.BringIntoViewSpec {}
 
 val ColorScheme.isDark: Boolean get() = background.luminanceApprox() < 0.5f
 private fun Color.luminanceApprox() = 0.2126f * red + 0.7152f * green + 0.0722f * blue

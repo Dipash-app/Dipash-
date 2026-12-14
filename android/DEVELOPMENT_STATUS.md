@@ -48,6 +48,18 @@ Without the owner's photo the exact add-on isn't known, so three causes are clos
   ready (or a torrent through the service), and its name. A photo of it on the phone and the TV shows why they differ
   (owner: "It never does that on mobile").
 Tests: OneTapClipTest (6).
+- **The title page still opened with its top cut off (owner's photo, Harold and Maude, 2.13.1).** Found: on devices that
+  report the leanback feature (Google TVs), Compose 1.7's own default keeps the focused item about 30% down every list
+  (its "pivot"). Robolectric doesn't report that feature, so the tests never saw it. On the TV, focusing Watch now
+  pushed the head up, and on Home it fought the app's own "bring the row up" (extra scrolling on every move). The TV
+  theme now sets the plain rule (scroll only as much as needed), so the TV behaves like the tested layout. The head's
+  "show the top" also waits a moment after the focus move, as the rows already did.
+  The head also fits one screen: system text followed up to 1.15×, logo or title up to 80 dp, genres and director on
+  one line, story 2 lines, "why" 1 line. The test now also checks the first view (no key pressed) with a tall logo,
+  1.7× text and the leanback feature on. It does not reproduce the TV's timing, so the photo case isn't proven by a
+  test; the cause (the pivot) is confirmed in the library's code.
+- **Setup transfer** carries the debrid keys (tb_key, ad_key, pm_key, the Real-Debrid tokens) and the one-tap order and
+  rules, so the TV and the phone should pick alike. The only device difference in the choice is Dolby Vision support.
 
 ## 2.13.1 (versionCode 58; built by the key window from 8c9ad23) — TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
 Owner said "Build". Found by reading the code: this session has no TV and

@@ -205,7 +205,8 @@ fun TvDetails(
                             onToggleWatchlist = onToggleWatchlist, onToggleFavourite = onToggleFavourite, onTrailer = onTrailer,
                             onCapsule = if (capsuleMenu) onCapsule else null,
                             keyed = { k -> Modifier.tvKey(k) }, enterAction = { k -> keys[k] },
-                            onFocused = { scope.launch { showHead(list, wholeHead = false) } },
+                            // A moment after the focus move, so the list's own "bring it into view" doesn't undo it.
+                            onFocused = { scope.launch { delay(40); showHead(list, wholeHead = false) } },
                             onUpFromActions = { scope.launch { showHead(list, wholeHead = true) } },
                         )
                     }
@@ -329,6 +330,12 @@ private fun TvDetailsHead(
     val t = d.title
     val ex = state.extras
     val up = state.nextUp
+    // TV text is already sized for the sofa: a larger system text size is followed only up to 1.15×, so the head
+    // still fits one screen (owner: the page opened with the logo and year above the screen).
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.15f)),
+    ) {
     Column(
         // At least the usual height, and taller when a title has more to say (several ratings, a long story, larger
         // system text): with a fixed height the top spilled off the screen (owner's photo: the logo and year cut off).
@@ -336,7 +343,7 @@ private fun TvDetailsHead(
         verticalArrangement = Arrangement.Bottom,
     ) {
         Column(Modifier.widthIn(max = 520.dp)) {
-            HeroLogo(t, Modifier.heightIn(max = 104.dp).widthIn(max = 400.dp))
+            HeroLogo(t, Modifier.heightIn(max = 80.dp).widthIn(max = 400.dp))
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOfNotNull(
@@ -354,14 +361,16 @@ private fun TvDetailsHead(
                 )
             }
             if (scores.isNotEmpty()) { Spacer(Modifier.height(10.dp)); RatingBadges(scores.take(5), false) }
-            val genres = t.genres.take(3).joinToString("  ·  ")
+            // Genres and the director share one line.
+            val director = d.directors.take(2).takeIf { it.isNotEmpty() }?.let { (if (d.directors.size > 1) "Directors " else "Director ") + it.joinToString(", ") }
+            val genres = listOfNotNull(t.genres.take(3).joinToString("  ·  ").ifBlank { null }, director).joinToString("   |   ")
             if (genres.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
                 Text(genres, style = MaterialTheme.typography.titleSmall, color = c.onBackground.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!t.overview.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(t.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = if (state.why != null) 2 else 3, overflow = TextOverflow.Ellipsis)
+                Text(t.overview, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             // "Why you might like it" (only with real overlap with what you watched).
             state.why?.let { why ->
@@ -370,15 +379,8 @@ private fun TvDetailsHead(
                         pushStyle(androidx.compose.ui.text.SpanStyle(color = c.primary)); append("Why you might like it  "); pop()
                         append(why)
                     },
-                    style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp).testTag("tvWhy"),
-                )
-            }
-            if (d.directors.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    (if (d.directors.size > 1) "Directors  " else "Director  ") + d.directors.take(3).joinToString(", "),
-                    style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -455,6 +457,7 @@ private fun TvDetailsHead(
             label.orEmpty(), style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.75f),
             modifier = Modifier.padding(top = 8.dp, start = 4.dp).height(18.dp).testTag("tvActionLabel"),
         )
+    }
     }
 }
 
