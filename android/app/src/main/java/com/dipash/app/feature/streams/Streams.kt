@@ -249,7 +249,7 @@ class StreamsViewModel(
                 // Only a torrent the service reported cached (instant), with no direct link of its own.
                 if (!c.instant || c.stream.url != null) continue
                 if (links.lastPlayStart >= began) return@launch
-                if (links.get(hash, c.stream.fileIdx) != null) continue
+                if (links.get(hash, c.stream.fileIdx, target.episode) != null) continue
                 val url = try {
                     svc.resolveTorrent(hash, c.stream.fileIdx, c.stream.filename, target.episode) {}
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -257,7 +257,7 @@ class StreamsViewModel(
                 } catch (e: Exception) {
                     null // Play will simply ask again when tapped.
                 } ?: continue
-                links.put(hash, c.stream.fileIdx, url)
+                links.put(hash, c.stream.fileIdx, url, target.episode)
             }
         }
     }
@@ -439,7 +439,7 @@ class StreamsViewModel(
     private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null, timing: StartTiming? = null, watchdog: Boolean = false) {
         resolveJob?.cancel()
         // Made ready while the title page was open (Prepare links): play at once, no time spent on the link.
-        prefetch.prepared.get(stream.infoHash!!, stream.fileIdx)?.let { url ->
+        prefetch.prepared.get(stream.infoHash!!, stream.fileIdx, target.episode)?.let { url ->
             _state.value = _state.value.copy(resolve = null)
             play(target, stream, url, note, timing?.copy(link = 0.0), watchdog)
             return
@@ -521,7 +521,7 @@ class StreamsViewModel(
             if (last != null && !secondTry) {
                 if (last.url == null) {
                     // A refused prepared link must not be handed out again: ask the service for a fresh one.
-                    last.infoHash?.let { prefetch.prepared.forget(it, last.fileIdx) }
+                    last.infoHash?.let { prefetch.prepared.forget(it, last.fileIdx, target.episode) }
                     pick(last, quiet = true, note = null); return@launch
                 }
                 val fresh = freshResult(target)
@@ -552,10 +552,11 @@ class StreamsViewModel(
      * the next best one plays, with a line saying why. Once only: the stream it moves to has no watchdog. When
      * nothing else fits, the list opens.
      */
-    fun slowStart(target: StreamTarget, positionMs: Long) {
+    fun slowStart(target: StreamTarget, positionMs: Long, clip: Boolean = false) {
         val last = lastPlayed?.takeIf { it.first == target.videoId }?.second
         attach(target)
-        resumeAt = target.videoId to positionMs
+        // After a clip nothing was watched: the saved place (if any) still applies, so only a real position is kept.
+        resumeAt = if (clip && positionMs <= 0) null else target.videoId to positionMs
         _state.value = _state.value.copy(starting = target.videoId)
         val failed = failedSources.getOrPut(target.videoId) { mutableSetOf() }
         if (last != null) failed += sourceKey(last)
@@ -572,9 +573,10 @@ class StreamsViewModel(
                 )
             }
             if (next != null) {
-                pick(next.stream, quiet = true, note = StartWatchdog.note(last?.addonName ?: "That source", StreamPicker.describe(next)))
+                val who = last?.addonName ?: "That source"
+                pick(next.stream, quiet = true, note = if (clip) StartWatchdog.placeholderNote(who, StreamPicker.describe(next)) else StartWatchdog.note(who, StreamPicker.describe(next)))
             } else {
-                _state.value = _state.value.copy(starting = null, notice = "${last?.addonName ?: "That source"} took too long to start and no other good one was found. Pick a stream.")
+                _state.value = _state.value.copy(starting = null, notice = "${last?.addonName ?: "That source"} " + (if (clip) "sent a short \"not available\" clip" else "took too long to start") + " and no other good one was found. Pick a stream.")
                 _events.send(StreamEvent.ShowList)
             }
         }

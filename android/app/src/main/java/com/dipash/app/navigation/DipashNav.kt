@@ -752,6 +752,8 @@ private fun StreamHost(streamsVm: StreamsViewModel, onShowList: () -> Unit) {
             PlayerActivity.RESULT_RELINK -> streamsVm.relink(target, r.data?.getLongExtra(PlayerActivity.EXTRA_POSITION, 0L) ?: 0L)
             // One-tap Play's stream showed no picture in time: the next best source, once.
             PlayerActivity.RESULT_SLOW_START -> streamsVm.slowStart(target, r.data?.getLongExtra(PlayerActivity.EXTRA_POSITION, 0L) ?: 0L)
+            // It played the add-on's short "not available" clip ("requested stream not found"): the next best source.
+            PlayerActivity.RESULT_PLACEHOLDER -> streamsVm.slowStart(target, r.data?.getLongExtra(PlayerActivity.EXTRA_POSITION, 0L) ?: 0L, clip = true)
         }
     }
     LaunchedEffect(streamsVm) {

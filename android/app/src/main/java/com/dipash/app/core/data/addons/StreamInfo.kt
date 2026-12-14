@@ -193,7 +193,9 @@ data class StreamInfo(
                     has("${name.orEmpty()} ${addonName.orEmpty()}", "real[ ._-]?debrid") -> "RD"
                     else -> null
                 }
-            val cached = debrid != null && (tag?.groupValues?.get(2)?.isNotEmpty() == true || has(name.orEmpty(), "(⚡|instant|cached)"))
+            // "uncached" and "not cached" say the opposite of "cached".
+            val cached = debrid != null && (tag?.groupValues?.get(2)?.isNotEmpty() == true ||
+                has(name.orEmpty(), "(⚡|instant|(?<!un)(?<!not )cached)"))
             return StreamInfo(
                 resolution, dv, p7, p5,
                 hdr = when { hdr10plus -> "HDR10+"; hlg -> "HLG"; hdr10 -> "HDR10"; else -> null },

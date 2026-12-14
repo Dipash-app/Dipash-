@@ -31,6 +31,21 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.1: one-tap Play and "requested stream not found" (not built yet; waiting for "Build")
+Owner on 2.13.1 TV: "on lot of videos requested stream not found, it plays when select source manually". Dipash has no
+such text, so it comes from the add-on or debrid side: a short clip the add-on plays when it can't serve a link.
+Without the owner's photo the exact add-on isn't known, so three causes are closed off:
+- **Links not marked ready were taken as ready.** One-tap Play counted a debrid link as ready unless its text said
+  "download". It now also reads ⏳, ⬇️, "uncached" and "not cached". When an add-on marks its ready links (⚡, +),
+  an unmarked link from it counts as not ready. The stream reader no longer takes "uncached" for "cached".
+- **A short clip instead of the video counts as a failed source.** If one-tap Play's link opens a video under a
+  minute long (and a film or episode was expected), the player closes it and the next best source plays, with
+  the line "<add-on> sent a short "not available" clip instead of the video". The clip's place is not saved, so the
+  real video's saved place stays.
+- **Prepared links are per episode.** A season pack listed without a file index holds every episode, and a link made
+  ready for one episode could have been handed to another. The key now includes the episode.
+Tests: OneTapClipTest (5).
+
 ## 2.13.1 (versionCode 58; built by the key window from 8c9ad23) — TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
 Owner said "Build". Found by reading the code: this session has no TV and
 no emulator, so there are no frame timings from a device yet. The new Frame meter is how to get them.

@@ -100,14 +100,18 @@ object StreamPicker {
     private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean)
 
     private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?, rules: Rules, like: BingeMatch.Like?): List<Candidate> =
-        groups.flatMap { it.streams }.withIndex().mapNotNull { (index, s) ->
+        // An add-on that marks its ready links (⚡, +) leaves unmarked ones not ready: those would play the add-on's
+        // "not found" or "downloading" clip instead of the film (owner: "requested stream not found" on one-tap Play).
+        groups.flatMap { g -> val marks = g.streams.any { it.url != null && it.info().cached }; g.streams.map { it to marks } }
+            .withIndex().mapNotNull { (index, pair) ->
+            val (s, marksReady) = pair
             if (s.isAction || s.ytId != null || s.externalUrl != null) return@mapNotNull null
             val info = s.info()
             if (info.source == "CAM" || info.source == "TS") return@mapNotNull null
             if (info.dvOnly && !dv) return@mapNotNull null
             val rank = rank(info, serviceOf(s, info, torrentService), rules) ?: return@mapNotNull null
             val instant = when {
-                s.url != null -> info.debrid == null || info.cached || !hasUncachedHint(s)
+                s.url != null -> info.debrid == null || info.cached || (!hasUncachedHint(s) && !marksReady)
                 s.infoHash != null && debridConnected -> cached?.contains(s.infoHash.lowercase()) == true
                 else -> return@mapNotNull null
             }
@@ -145,6 +149,7 @@ object StreamPicker {
     /** Debrid links from add-ons that say the file still has to be downloaded. */
     private fun hasUncachedHint(s: AddonStream): Boolean {
         val t = "${s.name} ${s.description}".lowercase()
+        if ("uncached" in t || "not cached" in t || "⏳" in t || "⬇" in t) return true
         return "download" in t && "⚡" !in t && "instant" !in t && "cached" !in t
     }
 

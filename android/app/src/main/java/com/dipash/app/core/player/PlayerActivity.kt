@@ -517,6 +517,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         setResult(RESULT_SLOW_START, Intent().putExtra(EXTRA_POSITION, p.currentPosition))
         finish()
     }
+    private var checkedPlaceholder = false
+    private var placeholderPlayed = false
     private val hideUnlock = Runnable { unlockButton.visibility = View.GONE }
 
     private val pickSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::addSubtitleFile) }
@@ -1079,6 +1081,17 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (state == Player.STATE_READY) { startOpened = true; refreshStart() }
                 if (state == Player.STATE_READY && !reportedStart) { reportedStart = true; report(com.dipash.app.core.data.sources.PlaybackEvent.Start) }
                 if (state == Player.STATE_READY && !checkedMomentLength) { checkedMomentLength = true; checkMomentLength() }
+                // One-tap Play got the add-on's short "not available" clip instead of the video: try the next source.
+                if (state == Player.STATE_READY && !checkedPlaceholder && playable.watchdog && playable.canSwitch) {
+                    checkedPlaceholder = true
+                    val d = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
+                    if (StartWatchdog.isPlaceholder(d, playable.expectDurationMs)) {
+                        placeholderPlayed = true
+                        com.dipash.app.core.diagnostics.CrashLog.note("Player: ${playable.origin} sent a ${d / 1000} s clip; trying the next source")
+                        setResult(RESULT_PLACEHOLDER, Intent().putExtra(EXTRA_POSITION, playable.startMs ?: 0L))
+                        finish()
+                    }
+                }
                 if (state == Player.STATE_ENDED) {
                     // The opt-in countdown carries on to the next episode; the Dream Timer's "end of video" stops here.
                     if (prefs.autoNext && !countdownDismissed && playable.nextLabel != null && dream.choice != DreamTimer.END_OF_VIDEO && dream.choice != DreamTimer.AT_CREDITS) playNext()
@@ -3380,6 +3393,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
      * player, the end, the next episode) also updates the TV home screen's Watch Next row.
      */
     private fun save(tick: Boolean = false) {
+        // The add-on's short "not available" clip: its length and place mean nothing, and must not replace the
+        // saved place in the real video.
+        if (placeholderPlayed) return
         val p = player ?: return
         lastSaveAt = android.os.SystemClock.elapsedRealtime()
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: 0L
@@ -3622,6 +3638,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val EXTRA_EXPECT_DURATION = "expectDuration"
         /** Result when one-tap Play's stream showed no picture in time: the app plays the next best source. */
         const val RESULT_SLOW_START = 5
+        /** Result when one-tap Play's link played a short "not available" clip: the app plays the next best source. */
+        const val RESULT_PLACEHOLDER = 6
         /** Id prefix of subtitles added to the video (the add-on's, online, files): only these are auto-synced. */
         private const val ADDED_SUB = "dipash-sub-"
         private const val AUTO_SYNC_EVERY_MS = 10_000L
