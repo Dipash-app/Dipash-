@@ -32,6 +32,15 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
 ## After 2.13.2 (not built yet; waiting for "Build")
+- **Back from the title page (owner: "from movie page, back button doesnt take to home screen").** Not reproduced:
+  TvBackTest opens a title page in the whole app on a TV (leanback on) and Back returns to Home; TvTitleBackTest
+  presses Back on a loaded title page with Watch now focused, inside a real back stack, and it returns too. Nothing in
+  the TV code takes the Back key. The owner's exact steps (how the title was opened, whether a video had played) are
+  needed.
+
+## 2.13.2 (versionCode 59; built by the key window from c097766 plus the TvSettings fix, the same as 273b010)
+The APK holds one-tap's ready-links-only rule, the "not available" clip guard, prepared links per episode, Playback
+info "Chosen", the title page fixes below and the TvSettings fix.
 - **The title page still opened with its top cut off (owner's photo, Harold and Maude, 2.13.1).** Found: on devices that
   report the leanback feature (Google TVs), Compose 1.7's own default keeps the focused item about 30% down every list
   (its "pivot"). Robolectric doesn't report that feature, so the tests never saw it. On the TV, focusing Watch now
@@ -42,16 +51,6 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   one line, story 2 lines, "why" 1 line. The test now also checks the first view (no key pressed) with a tall logo,
   1.7× text and the leanback feature on. It does not reproduce the TV's timing, so the photo case isn't proven by a
   test; the cause (the pivot) is confirmed in the library's code.
-- **Back from the title page (owner: "from movie page, back button doesnt take to home screen").** Not reproduced:
-  TvBackTest opens a title page in the whole app on a TV (leanback on) and Back returns to Home; TvTitleBackTest
-  presses Back on a loaded title page with Watch now focused, inside a real back stack, and it returns too. Nothing in
-  the TV code takes the Back key. The owner's exact steps (how the title was opened, whether a video had played) are
-  needed.
-
-## 2.13.2 (versionCode 59; built by the key window from bd9d8bb plus the TvSettings fix)
-The APK holds everything up to bd9d8bb (one-tap: ready links only, the "not available" clip guard, prepared links per
-episode, Playback info "Chosen") plus the TvSettings fix below. It does NOT hold c097766 (no TV pivot, title head fits
-one screen); that goes in the next build.
 - **TV Settings crashed on opening (owner's photos, 2.13.1): "Key This device is missing in the map".** "This device"
   joins the sections once the device is known, a moment after the page shows, and the pane's focus map was built once
   without it. It is now rebuilt when the list changes, and a missing entry is skipped. Test
