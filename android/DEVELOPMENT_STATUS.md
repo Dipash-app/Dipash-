@@ -32,11 +32,22 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
 ## After 2.13.2 (not built yet; waiting for "Build")
-- **Back from the title page (owner: "from movie page, back button doesnt take to home screen").** Not reproduced:
-  TvBackTest opens a title page in the whole app on a TV (leanback on) and Back returns to Home; TvTitleBackTest
-  presses Back on a loaded title page with Watch now focused, inside a real back stack, and it returns too. Nothing in
-  the TV code takes the Back key. The owner's exact steps (how the title was opened, whether a video had played) are
-  needed.
+- **The side menu from every page (owner: "Back does goes back one step a time and I dont know how to go to home, it
+  takes multiple clicks, the left button in the remote should open it").** Back itself was working one step at a time
+  (TvBackTest, TvTitleBackTest). What was missing was a short way home: the menu existed only on the five tabs.
+  - Left from the leftmost item on any TV page (title, person, sources, lists, settings pages, Discover) opens the
+    side menu at the tab the page was opened from. Anything that uses Left itself (a row's cards, a text field, a seek
+    bar) still gets it first; only Left that finds nothing more to the left opens the menu.
+  - On a page that isn't a tab the menu is drawn over the page only while the remote is in it. Right goes back into
+    the page: to the part the remote left (its list or row), then the first item there, not always the exact card.
+  - Choosing a tab from there drops the pages opened on the way: Home is one press, and Back from Home has nothing old
+    to step through. Choosing the tab the page came from goes back to that tab.
+  - Back while the remote is in the menu goes to Home from any page; on Home, Back twice leaves the app (unchanged).
+  - Not done: long press Back for Home. The app uses Android's newer Back handling, which on Android 13 and later
+    doesn't pass the Back key to the app as a key, so a long press can't be told apart reliably.
+  - Tests: TvMenuEverywhereTest (whole app, remote keys): Discover → a title → a person, Left until the menu (it
+    opens at Search), Up, OK on Home lands on Home with nothing behind it (Back from the menu asks to leave). Also
+    Back with the menu open, Right back into the page, and the page's own tab.
 
 ## 2.13.2 (versionCode 59; built by the key window from c097766 plus the TvSettings fix, the same as 273b010)
 The APK holds one-tap's ready-links-only rule, the "not available" clip guard, prepared links per episode, Playback

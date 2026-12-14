@@ -30,6 +30,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -55,13 +58,22 @@ internal fun TvRail(
     requesters: Map<Tab, FocusRequester>,
     onFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onRight: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val current = Tab.entries.firstOrNull { it.route == route }
+    // Back while the remote is in the menu (drawn after the pages, so it comes before their own Back).
+    var inside by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = inside && onBack != null) { onBack?.invoke() }
     Box(
         modifier.fillMaxHeight().width(TV_RAIL_WIDTH)
             .background(Brush.horizontalGradient(0f to c.background.copy(alpha = 0.85f), 1f to Color.Transparent))
-            .onFocusChanged { onFocus(it.hasFocus) }
+            .onFocusChanged { inside = it.hasFocus; onFocus(it.hasFocus) }
+            .then(if (onRight != null) Modifier.onPreviewKeyEvent {
+                if (it.key != androidx.compose.ui.input.key.Key.DirectionRight) false
+                else { if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) onRight(); true }
+            } else Modifier)
             .then(current?.let { t -> Modifier.focusProperties { enter = { requesters.getValue(t) } } } ?: Modifier)
             .focusGroup()
             .testTag("tvRail"),
@@ -75,7 +87,7 @@ internal fun TvRail(
                 var focused by remember { mutableStateOf(false) }
                 val fg = when { focused -> Color.Black; selected -> c.primary; else -> c.onBackground.copy(alpha = 0.75f) }
                 androidx.tv.material3.Surface(
-                    onClick = { if (!selected) onTab(tab) },
+                    onClick = { onTab(tab) },
                     modifier = Modifier.size(48.dp)
                         .focusRequester(requesters.getValue(tab))
                         .onFocusChanged { focused = it.isFocused }

@@ -74,6 +74,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.getValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -146,7 +149,7 @@ private fun browseRoute(b: BrowseSpec) = "browse/${b.type.key}/${b.kind}/${Uri.e
 /** Screens with full-bleed artwork at the top, which need light status-bar icons whatever the theme. */
 fun isArtworkScreen(route: String?) = route == Tab.Home.route || route?.startsWith("details/") == true || route == "streams"
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     val nav = rememberNavController()
@@ -189,19 +192,31 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     val tv = com.dipash.app.core.design.components.LocalTv.current
     val railRequesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     var railFocused by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     val currentTab = Tab.entries.firstOrNull { it.route == route }
-    androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && !railFocused && currentTab != null) {
-        currentTab?.let { runCatching { railRequesters.getValue(it).requestFocus() } }
+    // TV: the side menu can be reached from every page, not only the tabs (owner: "I dont know how to go to home, it
+    // takes multiple clicks, the left button in the remote should open it"). On a page that isn't a tab the menu is
+    // drawn over the page only while the remote is in it, and it marks the tab the page was opened from.
+    var lastTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Tab.Home) }
+    LaunchedEffect(currentTab) { currentTab?.let { lastTab = it } }
+    var railOpen by remember { mutableStateOf(false) }
+    // The page as one group that remembers where the remote was, so Right out of the menu goes back there.
+    val pageFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val openMenu: () -> Unit = {
+        if (showBar) runCatching { railRequesters.getValue(lastTab).requestFocus() }
+        else { runCatching { pageFocus.saveFocusedChild() }; railOpen = true }
     }
-    // TV, Back from the side menu: another tab goes to Home first; on Home, Back twice within 2 s leaves the app, so
-    // one Back too many never closes it by surprise (owner: Back from Settings exited the app).
+    if (railOpen) LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        if (runCatching { railRequesters.getValue(lastTab).requestFocus() }.isFailure) railOpen = false
+    }
+    // TV, Back from the side menu: from any other page Home comes first; on Home, Back twice within 2 s leaves the
+    // app, so one Back too many never closes it by surprise (owner: Back from Settings exited the app).
     val context = androidx.compose.ui.platform.LocalContext.current
     var exitArmedAt by remember { mutableStateOf(0L) }
-    androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && railFocused && currentTab != null) {
-        if (currentTab != Tab.Home) {
-            switchTab(nav, Tab.Home)
+    val backFromRail: () -> Unit = {
+        if (route != Tab.Home.route) {
+            goToTab(nav, Tab.Home, fromTab = showBar)
             runCatching { railRequesters.getValue(Tab.Home).requestFocus() }
         } else if (System.currentTimeMillis() - exitArmedAt < 2_000) {
             (context as? android.app.Activity)?.finish()
@@ -210,10 +225,25 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             android.widget.Toast.makeText(context, "Press Back again to leave Dipash", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    Box(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    androidx.activity.compose.BackHandler(enabled = tv && rail && showBar && !railFocused && currentTab != null) {
+        currentTab?.let { runCatching { railRequesters.getValue(it).requestFocus() } }
+    }
     // TV: its own menu (TvRail), drawn over the page below; phones and tablets keep this one.
     if (rail && showBar && !tv) SideRail(route, nav, railRequesters) { railFocused = it }
     Scaffold(
-        modifier = Modifier.weight(1f).then(if (tv && showBar) Modifier.padding(start = TV_RAIL_WIDTH) else Modifier),
+        modifier = Modifier.weight(1f).then(if (tv && showBar) Modifier.padding(start = TV_RAIL_WIDTH) else Modifier)
+            // TV: Left that finds nothing more to the left on the page (the leftmost card, button or row) opens the
+            // side menu. Whatever uses Left itself (a text field, a seek bar, a row's own cards) has it first.
+            .then(if (tv) Modifier.onKeyEvent { e ->
+                if (e.key != androidx.compose.ui.input.key.Key.DirectionLeft || railFocused) false
+                else {
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                        !focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Left)) openMenu()
+                    e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                }
+            }.focusRequester(pageFocus).focusGroup() else Modifier),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0.dp),
         bottomBar = {
@@ -245,7 +275,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 LaunchedEffect(Unit) { container.moments.load() }
                 val homeScope = rememberCoroutineScope()
                 // TV: its own Home, made for the remote (feature/tv); phones and tablets keep theirs.
-                if (tv) CompositionLocalProvider(com.dipash.app.feature.tv.LocalTvMenu provides { runCatching { railRequesters.getValue(Tab.Home).requestFocus() } }) {
+                if (tv) CompositionLocalProvider(com.dipash.app.feature.tv.LocalTvMenu provides openMenu) {
                     com.dipash.app.feature.tv.TvHome(
                         state, onOpen = open, onResume = { play(it.toPlayable()) }, onUpNext = { streamsVm.autoPlay(it.target) },
                     )
@@ -689,7 +719,28 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     }
     }
     // TV: the side menu, closed to icons, opening over the page when the remote moves into it.
-    if (tv && showBar) TvRail(route, { switchTab(nav, it) }, railRequesters, { railFocused = it })
+    // On a page that isn't a tab it shows only while the remote is in it; choosing a tab there leaves the pages
+    // opened on the way (Home from a person page is one press, with nothing left behind to Back through).
+    if (tv && (showBar || railOpen)) TvRail(
+        lastTab.route,
+        onTab = { t ->
+            when {
+                t.route == route -> Unit
+                !showBar && t == lastTab && nav.popBackStack(t.route, inclusive = false) -> Unit
+                else -> goToTab(nav, t, fromTab = showBar)
+            }
+        },
+        requesters = railRequesters,
+        onFocus = { f -> if (!f && railFocused) railOpen = false; railFocused = f },
+        onBack = backFromRail,
+        // Over a page that isn't a tab the page spans the screen behind the menu, so Right goes back into it here.
+        onRight = if (showBar) null else ({
+            // Back to the part of the page the remote left (its list or row), then into it.
+            if (!runCatching { pageFocus.restoreFocusedChild() }.getOrDefault(false)) runCatching { pageFocus.requestFocus() }
+            var steps = 0
+            while (steps++ < 4 && focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Enter)) Unit
+        }),
+    )
     // Screen Handoff: another device asked this one to continue a title.
     val handoff by container.connect.incoming.collectAsStateWithLifecycle()
     val handoffVm = viewModel(key = "handoff") { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
@@ -778,6 +829,19 @@ private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackS
             if (page != null) com.dipash.app.feature.tv.TvPage(page) { content(entry) } else content(entry)
         }
     }
+
+/**
+ * TV: a tab chosen in the side menu. From a tab it keeps each tab's place as usual; from a page that isn't a tab
+ * (a title, a person, a list) the pages opened on the way are dropped, so the tab opens clean and Back has nothing
+ * old to step through.
+ */
+private fun goToTab(nav: NavHostController, tab: Tab, fromTab: Boolean) {
+    if (fromTab) return switchTab(nav, tab)
+    nav.navigate(tab.route) {
+        popUpTo(nav.graph.findStartDestination().id)
+        launchSingleTop = true
+    }
+}
 
 private fun switchTab(nav: NavHostController, tab: Tab) {
     nav.navigate(tab.route) {
