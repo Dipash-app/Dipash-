@@ -53,7 +53,8 @@ internal val TvSettingsSections = listOf(
 internal fun TvSettingsPane(selected: String, hasDevice: Boolean, onSelect: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     val names = TvSettingsSections.map { it.first }.filter { hasDevice || it != "This device" }
-    val focus = remember { names.associateWith { FocusRequester() } }
+    // Keyed by the list: "This device" joins it once the device is known (2.13.1 crashed opening Settings).
+    val focus = remember(names) { names.associateWith { FocusRequester() } }
     Column(
         Modifier.width(236.dp).fillMaxHeight().background(c.onBackground.copy(alpha = 0.04f))
             .focusProperties { enter = { focus[selected] ?: FocusRequester.Default } }.focusGroup()
@@ -63,7 +64,7 @@ internal fun TvSettingsPane(selected: String, hasDevice: Boolean, onSelect: (Str
         Text("Settings", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground,
             modifier = Modifier.padding(start = 14.dp, bottom = 14.dp))
         names.forEach { n ->
-            TvPaneItem(n, null, n == selected, Modifier.focusRequester(focus.getValue(n)).testTag("tvSettings:$n"), onFocus = { if (n != selected) onSelect(n) }) { onSelect(n) }
+            TvPaneItem(n, null, n == selected, Modifier.focusRequester(focus[n] ?: return@forEach).testTag("tvSettings:$n"), onFocus = { if (n != selected) onSelect(n) }) { onSelect(n) }
         }
     }
     LaunchedEffect(Unit) { delay(60); runCatching { focus[selected]?.requestFocus() } }

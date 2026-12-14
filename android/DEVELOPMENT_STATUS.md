@@ -31,7 +31,16 @@ _Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who ca
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.1: one-tap Play and "requested stream not found" (not built yet; waiting for "Build")
+## 2.13.2 (versionCode 59; built by the key window from bd9d8bb plus the TvSettings fix)
+The APK holds everything up to bd9d8bb (one-tap: ready links only, the "not available" clip guard, prepared links per
+episode, Playback info "Chosen") plus the TvSettings fix below. It does NOT hold c097766 (no TV pivot, title head fits
+one screen); that goes in the next build.
+- **TV Settings crashed on opening (owner's photos, 2.13.1): "Key This device is missing in the map".** "This device"
+  joins the sections once the device is known, a moment after the page shows, and the pane's focus map was built once
+  without it. It is now rebuilt when the list changes, and a missing entry is skipped. Test
+  TvStage3Test.settingsSurvivesThisDeviceArrivingLater reproduces the crash on 2.13.1 and passes now.
+
+## After 2.13.1: one-tap Play and "requested stream not found" (in 2.13.2)
 Owner on 2.13.1 TV: "on lot of videos requested stream not found, it plays when select source manually". Dipash has no
 such text, so it comes from the add-on or debrid side: a short clip the add-on plays when it can't serve a link.
 Without the owner's photo the exact add-on isn't known, so three causes are closed off:

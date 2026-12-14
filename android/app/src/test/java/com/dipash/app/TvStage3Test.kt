@@ -200,4 +200,23 @@ class TvStage3Test {
         press(Key.DirectionDown, 2)
         compose.onNodeWithTag("tvSettings:Player").assertIsFocused()
     }
+
+    /**
+     * Owner, 2.13.1: "Key This device is missing in the map" every time Settings opened. "This device" joins the
+     * sections once the device is known, a moment after the page first shows; the pane's focus map didn't follow.
+     */
+    @Test fun settingsSurvivesThisDeviceArrivingLater() {
+        var hasDevice by androidx.compose.runtime.mutableStateOf(false)
+        var selected by androidx.compose.runtime.mutableStateOf("Appearance")
+        tv { com.dipash.app.feature.tv.TvSettingsPane(selected, hasDevice) { selected = it } }
+        settle()
+        compose.onNodeWithTag("tvSettings:Appearance").assertIsFocused()
+        hasDevice = true
+        settle()
+        compose.onNodeWithTag("tvSettings:This device").assertExists()
+        // The remote still moves through every section, down to the new one.
+        press(Key.DirectionDown, com.dipash.app.feature.tv.TvSettingsSections.size)
+        compose.onNodeWithTag("tvSettings:This device").assertIsFocused()
+        assertEquals("This device", selected)
+    }
 }
