@@ -153,6 +153,22 @@ object StreamPicker {
         return "download" in t && "⚡" !in t && "instant" !in t && "cached" !in t
     }
 
+    /**
+     * Playback info's "Chosen" line, to compare devices when one plays something the other doesn't:
+     * "Chosen by Dipash · Comet · link marked ready · [TB⚡] Comet 1080p" or "Picked by you · Torrentio · torrent through the service · …".
+     */
+    fun why(s: AddonStream, oneTap: Boolean): String {
+        val info = s.info()
+        val kind = when {
+            s.url == null -> "torrent through the service"
+            info.debrid == null -> "direct link"
+            info.cached -> "link marked ready"
+            else -> "link not marked ready"
+        }
+        val label = s.name?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.joinToString(" ")?.take(60)
+        return listOfNotNull(if (oneTap) "Chosen by Dipash" else "Picked by you", s.addonName, kind, label).joinToString(" · ")
+    }
+
     /** "1080p · WEB-DL · 4.2 GB · TorBox", shown in the player so it's always clear what is playing. */
     fun describe(c: Choice): String = describe(c.info, c.stream.addonName)
 

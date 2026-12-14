@@ -397,6 +397,7 @@ class StreamsViewModel(
     /** [quiet]: one-tap Play, where progress shows on the Play button and a failure opens the list. */
     private fun pick(stream: AddonStream, quiet: Boolean, note: String?, timing: StartTiming? = null, watchdog: Boolean = false) {
         val target = _state.value.target ?: return
+        chosenAutomatically = quiet
         when {
             stream.isAction -> runAction(target, stream)
             stream.url != null -> play(target, stream, stream.url, note, timing, watchdog)
@@ -488,6 +489,9 @@ class StreamsViewModel(
             }
         }
     }
+
+    /** Whether the stream being started was chosen by Dipash (one-tap, relink, next source) or picked from the list. */
+    private var chosenAutomatically = false
 
     /** The stream last handed to the player, so an expired link can be fetched again. */
     private var lastPlayed: Pair<String, AddonStream>? = null
@@ -614,6 +618,7 @@ class StreamsViewModel(
                         watchdog = watchdog,
                         year = target.year,
                         expectDurationMs = target.expectDurationMs,
+                        why = StreamPicker.why(stream, oneTap = chosenAutomatically),
                     )
                 )
             )

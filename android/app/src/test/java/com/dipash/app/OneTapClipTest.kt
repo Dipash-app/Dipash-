@@ -56,4 +56,12 @@ class OneTapClipTest {
         assertNull(links.get("abc", null))
         assertEquals("abc|-1|S1E3", PreparedLinks.key("ABC", null, 1 to 3))
     }
+
+    @Test fun playbackInfoSaysWhyThisStream() {
+        assertEquals("Chosen by Dipash · Comet · link marked ready · [TB⚡] Comet 1080p",
+            StreamPicker.why(s("[TB⚡] Comet\n1080p", "Film.1080p.WEB-DL"), oneTap = true))
+        assertEquals("Picked by you · Comet · link not marked ready · [TB] 1080p", StreamPicker.why(s("[TB] 1080p", "Film.1080p"), oneTap = false))
+        val torrent = AddonStream("Torrentio", "Torrentio\n1080p", "Film.1080p", null, "abc", 1, null, null, null, emptyMap(), emptyList())
+        assertEquals("Chosen by Dipash · Torrentio · torrent through the service · Torrentio 1080p", StreamPicker.why(torrent, oneTap = true))
+    }
 }

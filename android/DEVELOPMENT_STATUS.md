@@ -44,7 +44,10 @@ Without the owner's photo the exact add-on isn't known, so three causes are clos
   real video's saved place stays.
 - **Prepared links are per episode.** A season pack listed without a file index holds every episode, and a link made
   ready for one episode could have been handed to another. The key now includes the episode.
-Tests: OneTapClipTest (5).
+- **Playback info → Stream → "Chosen"**: who chose the stream (Dipash or you), the add-on, whether its link was marked
+  ready (or a torrent through the service), and its name. A photo of it on the phone and the TV shows why they differ
+  (owner: "It never does that on mobile").
+Tests: OneTapClipTest (6).
 
 ## 2.13.1 (versionCode 58; built by the key window from 8c9ad23) — TV speed pass (after 2.13.0; owner: "It hangs too much, cant use, what happened to the motto of speed, function and battery?")
 Owner said "Build". Found by reading the code: this session has no TV and

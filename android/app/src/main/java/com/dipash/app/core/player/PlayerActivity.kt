@@ -103,6 +103,8 @@ data class Playable(
     val year: String? = null,
     /** A saved moment's video length: if this file's length differs a lot, it's another cut or title, and the player says so. */
     val expectDurationMs: Long = 0,
+    /** Playback info's "Chosen" line: who picked this stream and why (one-tap or by hand, add-on, ready mark). */
+    val why: String? = null,
 )
 
 /**
@@ -555,6 +557,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             watchdog = intent.getBooleanExtra(EXTRA_WATCHDOG, false),
             year = intent.getStringExtra(EXTRA_YEAR),
             expectDurationMs = intent.getLongExtra(EXTRA_EXPECT_DURATION, 0),
+            why = intent.getStringExtra(EXTRA_WHY),
         )
         startTiming = playable.timing ?: StartTiming()
         openedAt = android.os.SystemClock.elapsedRealtime()
@@ -1939,6 +1942,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         stat("Decoder", audioDecoder?.let { "$it · ${Diagnostics.decoderKind(it)}" } ?: "—")
         section("Stream")
         stat("From", "${playable.origin} · ${Diagnostics.host(playable.uri)}")
+        playable.why?.let { stat("Chosen", it) }
         stat("Buffered ahead", p?.let { "${((it.bufferedPosition - it.currentPosition).coerceAtLeast(0) / 1000)} s" } ?: "—")
         stat("Network", Diagnostics.bitrate(bandwidth))
         section("Start")
@@ -3636,6 +3640,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val EXTRA_WATCHDOG = "watchdog"
         private const val EXTRA_YEAR = "year"
         private const val EXTRA_EXPECT_DURATION = "expectDuration"
+        private const val EXTRA_WHY = "why"
         /** Result when one-tap Play's stream showed no picture in time: the app plays the next best source. */
         const val RESULT_SLOW_START = 5
         /** Result when one-tap Play's link played a short "not available" clip: the app plays the next best source. */
@@ -3671,6 +3676,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                     .putExtra(EXTRA_AGE, p.ageRating)
                     .putExtra(EXTRA_WATCHDOG, p.watchdog)
                     .putExtra(EXTRA_YEAR, p.year).putExtra(EXTRA_EXPECT_DURATION, p.expectDurationMs)
+                    .putExtra(EXTRA_WHY, p.why)
                     .putExtra(EXTRA_TIMING, p.timing?.encode())
 
         fun formatTime(ms: Long): String {
