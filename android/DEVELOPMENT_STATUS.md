@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: v2.9.0 (Batch G: Your scenes, smaller player panels, Who's who cards)._
+_Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 - **Two builds of 2.6.0 (owner: "Build both").** The normal build has Ask the Movie. The build made with `./gradlew assembleRelease -PnoAsk` (version name "2.6.0-noai") leaves Ask the Movie and the whole ML Kit library out, so nothing is sent to Google; Find a line is in both. Same package and version code, so either installs over the other. The choice is in `app/src/ask` (real) and `app/src/noask` (no AI); the player only sees `AskStatus`.
 
 ## Build status
@@ -1292,4 +1292,4 @@ These are left out on purpose for battery and network reasons: audio while scrub
 - Recommendation and person titles use TMDB ids until opened, so their watchlist hearts on Home rows don't match the IMDb-keyed library
 - DV profile 5 files ("DV only") show wrong colours on phones without Dolby Vision (e.g. Galaxy S24 Ultra); they're flagged with a badge, not fixed
 - DV P7 fallback shows the HDR10 base layer only (no DV enhancement), and is unverified on hardware
-- Release builds aren't minified yet (APK about 12 MB); R8 comes in Phase 7
+- (Fixed since v1.0.0: release builds are shrunk with R8; class names are kept so crash traces stay readable.)
