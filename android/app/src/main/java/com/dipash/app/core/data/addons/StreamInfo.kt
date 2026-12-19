@@ -102,26 +102,24 @@ data class StreamInfo(
         )
 
         /**
-         * Audio languages. Words in the name ("Tamil", "Hindi") win over flags: add-ons such as Comet add a flag
-         * line (🌎/🇬🇧/🇮🇳) that can stand for the subtitles or just "an Indian language", so flags count only when
-         * no language is named. Subtitle mentions ("ESub", "Eng Subs") are never audio.
+         * Audio languages named in a stream's text. Words win over flags: when the file name or title names a
+         * language ("Tamil"), the add-on's flag line ("🌎/🇬🇧/🇮🇳", which often means subtitles or just "an Indian
+         * language") is ignored. Owner: "Ramayana (2026) Tamil … ESub" with 🇬🇧/🇮🇳 counted as English and Hindi and
+         * was one-tap's pick over real English and Hindi files. Languages named for subtitles ("Eng Subs", "English
+         * subtitles", "ESub") don't count as audio.
          */
         fun detectLanguages(t: String): Set<String> {
-            val audio = SUBTITLE_MENTION.replace(t, " ")
-            val words = LinkedHashSet<String>()
-            val flags = LinkedHashSet<String>()
-            LANGUAGE_TOKENS.forEach { (code, re) ->
-                // Flags are emoji, not words, so they need no boundaries.
-                val (f, w) = re.split('|').partition { x -> x.any { it.code > 0x2000 } }
-                if (w.isNotEmpty() && has(audio, "${B}(${w.joinToString("|")})$E")) words += code
-                if (f.any { it in audio }) flags += code
-            }
-            return words.ifEmpty { flags }
+            val audio = SUBTITLE_LANGUAGE.replace(t, " ")
+            val split = LANGUAGE_TOKENS.map { (code, re) -> code to re.split('|').partition { w -> w.any { it.code > 0x2000 } } }
+            // Flags are emoji, not words, so they need no boundaries.
+            val byWords = split.filter { (_, fw) -> fw.second.isNotEmpty() && has(audio, "${B}(${fw.second.joinToString("|")})$E") }
+            val chosen = byWords.ifEmpty { split.filter { (_, fw) -> fw.first.any { it in audio } } }
+            return chosen.mapTo(LinkedHashSet()) { it.first }
         }
 
-        private val SUBTITLE_MENTION = Regex(
-            "${B}((e|eng|english|hin|hindi|multi)[ ._-]?subs?|(eng|english|hindi)[ ._-]?(subtitles?|subbed)|esubs?|msubs?|subs?|subtitles?|subbed)$E",
-            RegexOption.IGNORE_CASE,
+        /** "Eng Subs", "English subtitles", "Hindi-Sub", "ENG.SUB": a language named for the subtitles, not the sound. */
+        private val SUBTITLE_LANGUAGE = Regex(
+            "(?<![a-z0-9])[a-z]+[\\s._-]*(subs?|subtitles?|subbed)(?![a-z0-9])", RegexOption.IGNORE_CASE,
         )
 
         private fun has(text: String, re: String) = Regex(re, RegexOption.IGNORE_CASE).containsMatchIn(text)

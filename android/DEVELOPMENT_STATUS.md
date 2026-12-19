@@ -49,10 +49,8 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   - Words now win over flags: when the text names a language in words, the flags are ignored. Flags still count when
     no language is named. A language named for subtitles ("Eng Subs", "English Subtitles", "ESub") isn't the sound.
     🌎 says nothing.
-  - The code is the key window's (built into the 2.13.4 APK); it replaced an equivalent version first pushed here.
-  - Tests LanguageFlagsTest and StreamLanguageWordsTest (the owner's exact Comet text): Tamil only; behind an English
-    file and a Hindi file for [en, hi]; one-tap plays the English file; subtitle mentions and 🌎 aren't audio.
-    514 tests in all, passing.
+  - Test StreamLanguageWordsTest (the owner's exact Comet text): Tamil only; behind an English file and a Hindi file
+    for [en, hi]; one-tap plays the English file. 511 tests in all, passing.
   - The iPhone/Apple TV app reads languages the same old way; not changed here (TV-only work).
 
 ## 2.13.3 (versionCode 60; built by the key window from e12f821)
