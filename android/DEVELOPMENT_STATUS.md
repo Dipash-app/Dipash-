@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.3 (not built yet; waiting for "Build")
+## 2.13.4 (versionCode 61; owner said "Build" to the key window for these two fixes)
 - **TV crashed on "Show links" (owner's photo, 2.13.3: "Key … was already used").** Comet listed one StremThru link
   twice with the same text and no torrent hash, and the TV source list used that text as each row's key; Compose's
   lists close the app on a repeated key. The phone list had no keys, which is why phones never crashed.
@@ -43,6 +43,15 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   - Both copies still show (nothing is hidden); each is its own place for the remote.
   - Test TvDuplicateKeysTest: the owner's two identical links plus two add-ons with one name, and a catalogue listing
     one title twice. On 2.13.3's code both throw the owner's exact error; they pass now. 506 tests in all, passing.
+- **One-tap played the Tamil file (owner: "I need to select man, it plays tamil", Ramayana 2026).** Comet's text named
+  Tamil in the file name and ended with the flag line "🌎/🇬🇧/🇮🇳"; the flags were read as English and Hindi, so the
+  Tamil file counted as English (one-tap) and ranked first for English-then-Hindi (source list order).
+  - Words now win over flags: when the text names a language in words, the flags are ignored. Flags still count when
+    no language is named. A language named for subtitles ("Eng Subs", "English Subtitles", "ESub") isn't the sound.
+    🌎 says nothing.
+  - Test StreamLanguageWordsTest (the owner's exact Comet text): Tamil only; behind an English file and a Hindi file
+    for [en, hi]; one-tap plays the English file. 511 tests in all, passing.
+  - The iPhone/Apple TV app reads languages the same old way; not changed here (TV-only work).
 
 ## 2.13.3 (versionCode 60; built by the key window from e12f821)
 - **The side menu from every page (owner: "Back does goes back one step a time and I dont know how to go to home, it

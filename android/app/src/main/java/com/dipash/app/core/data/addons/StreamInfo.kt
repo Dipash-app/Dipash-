@@ -101,11 +101,26 @@ data class StreamInfo(
             "ar" to "arabic|ara", "tr" to "turkish|tur",
         )
 
-        fun detectLanguages(t: String): Set<String> = LANGUAGE_TOKENS.filter { (_, re) ->
+        /**
+         * Audio languages named in a stream's text. Words win over flags: when the file name or title names a
+         * language ("Tamil"), the add-on's flag line ("🌎/🇬🇧/🇮🇳", which often means subtitles or just "an Indian
+         * language") is ignored. Owner: "Ramayana (2026) Tamil … ESub" with 🇬🇧/🇮🇳 counted as English and Hindi and
+         * was one-tap's pick over real English and Hindi files. Languages named for subtitles ("Eng Subs", "English
+         * subtitles", "ESub") don't count as audio.
+         */
+        fun detectLanguages(t: String): Set<String> {
+            val audio = SUBTITLE_LANGUAGE.replace(t, " ")
+            val split = LANGUAGE_TOKENS.map { (code, re) -> code to re.split('|').partition { w -> w.any { it.code > 0x2000 } } }
             // Flags are emoji, not words, so they need no boundaries.
-            val (flags, words) = re.split('|').partition { w -> w.any { it.code > 0x2000 } }
-            (words.isNotEmpty() && has(t, "${B}(${words.joinToString("|")})$E")) || flags.any { it in t }
-        }.mapTo(LinkedHashSet()) { it.first }
+            val byWords = split.filter { (_, fw) -> fw.second.isNotEmpty() && has(audio, "${B}(${fw.second.joinToString("|")})$E") }
+            val chosen = byWords.ifEmpty { split.filter { (_, fw) -> fw.first.any { it in audio } } }
+            return chosen.mapTo(LinkedHashSet()) { it.first }
+        }
+
+        /** "Eng Subs", "English subtitles", "Hindi-Sub", "ENG.SUB": a language named for the subtitles, not the sound. */
+        private val SUBTITLE_LANGUAGE = Regex(
+            "(?<![a-z0-9])[a-z]+[\\s._-]*(subs?|subtitles?|subbed)(?![a-z0-9])", RegexOption.IGNORE_CASE,
+        )
 
         private fun has(text: String, re: String) = Regex(re, RegexOption.IGNORE_CASE).containsMatchIn(text)
         private const val B = "(?<![a-z0-9])" // word boundary that also treats . _ - as separators
