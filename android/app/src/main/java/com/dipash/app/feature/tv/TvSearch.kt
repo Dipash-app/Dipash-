@@ -159,7 +159,8 @@ fun TvSearch(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground,
                     )
                 }
-                itemsIndexed(results.items, key = { _, t -> "r:" + t.id }) { i, t ->
+                val keys = com.dipash.app.core.design.components.uniqueKeys(results.items) { "r:" + it.id }
+                itemsIndexed(results.items, key = { i, _ -> keys[i] }) { i, t ->
                     TvCard(t.toCard("browse").copy(key = "browse:${t.id}"), Modifier.testTag("tvBrowse:$i")) { onOpen(t) }
                 }
                 when {

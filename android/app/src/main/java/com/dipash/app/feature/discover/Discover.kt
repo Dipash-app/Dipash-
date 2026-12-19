@@ -339,7 +339,8 @@ fun DiscoverContent(
                 )
             }
         }
-        items(results.items, key = { it.id }) { PosterCard(it, onClick = { onOpen(it) }) }
+        val keys = com.dipash.app.core.design.components.uniqueKeys(results.items) { it.id }
+        items(results.items.size, key = { keys[it] }) { i -> val t = results.items[i]; PosterCard(t, onClick = { onOpen(t) }) }
         if (results.loading && results.items.isEmpty()) items(12) { Shimmer(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) }
         if (results.loading && results.items.isNotEmpty()) item(span = full) {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }

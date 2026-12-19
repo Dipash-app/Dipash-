@@ -243,7 +243,8 @@ fun BrowseContent(
                 Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
             }
         }
-        items(state.items, key = { it.id }) { PosterCard(it, onClick = { onOpen(it) }) }
+        val keys = com.dipash.app.core.design.components.uniqueKeys(state.items) { it.id }
+        items(state.items.size, key = { keys[it] }) { i -> val t = state.items[i]; PosterCard(t, onClick = { onOpen(t) }) }
         if (state.loading && state.items.isEmpty()) {
             items(12) { Shimmer(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) }
         }

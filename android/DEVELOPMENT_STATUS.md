@@ -31,6 +31,19 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.3 (not built yet; waiting for "Build")
+- **TV crashed on "Show links" (owner's photo, 2.13.3: "Key … was already used").** Comet listed one StremThru link
+  twice with the same text and no torrent hash, and the TV source list used that text as each row's key; Compose's
+  lists close the app on a repeated key. The phone list had no keys, which is why phones never crashed.
+  - Every list key in the app that comes from add-on, catalogue, TMDB or server data now goes through one helper
+    (`uniqueKeys`): the first use stays, a repeat gets a counter. TV: sources (also two add-ons with one name), every
+    TV row (TvFocusRow: cast, seasons, episodes, videos, people, known for, credits, Watch, search rows), Home rows
+    and cards, Search results, catalogue grids, Library. Phone: posters rows, cast rows, person page, Discover and
+    catalogue grids, your own servers' folders, source list headers.
+  - Both copies still show (nothing is hidden); each is its own place for the remote.
+  - Test TvDuplicateKeysTest: the owner's two identical links plus two add-ons with one name, and a catalogue listing
+    one title twice. On 2.13.3's code both throw the owner's exact error; they pass now. 506 tests in all, passing.
+
 ## 2.13.3 (versionCode 60; built by the key window from e12f821)
 - **The side menu from every page (owner: "Back does goes back one step a time and I dont know how to go to home, it
   takes multiple clicks, the left button in the remote should open it").** Back itself was working one step at a time

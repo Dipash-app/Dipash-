@@ -306,7 +306,8 @@ fun SourceBrowserContent(
                 TextButton(onClick = vm::retry) { Text("Try again") }
             }
         }
-        items(state.items, key = { it.id }, span = { n -> if (n.style == NodeStyle.Poster) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { n ->
+        val keys = com.dipash.app.core.design.components.uniqueKeys(state.items) { it.id }
+        items(state.items.size, key = { keys[it] }, span = { i -> if (state.items[i].style == NodeStyle.Poster) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { i -> val n = state.items[i]
             when (n.style) {
                 NodeStyle.Poster -> Column(Modifier.clickable { vm.open(n) }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {

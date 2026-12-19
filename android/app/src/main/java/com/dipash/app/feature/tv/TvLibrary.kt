@@ -121,7 +121,8 @@ fun TvLibrary(
                     if (moments.isEmpty()) item("empty", span = full) {
                         TvEmpty("No moments yet", "While watching, press the bookmark in the player to save a moment: a line you love, a beautiful shot, something to show someone.")
                     }
-                    items(moments, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { m ->
+                    val momentKeys = com.dipash.app.core.design.components.uniqueKeys(moments) { it.id }
+                    itemsIndexed(moments, key = { i, _ -> momentKeys[i] }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { _, m ->
                         Box(Modifier.fillMaxWidth(0.72f)) { MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) }) }
                     }
                 }
@@ -137,7 +138,8 @@ fun TvLibrary(
                         if (state.shelf == Shelf.Watchlist) TvEmpty("Your watchlist is empty", "Press “Add to watchlist” on any title to keep it here.", "Find something", onDiscover)
                         else TvEmpty("No favourites yet", "Press the heart on a title you love.", "Find something", onDiscover)
                     }
-                    itemsIndexed(state.visible, key = { _, t -> t.id }) { i, t ->
+                    val keys = com.dipash.app.core.design.components.uniqueKeys(state.visible) { it.id }
+                    itemsIndexed(state.visible, key = { i, _ -> keys[i] }) { i, t ->
                         TvCard(t.toCard("shelf"), Modifier.testTag("tvShelfItem:$i")) { onOpen(t) }
                     }
                 }

@@ -130,7 +130,8 @@ fun PosterRow(titles: List<Title>, onClick: (Title) -> Unit, modifier: Modifier 
         contentPadding = PaddingValues(horizontal = s.screen),
         horizontalArrangement = Arrangement.spacedBy(s.md),
     ) {
-        items(titles, key = { it.id }) { PosterCard(it, onClick = { onClick(it) }, width = s.poster) }
+        val keys = uniqueKeys(titles) { it.id }
+        items(titles.size, key = { keys[it] }) { i -> val t = titles[i]; PosterCard(t, onClick = { onClick(t) }, width = s.poster) }
     }
 }
 

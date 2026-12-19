@@ -233,7 +233,8 @@ fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () 
                         Column(Modifier.padding(top = s.lg)) {
                             SectionHeader("Known for")
                             LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
-                                items(p.knownFor, key = { it.id }) { PosterCard(it, onClick = { onOpen(it) }, width = s.poster - 14.dp) }
+                                val keys = com.dipash.app.core.design.components.uniqueKeys(p.knownFor) { it.id }
+                                items(p.knownFor.size, key = { keys[it] }) { i -> val t = p.knownFor[i]; PosterCard(t, onClick = { onOpen(t) }, width = s.poster - 14.dp) }
                             }
                         }
                     }
@@ -260,7 +261,8 @@ fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () 
                                 Spacer(Modifier.height(s.sm))
                             }
                         }
-                        items(current.second, key = { "f:${current.first}:${it.title.id}" }) { CreditRow(it) { onOpen(it.title) } }
+                        val keys = com.dipash.app.core.design.components.uniqueKeys(current.second) { "f:${current.first}:${it.title.id}" }
+                        items(current.second.size, key = { keys[it] }) { i -> val cr = current.second[i]; CreditRow(cr) { onOpen(cr.title) } }
                     } else if (p.credits.isEmpty()) item {
                         Text("No titles listed on TMDB.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(s.screen))
                     }

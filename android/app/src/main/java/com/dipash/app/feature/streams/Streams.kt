@@ -715,8 +715,9 @@ fun StreamsContent(
                 }
             }
         }
-        groups.forEach { g ->
-            item(key = "h-" + g.addonName) {
+        val groupKeys = com.dipash.app.core.design.components.uniqueKeys(groups) { it.addonName }
+        groups.forEachIndexed { gi, g ->
+            item(key = "h-" + groupKeys[gi]) {
                 Row(Modifier.padding(start = 20.dp + tvInset, end = 20.dp + tvInset, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(g.addonName, style = MaterialTheme.typography.titleMedium, color = c.onBackground, modifier = Modifier.weight(1f))
                     when {
@@ -729,7 +730,7 @@ fun StreamsContent(
             items(ordered(g)) { s ->
                 StreamCard(s, state, deviceSupportsDolbyVision, StreamMatch.mismatch(s, match), onDownload = onDownload?.let { d -> { d(s) } }, first = s === firstStream, inset = tvInset) { pick(s) }
             }
-            if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + g.addonName + it }) { StreamSkeleton() }
+            if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + groupKeys[gi] + it }) { StreamSkeleton() }
         }
     }
     ResolveDialogs(state, onCancelResolve, onConnectDebrid)

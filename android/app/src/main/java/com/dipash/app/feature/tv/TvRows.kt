@@ -56,6 +56,7 @@ internal fun <T> TvFocusRow(
     val start = startAt.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val rowState = rememberLazyListState(initialFirstVisibleItemIndex = (start - 1).coerceAtLeast(0))
     val requesters = remember(tag) { HashMap<Int, FocusRequester>() }
+    val keys = remember(items) { com.dipash.app.core.design.components.uniqueKeys(items, key) }
     var last by rememberSaveable(tag) { mutableStateOf(start) }
     // A new start (another season's next episode) moves the row there.
     LaunchedEffect(start) { if (start > 0 && rowState.layoutInfo.visibleItemsInfo.none { it.index == start }) rowState.scrollToItem((start - 1).coerceAtLeast(0)) }
@@ -75,7 +76,7 @@ internal fun <T> TvFocusRow(
         contentPadding = PaddingValues(horizontal = edge, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(spacing),
     ) {
-        itemsIndexed(items, key = { _, it -> key(it) }) { i, item ->
+        itemsIndexed(items, key = { i, _ -> keys[i] }) { i, item ->
             content(
                 i, item,
                 Modifier.focusRequester(requesters.getOrPut(i) { FocusRequester() })

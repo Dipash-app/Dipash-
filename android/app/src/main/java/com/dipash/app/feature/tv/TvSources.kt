@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,8 +91,17 @@ fun TvSources(
     val target = state.target ?: return
     val match = remember(target) { StreamMatch.expected(target) }
     val groups = state.groups.filter { state.filter == null || it.addonName == state.filter }
-    val ordered = remember(groups, state.languages, match) { groups.map { it to orderedStreams(it, state, match) } }
-    val first = ordered.firstNotNullOfOrNull { (g, list) -> list.firstOrNull()?.let { itemKey(g.addonName, it) } }
+    // Every key unique (two add-ons with one name, two links with identical text from one add-on: owner's crash on
+    // "Show links", 2.13.3); the same keys drive the list, the focus memory and the first source.
+    val ordered = remember(groups, state.languages, match) {
+        val groupKeys = com.dipash.app.core.design.components.uniqueKeys(groups) { it.addonName }
+        groups.mapIndexed { gi, g ->
+            val list = orderedStreams(g, state, match)
+            val gk = groupKeys[gi].toString()
+            ShownGroup(g, gk, list, com.dipash.app.core.design.components.uniqueKeys(list) { "s-$gk\u0000" + sourceKey(it) }.map { it.toString() })
+        }
+    }
+    val first = ordered.firstNotNullOfOrNull { it.keys.firstOrNull() }
     var blocked by remember { mutableStateOf<AddonStream?>(null) }
     val pick: (AddonStream) -> Unit = { st -> if (st.info().blockedOnRealDebrid) blocked = st else onPick(st) }
     blocked?.let { st ->
@@ -176,8 +186,9 @@ fun TvSources(
                 if (hasTorrents && !state.debridConnected) item("debrid") {
                     TvNote(null, "Torrent streams need a debrid account (Real-Debrid, TorBox, AllDebrid or Premiumize).", "Connect an account", onConnectDebrid)
                 }
-                ordered.forEach { (g, streams) ->
-                    item("h-" + g.addonName) {
+                ordered.forEach { shown ->
+                    val g = shown.group
+                    item("h-" + shown.key) {
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(g.addonName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.weight(1f))
                             when {
@@ -187,15 +198,15 @@ fun TvSources(
                             }
                         }
                     }
-                    items(streams, key = { itemKey(g.addonName, it) }) { s ->
-                        val k = itemKey(g.addonName, s)
+                    itemsIndexed(shown.streams, key = { i, _ -> shown.keys[i] }) { i, s ->
+                        val k = shown.keys[i]
                         TvSourceCard(
                             s, state, deviceSupportsDolbyVision, StreamMatch.mismatch(s, match),
                             Modifier.focusRequester(requesters.getOrPut(k) { FocusRequester() }).onFocusChanged { if (it.isFocused) lastSource = k },
                             onDownload = onDownload?.let { d -> { d(s) } },
                         ) { pick(s) }
                     }
-                    if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + g.addonName + it }) { TvSourceSkeleton() }
+                    if (g.loading && g.streams.isEmpty()) items(2, key = { "sk-" + shown.key + it }) { TvSourceSkeleton() }
                 }
             }
         }
@@ -211,7 +222,8 @@ fun TvSources(
     ResolveDialogs(state, onCancelResolve, onConnectDebrid)
 }
 
-private fun itemKey(addon: String, s: AddonStream) = "s-$addon\u0000" + sourceKey(s)
+/** One add-on's sources as the TV list shows them, with list keys that never repeat. */
+private class ShownGroup(val group: com.dipash.app.core.data.addons.AddonStreams, val key: String, val streams: List<AddonStream>, val keys: List<String>)
 
 @Composable
 private fun TvFilterItem(text: String, count: String?, selected: Boolean, modifier: Modifier = Modifier, icon: Boolean = false, onClick: () -> Unit) {

@@ -137,7 +137,8 @@ fun TvHome(
                 contentPadding = PaddingValues(bottom = 200.dp),
                 verticalArrangement = Arrangement.spacedBy(TvDims.rowGap),
             ) {
-                itemsIndexed(rows, key = { _, r -> r.key }) { rowIndex, row ->
+                val rowKeys = com.dipash.app.core.design.components.uniqueKeys(rows) { it.key }
+                itemsIndexed(rows, key = { i, _ -> rowKeys[i] }) { rowIndex, row ->
                     TvCardRow(
                         row = row,
                         restoreAt = if (!restored && rowIndex == spot.row) spot.item else -1,
@@ -380,7 +381,8 @@ private fun TvCardRow(
             contentPadding = PaddingValues(horizontal = TvDims.edge, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            itemsIndexed(row.items, key = { _, it -> it.key }) { i, item ->
+            val keys = com.dipash.app.core.design.components.uniqueKeys(row.items) { it.key }
+            itemsIndexed(row.items, key = { i, _ -> keys[i] }) { i, item ->
                 TvCard(
                     item,
                     Modifier.then(if (i == restoreAt) Modifier.focusRequester(restore) else Modifier)

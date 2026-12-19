@@ -50,7 +50,8 @@ fun TvBrowse(title: String, state: BrowseState, onOpen: (Title) -> Unit, onLoadM
         item("title", span = { GridItemSpan(maxLineSpan) }) {
             Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.padding(bottom = 4.dp))
         }
-        itemsIndexed(state.items, key = { _, t -> t.id }) { i, t ->
+        val keys = com.dipash.app.core.design.components.uniqueKeys(state.items) { it.id }
+        itemsIndexed(state.items, key = { i, _ -> keys[i] }) { i, t ->
             TvCard(t.toCard("browse"), (if (i == last) Modifier.focusRequester(first) else Modifier)
                 .onFocusChanged { if (it.isFocused) last = i }.testTag("tvBrowseItem:$i")) { onOpen(t) }
         }
