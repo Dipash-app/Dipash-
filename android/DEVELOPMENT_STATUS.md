@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 1 (Android phones only)
+## 2.13.5 (versionCode 62; owner said "Build"): Cinema Journal design, phase 1 (Android phones only)
 Owner's brief: the "Cinema Journal" direction (an editorial film journal instead of the usual streaming layout), Android
 app only, "so i can test easily, dont touch anything else". It is a switch, so both looks can be compared:
 **Settings → Appearance → Cinema Journal design** (off by default; kept on this device only, not in backups or sync).
@@ -61,7 +61,7 @@ shown and a saved "on" does nothing, the same as on TV.
   four sections with Watch inside Collection). Pictures in `docs/journal/` (test artwork; real posters on a phone).
   517 tests in all, passing. **Not tried on a phone yet.**
 
-## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 2 (Discover, search, title pages)
+## 2.13.5 (versionCode 62): Cinema Journal design, phase 2 (Discover, search, title pages)
 Owner: "Try second part too". Same switch, same limits: only while Cinema Journal is on, Android phones only; TV,
 the player, playback, sources and iOS untouched, and with the switch off every page is exactly as before.
 - **Discover:** "DISCOVER / Find your next obsession." in the display face over the search field; "Tonight I want" lists
