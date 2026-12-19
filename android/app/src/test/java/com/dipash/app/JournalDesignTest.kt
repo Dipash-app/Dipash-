@@ -225,4 +225,19 @@ class JournalDesignTest {
             assertEquals(0, used)
         }
     }
+
+    @Composable private fun appearance() = com.dipash.app.feature.settings.SettingsContent(
+        com.dipash.app.core.data.settings.AppSettings(), "Cinemeta", "0.1.0", PaddingValues(), {}, {}, {}, openSections = setOf("Appearance"),
+    )
+
+    @Test fun theSwitchIsOfferedOnPhones() {
+        compose.setContent { DipashTheme(ThemeMode.Obsidian, Accent.Signature) { appearance() } }
+        compose.onNodeWithText("Cinema Journal design").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w800dp-h1280dp-xhdpi") fun butNotOnTablets() {
+        compose.setContent { DipashTheme(ThemeMode.Obsidian, Accent.Signature, wide = true) { appearance() } }
+        compose.onNodeWithText("Theme").assertExists()
+        compose.onNodeWithText("Cinema Journal design").assertDoesNotExist()
+    }
 }

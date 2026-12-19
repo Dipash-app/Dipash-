@@ -31,17 +31,19 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 1 (phones and tablets)
+## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 1 (Android phones only)
 Owner's brief: the "Cinema Journal" direction (an editorial film journal instead of the usual streaming layout), Android
 app only, "so i can test easily, dont touch anything else". It is a switch, so both looks can be compared:
 **Settings → Appearance → Cinema Journal design** (off by default; kept on this device only, not in backups or sync).
 TV, the player, playback, add-ons, sources and the iOS app are unchanged; on a TV the switch isn't shown and does nothing.
+**Phones only (owner: "I want only for android mobile"):** on tablets (smallest width 600 dp and up) the switch isn't
+shown and a saved "on" does nothing, the same as on TV.
 - **Colours and type (whole app while on):** the brief's palette (obsidian #101112, graphite #191A1C, elevated
   #252629, paper #E9E4DB text, muted #AAA69E, brass #B98B64 accent; muted wine and sage for highlights and success).
   Screen and section headings use the serif display face (DM Serif Display, already bundled; Cormorant isn't
   bundled and no font is downloaded). Theme and accent choices come back when the switch is off.
 - **Four sections:** Journal (Home), Discover, Collection (Library), Settings, as spaced small-capital words with a thin
-  brass rule over the one you're in (the side rail on tablets uses the same four). The Watch page (your sources and
+  brass rule over the one you're in. The Watch page (your sources and
   what you've played) lives inside Collection: "LIBRARY · YOUR SOURCES" at the top of both pages switches between them.
 - **Journal home:** masthead (Dipash., today's date, "The Daily Edition · Nº <day of year>", "Tonight deserves a good
   story."), the day's feature (Tonight's pick, else the first banner title: whole picture, title in the display face,
@@ -60,13 +62,12 @@ TV, the player, playback, add-ons, sources and the iOS app are unchanged; on a T
   517 tests in all, passing. **Not tried on a phone yet.**
 
 ## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 2 (Discover, search, title pages)
-Owner: "Try second part too". Same switch, same limits: only while Cinema Journal is on, phones and tablets only; TV,
+Owner: "Try second part too". Same switch, same limits: only while Cinema Journal is on, Android phones only; TV,
 the player, playback, sources and iOS untouched, and with the switch off every page is exactly as before.
 - **Discover:** "DISCOVER / Find your next obsession." in the display face over the search field; "Tonight I want" lists
   the six moods as numbered lines (each opens the same mood catalogue as the Catalog menu: its genres, rated 6.5+,
   nothing you've finished; tap the one showing to go back to Popular); the four filter menus as before; the list name
-  in serif; results as a gallery of mixed sizes (one wide picture with its story, then two posters, then three; on
-  tablets one, three, four). Infinite scroll, long-press menu and shared-picture opening work as before.
+  in serif; results as a gallery of mixed sizes (one wide picture with its story, then two posters, then three). Infinite scroll, long-press menu and shared-picture opening work as before.
   The brief's own moods ("Mind-bending" …) and natural-language search ("like Interstellar but less sad") aren't
   added: they'd need data Dipash doesn't have; the app's six existing moods are shown instead.
 - **Search results:** People row as before, then Films and Series as an editorial list (small poster, name in serif,
@@ -82,7 +83,7 @@ the player, playback, sources and iOS untouched, and with the switch off every p
   watched and Safe Story Mode all work as before.
 - Tests: 8 more in JournalDesignTest (Discover and its mood list, the showing mood goes back to Popular, classic
   Discover and title page when off, search lists, Watch film plays, season switching, the pull-quote split, gallery
-  rows always fill the line). 525 tests in all, passing. Pictures in `docs/journal/`. **Not tried on a phone yet.**
+  rows always fill the line; the switch is offered on phones, not tablets). 527 tests in all, passing. Pictures in `docs/journal/`. **Not tried on a phone yet.**
 
 ## 2.13.4 (versionCode 61; owner said "Build" to the key window for these two fixes)
 - **TV crashed on "Show links" (owner's photo, 2.13.3: "Key … was already used").** Comet listed one StremThru link

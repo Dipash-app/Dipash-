@@ -260,7 +260,8 @@ fun SettingsContent(
         item { if (tvPane) com.dipash.app.feature.tv.TvSettingsHeading(tvSection) else ScreenTitle("Settings") }
         item {
             Section("Appearance", "Theme, accent colour and spoilers") {
-                if (!tvPane) {
+                // Cinema Journal is for phones only (owner): not offered on tablets or TV.
+                if (!tvPane && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600) {
                     ToggleRow(
                         "Cinema Journal design",
                         "Try the new editorial look: charcoal and brass, serif headlines, a Journal home and four sections. " +
