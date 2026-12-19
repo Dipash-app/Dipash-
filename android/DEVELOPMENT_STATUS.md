@@ -53,12 +53,36 @@ TV, the player, playback, add-ons, sources and the iOS app are unchanged; on a T
   saved for later, more "Because you watched", add-on catalogues. A film isn't repeated within the page. The page
   takes a faint colour from the feature's picture behind the masthead (still, no animation). No invented reviews,
   notes or ratings: headings are the journal's voice, the words under films are their own stories.
-- **Not in phase 1 (the brief's later phases):** Discover's mood gallery and natural-language search, the editorial
-  title page and "Source Atelier", the series page, personal named collections, the redesigned player, the Film
-  Journal record. Those screens get the new colours and headings only.
+- **Not in phase 1 (the brief's later phases):** see phase 2 below for Discover and the title pages; still to come:
+  "Source Atelier", personal named collections, the redesigned player, the Film Journal record.
 - Tests: JournalDesignTest (the Journal home's sections, Watch film plays the feature, the classic Home when off, the
   four sections with Watch inside Collection). Pictures in `docs/journal/` (test artwork; real posters on a phone).
   517 tests in all, passing. **Not tried on a phone yet.**
+
+## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 2 (Discover, search, title pages)
+Owner: "Try second part too". Same switch, same limits: only while Cinema Journal is on, phones and tablets only; TV,
+the player, playback, sources and iOS untouched, and with the switch off every page is exactly as before.
+- **Discover:** "DISCOVER / Find your next obsession." in the display face over the search field; "Tonight I want" lists
+  the six moods as numbered lines (each opens the same mood catalogue as the Catalog menu: its genres, rated 6.5+,
+  nothing you've finished; tap the one showing to go back to Popular); the four filter menus as before; the list name
+  in serif; results as a gallery of mixed sizes (one wide picture with its story, then two posters, then three; on
+  tablets one, three, four). Infinite scroll, long-press menu and shared-picture opening work as before.
+  The brief's own moods ("Mind-bending" …) and natural-language search ("like Interstellar but less sad") aren't
+  added: they'd need data Dipash doesn't have; the app's six existing moods are shown instead.
+- **Search results:** People row as before, then Films and Series as an editorial list (small poster, name in serif,
+  year and genres, first lines of the story). No recent-searches list: Dipash doesn't keep search history, and adding
+  one wasn't asked.
+- **Movie and series page:** "THE FEATURE PRESENTATION" / "THE FEATURE SERIES", the title in the display face instead of
+  the logo, genres in small capitals; a brass square-cornered "WATCH FILM" (or "RESUME S1 E2" / "PLAY S1 E2") with the
+  same spinner, prefetch and ⋯ menu; the round buttons, facts, ratings and Why line unchanged; the title's own story
+  set as an article: its first sentence as a serif pull quote beside a brass rule, the rest below (Read more);
+  "DIRECTED BY" over the names. Cast, makers, trailers, collection and recommendations as before.
+- **Series episodes:** "THE EPISODES / Season 1" heading, the seasons as small-capital words with a brass line under the
+  one shown, each episode with "EPISODE 3 · date · WATCHED" over its name in serif; tap, the files button, hold to mark
+  watched and Safe Story Mode all work as before.
+- Tests: 8 more in JournalDesignTest (Discover and its mood list, the showing mood goes back to Popular, classic
+  Discover and title page when off, search lists, Watch film plays, season switching, the pull-quote split, gallery
+  rows always fill the line). 525 tests in all, passing. Pictures in `docs/journal/`. **Not tried on a phone yet.**
 
 ## 2.13.4 (versionCode 61; owner said "Build" to the key window for these two fixes)
 - **TV crashed on "Show links" (owner's photo, 2.13.3: "Key … was already used").** Comet listed one StremThru link

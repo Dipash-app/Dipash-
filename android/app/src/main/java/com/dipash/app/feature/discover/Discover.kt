@@ -64,6 +64,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -272,12 +276,14 @@ fun DiscoverContent(
     val c = MaterialTheme.colorScheme
     val searching = state.query.trim().length >= 2
     val grid = rememberLazyGridState()
+    // Cinema Journal (Settings → Appearance; never on TV): an editorial header, moods as a list, a gallery of mixed sizes.
+    val journal = com.dipash.app.core.design.LocalJournal.current && !LocalTv.current
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 9 } }
     LaunchedEffect(nearEnd, results.items.size, searching) { if (!searching && nearEnd && results.items.isNotEmpty()) onLoadMore() }
     PrefetchPosters(results.items) { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(s.poster - 14.dp),
+        columns = if (journal) JournalCells else GridCells.Adaptive(s.poster - 14.dp),
         state = grid,
         modifier = Modifier.fillMaxSize().background(c.background),
         contentPadding = PaddingValues(start = s.screen, end = s.screen, bottom = contentPadding.calculateBottomPadding() + s.xl),
@@ -286,7 +292,8 @@ fun DiscoverContent(
     ) {
         val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
         item(span = full) {
-            Column {
+            if (journal) JournalDiscoverHeader { SearchField(state.query, onQuery, focusSearch = focusSearch) }
+            else Column {
                 ScreenTitle("Discover", inset = false)
                 SearchField(state.query, onQuery, focusSearch = focusSearch)
             }
@@ -304,14 +311,20 @@ fun DiscoverContent(
                             if (state.people.isNotEmpty()) {
                                 PeopleRow("People", state.people.map { PersonItem(it.id, it.name, it.knownFor ?: it.department, it.photo) }, onPerson, Modifier.padding(bottom = s.xl))
                             }
-                            if (state.movieResults.isNotEmpty()) ResultGrid("Movies", state.movieResults, onOpen)
-                            if (state.seriesResults.isNotEmpty()) ResultGrid("Series", state.seriesResults, onOpen)
+                            if (journal) {
+                                if (state.movieResults.isNotEmpty()) JournalResultList("Films", state.movieResults, onOpen)
+                                if (state.seriesResults.isNotEmpty()) JournalResultList("Series", state.seriesResults, onOpen)
+                            } else {
+                                if (state.movieResults.isNotEmpty()) ResultGrid("Movies", state.movieResults, onOpen)
+                                if (state.seriesResults.isNotEmpty()) ResultGrid("Series", state.seriesResults, onOpen)
+                            }
                         }
                     }
                 }
             }
             return@LazyVerticalGrid
         }
+        if (journal) item(span = full) { JournalMoods(state, onCatalog) }
         item(span = full) {
             Column {
                 // Four dropdowns sharing the row evenly: type, catalog, genre, year.
@@ -333,15 +346,19 @@ fun DiscoverContent(
                         modifier = Modifier.weight(0.85f), active = state.year != null,
                     )
                 }
-                Text(
-                    if (state.genreEnabled) state.spec.title else "${state.catalog.label} · ${state.type.label}", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(top = s.md),
-                )
+                val caption = if (state.genreEnabled) state.spec.title else "${state.catalog.label} · ${state.type.label}"
+                if (journal) Text(caption, style = MaterialTheme.typography.headlineSmall, color = c.onBackground, modifier = Modifier.padding(top = s.lg))
+                else Text(caption, style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(top = s.md))
             }
         }
         val keys = com.dipash.app.core.design.components.uniqueKeys(results.items) { it.id }
-        items(results.items.size, key = { keys[it] }) { i -> val t = results.items[i]; PosterCard(t, onClick = { onOpen(t) }) }
-        if (results.loading && results.items.isEmpty()) items(12) { Shimmer(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) }
+        if (journal) {
+            items(results.items.size, key = { keys[it] }, span = { i -> GridItemSpan(journalSpan(i, maxLineSpan)) }) { i -> JournalTile(results.items[i], onOpen) }
+            if (results.loading && results.items.isEmpty()) items(6, span = { GridItemSpan(maxLineSpan / 2) }) { Shimmer(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) }
+        } else {
+            items(results.items.size, key = { keys[it] }) { i -> val t = results.items[i]; PosterCard(t, onClick = { onOpen(t) }) }
+            if (results.loading && results.items.isEmpty()) items(12) { Shimmer(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) }
+        }
         if (results.loading && results.items.isNotEmpty()) item(span = full) {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
         }
@@ -511,5 +528,123 @@ private fun ResultGridPlaceholder() {
     val s = Dipash.spacing
     Row(Modifier.padding(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
         repeat(3) { Shimmer(Modifier.weight(1f).aspectRatio(2f / 3f)) }
+    }
+}
+
+/** Journal: six columns on phones, twelve from 600dp, so the gallery can mix wide, half and third-width pictures. */
+private object JournalCells : GridCells {
+    override fun androidx.compose.ui.unit.Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val density = this
+        val fixed = GridCells.Fixed(if (availableSize.toDp() >= 600.dp) 12 else 6)
+        return with(fixed) { density.calculateCrossAxisCellSizes(availableSize, spacing) }
+    }
+}
+
+/**
+ * Journal gallery rhythm: one picture across the page, then two side by side, then three (phones); on wide screens one
+ * across, three, then four. Every row adds up to the full line, so nothing is left ragged.
+ */
+internal fun journalSpan(index: Int, line: Int): Int {
+    val pattern = if (line >= 12) intArrayOf(12, 4, 4, 4, 3, 3, 3, 3) else intArrayOf(6, 3, 3, 2, 2, 2)
+    return pattern[index % pattern.size].coerceAtMost(line)
+}
+
+private val JournalSerifSmall = androidx.compose.ui.text.TextStyle(fontFamily = com.dipash.app.core.design.SerifDisplay, fontSize = 18.sp, lineHeight = 22.sp)
+
+/** "DISCOVER" and "Find your next obsession." in the display face, with the search field under them. */
+@Composable
+private fun JournalDiscoverHeader(search: @Composable () -> Unit) {
+    val s = Dipash.spacing
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.statusBarsPadding().padding(top = s.lg, bottom = s.sm).testTag("journalDiscover")) {
+        Text("DISCOVER", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary)
+        Text("Find your next\nobsession.", style = MaterialTheme.typography.displaySmall, color = c.onBackground, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            "A title, an actor or a director, or begin with a mood.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp, bottom = 18.dp),
+        )
+        search()
+    }
+}
+
+/**
+ * The six moods as a numbered list rather than coloured tiles. Each one opens the same mood catalogue as the Catalog
+ * menu (its genres, good ratings only, nothing you've finished); tapping the one showing goes back to Popular.
+ */
+@Composable
+private fun JournalMoods(state: DiscoverState, onCatalog: (CatalogChoice) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 26.dp).testTag("journalMoods")) {
+        androidx.compose.material3.HorizontalDivider(color = c.outline, thickness = 0.5.dp)
+        Text("TONIGHT I WANT", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+        Mood.entries.forEachIndexed { i, m ->
+            val on = state.year == null && state.catalog.kind == "mood" && state.catalog.value == m.name
+            Row(
+                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                    onCatalog(if (on) CatalogChoice.Popular else CatalogChoice("mood", m.name, m.title))
+                }.padding(vertical = 9.dp).testTag("journalMood:${m.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text((i + 1).toString().padStart(2, '0'), style = JournalSerifSmall, color = c.primary, modifier = Modifier.width(38.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m.title, style = MaterialTheme.typography.titleLarge, color = if (on) c.primary else c.onBackground)
+                    Text(m.line, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                }
+                if (on) Text("SHOWING", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary)
+            }
+        }
+    }
+}
+
+/** One picture of the gallery: across the page it shows the wide artwork, the name and the first lines of its story. */
+@Composable
+private fun JournalTile(t: Title, onOpen: (Title) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 320.dp) PosterCard(t, onClick = { onOpen(t) })
+        else {
+            val c = MaterialTheme.colorScheme
+            var menu by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().pressable({ onOpen(t) }) { menu = true }.padding(bottom = 6.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))) {
+                    com.dipash.app.core.design.components.Artwork(
+                        t.background ?: t.poster, t.name, Modifier.fillMaxSize(), requestWidth = com.dipash.app.core.design.components.ImageUrls.BACKDROP,
+                    )
+                }
+                com.dipash.app.core.design.components.journalMeta(t)?.let {
+                    Text(it, style = com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 10.sp), color = c.primary, modifier = Modifier.padding(top = 10.dp))
+                }
+                Text(t.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                t.overview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            com.dipash.app.core.design.components.TitleMenu(t, menu, { menu = false }, { onOpen(t) })
+        }
+    }
+}
+
+/** Search results in the journal: a small poster, the name in the display face, its meta and the start of its story. */
+@Composable
+private fun JournalResultList(title: String, items: List<Title>, onOpen: (Title) -> Unit) {
+    val s = Dipash.spacing
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(bottom = s.xl).testTag("journalResults:$title")) {
+        com.dipash.app.core.design.components.JournalHeading(title, "${items.size} ${if (items.size == 1) "match" else "matches"}", edge = s.screen)
+        items.forEach { t ->
+            Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpen(t) }.padding(horizontal = s.screen, vertical = 9.dp)) {
+                Box(Modifier.width(64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) {
+                    com.dipash.app.core.design.components.Artwork(t.poster, t.name, Modifier.fillMaxSize(), requestWidth = com.dipash.app.core.design.components.ImageUrls.POSTER)
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    com.dipash.app.core.design.components.journalMeta(t)?.let {
+                        Text(it, style = com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 10.sp), color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    t.overview?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = c.onBackground.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    }
+                }
+            }
+        }
     }
 }

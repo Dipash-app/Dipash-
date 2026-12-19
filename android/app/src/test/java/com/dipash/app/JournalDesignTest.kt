@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -31,7 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The Cinema Journal design (Settings → Appearance), phones: the Journal home and the four-section bar. */
+/** The Cinema Journal design (Settings → Appearance), phones: Journal home, the four-section bar, Discover, search and the title pages. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
@@ -97,5 +98,131 @@ class JournalDesignTest {
         compose.onNodeWithTag("journalTab:Journal").performClick()
         assertEquals(listOf(Tab.Home), picked)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/bar.png")
+    }
+
+    // ---------- Phase 2: Discover, search, movie and series pages ----------
+
+    private val genres = listOf("Action", "Comedy", "Drama", "Mystery", "Sci-Fi", "Thriller")
+
+    @Test @Config(qualifiers = "w411dp-h2600dp-xxhdpi") fun journalDiscover() {
+        val picked = mutableListOf<com.dipash.app.feature.discover.CatalogChoice>()
+        journal {
+            com.dipash.app.feature.discover.DiscoverContent(
+                com.dipash.app.feature.discover.DiscoverState(), com.dipash.app.feature.discover.BrowseState(items = movies + older),
+                genres, PaddingValues(bottom = 80.dp), {}, {}, { picked += it }, {}, {}, {},
+            )
+        }
+        repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onNodeWithTag("journalDiscover").assertExists()
+        compose.onNodeWithText("Find your next\nobsession.").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/discover.png")
+        // A mood opens the same mood catalogue as the Catalog menu.
+        compose.onNodeWithTag("journalMood:Mysterious").performClick()
+        assertEquals("mood", picked.single().kind)
+        assertEquals("Mysterious", picked.single().value)
+    }
+
+    @Test fun theMoodShowingGoesBackToPopularAndClassicDiscoverStaysWhenOff() {
+        val picked = mutableListOf<com.dipash.app.feature.discover.CatalogChoice>()
+        var on by androidx.compose.runtime.mutableStateOf(true)
+        val showing = com.dipash.app.feature.discover.DiscoverState(catalog = com.dipash.app.feature.discover.CatalogChoice("mood", "Funny", "Something funny"))
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = on) {
+                com.dipash.app.feature.discover.DiscoverContent(showing, com.dipash.app.feature.discover.BrowseState(items = movies), genres, PaddingValues(), {}, {}, { picked += it }, {}, {}, {})
+            }
+        }
+        compose.onNodeWithTag("journalMood:Funny").performClick()
+        assertEquals(com.dipash.app.feature.discover.CatalogChoice.Popular, picked.single())
+        on = false
+        compose.waitForIdle()
+        compose.onNodeWithTag("journalMoods").assertDoesNotExist()
+        compose.onNodeWithTag("journalDiscover").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1800dp-xxhdpi") fun journalSearch() {
+        journal {
+            com.dipash.app.feature.discover.DiscoverContent(
+                com.dipash.app.feature.discover.DiscoverState(query = "night", movieResults = movies.take(4), seriesResults = series.take(2)),
+                com.dipash.app.feature.discover.BrowseState(), emptyList(), PaddingValues(bottom = 80.dp), {}, {}, {}, {}, {}, {},
+            )
+        }
+        repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onNodeWithTag("journalResults:Films").assertExists()
+        compose.onNodeWithTag("journalResults:Series").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/search.png")
+    }
+
+    private val film = title(3).copy(
+        name = "The Quiet Year", genres = listOf("Drama", "Mystery", "Romance"),
+        overview = "After her father's death, a lighthouse keeper's daughter returns to the island she left at sixteen. " +
+            "In the walls of the keeper's cottage she finds letters he never sent, and with them a version of him she never knew. " +
+            "As winter closes the harbour, she has to decide which of his secrets to keep.",
+    )
+
+    @Composable private fun filmPage(onPlay: (com.dipash.app.feature.streams.StreamTarget) -> Unit = {}) = com.dipash.app.feature.details.DetailsContent(
+        com.dipash.app.feature.details.DetailsState(
+            loading = false,
+            details = com.dipash.app.core.model.TitleDetails(film, "2h 4m", listOf("Ava Stone", "Noah Brandt"), listOf("Mara Quinn"), emptyList(), emptyList(), "abc"),
+        ),
+        PaddingValues(bottom = 80.dp), {}, {}, {}, {}, { _, _ -> }, {}, onPlay = onPlay,
+    )
+
+    @Test @Config(qualifiers = "w411dp-h1500dp-xxhdpi") fun journalFilm() {
+        val played = mutableListOf<String>()
+        journal { filmPage { played += it.videoId } }
+        repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onNodeWithText("THE FEATURE PRESENTATION").assertExists()
+        compose.onNodeWithTag("journalIntro").assertExists()
+        compose.onNodeWithText("WATCH FILM").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/film.png")
+        compose.onNodeWithTag("detailsPlay").performClick()
+        assertEquals(listOf(film.id), played)
+    }
+
+    @Test fun classicTitlePageStaysWhenOff() {
+        compose.setContent { DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = false) { filmPage() } }
+        compose.onNodeWithTag("journalTitle").assertDoesNotExist()
+        compose.onNodeWithText("Watch now").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w411dp-h2200dp-xxhdpi") fun journalSeries() {
+        val show = title(12, TitleType.Series).copy(name = "Northern Lights", genres = listOf("Sci-Fi", "Drama"))
+        val eps = (1..7).map {
+            com.dipash.app.core.model.Episode("tt12:${if (it <= 4) 1 else 2}:$it", if (it <= 4) 1 else 2, it, listOf("The Signal", "Static", "North of Nowhere", "Whiteout", "The Long Way Round", "Ice Road", "Aurora")[it - 1],
+                "The crew follows a faint signal north, past the last town on the map.", FakeArt.backdrop(40 + it), "2024-03-0$it")
+        }
+        journal {
+            com.dipash.app.feature.details.DetailsContent(
+                com.dipash.app.feature.details.DetailsState(
+                    loading = false,
+                    details = com.dipash.app.core.model.TitleDetails(show, "52 min", listOf("Ava Stone"), listOf("Mara Quinn"), emptyList(), eps, null),
+                    watched = setOf(1 to 1),
+                ),
+                PaddingValues(bottom = 80.dp), {}, {}, {}, {}, { _, _ -> }, {},
+            )
+        }
+        repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onNodeWithText("THE FEATURE SERIES").assertExists()
+        compose.onNodeWithTag("journalSeasons").assertExists()
+        compose.onNodeWithText("Season 1").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/series.png")
+        compose.onNodeWithText("SEASON 2").performClick()
+        compose.onNodeWithText("Season 2").assertExists()
+        compose.onNodeWithText("Aurora").assertExists()
+    }
+
+    @Test fun pullQuoteIsTheFirstSentence() {
+        val (q, rest) = com.dipash.app.feature.details.journalSplit("Dr. Hale wakes up on a train with no memory of boarding it. Then the lights go out.")
+        assertEquals("Dr. Hale wakes up on a train with no memory of boarding it.", q)
+        assertEquals("Then the lights go out.", rest)
+        assertEquals("One sentence only." to "", com.dipash.app.feature.details.journalSplit("One sentence only."))
+    }
+
+    @Test fun galleryRowsAlwaysFillTheLine() {
+        for (line in listOf(6, 12)) {
+            var used = 0
+            repeat(48) { i -> used += com.dipash.app.feature.discover.journalSpan(i, line); assert(used <= line) { "row overflows at $i" }; if (used == line) used = 0 }
+            assertEquals(0, used)
+        }
     }
 }

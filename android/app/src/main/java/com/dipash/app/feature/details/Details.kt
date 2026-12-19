@@ -111,6 +111,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dipash.app.core.data.addons.AddonRepository
@@ -432,6 +433,8 @@ fun DetailsContent(
         val wash = rememberArtworkGlow(art)
         AmbientGlow(wash, moving = !list.isScrollInProgress)
         val tv = LocalTv.current
+        // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.
+        val journal = com.dipash.app.core.design.LocalJournal.current && !tv
         // TV: the picture stays behind the page on the right, fading into it on the left and bottom, and the title, buttons
         // and story sit in a left column over it (owner: the phone layout stretched across the TV).
         if (tv) TvBackdrop(d?.title, scrolled = list.firstVisibleItemIndex > 1)
@@ -454,10 +457,11 @@ fun DetailsContent(
                         val split = maxWidth >= SPLIT_MIN_WIDTH && !tv
                         Row(Modifier.padding(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.section)) {
                         // Phones: the title block is centred under the artwork, like Home; the story below stays left-aligned.
-                        val centre = !split && !tv
+                        val centre = !split && !tv && !journal
                         Column(if (split) Modifier.weight(1.2f) else if (tv) Modifier.widthIn(max = TV_COLUMN) else Modifier.fillMaxWidth()) {
                             // Logo and genres over the bottom of the artwork.
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centre) Alignment.CenterHorizontally else Alignment.Start) {
+                            if (journal) JournalTitleBlock(t)
+                            else Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centre) Alignment.CenterHorizontally else Alignment.Start) {
                                 HeroLogo(t, centered = centre)
                                 val genreLine = t.genres.take(3).joinToString("  •  ")
                                 if (genreLine.isNotBlank()) {
@@ -484,19 +488,25 @@ fun DetailsContent(
                                         onClick = { onPlay(playTarget) },
                                         // TV: a normal-width button (owner: a pill across the whole screen), with the focus ring.
                                         modifier = (if (tv) Modifier.focusRing(RoundedCornerShape(50)).widthIn(min = 240.dp) else Modifier.weight(1f)).height(54.dp).initialFocus().testTag("detailsPlay"),
-                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                                        // Journal: a brass button with square corners, its words in small capitals.
+                                        shape = if (journal) RoundedCornerShape(2.dp) else androidx.compose.material3.ButtonDefaults.shape,
+                                        colors = if (journal) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary)
+                                            else androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                                     ) {
-                                        if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                                        if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = if (journal) c.onPrimary else Color.Black)
                                         else Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp))
                                         Spacer(Modifier.width(8.dp))
+                                        val label = when {
+                                            starting -> "Starting…"
+                                            journal && t.type == TitleType.Movie -> "Watch film"
+                                            t.type == TitleType.Movie || up == null -> "Watch now"
+                                            up.resume -> "Resume S${up.episode.season} E${up.episode.number}"
+                                            else -> "Play S${up.episode.season} E${up.episode.number}"
+                                        }
                                         Text(
-                                            when {
-                                                starting -> "Starting…"
-                                                t.type == TitleType.Movie || up == null -> "Watch now"
-                                                up.resume -> "Resume S${up.episode.season} E${up.episode.number}"
-                                                else -> "Play S${up.episode.season} E${up.episode.number}"
-                                            },
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            if (journal) label.uppercase() else label,
+                                            style = if (journal) com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -577,7 +587,9 @@ fun DetailsContent(
                                 RatingBadges(scores, false)
                             }
                             state.why?.let { WhyLine(it) }
-                            if (d.directors.isNotEmpty()) {
+                            if (journal && !t.overview.isNullOrBlank()) JournalIntro(t.id, t.overview)
+                            if (journal && d.directors.isNotEmpty()) JournalDirector(d.directors)
+                            if (d.directors.isNotEmpty() && !journal) {
                                 Spacer(Modifier.height(14.dp))
                                 Text(
                                     androidx.compose.ui.text.buildAnnotatedString {
@@ -587,7 +599,7 @@ fun DetailsContent(
                                     style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (!t.overview.isNullOrBlank()) {
+                            if (!t.overview.isNullOrBlank() && !journal) {
                                 var open by rememberSaveable(t.id) { mutableStateOf(false) }
                                 Spacer(Modifier.height(12.dp))
                                 // TV: four lines and no stop for the remote (a focus with no ring looked like the cursor vanishing).
@@ -903,11 +915,29 @@ private fun Episodes(d: TitleDetails, watched: Set<Pair<Int, Int>>, seasonInfo: 
     val c = MaterialTheme.colorScheme
     val seasons = d.seasons
     var season by rememberSaveable(d.title.id) { mutableStateOf(seasons.firstOrNull() ?: 1) }
+    // Cinema Journal: a kicker and the season in the display face, the seasons as words with a brass line under the one shown.
+    val journal = com.dipash.app.core.design.LocalJournal.current && !LocalTv.current
     Column(Modifier.padding(top = s.section)) {
-        Text("Episodes", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(horizontal = s.screen))
-        Spacer(Modifier.height(s.md))
-        LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(seasons) { n -> Pill(if (n == 0) "Specials" else "Season $n", selected = n == season, onClick = { season = n }) }
+        if (journal) {
+            com.dipash.app.core.design.components.JournalHeading("The episodes", if (season == 0) "Specials" else "Season $season", edge = s.screen)
+            LazyRow(Modifier.focusRow().testTag("journalSeasons"), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                items(seasons) { n ->
+                    val on = n == season
+                    Column(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Tab) { season = n }.padding(vertical = 6.dp)) {
+                        Text(
+                            if (n == 0) "SPECIALS" else "SEASON $n", style = com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 12.sp),
+                            color = if (on) c.onBackground else c.onSurfaceVariant,
+                        )
+                        Box(Modifier.padding(top = 6.dp).width(28.dp).height(1.5.dp).background(if (on) c.primary else Color.Transparent))
+                    }
+                }
+            }
+        } else {
+            Text("Episodes", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(horizontal = s.screen))
+            Spacer(Modifier.height(s.md))
+            LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(seasons) { n -> Pill(if (n == 0) "Specials" else "Season $n", selected = n == season, onClick = { season = n }) }
+            }
         }
         val episodes = d.episodes.filter { it.season == season }
         val info = seasonInfo.firstOrNull { it.number == season }
@@ -938,13 +968,13 @@ private fun Episodes(d: TitleDetails, watched: Set<Pair<Int, Int>>, seasonInfo: 
         // Safe Story Mode: nothing about episodes past the next one to watch.
         val safe = com.dipash.app.core.design.components.LocalSafeStory.current
         val hidden = remember(safe, d.episodes, watched) { if (safe) com.dipash.app.core.design.components.SafeStory.hidden(d.episodes, watched) else emptySet() }
-        episodes.forEach { e -> EpisodeRow(e, (e.season to e.number) in watched, { onEpisode(e) }, { onToggleWatched(e) }, { onFiles(e) }, hidden = (e.season to e.number) in hidden) }
+        episodes.forEach { e -> EpisodeRow(e, (e.season to e.number) in watched, { onEpisode(e) }, { onToggleWatched(e) }, { onFiles(e) }, hidden = (e.season to e.number) in hidden, journal = journal) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFiles: () -> Unit, hidden: Boolean = false) {
+private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onFiles: () -> Unit, hidden: Boolean = false, journal: Boolean = false) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().focusRing(MaterialTheme.shapes.small, grow = 1f).menuKey(onLongClick).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = s.screen, vertical = 8.dp)) {
@@ -965,9 +995,21 @@ private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLong
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
+            if (journal) {
+                // Journal: "EPISODE 3 · 2019-05-01" in small capitals over the name in the display face.
+                Text(
+                    listOfNotNull("EPISODE ${e.number}", e.released, if (watched) "WATCHED" else null).joinToString(" · "),
+                    style = com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 10.sp), color = if (watched) c.primary else c.onSurfaceVariant,
+                )
+                Text(
+                    if (hidden) "Episode ${e.number}" else e.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                    color = if (watched) c.onSurfaceVariant else c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp),
+                )
+            } else {
             Text(if (hidden) "Episode ${e.number}" else "${e.number}. ${e.name}", style = MaterialTheme.typography.titleSmall, color = if (watched) c.onSurfaceVariant else c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val line = listOfNotNull(e.released, if (watched) "Watched" else null).joinToString(" · ")
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = if (watched) c.primary else c.onSurfaceVariant)
+            }
             if (hidden) Text("Hidden until you get here", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             else if (!e.overview.isNullOrBlank()) Text(e.overview, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
@@ -1004,3 +1046,70 @@ private fun LabelledAction(label: String, modifier: Modifier = Modifier, content
 /** The Trailer button: the studio's own trailer from TMDB when there is one, else the catalogue's trailer. */
 internal fun officialTrailer(videos: List<com.dipash.app.core.data.metadata.TmdbVideo>?, fallback: String?): String? =
     videos?.firstOrNull { it.type == "Trailer" }?.key ?: videos?.firstOrNull()?.key ?: fallback
+
+/**
+ * Journal: a brass kicker ("THE FEATURE PRESENTATION"), the title in the display face rather than the logo, and the
+ * genres in small capitals. The facts, ratings and buttons follow as on the usual page.
+ */
+@Composable
+private fun JournalTitleBlock(t: Title) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().testTag("journalTitle")) {
+        Text(
+            if (t.type == TitleType.Series) "THE FEATURE SERIES" else "THE FEATURE PRESENTATION",
+            style = com.dipash.app.core.design.components.JournalKicker, color = c.primary,
+        )
+        Text(t.name, style = MaterialTheme.typography.displayMedium, color = c.onBackground, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        val genres = t.genres.take(3).joinToString(" · ").uppercase()
+        if (genres.isNotBlank()) {
+            Text(genres, style = com.dipash.app.core.design.components.JournalKicker.copy(letterSpacing = 1.2.sp), color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+/**
+ * Journal: the title's own story set like an article's opening. Its first sentence is the pull quote, in the display
+ * face beside a brass rule; the rest follows as body text (Show more). Nothing is written for the film, only laid out.
+ */
+@Composable
+private fun JournalIntro(id: String, overview: String) {
+    val c = MaterialTheme.colorScheme
+    val (quote, rest) = remember(overview) { journalSplit(overview) }
+    var open by rememberSaveable(id) { mutableStateOf(false) }
+    Column(Modifier.padding(top = 22.dp).testTag("journalIntro")) {
+        Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(c.primary))
+            Text(
+                quote, style = androidx.compose.ui.text.TextStyle(fontFamily = com.dipash.app.core.design.SerifDisplay, fontSize = 21.sp, lineHeight = 28.sp),
+                color = c.onBackground, modifier = Modifier.padding(start = 14.dp),
+            )
+        }
+        if (rest.isNotBlank()) {
+            Column(Modifier.padding(top = 14.dp).clickable { open = !open }) {
+                Text(rest, style = MaterialTheme.typography.bodyLarge, color = c.onBackground.copy(alpha = 0.86f), maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
+                if (rest.length > 220) {
+                    Text(if (open) "SHOW LESS" else "READ MORE", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+/** First sentence of [overview] and the rest; a long first sentence (or none) keeps the whole text as the quote. */
+internal fun journalSplit(overview: String): Pair<String, String> {
+    val text = overview.trim()
+    // The first stop at least 30 characters in, so "Dr. " or "Mr. " doesn't end the quote.
+    val end = Regex("""[.!?…]["”’)]?\s+(?=\S)""").findAll(text).map { it.range.first + it.value.trimEnd().length }.firstOrNull { it >= 30 }
+    if (end == null || end > 240) return text to ""
+    return text.substring(0, end).trim() to text.substring(end).trim()
+}
+
+/** Journal: "DIRECTED BY" in small capitals over the names in the display face. */
+@Composable
+private fun JournalDirector(directors: List<String>) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 20.dp)) {
+        Text("DIRECTED BY", style = com.dipash.app.core.design.components.JournalKicker, color = c.onSurfaceVariant)
+        Text(directors.take(3).joinToString(", "), style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+    }
+}

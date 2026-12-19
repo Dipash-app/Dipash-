@@ -46,6 +46,9 @@ import com.dipash.app.core.design.SerifDisplay
 import com.dipash.app.core.design.components.Artwork
 import com.dipash.app.core.design.components.ErrorState
 import com.dipash.app.core.design.components.ImageUrls
+import com.dipash.app.core.design.components.JournalButton
+import com.dipash.app.core.design.components.JournalKicker as Kicker
+import com.dipash.app.core.design.components.journalMeta as meta
 import com.dipash.app.core.design.components.PosterCard
 import com.dipash.app.core.design.components.Shimmer
 import com.dipash.app.core.design.components.focusRow
@@ -153,7 +156,6 @@ private fun Masthead(today: LocalDate, wash: Color) {
     }
 }
 
-private val Kicker = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold)
 
 /** The day's one feature: the whole picture, the title in the display face, its own story, and what you can do. */
 @Composable
@@ -183,23 +185,6 @@ private fun DailyEdition(t: Title, saved: Boolean, onOpen: (Title) -> Unit, onWa
         }
     }
 }
-
-@Composable
-private fun JournalButton(text: String, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Box(
-        modifier.clip(RoundedCornerShape(2.dp))
-            .then(if (filled) Modifier.background(c.primary) else Modifier.background(c.onBackground.copy(alpha = 0.06f)))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Text(text, style = Kicker.copy(fontWeight = FontWeight.Bold), color = if (filled) c.onPrimary else c.onBackground)
-    }
-}
-
-private fun meta(t: Title): String? = listOfNotNull(
-    t.year?.take(4), t.genres.take(2).joinToString(" · ").ifBlank { null }, if (t.type == TitleType.Series) "SERIES" else null,
-).joinToString(" · ").uppercase().ifBlank { null }
 
 /** A section's heading: a small brass kicker above a serif line. */
 @Composable
