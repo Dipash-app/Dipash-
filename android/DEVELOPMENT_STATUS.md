@@ -31,6 +31,35 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.4 (not built yet; waiting for "Build"): Cinema Journal design, phase 1 (phones and tablets)
+Owner's brief: the "Cinema Journal" direction (an editorial film journal instead of the usual streaming layout), Android
+app only, "so i can test easily, dont touch anything else". It is a switch, so both looks can be compared:
+**Settings → Appearance → Cinema Journal design** (off by default; kept on this device only, not in backups or sync).
+TV, the player, playback, add-ons, sources and the iOS app are unchanged; on a TV the switch isn't shown and does nothing.
+- **Colours and type (whole app while on):** the brief's palette (obsidian #101112, graphite #191A1C, elevated
+  #252629, paper #E9E4DB text, muted #AAA69E, brass #B98B64 accent; muted wine and sage for highlights and success).
+  Screen and section headings use the serif display face (DM Serif Display, already bundled; Cormorant isn't
+  bundled and no font is downloaded). Theme and accent choices come back when the switch is off.
+- **Four sections:** Journal (Home), Discover, Collection (Library), Settings, as spaced small-capital words with a thin
+  brass rule over the one you're in (the side rail on tablets uses the same four). The Watch page (your sources and
+  what you've played) lives inside Collection: "LIBRARY · YOUR SOURCES" at the top of both pages switches between them.
+- **Journal home:** masthead (Dipash., today's date, "The Daily Edition · Nº <day of year>", "Tonight deserves a good
+  story."), the day's feature (Tonight's pick, else the first banner title: whole picture, title in the display face,
+  year and genres, its own story, Watch film / Save / Read more), Continue your story (landscape pictures, thin brass
+  progress line, "46% watched", next episodes), Your scenes, The curator's shelf (one large poster and two offset,
+  then numbered lines; "Because you watched …" when there is one, else top-rated), A world worth exploring (one wide
+  picture and two posters, off-centre), From the archive (top-rated films at least 15 years old, two staggered
+  columns), Recently released (this year's films as an editorial list), then rows only where a row fits: series,
+  saved for later, more "Because you watched", add-on catalogues. A film isn't repeated within the page. The page
+  takes a faint colour from the feature's picture behind the masthead (still, no animation). No invented reviews,
+  notes or ratings: headings are the journal's voice, the words under films are their own stories.
+- **Not in phase 1 (the brief's later phases):** Discover's mood gallery and natural-language search, the editorial
+  title page and "Source Atelier", the series page, personal named collections, the redesigned player, the Film
+  Journal record. Those screens get the new colours and headings only.
+- Tests: JournalDesignTest (the Journal home's sections, Watch film plays the feature, the classic Home when off, the
+  four sections with Watch inside Collection). Pictures in `docs/journal/` (test artwork; real posters on a phone).
+  517 tests in all, passing. **Not tried on a phone yet.**
+
 ## 2.13.4 (versionCode 61; owner said "Build" to the key window for these two fixes)
 - **TV crashed on "Show links" (owner's photo, 2.13.3: "Key … was already used").** Comet listed one StremThru link
   twice with the same text and no torrent hash, and the TV source list used that text as each row's key; Compose's

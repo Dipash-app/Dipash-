@@ -57,6 +57,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material.icons.Icons
@@ -190,6 +192,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     CompositionLocalProvider(LocalStartLooking provides looking) {
     // TV: Back from a tab's content goes to the side menu (at the tab you are on); Back from the menu leaves as usual.
     val tv = com.dipash.app.core.design.components.LocalTv.current
+    val journal = com.dipash.app.core.design.LocalJournal.current
     val railRequesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     var railFocused by remember { mutableStateOf(false) }
     val currentTab = Tab.entries.firstOrNull { it.route == route }
@@ -249,7 +252,9 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         bottomBar = {
             Column {
                 castState?.let { cs -> com.dipash.app.feature.cast.CastMiniBar(cs, onOpen = { castOpen = true }, onToggle = container.cast::togglePlay) }
-                if (showBar && !rail) BottomBar(route, nav)
+                if (showBar && !rail) {
+                    if (com.dipash.app.core.design.LocalJournal.current) JournalBar(route) { switchTab(nav, it) } else BottomBar(route, nav)
+                }
             }
         },
     ) { scaffoldPadding ->
@@ -337,11 +342,11 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     state, play, vm::remove, { switchTab(nav, Tab.Discover) },
                     sources = sourceTiles, playlistCount = playlists.size,
                     onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
-                ) else WatchContent(
+                ) else CollectionFrame(journal, nav, Tab.Watch.route) { WatchContent(
                     state, padding, play, vm::remove, { switchTab(nav, Tab.Discover) },
                     sources = sourceTiles, playlistCount = playlists.size,
                     onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
-                )
+                ) }
             }
             screen(Tab.Library.route) {
                 val vm = viewModel { LibraryViewModel(container.library) }
@@ -368,7 +373,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
-                ) else LibraryContent(
+                ) else CollectionFrame(journal, nav, Tab.Library.route) { LibraryContent(
                     state, padding, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
                     moments = moments,
                     momentPicture = { container.moments.picture(it) },
@@ -379,7 +384,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
-                )
+                ) }
                 yearInFilm?.let { y -> com.dipash.app.feature.capsules.YearInFilmDialog(y) { yearInFilm = null } }
                 }
             }
@@ -438,6 +443,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     dnsStatus = dnsStatus,
                     onSafeStory = vm::setSafeStory,
                     onFrameMeter = vm::setFrameMeter,
+                    onJournal = vm::setJournal,
                     learned = learned,
                     onForgetLearned = { container.assistant.forget(); learned = emptyList() },
                     addonCount = addons.size,
@@ -843,6 +849,16 @@ private fun goToTab(nav: NavHostController, tab: Tab, fromTab: Boolean) {
     }
 }
 
+/** Journal design: Library and Watch shown as one Collection, with the two-word switch on top. */
+@Composable
+private fun CollectionFrame(journal: Boolean, nav: NavHostController, route: String, content: @Composable () -> Unit) {
+    if (!journal) return content()
+    Column(Modifier.fillMaxSize()) {
+        JournalCollectionSwitch(route, { switchTab(nav, Tab.Library) }, { switchTab(nav, Tab.Watch) })
+        Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { content() }
+    }
+}
+
 private fun switchTab(nav: NavHostController, tab: Tab) {
     nav.navigate(tab.route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -868,6 +884,7 @@ internal fun SideRail(
     Row(Modifier.fillMaxHeight().background(c.background).then(if (tv) Modifier.padding(start = 20.dp, top = 27.dp, bottom = 27.dp) else Modifier)) {
         // A remote moving Left into the menu lands on the tab you are on, not the top one.
         val current = Tab.entries.firstOrNull { it.route == route }
+        val journal = com.dipash.app.core.design.LocalJournal.current
         Column(
             Modifier.fillMaxHeight().width(88.dp)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Start + androidx.compose.foundation.layout.WindowInsetsSides.Vertical))
@@ -876,14 +893,14 @@ internal fun SideRail(
                 .testTag("sideRail"),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
-            Tab.entries.forEach { tab ->
-                val selected = route == tab.route
+            (if (journal) JournalTabs else Tab.entries).forEach { tab ->
+                val selected = if (journal) journalSelected(tab, route) else route == tab.route
                 val tint by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, tween(180), label = "rail")
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(64.dp)
                         .focusRequester(requesters.getValue(tab))
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Tab) { if (!selected) switchTab(nav, tab) }
+                        .clickable(role = androidx.compose.ui.semantics.Role.Tab) { if (route != tab.route) switchTab(nav, tab) }
                         .semantics { this.selected = selected },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -891,7 +908,7 @@ internal fun SideRail(
                     Box(Modifier.size(2.dp, h).clip(CircleShape).background(c.primary))
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(if (selected) tab.selectedIcon else tab.icon, null, tint = tint, modifier = Modifier.size(24.dp))
-                        Text(tab.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = tint, modifier = Modifier.padding(top = 3.dp))
+                        Text(if (journal) tab.journalLabel else tab.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = tint, modifier = Modifier.padding(top = 3.dp))
                     }
                 }
             }

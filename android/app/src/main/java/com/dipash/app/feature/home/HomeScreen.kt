@@ -123,6 +123,11 @@ fun HomeContent(
     /** Batch G: "Your scenes", saved moments after Continue Watching (only when there are some). */
     scenes: ScenesUi = ScenesUi(),
 ) {
+    if (com.dipash.app.core.design.LocalJournal.current) {
+        PrefetchArtwork(state.feeds)
+        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes)
+        return
+    }
     val s = Dipash.spacing
     val f = state.feeds
     val c = MaterialTheme.colorScheme

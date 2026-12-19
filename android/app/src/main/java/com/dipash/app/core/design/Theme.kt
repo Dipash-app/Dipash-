@@ -64,6 +64,13 @@ object Palettes {
         mutedAccent = Color(0xFF6582A6), divider = Color(0xFF29354D), error = Color(0xFFF08E8A), success = Color(0xFF90C8A6),
     )
 
+    /** The Cinema Journal design: obsidian and graphite, paper-coloured text, muted brass; wine and sage sparingly. */
+    val Journal = CinemaPalette(
+        dark = true, background = Color(0xFF101112), surface = Color(0xFF191A1C), elevated = Color(0xFF252629), floating = Color(0xFF2E2F33),
+        accent = Color(0xFFB98B64), onAccent = Color(0xFF101112), text = Color(0xFFE9E4DB), textSecondary = Color(0xFFAAA69E),
+        mutedAccent = Color(0xFF8A4F55), divider = Color(0xFF34353A), error = Color(0xFFD9817A), success = Color(0xFF8FA98A),
+    )
+
     /** Warm ivory, cream, espresso and muted burgundy. */
     val Lumiere = CinemaPalette(
         dark = false, background = Color(0xFFF6F3ED), surface = Color(0xFFFFFEFA), elevated = Color(0xFFEAE4D9), floating = Color(0xFFE2DACB),
@@ -195,6 +202,16 @@ val DipashShapes = Shapes(
 val LocalSpacing = staticCompositionLocalOf { Spacing() }
 val LocalPalette = staticCompositionLocalOf { Palettes.Obsidian }
 
+/** True while the Cinema Journal design is on (phones and tablets only; never on TV). */
+val LocalJournal = staticCompositionLocalOf { false }
+
+/** Journal: screen and section headings in the serif display face, the rest unchanged. */
+private val JournalTypography = DipashTypography.copy(
+    headlineMedium = TextStyle(fontFamily = SerifDisplay, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontFamily = SerifDisplay, fontSize = 25.sp, lineHeight = 30.sp, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontFamily = SerifDisplay, fontSize = 22.sp, lineHeight = 27.sp),
+)
+
 /** Shorthand: `Dipash.spacing.lg` */
 object Dipash {
     val spacing: Spacing @Composable get() = LocalSpacing.current
@@ -208,18 +225,20 @@ fun DipashTheme(
     accent: Accent = Accent.Signature,
     wide: Boolean = false,
     tv: Boolean = false,
+    journal: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val palette = paletteFor(themeMode, isSystemInDarkTheme())
-    val target = scheme(palette, accent.on(palette))
+    val journalOn = journal && !tv
+    val palette = if (journalOn) Palettes.Journal else paletteFor(themeMode, isSystemInDarkTheme())
+    val target = scheme(palette, if (journalOn) palette.accent else accent.on(palette))
     // Theme changes fade rather than snap.
     val bg by animateColorAsState(target.background, tween(350), label = "bg")
     val surface by animateColorAsState(target.surface, tween(350), label = "surface")
     val primary by animateColorAsState(target.primary, tween(350), label = "primary")
     val colors = target.copy(background = bg, surface = surface, primary = primary, secondary = primary)
     val spacing = if (tv) TvSpacing else if (wide) Spacing(screen = 32.dp, poster = 150.dp, section = 40.dp) else Spacing()
-    CompositionLocalProvider(LocalSpacing provides spacing, LocalPalette provides palette) {
-        MaterialTheme(colorScheme = colors, typography = if (tv) TvTypography else DipashTypography, shapes = DipashShapes) {
+    CompositionLocalProvider(LocalSpacing provides spacing, LocalPalette provides palette, LocalJournal provides journalOn) {
+        MaterialTheme(colorScheme = colors, typography = if (tv) TvTypography else if (journalOn) JournalTypography else DipashTypography, shapes = DipashShapes) {
             // Every plain clickable shows a gold ring when the remote or a keyboard focuses it.
             val ring = target.primary
             val indication = remember(ring) { com.dipash.app.core.design.components.FocusRingIndication(ring) }

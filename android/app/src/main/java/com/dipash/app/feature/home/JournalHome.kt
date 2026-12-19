@@ -1,0 +1,370 @@
+package com.dipash.app.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dipash.app.core.data.playback.PlaybackEntry
+import com.dipash.app.core.design.SerifDisplay
+import com.dipash.app.core.design.components.Artwork
+import com.dipash.app.core.design.components.ErrorState
+import com.dipash.app.core.design.components.ImageUrls
+import com.dipash.app.core.design.components.PosterCard
+import com.dipash.app.core.design.components.Shimmer
+import com.dipash.app.core.design.components.focusRow
+import com.dipash.app.core.design.components.rememberArtworkGlow
+import com.dipash.app.core.design.components.uniqueKeys
+import com.dipash.app.core.model.Title
+import com.dipash.app.core.model.TitleType
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Home in the Cinema Journal design: read like an edition of a film journal rather than rows of posters. A masthead
+ * with today's date, the day's one feature, your stories in progress, a curated shelf, three films laid out like a
+ * magazine spread, older greats, this year's films as an editorial list, and smaller rows only where a row is the
+ * natural shape (series, your saved titles, add-on catalogues). Everything shown is the same data as the usual Home:
+ * no invented reviews or ratings; the headings are the journal's voice, the words under films are their own stories.
+ */
+@Composable
+internal fun JournalHome(
+    state: HomeUiState,
+    contentPadding: PaddingValues,
+    onOpen: (Title) -> Unit,
+    onToggleWatchlist: (Title) -> Unit,
+    onRetry: () -> Unit,
+    onPlay: (PlaybackEntry) -> Unit,
+    onUpNext: (UpNext) -> Unit,
+    onWatch: (Title) -> Unit,
+    topCards: (@Composable () -> Unit)?,
+    scenes: ScenesUi,
+    today: LocalDate = LocalDate.now(),
+) {
+    val f = state.feeds
+    val c = MaterialTheme.colorScheme
+    val feature = f.tonightsPick ?: f.featured.firstOrNull()
+    // Films already given a place on the page aren't repeated lower down.
+    val used = HashSet<String>().apply { feature?.let { add(it.id) } }
+    val shelf = state.because.firstOrNull()?.let { it.heading to it.items } ?: f.topRated.takeIf { it.isNotEmpty() }?.let { "The art of the essential" to it }
+    val shelfItems = shelf?.second.orEmpty().filter { it.id !in used }.take(6).also { l -> l.forEach { used += it.id } }
+    val spread = f.trendingMovies.filter { it.id !in used }.take(3).also { l -> l.forEach { used += it.id } }
+    val currentYear = today.year
+    val archive = f.topRated.filter { it.id !in used && (it.year?.take(4)?.toIntOrNull() ?: currentYear) <= currentYear - 15 }.take(6)
+        .also { l -> l.forEach { used += it.id } }
+    val fresh = f.newReleases.filter { it.id !in used }.take(5)
+    // The page takes a faint colour from the day's feature, behind the masthead only.
+    val glow = rememberArtworkGlow(feature?.background?.let { ImageUrls.sized(it, ImageUrls.BACKDROP) })
+    val wash = glow?.let { lerp(c.background, it.top, 0.16f) } ?: c.background
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(c.background).testTag("journalHome"),
+        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 32.dp),
+    ) {
+        item("masthead") { Masthead(today, wash) }
+        if (topCards != null) item("topCards") { Column(Modifier.padding(start = Edge, end = Edge, top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { topCards() } }
+        if (f.error != null && feature == null) {
+            item("error") { ErrorState(f.error, onRetry) }
+            return@LazyColumn
+        }
+        when {
+            feature != null -> item("feature") { DailyEdition(feature, feature.id in state.watchlistIds, onOpen, onWatch, onToggleWatchlist) }
+            f.loading -> item("featurePh") { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.fillMaxWidth().aspectRatio(16f / 10f)); Spacer(Modifier.height(16.dp)); Shimmer(Modifier.size(220.dp, 28.dp)) } }
+        }
+        if (state.continueWatching.isNotEmpty() || state.upNext.isNotEmpty()) item("continue") { ContinueStory(state, onPlay, onUpNext) }
+        if (scenes.moments.isNotEmpty()) item("scenes") { YourScenesRow(scenes, Modifier.padding(top = Gap)) }
+        if (shelf != null && shelfItems.isNotEmpty()) item("shelf") { CuratorsShelf(shelf.first, shelfItems, onOpen) }
+        if (spread.size == 3) item("spread") { Spread(spread, onOpen) }
+        if (archive.isNotEmpty()) item("archive") { Archive(archive, onOpen) }
+        if (fresh.isNotEmpty()) item("fresh") { FreshList(fresh, onOpen) }
+        if (f.trendingSeries.isNotEmpty()) row("series", "On the small screen", "Series people are watching now", f.trendingSeries, onOpen)
+        if (state.watchlist.isNotEmpty()) row("saved", "Saved for later", null, state.watchlist, onOpen)
+        state.because.drop(1).forEach { b -> row("because-" + b.heading, b.heading, null, b.items, onOpen) }
+        state.addonRows.forEach { r -> row("addon-" + r.catalog.key, r.catalog.name, "From ${r.catalog.addonName}", r.items, onOpen) }
+        if (f.loading && feature != null) item("loadingMore") { Column(Modifier.padding(Edge)) { Shimmer(Modifier.size(180.dp, 22.dp)); Spacer(Modifier.height(12.dp)); Shimmer(Modifier.fillMaxWidth().height(160.dp)) } }
+        item("colophon") {
+            Text(
+                "— End of today's edition —", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                color = c.onSurfaceVariant.copy(alpha = 0.55f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = Gap),
+            )
+        }
+    }
+}
+
+private val Edge = 22.dp
+private val Gap = 44.dp
+
+/** "SUNDAY, 20 DECEMBER" over a thin rule; the edition number is the day of the year. */
+@Composable
+private fun Masthead(today: LocalDate, wash: Color) {
+    val c = MaterialTheme.colorScheme
+    val date = remember(today) { today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())).uppercase() }
+    Column(
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(wash, c.background)))
+            .statusBarsPadding().padding(start = Edge, end = Edge, top = 18.dp, bottom = 22.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("Dipash", style = TextStyle(fontFamily = SerifDisplay, fontSize = 34.sp, lineHeight = 36.sp), color = c.onBackground)
+            Text(".", style = TextStyle(fontFamily = SerifDisplay, fontSize = 34.sp, lineHeight = 36.sp), color = c.primary)
+            Spacer(Modifier.weight(1f))
+            Text(date, style = Kicker, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        HorizontalDivider(Modifier.padding(top = 12.dp), color = c.outline, thickness = 0.5.dp)
+        Text("THE DAILY EDITION · Nº ${today.dayOfYear.toString().padStart(3, '0')}", style = Kicker, color = c.primary, modifier = Modifier.padding(top = 12.dp))
+        Text("Tonight deserves\na good story.", style = MaterialTheme.typography.displaySmall, color = c.onBackground, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+private val Kicker = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold)
+
+/** The day's one feature: the whole picture, the title in the display face, its own story, and what you can do. */
+@Composable
+private fun DailyEdition(t: Title, saved: Boolean, onOpen: (Title) -> Unit, onWatch: (Title) -> Unit, onToggleWatchlist: (Title) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().testTag("journalFeature")) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 10f).clickable(role = Role.Button) { onOpen(t) },
+        ) {
+            Artwork(t.background ?: t.poster, t.name, Modifier.fillMaxSize(), requestWidth = ImageUrls.BACKDROP)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to c.background)))
+        }
+        Column(Modifier.padding(horizontal = Edge)) {
+            Text(if (t.type == TitleType.Series) "THE FEATURE SERIES" else "THE FEATURE PRESENTATION", style = Kicker, color = c.primary)
+            Text(t.name, style = MaterialTheme.typography.displayMedium, color = c.onBackground, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+            meta(t)?.let { Text(it, style = Kicker.copy(letterSpacing = 1.2.sp), color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)) }
+            t.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Normal), color = c.onBackground.copy(alpha = 0.86f), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
+            }
+            Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                JournalButton(if (t.type == TitleType.Series) "SEE EPISODES" else "WATCH FILM", filled = true, Modifier.testTag("journalWatch")) {
+                    if (t.type == TitleType.Series) onOpen(t) else onWatch(t)
+                }
+                JournalButton(if (saved) "SAVED ✓" else "SAVE", filled = false) { onToggleWatchlist(t) }
+                JournalButton("READ MORE", filled = false) { onOpen(t) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalButton(text: String, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        modifier.clip(RoundedCornerShape(2.dp))
+            .then(if (filled) Modifier.background(c.primary) else Modifier.background(c.onBackground.copy(alpha = 0.06f)))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(text, style = Kicker.copy(fontWeight = FontWeight.Bold), color = if (filled) c.onPrimary else c.onBackground)
+    }
+}
+
+private fun meta(t: Title): String? = listOfNotNull(
+    t.year?.take(4), t.genres.take(2).joinToString(" · ").ifBlank { null }, if (t.type == TitleType.Series) "SERIES" else null,
+).joinToString(" · ").uppercase().ifBlank { null }
+
+/** A section's heading: a small brass kicker above a serif line. */
+@Composable
+private fun Heading(kicker: String, title: String, sub: String? = null) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = Edge, end = Edge, bottom = 14.dp)) {
+        HorizontalDivider(Modifier.padding(bottom = 14.dp), color = c.outline, thickness = 0.5.dp)
+        Text(kicker.uppercase(), style = Kicker, color = c.primary)
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = c.onBackground, modifier = Modifier.padding(top = 6.dp))
+        sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+    }
+}
+
+/** Your stories in progress: landscape pictures, a thin brass line for how far you are, the episode named. */
+@Composable
+private fun ContinueStory(state: HomeUiState, onPlay: (PlaybackEntry) -> Unit, onUpNext: (UpNext) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = Gap).testTag("journalContinue")) {
+        Heading("Continue your story", "Where you left off")
+        val entries = state.continueWatching
+        val keys = uniqueKeys(entries) { it.key }
+        val nextKeys = uniqueKeys(state.upNext) { "n:" + it.target.videoId }
+        LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(entries.size, key = { keys[it] }) { i ->
+                val e = entries[i]
+                Landscape(e.artwork ?: e.poster, e.displayName, e.episodeLine, "${(e.progress * 100).toInt()}% WATCHED", e.progress) { onPlay(e) }
+            }
+            items(state.upNext.size, key = { nextKeys[it] }) { i ->
+                val u = state.upNext[i]
+                Landscape(u.episode.thumbnail ?: u.show.background, u.show.name, "Next · S${u.episode.season} E${u.episode.number} · ${u.episode.name}", "UP NEXT", null) { onUpNext(u) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Landscape(art: String?, name: String, line: String?, kicker: String, progress: Float?, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.width(250.dp).clickable(role = Role.Button, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+            Artwork(art, name, Modifier.fillMaxSize(), requestWidth = ImageUrls.WIDE_CARD)
+        }
+        if (progress != null) {
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.5.dp).background(c.onBackground.copy(alpha = 0.12f))) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(1.5.dp).background(c.primary))
+            }
+        }
+        Text(kicker, style = Kicker.copy(fontSize = 10.sp), color = c.primary, modifier = Modifier.padding(top = 8.dp))
+        Text(name, style = MaterialTheme.typography.titleMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** One large poster with two beside it, then the rest of the shelf as numbered lines, like a magazine's contents. */
+@Composable
+private fun CuratorsShelf(title: String, items: List<Title>, onOpen: (Title) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = Gap).testTag("journalShelf")) {
+        Heading("The curator's shelf", title)
+        Row(Modifier.padding(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1.35f)) {
+                Poster(items[0], Modifier.fillMaxWidth(), onOpen)
+                items[0].overview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items.getOrNull(1)?.let { Poster(it, Modifier.fillMaxWidth().padding(end = 18.dp), onOpen) }
+                items.getOrNull(2)?.let { Poster(it, Modifier.fillMaxWidth().padding(start = 18.dp), onOpen) }
+            }
+        }
+        items.drop(3).forEachIndexed { i, t ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(t) }.padding(horizontal = Edge, vertical = 12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text((i + 4).toString().padStart(2, '0'), style = TextStyle(fontFamily = SerifDisplay, fontSize = 22.sp), color = c.primary, modifier = Modifier.width(40.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    meta(t)?.let { Text(it, style = Kicker.copy(fontSize = 10.sp), color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+                }
+            }
+        }
+    }
+}
+
+/** A poster without a card around it: the picture, then its name beneath in the display face. */
+@Composable
+private fun Poster(t: Title, modifier: Modifier, onOpen: (Title) -> Unit, showName: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier.clickable(role = Role.Button) { onOpen(t) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))) {
+            Artwork(t.poster, t.name, Modifier.fillMaxSize(), requestWidth = ImageUrls.POSTER)
+        }
+        if (showName) Text(t.name, style = MaterialTheme.typography.titleMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** Three films, three different worlds: one wide picture across the page, two posters under it, off-centre. */
+@Composable
+private fun Spread(films: List<Title>, onOpen: (Title) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = Gap).testTag("journalSpread")) {
+        Heading("A world worth exploring", "Three films. Three different worlds.")
+        val first = films[0]
+        Column(Modifier.padding(horizontal = Edge).clickable(role = Role.Button) { onOpen(first) }) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))) {
+                Artwork(first.background ?: first.poster, first.name, Modifier.fillMaxSize(), requestWidth = ImageUrls.BACKDROP)
+            }
+            Text(first.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(top = 10.dp))
+            first.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+        }
+        Row(Modifier.padding(start = Edge, end = Edge, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Poster(films[1], Modifier.weight(1f), onOpen)
+            Poster(films[2], Modifier.weight(1f).padding(top = 36.dp), onOpen)
+        }
+    }
+}
+
+/** Older greats in two staggered columns, the right one set lower, like a gallery wall. */
+@Composable
+private fun Archive(films: List<Title>, onOpen: (Title) -> Unit) {
+    Column(Modifier.padding(top = Gap).testTag("journalArchive")) {
+        Heading("From the archive", "Films that have earned their place", "Highly rated, and at least fifteen years old")
+        Row(Modifier.padding(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                films.filterIndexed { i, _ -> i % 2 == 0 }.forEach { Poster(it, Modifier.fillMaxWidth(), onOpen) }
+            }
+            Column(Modifier.weight(1f).padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                films.filterIndexed { i, _ -> i % 2 == 1 }.forEach { Poster(it, Modifier.fillMaxWidth(), onOpen) }
+            }
+        }
+    }
+}
+
+/** This year's films as an editorial list: a small poster, the name, the first lines of its story. */
+@Composable
+private fun FreshList(films: List<Title>, onOpen: (Title) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = Gap).testTag("journalFresh")) {
+        Heading("Recently released", "New this year")
+        films.forEach { t ->
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(t) }.padding(horizontal = Edge, vertical = 10.dp)) {
+                Box(Modifier.width(72.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) {
+                    Artwork(t.poster, t.name, Modifier.fillMaxSize(), requestWidth = ImageUrls.POSTER)
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    meta(t)?.let { Text(it, style = Kicker.copy(fontSize = 10.sp), color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+                    t.overview?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onBackground.copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
+                }
+            }
+        }
+    }
+}
+
+/** Where a row is the natural shape (many series, your saved titles, an add-on's catalogue): posters, quietly. */
+private fun LazyListScope.row(key: String, title: String, sub: String?, titles: List<Title>, onOpen: (Title) -> Unit, top: Dp = Gap) {
+    item(key) {
+        Column(Modifier.padding(top = top)) {
+            Heading(sub ?: "From the collection", title)
+            val keys = uniqueKeys(titles) { it.id }
+            LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(titles.size, key = { keys[it] }) { i -> val t = titles[i]; PosterCard(t, onClick = { onOpen(t) }, width = 116.dp) }
+            }
+        }
+    }
+}

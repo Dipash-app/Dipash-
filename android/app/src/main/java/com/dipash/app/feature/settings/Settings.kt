@@ -143,6 +143,7 @@ class SettingsViewModel(
     fun setAutoSubtitles(on: Boolean) { viewModelScope.launch { settings.setAutoSubtitles(on) } }
     fun setSafeStory(on: Boolean) { viewModelScope.launch { settings.setSafeStory(on) } }
     fun setFrameMeter(on: Boolean) { viewModelScope.launch { settings.setFrameMeter(on) } }
+    fun setJournal(on: Boolean) { viewModelScope.launch { settings.setJournal(on) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
     fun setOneTapOrder(codes: List<String>) { viewModelScope.launch { settings.setOneTapOrder(codes) } }
@@ -217,6 +218,7 @@ fun SettingsContent(
     dnsStatus: com.dipash.app.core.network.DnsStatus? = null,
     onSafeStory: (Boolean) -> Unit = {},
     onFrameMeter: (Boolean) -> Unit = {},
+    onJournal: (Boolean) -> Unit = {},
     /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
     learned: List<String> = emptyList(),
     onForgetLearned: () -> Unit = {},
@@ -258,6 +260,15 @@ fun SettingsContent(
         item { if (tvPane) com.dipash.app.feature.tv.TvSettingsHeading(tvSection) else ScreenTitle("Settings") }
         item {
             Section("Appearance", "Theme, accent colour and spoilers") {
+                if (!tvPane) {
+                    ToggleRow(
+                        "Cinema Journal design",
+                        "Try the new editorial look: charcoal and brass, serif headlines, a Journal home and four sections. " +
+                            "It uses its own colours while on; your theme and accent come back when it's off.",
+                        state.journal, onJournal,
+                    )
+                    Divider()
+                }
                 Label("Theme")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { m -> ThemeTile(m, m == state.themeMode, Modifier.weight(1f)) { onTheme(m) } }
