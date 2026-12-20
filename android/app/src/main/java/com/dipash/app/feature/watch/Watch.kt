@@ -64,6 +64,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** What the Watch page shows: everything (classic), or one part of the Cinema Journal Collection. */
+enum class WatchSection { All, Played, Sources }
+
 data class WatchState(val continueWatching: List<PlaybackEntry> = emptyList(), val recent: List<PlaybackEntry> = emptyList())
 
 class WatchViewModel(private val playback: PlaybackRepository) : ViewModel() {
@@ -104,6 +107,7 @@ fun WatchContent(
     playlistCount: Int = 0,
     onSource: (String) -> Unit = {},
     onPlaylists: () -> Unit = {},
+    section: WatchSection = WatchSection.All,
 ) {
     val s = Dipash.spacing
     val context = LocalContext.current
@@ -112,14 +116,12 @@ fun WatchContent(
         if (uri != null) onPlay(playableFromDocument(context, uri))
     }
     val columns = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 130).coerceIn(3, 8)
-    // Cinema Journal (owner): what you were watching comes first in Collection, the tiles and sources under it.
-    val journal = com.dipash.app.core.design.LocalJournal.current
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { ScreenTitle("Watch") }
+        if (section == WatchSection.All) item { ScreenTitle("Watch") } else item { Spacer(Modifier.height(s.sm)) }
         // Covers, three to a row on phones (more on wide screens); long-press a cover to remove it.
         fun grid(prefix: String, list: List<PlaybackEntry>) {
             list.chunked(columns).forEachIndexed { i, row ->
@@ -151,9 +153,9 @@ fun WatchContent(
                 }
             }
         }
-        if (journal) played()
+        // Cinema Journal Collection: Watching holds only what you played; Sources only the tiles and your sources.
+        if (section == WatchSection.Played) { played(); return@LazyColumn }
         item {
-            if (journal) Spacer(Modifier.height(s.lg))
             Row(Modifier.padding(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
                 ActionTile(Icons.Filled.PlayArrow, "Open a video", "From this device", Modifier.weight(1f)) { picker.launch(arrayOf("video/*")) }
                 ActionTile(Icons.Filled.Add, "Play a link", "MP4, MKV, HLS…", Modifier.weight(1f)) { linkDialog = true }
@@ -175,7 +177,7 @@ fun WatchContent(
                 }
             }
         }
-        if (!journal) played()
+        if (section == WatchSection.All) played()
     }
     if (linkDialog) LinkDialog(onDismiss = { linkDialog = false }, onPlay = { linkDialog = false; onPlay(it) })
 }

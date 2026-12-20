@@ -1,5 +1,6 @@
 package com.dipash.app.core.design.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -10,8 +11,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,3 +66,46 @@ fun JournalHeading(kicker: String, title: String, sub: String? = null, modifier:
 fun journalMeta(t: Title): String? = listOfNotNull(
     t.year?.take(4), t.genres.take(2).joinToString(" · ").ifBlank { null }, if (t.type == TitleType.Series) "SERIES" else null,
 ).joinToString(" · ").uppercase().ifBlank { null }
+
+/**
+ * A "more" link in the journal: warm brass words and a small arrow, no fill and no outline, so it never reads as a
+ * button. → goes to another page; ↓ / ↑ open and close text in place.
+ */
+@Composable
+fun JournalLink(text: String, arrow: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.Row(
+        modifier.clip(RoundedCornerShape(2.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        val style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.3.sp, fontWeight = FontWeight.Medium)
+        Text(text, style = style, color = c.primary)
+        Text(arrow, style = style, color = c.primary, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/**
+ * Text that shows its first [lines] lines and expands in place ("Show complete synopsis ↓", then "Show less ↑").
+ * The link appears only when the text really is cut off.
+ */
+@Composable
+fun JournalExpandableText(
+    text: String,
+    key: String,
+    lines: Int,
+    style: TextStyle,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    more: String = "Show complete synopsis",
+) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
+    var cut by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(false) }
+    Column(modifier.animateContentSize()) {
+        Text(
+            text, style = style, color = color, maxLines = if (open) Int.MAX_VALUE else lines,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            onTextLayout = { if (!open) cut = it.hasVisualOverflow },
+        )
+        if (cut || open) JournalLink(if (open) "Show less" else more, if (open) "↑" else "↓", Modifier.padding(top = 2.dp).testTag("journalExpand")) { open = !open }
+    }
+}

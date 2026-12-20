@@ -65,7 +65,8 @@ class PassportViewModel(playback: PlaybackRepository, repo: PassportRepository, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PassportContent(state: PassportState, contentPadding: PaddingValues, onBack: () -> Unit) {
+/** [inline]: shown as a tab (Cinema Journal Collection), so no back arrow or title of its own. */
+fun PassportContent(state: PassportState, contentPadding: PaddingValues, inline: Boolean = false, onBack: () -> Unit) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
     val sum = state.summary
@@ -75,7 +76,8 @@ fun PassportContent(state: PassportState, contentPadding: PaddingValues, onBack:
         contentPadding = PaddingValues(start = s.screen, end = s.screen, bottom = contentPadding.calculateBottomPadding() + s.xl),
         verticalArrangement = Arrangement.spacedBy(s.lg),
     ) {
-        if (!inTvPage) item {
+        if (inline) item { Spacer(Modifier.height(4.dp)) }
+        else if (!inTvPage) item {
             Row(Modifier.statusBarsPadding().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground) }
                 Text("Cinema passport", style = MaterialTheme.typography.headlineSmall, color = c.onBackground, modifier = Modifier.padding(start = 4.dp))

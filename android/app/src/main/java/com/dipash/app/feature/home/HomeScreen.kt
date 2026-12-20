@@ -122,10 +122,12 @@ fun HomeContent(
     topCards: (@Composable () -> Unit)? = null,
     /** Batch G: "Your scenes", saved moments after Continue Watching (only when there are some). */
     scenes: ScenesUi = ScenesUi(),
+    /** Cinema Journal: "Discover more" opens a full catalogue page. */
+    onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds)
-        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes)
+        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse)
         return
     }
     val s = Dipash.spacing

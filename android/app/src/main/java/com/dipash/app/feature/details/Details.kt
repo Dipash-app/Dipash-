@@ -588,7 +588,9 @@ fun DetailsContent(
                             }
                             state.why?.let { WhyLine(it) }
                             if (journal && !t.overview.isNullOrBlank()) JournalIntro(t.id, t.overview)
-                            if (journal && d.directors.isNotEmpty()) JournalDirector(d.directors)
+                            if (journal && d.directors.isNotEmpty()) JournalDirector(
+                                d.directors, state.extras?.crew?.firstOrNull { it.role?.contains("Director") == true && it.name in d.directors }?.id, onPerson,
+                            )
                             if (d.directors.isNotEmpty() && !journal) {
                                 Spacer(Modifier.height(14.dp))
                                 Text(
@@ -672,6 +674,11 @@ fun DetailsContent(
                     }
                     if (ex != null && ex.recommendations.isNotEmpty()) item("recs") { TitleRow("Recommendations", ex.recommendations, onOpen) }
                     if (ex != null && ex.similar.isNotEmpty()) item("similar") { TitleRow("More like this", ex.similar, onOpen) }
+                    // Journal: under the last row of similar films, the genre's own page (Discover with that genre).
+                    val genre = t.genres.firstOrNull()
+                    if (journal && genre != null && ex != null && (ex.similar.isNotEmpty() || ex.recommendations.isNotEmpty())) item("discoverMore") {
+                        com.dipash.app.core.design.components.JournalLink("Discover more $genre", "→", Modifier.padding(start = s.screen, top = 6.dp).testTag("journalDiscoverMore")) { onGenre(t.type, genre) }
+                    }
                 }
             }
         }
@@ -1011,7 +1018,10 @@ private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLong
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = if (watched) c.primary else c.onSurfaceVariant)
             }
             if (hidden) Text("Hidden until you get here", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            else if (!e.overview.isNullOrBlank()) Text(e.overview, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            else if (!e.overview.isNullOrBlank()) {
+                if (journal) com.dipash.app.core.design.components.JournalExpandableText(e.overview, "ep:${e.id}", 2, MaterialTheme.typography.bodySmall, c.onSurfaceVariant, Modifier.padding(top = 2.dp))
+                else Text(e.overview, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
         }
         // Every file for this episode, with sizes, instead of the one-tap pick.
         Box(
@@ -1075,7 +1085,6 @@ private fun JournalTitleBlock(t: Title) {
 private fun JournalIntro(id: String, overview: String) {
     val c = MaterialTheme.colorScheme
     val (quote, rest) = remember(overview) { journalSplit(overview) }
-    var open by rememberSaveable(id) { mutableStateOf(false) }
     Column(Modifier.padding(top = 22.dp).testTag("journalIntro")) {
         Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
             Box(Modifier.width(2.dp).fillMaxHeight().background(c.primary))
@@ -1085,12 +1094,7 @@ private fun JournalIntro(id: String, overview: String) {
             )
         }
         if (rest.isNotBlank()) {
-            Column(Modifier.padding(top = 14.dp).clickable { open = !open }) {
-                Text(rest, style = MaterialTheme.typography.bodyLarge, color = c.onBackground.copy(alpha = 0.86f), maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
-                if (rest.length > 220) {
-                    Text(if (open) "SHOW LESS" else "READ MORE", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary, modifier = Modifier.padding(top = 6.dp))
-                }
-            }
+            com.dipash.app.core.design.components.JournalExpandableText(rest, "intro:$id", 4, MaterialTheme.typography.bodyLarge, c.onBackground.copy(alpha = 0.86f), Modifier.padding(top = 14.dp))
         }
     }
 }
@@ -1106,10 +1110,12 @@ internal fun journalSplit(overview: String): Pair<String, String> {
 
 /** Journal: "DIRECTED BY" in small capitals over the names in the display face. */
 @Composable
-private fun JournalDirector(directors: List<String>) {
+private fun JournalDirector(directors: List<String>, personId: Int?, onPerson: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 20.dp)) {
         Text("DIRECTED BY", style = com.dipash.app.core.design.components.JournalKicker, color = c.onSurfaceVariant)
         Text(directors.take(3).joinToString(", "), style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        // The director's own page (TMDB biography and films); only when TMDB knows who they are.
+        if (personId != null) com.dipash.app.core.design.components.JournalLink("Read the full story", "→", Modifier.testTag("journalDirectorStory")) { onPerson(personId) }
     }
 }

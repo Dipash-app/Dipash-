@@ -31,11 +31,27 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.5 (not built yet; waiting for "Build")
-- **Cinema Journal Collection: what you were watching comes first (owner on 2.13.5: "Keep them up in collection, one
-  has to go beneath the sources").** On the Watch page inside Collection, Continue Watching and then Recently Played
-  are now at the top, with Open a video / Play a link and Your sources under them. The classic Watch tab (Journal off)
-  and TV keep their order. Labels unchanged. Test: JournalDesignTest (order in both looks). 528 tests, passing.
+## After 2.13.5 (not built yet; waiting for "Build"): Cinema Journal, owner's feedback on 2.13.5
+Journal design only (phones); the classic look and TV are unchanged.
+- **Collection has four tabs: Library · Watching · Passport · Sources** (owner: "That cinema passport and Sources can go
+  in different tab in collections..Like Library, Watching, Passport and Sources"). Library: Watchlist, Favourites,
+  Moments, Museum (the passport card is gone from here). Watching: Continue Watching, then Recently Played (owner:
+  "Keep them up"). Passport: the cinema passport page itself, as a tab (no back arrow). Sources: Open a video, Play a
+  link, your servers and Playlists. Same small-capital tabs as before; the four fit on one line of a phone.
+- **"More" links in the journal's own style:** brass words with a small arrow, no fill or outline (never a button), each
+  shown only where there is real content behind it.
+  - *Show complete synopsis ↓ / Show less ↑* (opens in place): the title page's story, episode synopses, and on a
+    person's page "Show complete biography". It appears only when the text is really cut off.
+  - *Read the full story →*: Home's day feature (replacing the READ MORE button) opens the title's own page (whole
+    story, cast, trailers, Behind the film). On a title page, under "DIRECTED BY", it opens the director's page
+    (TMDB biography and films); shown only when TMDB knows the director (needs a TMDB key).
+  - *Discover more →*: under the curator's shelf when it is the top-rated shelf (opens Top Rated Movies), and under
+    the similar films on a title page ("Discover more Drama", opening that genre's page).
+  - Not done: a separate long-form "editorial reading page" with trivia and production notes. Dipash has no such text
+    beyond the TMDB story, credits and Behind the film, and writing it would be invented. "Discover more" isn't shown
+    under a "Because you watched" shelf, because there's no page of exactly those films to open.
+- Tests: JournalDesignTest (the four tabs fit on one line, Watching and Sources hold their own parts, the passport
+  inline, the classic Watch page unchanged, the links open where they say and the synopsis link only when cut off). 532 tests, passing.
 
 ## 2.13.5 (versionCode 62; owner said "Build"): Cinema Journal design, phase 1 (Android phones only)
 Owner's brief: the "Cinema Journal" direction (an editorial film journal instead of the usual streaming layout), Android

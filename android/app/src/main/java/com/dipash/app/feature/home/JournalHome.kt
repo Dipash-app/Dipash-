@@ -47,6 +47,7 @@ import com.dipash.app.core.design.components.Artwork
 import com.dipash.app.core.design.components.ErrorState
 import com.dipash.app.core.design.components.ImageUrls
 import com.dipash.app.core.design.components.JournalButton
+import com.dipash.app.core.design.components.JournalLink
 import com.dipash.app.core.design.components.JournalKicker as Kicker
 import com.dipash.app.core.design.components.journalMeta as meta
 import com.dipash.app.core.design.components.PosterCard
@@ -80,6 +81,7 @@ internal fun JournalHome(
     topCards: (@Composable () -> Unit)?,
     scenes: ScenesUi,
     today: LocalDate = LocalDate.now(),
+    onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
 ) {
     val f = state.feeds
     val c = MaterialTheme.colorScheme
@@ -87,6 +89,8 @@ internal fun JournalHome(
     // Films already given a place on the page aren't repeated lower down.
     val used = HashSet<String>().apply { feature?.let { add(it.id) } }
     val shelf = state.because.firstOrNull()?.let { it.heading to it.items } ?: f.topRated.takeIf { it.isNotEmpty() }?.let { "The art of the essential" to it }
+    // "Discover more" only where a full page stands behind the shelf: the top-rated catalogue.
+    val shelfMore = if (state.because.isEmpty()) com.dipash.app.feature.discover.BrowseSpec(TitleType.Movie, "top", "") else null
     val shelfItems = shelf?.second.orEmpty().filter { it.id !in used }.take(6).also { l -> l.forEach { used += it.id } }
     val spread = f.trendingMovies.filter { it.id !in used }.take(3).also { l -> l.forEach { used += it.id } }
     val currentYear = today.year
@@ -113,7 +117,7 @@ internal fun JournalHome(
         }
         if (state.continueWatching.isNotEmpty() || state.upNext.isNotEmpty()) item("continue") { ContinueStory(state, onPlay, onUpNext) }
         if (scenes.moments.isNotEmpty()) item("scenes") { YourScenesRow(scenes, Modifier.padding(top = Gap)) }
-        if (shelf != null && shelfItems.isNotEmpty()) item("shelf") { CuratorsShelf(shelf.first, shelfItems, onOpen) }
+        if (shelf != null && shelfItems.isNotEmpty()) item("shelf") { CuratorsShelf(shelf.first, shelfItems, onOpen, shelfMore?.let { m -> { onBrowse(m) } }) }
         if (spread.size == 3) item("spread") { Spread(spread, onOpen) }
         if (archive.isNotEmpty()) item("archive") { Archive(archive, onOpen) }
         if (fresh.isNotEmpty()) item("fresh") { FreshList(fresh, onOpen) }
@@ -180,8 +184,9 @@ private fun DailyEdition(t: Title, saved: Boolean, onOpen: (Title) -> Unit, onWa
                     if (t.type == TitleType.Series) onOpen(t) else onWatch(t)
                 }
                 JournalButton(if (saved) "SAVED ✓" else "SAVE", filled = false) { onToggleWatchlist(t) }
-                JournalButton("READ MORE", filled = false) { onOpen(t) }
             }
+            // The title's own page: its whole story, cast, trailers and Behind the film.
+            JournalLink("Read the full story", "→", Modifier.padding(top = 10.dp).testTag("journalReadStory")) { onOpen(t) }
         }
     }
 }
@@ -240,7 +245,7 @@ private fun Landscape(art: String?, name: String, line: String?, kicker: String,
 
 /** One large poster with two beside it, then the rest of the shelf as numbered lines, like a magazine's contents. */
 @Composable
-private fun CuratorsShelf(title: String, items: List<Title>, onOpen: (Title) -> Unit) {
+private fun CuratorsShelf(title: String, items: List<Title>, onOpen: (Title) -> Unit, onMore: (() -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = Gap).testTag("journalShelf")) {
         Heading("The curator's shelf", title)
@@ -268,6 +273,7 @@ private fun CuratorsShelf(title: String, items: List<Title>, onOpen: (Title) -> 
                 }
             }
         }
+        if (onMore != null) JournalLink("Discover more", "→", Modifier.padding(start = Edge, top = 4.dp).testTag("journalShelfMore"), onClick = onMore)
     }
 }
 

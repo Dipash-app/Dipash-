@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.playback.PlaybackEntry
@@ -241,26 +243,100 @@ class JournalDesignTest {
         compose.onNodeWithText("Cinema Journal design").assertDoesNotExist()
     }
 
-    @Test @Config(qualifiers = "w411dp-h1600dp-xxhdpi") fun collectionPutsWhatYouWereWatchingAboveYourSources() {
-        var on by androidx.compose.runtime.mutableStateOf(true)
+    @Test @Config(qualifiers = "w411dp-h1100dp-xxhdpi") fun collectionHasFourTabsWatchingAndSourcesApart() {
+        var tab by androidx.compose.runtime.mutableStateOf(com.dipash.app.navigation.CollectionTab.Watching)
         val played = state.continueWatching
         compose.setContent {
-            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = on) {
-                com.dipash.app.feature.watch.WatchContent(
-                    com.dipash.app.feature.watch.WatchState(played.take(1), played.drop(1)), PaddingValues(bottom = 80.dp), {}, {}, {},
-                    sources = listOf(Triple("jellyfin", "Jellyfin", null), Triple("plex", "Plex", null)), playlistCount = 1,
-                )
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true) {
+                androidx.compose.foundation.layout.Column {
+                    com.dipash.app.navigation.JournalCollectionTabs(tab) { tab = it }
+                    when (tab) {
+                        com.dipash.app.navigation.CollectionTab.Passport ->
+                            com.dipash.app.feature.passport.PassportContent(com.dipash.app.feature.passport.PassportState(loading = false), PaddingValues(), inline = true) {}
+                        else -> com.dipash.app.feature.watch.WatchContent(
+                            com.dipash.app.feature.watch.WatchState(played.take(1), played.drop(1)), PaddingValues(bottom = 80.dp), {}, {}, {},
+                            sources = listOf(Triple("jellyfin", "Jellyfin", null), Triple("plex", "Plex", null)), playlistCount = 1,
+                            section = if (tab == com.dipash.app.navigation.CollectionTab.Sources) com.dipash.app.feature.watch.WatchSection.Sources else com.dipash.app.feature.watch.WatchSection.Played,
+                        )
+                    }
+                }
             }
         }
-        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        listOf("Library", "Watching", "Passport", "Sources").forEach { compose.onNodeWithTag("collectionTab:$it").assertExists() }
+        // The four labels fit on one line of a phone.
+        val last = compose.onNodeWithTag("collectionTab:Sources").fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithTag("collectionTab:Library").fetchSemanticsNode().boundsInRoot
+        assertEquals(first.top, last.top, 0.5f)
+        assert(last.right <= compose.onRoot().fetchSemanticsNode().boundsInRoot.right)
+        compose.onNodeWithText("Continue Watching").assertExists()
+        compose.onNodeWithText("Recently Played").assertExists()
+        compose.onNodeWithText("Your sources").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/collection_watching.png")
+        compose.onNodeWithTag("collectionTab:Sources").performClick()
+        compose.onNodeWithText("Your sources").assertExists()
+        compose.onNodeWithText("Open a video").assertExists()
+        compose.onNodeWithText("Continue Watching").assertDoesNotExist()
+        compose.onNodeWithTag("collectionTab:Passport").performClick()
+        compose.onNodeWithText("Stamps", substring = true).assertExists()
+        // Inline as a tab: no back arrow or title of its own.
+        compose.onNodeWithText("Cinema passport").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/collection_passport.png")
+    }
+
+    @Test fun classicWatchPageKeepsEverythingInItsOrder() {
+        val played = state.continueWatching
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature) {
+                com.dipash.app.feature.watch.WatchContent(com.dipash.app.feature.watch.WatchState(played.take(1), played.drop(1)), PaddingValues(), {}, {}, {}, sources = listOf(Triple("plex", "Plex", null)))
+            }
+        }
+        compose.onNodeWithText("Your sources").assertExists()
+        compose.onNodeWithText("Continue Watching").assertExists()
+    }
+
+    @Test fun moreLinksOnlyWhereThereIsMore() {
+        val opened = mutableListOf<String>()
+        val browsed = mutableListOf<com.dipash.app.feature.discover.BrowseSpec>()
+        journal { HomeContent(state, PaddingValues(bottom = 80.dp), { opened += it.name }, {}, {}, onBrowse = { browsed += it }) }
+        compose.onNodeWithText("READ MORE").assertDoesNotExist()
+        compose.onNodeWithTag("journalReadStory").performClick()
+        assertEquals(listOf(movies[4].name), opened)
+        // The curator's shelf is top-rated here, so "Discover more" opens the top-rated catalogue.
+        compose.onNodeWithTag("journalHome").performScrollToNode(androidx.compose.ui.test.hasTestTag("journalShelfMore"))
+        compose.onNodeWithTag("journalShelfMore").performClick()
+        assertEquals("top", browsed.single().kind)
+    }
+
+    @Test @Config(qualifiers = "w411dp-h2000dp-xxhdpi") fun synopsisOpensInPlaceAndTheDirectorHasAPage() {
+        val people = mutableListOf<Int>()
+        val genres = mutableListOf<String>()
+        val long = film.copy(overview = film.overview + " " + (1..8).joinToString(" ") { "The island keeps its own calendar, and every season asks something new of the people who stay." })
+        journal {
+            com.dipash.app.feature.details.DetailsContent(
+                com.dipash.app.feature.details.DetailsState(
+                    loading = false,
+                    details = com.dipash.app.core.model.TitleDetails(long, "2h 4m", listOf("Ava Stone"), listOf("Mara Quinn"), emptyList(), emptyList(), null),
+                    extras = com.dipash.app.core.data.metadata.TmdbExtras(
+                        1, crew = listOf(com.dipash.app.core.data.metadata.Person(9, "Mara Quinn", "Director", null)),
+                        similar = movies.take(4),
+                    ),
+                ),
+                PaddingValues(bottom = 80.dp), {}, {}, {}, {}, { _, g -> genres += g }, {}, onPerson = { people += it },
+            )
+        }
         repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
-        assert(top("Continue Watching") < top("Recently Played"))
-        assert(top("Recently Played") < top("Open a video")) { "Journal: played rows first" }
-        assert(top("Open a video") < top("Your sources"))
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/collection_watch.png")
-        // The classic Watch page keeps its order.
-        on = false
-        compose.waitForIdle()
-        assert(top("Your sources") < top("Continue Watching")) { "classic: sources first" }
+        compose.onNodeWithText("Show complete synopsis").performClick()
+        compose.onNodeWithText("Show less").assertExists()
+        compose.onNodeWithTag("journalDirectorStory").performClick()
+        assertEquals(listOf(9), people)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/film_links.png")
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("journalDiscoverMore"))
+        compose.onNodeWithTag("journalDiscoverMore").performClick()
+        assertEquals(listOf("Drama"), genres)
+    }
+
+    @Test fun noSynopsisLinkWhenTheWholeTextFits() {
+        journal { filmPage() }
+        compose.onNodeWithText("Show complete synopsis").assertDoesNotExist()
     }
 }

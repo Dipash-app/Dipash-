@@ -193,6 +193,12 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     // TV: Back from a tab's content goes to the side menu (at the tab you are on); Back from the menu leaves as usual.
     val tv = com.dipash.app.core.design.components.LocalTv.current
     val journal = com.dipash.app.core.design.LocalJournal.current
+    // Journal design: which part of Collection the Watch page shows (Watching, Passport or Sources); Library is its own page.
+    var collectionTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(CollectionTab.Watching) }
+    val pickCollection: (CollectionTab) -> Unit = { tab ->
+        if (tab == CollectionTab.Library) switchTab(nav, Tab.Library)
+        else { collectionTab = tab; if (nav.currentDestination?.route != Tab.Watch.route) switchTab(nav, Tab.Watch) }
+    }
     val railRequesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     var railFocused by remember { mutableStateOf(false) }
     val currentTab = Tab.entries.firstOrNull { it.route == route }
@@ -294,6 +300,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                             else streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t))
                         },
                         topCards = com.dipash.app.feature.capsules.rememberHomeCards(openExhibit, openCapsule),
+                        onBrowse = browse,
                         scenes = com.dipash.app.feature.home.ScenesUi(
                             moments = homeMoments,
                             picture = { container.moments.picture(it) },
@@ -342,11 +349,22 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     state, play, vm::remove, { switchTab(nav, Tab.Discover) },
                     sources = sourceTiles, playlistCount = playlists.size,
                     onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
-                ) else CollectionFrame(journal, nav, Tab.Watch.route) { WatchContent(
-                    state, padding, play, vm::remove, { switchTab(nav, Tab.Discover) },
-                    sources = sourceTiles, playlistCount = playlists.size,
-                    onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
-                ) }
+                ) else CollectionFrame(journal, collectionTab, pickCollection) {
+                    if (journal && collectionTab == CollectionTab.Passport) {
+                        val passportVm = viewModel { com.dipash.app.feature.passport.PassportViewModel(container.playback, container.passport, container.tmdb.isConnected) }
+                        val passport by passportVm.state.collectAsStateWithLifecycle()
+                        com.dipash.app.feature.passport.PassportContent(passport, padding, inline = true) {}
+                    } else WatchContent(
+                        state, padding, play, vm::remove, { switchTab(nav, Tab.Discover) },
+                        sources = sourceTiles, playlistCount = playlists.size,
+                        onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
+                        section = when {
+                            !journal -> com.dipash.app.feature.watch.WatchSection.All
+                            collectionTab == CollectionTab.Sources -> com.dipash.app.feature.watch.WatchSection.Sources
+                            else -> com.dipash.app.feature.watch.WatchSection.Played
+                        },
+                    )
+                }
             }
             screen(Tab.Library.route) {
                 val vm = viewModel { LibraryViewModel(container.library) }
@@ -373,14 +391,15 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
-                ) else CollectionFrame(journal, nav, Tab.Library.route) { LibraryContent(
+                ) else CollectionFrame(journal, CollectionTab.Library, pickCollection) { LibraryContent(
                     state, padding, vm::setShelf, vm::setFilter, open, onDiscover = { switchTab(nav, Tab.Discover) },
                     moments = moments,
                     momentPicture = { container.moments.picture(it) },
                     onMoment = { m -> playMoment(m, streamsVm, play) },
                     onMomentNote = { id, note -> scope.launch { container.moments.setNote(id, note) } },
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
-                    onPassport = { nav.navigate("passport") },
+                    // Journal: the passport is its own Collection tab, so no card for it here.
+                    onPassport = if (journal) null else ({ nav.navigate("passport") }),
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
@@ -849,12 +868,12 @@ private fun goToTab(nav: NavHostController, tab: Tab, fromTab: Boolean) {
     }
 }
 
-/** Journal design: Library and Watch shown as one Collection, with the two-word switch on top. */
+/** Journal design: Library and Watch shown as one Collection, with its four tabs on top. */
 @Composable
-private fun CollectionFrame(journal: Boolean, nav: NavHostController, route: String, content: @Composable () -> Unit) {
+private fun CollectionFrame(journal: Boolean, current: CollectionTab, onPick: (CollectionTab) -> Unit, content: @Composable () -> Unit) {
     if (!journal) return content()
     Column(Modifier.fillMaxSize()) {
-        JournalCollectionSwitch(route, { switchTab(nav, Tab.Library) }, { switchTab(nav, Tab.Watch) })
+        JournalCollectionTabs(current, onPick)
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { content() }
     }
 }

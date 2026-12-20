@@ -77,24 +77,25 @@ internal fun JournalBar(route: String?, onTab: (Tab) -> Unit) {
     }
 }
 
-/**
- * Journal design, top of Collection: your library (saved, favourites, moments) and your sources (what you've played,
- * your own files and servers), side by side as two words.
- */
+/** Journal design: the four parts of Collection (owner: "Library, Watching, Passport and Sources"). */
+enum class CollectionTab(val label: String) { Library("Library"), Watching("Watching"), Passport("Passport"), Sources("Sources") }
+
+/** Journal design: Collection's four parts as small-capital words, a short brass line under the one shown; one line on a phone. */
 @Composable
-internal fun JournalCollectionSwitch(route: String?, onLibrary: () -> Unit, onSources: () -> Unit) {
+internal fun JournalCollectionTabs(current: CollectionTab, onPick: (CollectionTab) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp).testTag("journalCollection"),
-        horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 14.dp).testTag("journalCollection"),
+        horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        listOf("Library" to (route == Tab.Library.route), "Your sources" to (route == Tab.Watch.route)).forEach { (name, on) ->
+        CollectionTab.entries.forEach { tab ->
+            val on = tab == current
             Column(
-                Modifier.clickable(role = Role.Tab) { if (!on) { if (name == "Library") onLibrary() else onSources() } }
-                    .semantics { selected = on }.padding(vertical = 6.dp),
+                Modifier.clickable(role = Role.Tab) { if (!on) onPick(tab) }.semantics { selected = on }
+                    .padding(vertical = 6.dp).testTag("collectionTab:${tab.name}"),
             ) {
                 Text(
-                    name.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+                    tab.label.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp), maxLines = 1, softWrap = false,
                     color = if (on) c.onBackground else c.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 Box(Modifier.padding(top = 6.dp).width(if (on) 18.dp else 0.dp).height(1.5.dp).background(c.primary))

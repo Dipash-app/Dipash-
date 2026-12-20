@@ -165,6 +165,7 @@ object PersonFacts {
 fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () -> Unit, onRetry: () -> Unit, onOpen: (Title) -> Unit) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
+    val journal = com.dipash.app.core.design.LocalJournal.current && !com.dipash.app.core.design.components.LocalTv.current
     val p = state.person
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize().background(c.background)) {
@@ -216,7 +217,13 @@ fun PersonContent(state: PersonState, contentPadding: PaddingValues, onBack: () 
                             Fact(p.department ?: "—", "Known for", Modifier.weight(1.2f))
                         }
                     }
-                    if (!p.biography.isNullOrBlank()) item("bio") {
+                    if (!p.biography.isNullOrBlank() && journal) item("bio") {
+                        // Cinema Journal: the biography opens in place, with the link only when it is cut off.
+                        com.dipash.app.core.design.components.JournalExpandableText(
+                            p.biography, "bio:${p.id}", 5, MaterialTheme.typography.bodyMedium, c.onBackground.copy(alpha = 0.9f),
+                            Modifier.fillMaxWidth().padding(horizontal = s.screen), more = "Show complete biography",
+                        )
+                    } else if (!p.biography.isNullOrBlank()) item("bio") {
                         var expanded by rememberSaveable { mutableStateOf(false) }
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = s.screen).animateContentSize().clickable { expanded = !expanded },
