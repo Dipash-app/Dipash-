@@ -197,6 +197,8 @@ runBatchETests()
 await runBatchFTests()
 runBatchGTests()
 await runJournalLookTests()
+runJournalHomeTests()
+runJournalPagesTests()
 await runBeyondFrameTests()
 await runJournalPhase2Tests()
 
