@@ -3,7 +3,8 @@
 ## 0.12.0 — Cinema Journal (iPhone; not built yet: owner: "Now these changes needs to go to iphone first", scope "Whole Journal", "iPhone only")
 
 The whole Cinema Journal from Dipash for Android 2.13.5–2.13.11, on iPhone only. Nothing here has been tried on an
-iPhone: the SwiftUI was written without a compiler here (checked by the first Codemagic build, so expect compile fixes).
+iPhone yet. It compiles: the iPhone and Apple TV apps both built for the simulator on GitHub Actions (the hand-started
+"iOS compile check", run 50640884524). Not on TestFlight yet: Codemagic refused to build ("Please enable billing").
 The pure parts are tested on Linux (Core tests 1251, all passing; 248 new). Nothing was tried against the live services
 from the sandbox (TMDB, Wikipedia, Wikidata, Commons, MusicBrainz, Open Library, iTunes Search).
 - **The switch:** Settings → Appearance → Cinema Journal design (off by default), and Journal colours: Ink (default),
