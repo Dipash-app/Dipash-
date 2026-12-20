@@ -31,6 +31,43 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.6 (not built yet; waiting for "Build"): Beyond the Frame (Cinema Journal, phones)
+Owner on 2.13.6: "Read the full story does nothing, just shows director page … My idea was to show various fun facts,
+facts related to movie and related things in a magazine like layout." Journal design only; classic look and TV unchanged.
+- **On the title page:** under the story, a "BEYOND THE FRAME / Every film has another story. / N stories, facts and
+  more →" block, shown **only when there is enough real material** (at least three items, two of them stories). The
+  director's "Read the full story" link is gone; the director's name itself opens their page, as before in the crew row.
+- **The page** (magazine layout, not identical cards): the film's backdrop and title; one large lead story; "By the
+  numbers" fact cards two by two; a big pull quote; further stories, alternating plain and on a panel; "The honours"
+  (awards won, numbered, with the nomination count); "If you loved this…" with the real reason for each film; and the
+  source credit. Each story says which article section it came from and has "Continue on Wikipedia →" to that section.
+- **Where the words come from (all real, no scraping):**
+  - English Wikipedia, through the official Action API (plain-text extract of the film's article, CC BY-SA 4.0, credited
+    and linked). Sections map to the magazine: Development/Production/Filming → Behind the scenes; Casting → The people
+    behind it; Locations/Production design/Costumes → The world of the film; Music/Score/Visual effects/Cinematography
+    → Sound & vision; Historical or scientific accuracy → Fact or fiction?; Homages/Allusions/Cultural references →
+    Hidden in plain sight; Themes/Analysis/Interpretation → Look again (marked "an interpretation from critics and
+    writers … not confirmed by the filmmakers"); Reception/Box office/Accolades/Legacy → The legacy. Plot, Cast and
+    reference sections are left out. Passages are trimmed only at sentence ends, never rewritten.
+  - The pull quote is a real sentence from the Reception/Legacy section that quotes a critic's words.
+  - Wikidata (CC0), one query: the article's name, filming locations, awards won and nominated, based on, composer,
+    cinematographer, budget and box office (kept in their own currency, never assumed to be dollars).
+  - "If you loved this…": TMDB only, and only real links: the same collection, other films by the same director, other
+    films by the same composer (TMDB key needed for the last two).
+- **Privacy, speed, battery:** looked up only when a title page opens in the Journal design, for titles with an IMDb id;
+  only that id is sent (no account, nothing about you). One Wikidata request and one Wikipedia request, then cached on
+  the phone for a week. Nothing is downloaded on other pages, and playback and sources are untouched.
+- **Left out, because they can't be built honestly from these sources:** "Wait, really?" reveal cards, "Three things you
+  missed", the "Did you notice?" quiz, a numbered "surprising facts" list (choosing which facts are "surprising" would be
+  invention), a timeline (dates in the article text aren't reliable enough to lay out), and a second full-width still
+  (TMDB gives one backdrop here). No IMDb trivia or goofs (no API; scraping isn't allowed). No on-device AI rewriting:
+  the text is quoted as Wikipedia has it. English Wikipedia only for now.
+- **Not tried against the live services from the build machine** (its network doesn't reach Wikipedia); the parsing is
+  tested on sample answers in the services' formats. Tests: BeyondTheFrameParsingTest (sections → stories, headings →
+  sections, sentence-end trimming, the pull quote, Wikidata facts and currencies, only IMDb ids go into the query, the
+  three-item threshold, the cache) and JournalDesignTest (the page, "not enough material", the link only with material).
+  Pictures: `docs/journal/beyond_the_frame_1.jpg`, `_2.jpg` (sample text written for the test, not a real article).
+
 ## 2.13.6 (versionCode 63; owner said "Build"): Cinema Journal, owner's feedback on 2.13.5
 Journal design only (phones); the classic look and TV are unchanged.
 - **Collection has four tabs: Library · Watching · Passport · Sources** (owner: "That cinema passport and Sources can go

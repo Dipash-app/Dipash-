@@ -502,6 +502,11 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val detailStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
                 val capsule = com.dipash.app.feature.capsules.rememberTitleCapsule(state.details, state.watched, openCapsule)
+                // Cinema Journal: Beyond the Frame (Wikipedia + Wikidata), looked up only in the Journal design, cached a week.
+                val frameId = state.details?.title?.id?.takeIf { journal && !tv && it.startsWith("tt") }
+                val frame by androidx.compose.runtime.produceState<com.dipash.app.core.data.metadata.FrameArticle?>(null, frameId) {
+                    value = frameId?.let { fid -> runCatching { container.frame.load(fid) }.getOrNull() }
+                }
                 if (tv) {
                     // TV: the title page made for the remote (stage 2), not the phone page.
                     com.dipash.app.feature.tv.TvDetails(
@@ -542,6 +547,12 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     capsuleMenu = capsule.menu,
                     onCapsule = { capsule.key?.let { openCapsule(it, type) } },
                     capsulePrompt = capsule.prompt,
+                    frame = frame?.takeIf { it.worthShowing },
+                    onFrame = {
+                        com.dipash.app.feature.frame.FrameHandoff.title = state.details?.title
+                        com.dipash.app.feature.frame.FrameHandoff.extras = state.extras
+                        frameId?.let { nav.navigate("frame/$it") }
+                    },
                 )
                 }
             }
@@ -562,6 +573,14 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         )
                     } else null,
                 )
+            }
+            screen("frame/{id}") { e ->
+                val fid = e.arguments?.getString("id").orEmpty()
+                val handed = com.dipash.app.feature.frame.FrameHandoff.title?.takeIf { it.id == fid }
+                val extras = if (handed != null) com.dipash.app.feature.frame.FrameHandoff.extras else null
+                val vm = viewModel { com.dipash.app.feature.frame.FrameViewModel(container.frame, container.tmdb, fid, handed, extras) }
+                val state by vm.state.collectAsStateWithLifecycle()
+                com.dipash.app.feature.frame.BeyondTheFrameContent(handed, state, padding, { nav.popBackStack() }, open, vm::load)
             }
             screen("person/{id}") { e ->
                 val pid = e.arguments?.getString("id")?.toIntOrNull() ?: 0

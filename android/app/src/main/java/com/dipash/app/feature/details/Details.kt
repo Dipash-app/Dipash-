@@ -423,6 +423,9 @@ fun DetailsContent(
     onCapsule: () -> Unit = {},
     /** Batch F: the small "Save a memory of <Title>?" card, when it applies. */
     capsulePrompt: (@Composable () -> Unit)? = null,
+    /** Cinema Journal: Beyond the Frame material, when there is enough of it (else null and no link). */
+    frame: com.dipash.app.core.data.metadata.FrameArticle? = null,
+    onFrame: () -> Unit = {},
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -588,6 +591,7 @@ fun DetailsContent(
                             }
                             state.why?.let { WhyLine(it) }
                             if (journal && !t.overview.isNullOrBlank()) JournalIntro(t.id, t.overview)
+                            if (journal && frame != null) BeyondTheFrameLink(frame, onFrame)
                             if (journal && d.directors.isNotEmpty()) JournalDirector(
                                 d.directors, state.extras?.crew?.firstOrNull { it.role?.contains("Director") == true && it.name in d.directors }?.id, onPerson,
                             )
@@ -1114,8 +1118,26 @@ private fun JournalDirector(directors: List<String>, personId: Int?, onPerson: (
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 20.dp)) {
         Text("DIRECTED BY", style = com.dipash.app.core.design.components.JournalKicker, color = c.onSurfaceVariant)
-        Text(directors.take(3).joinToString(", "), style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        // The director's own page (TMDB biography and films); only when TMDB knows who they are.
-        if (personId != null) com.dipash.app.core.design.components.JournalLink("Read the full story", "→", Modifier.testTag("journalDirectorStory")) { onPerson(personId) }
+        // The name opens their page when TMDB knows who they are (owner: no separate "more" link here).
+        Text(
+            directors.take(3).joinToString(", "), style = MaterialTheme.typography.titleLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp).then(if (personId != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onPerson(personId) }.testTag("journalDirector") else Modifier),
+        )
+    }
+}
+
+/**
+ * Journal: the way into Beyond the Frame, shown only when the film's Wikipedia article and Wikidata gave enough real
+ * material. A rule, a brass kicker, a serif line and a link; never a button.
+ */
+@Composable
+private fun BeyondTheFrameLink(frame: com.dipash.app.core.data.metadata.FrameArticle, onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 24.dp).fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen).testTag("beyondTheFrameLink")) {
+        androidx.compose.material3.HorizontalDivider(color = c.outline, thickness = 0.5.dp)
+        Text("BEYOND THE FRAME", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary, modifier = Modifier.padding(top = 14.dp))
+        Text("Every film has another story.", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(top = 4.dp))
+        val n = frame.stories.size
+        com.dipash.app.core.design.components.JournalLink("$n ${if (n == 1) "story" else "stories"}, facts and more", "→", Modifier.padding(top = 2.dp), onClick = onOpen)
     }
 }

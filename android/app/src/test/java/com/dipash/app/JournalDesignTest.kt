@@ -337,7 +337,7 @@ class JournalDesignTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/film_links_closed.png")
         compose.onNodeWithText("Show complete synopsis").performClick()
         compose.onNodeWithText("Show less").assertExists()
-        compose.onNodeWithTag("journalDirectorStory").performClick()
+        compose.onNodeWithTag("journalDirector").performClick()
         assertEquals(listOf(9), people)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/film_links.png")
         compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("journalDiscoverMore"))
@@ -348,5 +348,58 @@ class JournalDesignTest {
     @Test fun noSynopsisLinkWhenTheWholeTextFits() {
         journal { filmPage() }
         compose.onNodeWithText("Show complete synopsis").assertDoesNotExist()
+    }
+
+    // ---------- Beyond the Frame ----------
+
+    private val frameArticle = com.dipash.app.core.data.metadata.FrameParsing.article(
+        com.dipash.app.core.data.metadata.FrameParsing.parseFacts(BeyondTheFrameParsingTest.SPARQL)!!, BeyondTheFrameParsingTest.EXTRACT,
+    )
+
+    @Test @Config(qualifiers = "w411dp-h5200dp-xxhdpi") fun beyondTheFrame() {
+        val opened = mutableListOf<String>()
+        journal {
+            com.dipash.app.feature.frame.BeyondTheFrameContent(
+                film, com.dipash.app.feature.frame.FrameUi(loading = false, article = frameArticle, links = listOf(
+                    com.dipash.app.feature.frame.FrameLink(movies[2], "Also directed by Mara Quinn"),
+                    com.dipash.app.feature.frame.FrameLink(movies[5], "Also scored by Jon Vale"),
+                )),
+                PaddingValues(bottom = 80.dp), {}, { opened += it.name }, {},
+            )
+        }
+        repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        listOf("frameFeature", "frameFacts", "frameQuote", "frameHonours", "frameLinks", "frameCredit").forEach { compose.onNodeWithTag(it).assertExists() }
+        compose.onNodeWithText("An interpretation from critics and writers", substring = true).assertExists()
+        compose.onNodeWithText("CC BY-SA 4.0", substring = true).assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/beyond_the_frame.png")
+        compose.onNodeWithText(movies[2].name).performClick()
+        assertEquals(listOf(movies[2].name), opened)
+    }
+
+    @Test fun beyondTheFrameSaysSoWhenThereIsTooLittle() {
+        val thin = frameArticle.copy(stories = frameArticle.stories.take(1))
+        journal { com.dipash.app.feature.frame.BeyondTheFrameContent(film, com.dipash.app.feature.frame.FrameUi(loading = false, article = thin), PaddingValues(), {}, {}, {}) }
+        compose.onNodeWithText("There isn't enough reliable material", substring = true).assertExists()
+        compose.onNodeWithTag("frameFeature").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1400dp-xxhdpi") fun theTitlePageOffersItOnlyWithMaterial() {
+        var frame by androidx.compose.runtime.mutableStateOf<com.dipash.app.core.data.metadata.FrameArticle?>(frameArticle)
+        var opened = 0
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true) {
+                com.dipash.app.feature.details.DetailsContent(
+                    com.dipash.app.feature.details.DetailsState(loading = false, details = com.dipash.app.core.model.TitleDetails(film, "2h 4m", emptyList(), listOf("Mara Quinn"), emptyList(), emptyList(), null)),
+                    PaddingValues(), {}, {}, {}, {}, { _, _ -> }, {}, frame = frame, onFrame = { opened++ },
+                )
+            }
+        }
+        repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/beyond_link.png")
+        compose.onNodeWithTag("beyondTheFrameLink").performClick()
+        assertEquals(1, opened)
+        frame = null
+        compose.waitForIdle()
+        compose.onNodeWithTag("beyondTheFrameLink").assertDoesNotExist()
     }
 }
