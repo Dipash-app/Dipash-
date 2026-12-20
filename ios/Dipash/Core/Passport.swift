@@ -5,6 +5,63 @@ struct PassportWatched: Hashable {
     var imdbId: String
     var type: TitleType
     var name: String
+    /// When it was finished (milliseconds since 1970), for the collected stamps' dates.
+    var at: Double = 0
+}
+
+/// A collected stamp: a first (country, decade, language) or a milestone (five by one director, ten not in English),
+/// with the film that earned it and when. Only earned stamps exist; nothing to chase (Android `CollectedStamp`).
+struct CollectedStamp: Hashable, Identifiable {
+    enum Kind: String, Hashable { case country, decade, language, director, world }
+    var id: String
+    /// What the stamp's centre shows: "JP", "’70s", "KO", "5", "10".
+    var mark: String
+    var title: String
+    var film: String
+    /// Milliseconds since 1970.
+    var at: Double
+    var kind: Kind
+}
+
+/// A film's director: TMDB person id and name.
+struct PassportDirector: Hashable, Codable {
+    var id: Int
+    var name: String
+}
+
+/// What's kept per title (Android `TitleFacts`): where it comes from, and for the Journal its release date,
+/// directors, TMDB id, rating, votes, backdrop and name.
+struct PassportFacts: Hashable {
+    var countries: [String]
+    var language: String?
+    var year: Int?
+    /// Release date (films) or first air date (series), yyyy-MM-dd: anniversaries.
+    var release: String? = nil
+    /// Films: their directors. Double feature, "Five by one director".
+    var directors: [PassportDirector] = []
+    var tmdbId: Int? = nil
+    var vote: Double? = nil
+    var votes: Int? = nil
+    var backdrop: String? = nil
+    var name: String? = nil
+
+    init(countries: [String], language: String?, year: Int?, release: String? = nil, directors: [PassportDirector] = [],
+         tmdbId: Int? = nil, vote: Double? = nil, votes: Int? = nil, backdrop: String? = nil, name: String? = nil) {
+        self.countries = countries; self.language = language; self.year = year; self.release = release; self.directors = directors
+        self.tmdbId = tmdbId; self.vote = vote; self.votes = votes; self.backdrop = backdrop; self.name = name
+    }
+
+    init(_ basic: TitleFacts) { self.init(countries: basic.countries, language: basic.language, year: basic.year) }
+
+    /// The part the passport's sums use.
+    var basic: TitleFacts { TitleFacts(countries: countries, language: language, year: year) }
+}
+
+/// One entry of the passport file: the facts, the format version they were saved with and when (ms since 1970).
+struct CachedPassportFacts: Hashable {
+    var facts: PassportFacts
+    var v: Int
+    var savedAt: Double
 }
 
 /// A stamp: earned, or how far along you are.
@@ -43,8 +100,12 @@ enum PassportMath {
     /// Distinct titles from watch history: finished films, and series with at least one finished episode.
     static func watched(_ progress: [Progress]) -> [PassportWatched] {
         let done = progress.filter { $0.finished && $0.key.hasPrefix("tt") }.sorted { $0.updatedAt > $1.updatedAt }
-        let films = done.filter { !$0.key.contains(":") }.map { PassportWatched(imdbId: $0.key, type: .movie, name: $0.title.name) }
-        let shows = done.filter { $0.key.contains(":") }.map { PassportWatched(imdbId: String($0.key.split(separator: ":")[0]), type: .series, name: $0.title.name) }
+        let films = done.filter { !$0.key.contains(":") }.map {
+            PassportWatched(imdbId: $0.key, type: .movie, name: $0.title.name, at: $0.updatedAt.timeIntervalSince1970 * 1000)
+        }
+        let shows = done.filter { $0.key.contains(":") }.map {
+            PassportWatched(imdbId: String($0.key.split(separator: ":")[0]), type: .series, name: $0.title.name, at: $0.updatedAt.timeIntervalSince1970 * 1000)
+        }
         var seen = Set<String>()
         return (films + shows).filter { seen.insert($0.imdbId).inserted }
     }
@@ -54,6 +115,48 @@ enum PassportMath {
         var n: [K: Int] = [:]
         for k in keys { if n[k] == nil { order.append(k) }; n[k, default: 0] += 1 }
         return order.map { ($0, n[$0] ?? 0) }
+    }
+
+    /// The stamps collected so far, newest first: the first film (finished) from each country, decade and language,
+    /// five films by one director, and ten films not in English. Films only; each stamp names the film that earned it.
+    static func collected(_ watched: [PassportWatched], facts: [String: PassportFacts]) -> [CollectedStamp] {
+        let films = watched.filter { $0.type == .movie }.compactMap { w in facts[w.imdbId].map { (w, $0) } }
+            .enumerated().sorted { $0.element.0.at != $1.element.0.at ? $0.element.0.at < $1.element.0.at : $0.offset < $1.offset }.map(\.element)
+        var out: [CollectedStamp] = []
+        var seenCountry = Set<String>(), seenDecade = Set<Int>(), seenLang = Set<String>()
+        var byDirector: [Int: Int] = [:]
+        var world = 0
+        for (w, f) in films {
+            for c in f.countries where seenCountry.insert(c).inserted {
+                out.append(CollectedStamp(id: "country:\(c)", mark: c.uppercased(), title: "First from \(countryName(c))", film: w.name, at: w.at, kind: .country))
+            }
+            if let y = f.year {
+                let d = y / 10 * 10
+                if seenDecade.insert(d).inserted {
+                    out.append(CollectedStamp(id: "decade:\(d)", mark: "’" + String(format: "%02d", d % 100) + "s", title: "First from the \(d)s",
+                                              film: w.name, at: w.at, kind: .decade))
+                }
+            }
+            if let l = f.language, l != "xx" {
+                if seenLang.insert(l).inserted {
+                    out.append(CollectedStamp(id: "language:\(l)", mark: l.uppercased(), title: "First in \(languageName(l))", film: w.name, at: w.at, kind: .language))
+                }
+                if l != "en" {
+                    world += 1
+                    if world == 10 { out.append(CollectedStamp(id: "world10", mark: "10", title: "Ten films not in English", film: w.name, at: w.at, kind: .world)) }
+                }
+            }
+            for d in f.directors {
+                let n = (byDirector[d.id] ?? 0) + 1
+                byDirector[d.id] = n
+                if n == 5 { out.append(CollectedStamp(id: "director:\(d.id)", mark: "5", title: "Five by \(d.name)", film: w.name, at: w.at, kind: .director)) }
+            }
+        }
+        return out.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at > $1.element.at : $0.offset < $1.offset }.map(\.element)
+    }
+
+    static func summarize(_ watched: [PassportWatched], facts: [String: PassportFacts]) -> PassportSummary {
+        summarize(watched, facts: facts.mapValues(\.basic))
     }
 
     static func summarize(_ watched: [PassportWatched], facts: [String: TitleFacts]) -> PassportSummary {
@@ -95,57 +198,120 @@ enum PassportMath {
     }
 }
 
-/// Where each watched title comes from, kept in a small file so the passport opens instantly and each title is
-/// looked up only once (Android `PassportRepository`, the same "passport.json" shape).
+/// Where each watched (or listed) title comes from, kept in a small file so the passport and the Journal open instantly
+/// and each title is looked up only once, and again after `refreshMs` so changed release dates come through (Android
+/// `PassportRepository` and `PassportStore`, the same "passport.json" shape). Version 2 adds release date, directors,
+/// votes and pictures; entries saved by an older version (no "v") still load and are looked up again.
 final class PassportStore {
+    static let version = 2
+    /// 60 days.
+    static let refreshMs: Double = 60 * 24 * 60 * 60 * 1000
+
+    /// The app's file (Application Support/Dipash/passport.json).
+    static let shared: PassportStore = {
+        let base = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent("Dipash", isDirectory: true)
+        return PassportStore(dir: base)
+    }()
+
     private let file: URL
+    private let clock: () -> Double
     private let lock = NSLock()
 
-    init(dir: URL) { file = dir.appendingPathComponent("passport.json") }
-
-    func cached() -> [String: TitleFacts] {
-        lock.lock(); defer { lock.unlock() }
-        guard let d = try? Data(contentsOf: file), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject else { return [:] }
-        var out: [String: TitleFacts] = [:]
-        for (k, v) in o {
-            guard let f = v as? JSONObject else { continue }
-            out[k] = TitleFacts(countries: f.strings("countries"), language: f.str("language"), year: f.int("year"))
-        }
-        return out
+    init(dir: URL, clock: @escaping () -> Double = { Date().timeIntervalSince1970 * 1000 }) {
+        file = dir.appendingPathComponent("passport.json")
+        self.clock = clock
     }
 
+    /// Every entry with its version and date.
+    func entries() -> [String: CachedPassportFacts] {
+        lock.lock(); defer { lock.unlock() }
+        guard let d = try? Data(contentsOf: file) else { return [:] }
+        return PassportStore.decode(d)
+    }
+
+    /// Facts known so far, without network.
+    func cached() -> [String: PassportFacts] { entries().mapValues(\.facts) }
+
+    /// Saves plain facts (countries, language, year) as entries of the first version, so they're looked up again.
     func save(_ map: [String: TitleFacts]) {
-        var root: JSONObject = [:]
-        for (k, f) in map {
-            var o: JSONObject = ["countries": f.countries]
-            if let l = f.language { o["language"] = l }
-            if let y = f.year { o["year"] = y }
-            root[k] = o
-        }
+        let now = clock()
+        write(map.mapValues { CachedPassportFacts(facts: PassportFacts($0), v: 1, savedAt: now) })
+    }
+
+    func write(_ map: [String: CachedPassportFacts]) {
         lock.lock(); defer { lock.unlock() }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? StableJSON.data(root).write(to: file, options: .atomic)
+        try? StableJSON.data(PassportStore.encode(map)).write(to: file, options: .atomic)
     }
 
-    /// Looks up at most `max` titles not seen before, four at a time, saves them and returns everything known.
-    func fill(_ watched: [PassportWatched], max: Int = 80, lookup: @escaping @Sendable (TitleType, String) async -> TitleFacts?) async -> [String: TitleFacts] {
-        var cache = cached()
-        let missing = Array(watched.filter { cache[$0.imdbId] == nil }.prefix(max))
-        guard !missing.isEmpty else { return cache }
+    /// Whether an entry should be looked up again: missing, from an older version, or older than 60 days.
+    static func stale(_ c: CachedPassportFacts?, now: Double) -> Bool {
+        guard let c = c else { return true }
+        let age = now - c.savedAt
+        return c.v < version || age < 0 || age > refreshMs
+    }
+
+    /// Looks up at most `max` titles not seen before (or stale), four at a time, saves them and returns everything known.
+    func fill(_ watched: [PassportWatched], max: Int = 80,
+              lookup: @escaping @Sendable (TitleType, String) async -> PassportFacts?) async -> [String: PassportFacts] {
+        var cache = entries()
+        let now = clock()
+        var seen = Set<String>()
+        let missing = Array(watched.filter { PassportStore.stale(cache[$0.imdbId], now: now) && seen.insert($0.imdbId).inserted }.prefix(max))
+        guard !missing.isEmpty else { return cache.mapValues(\.facts) }
         var found = false
         var i = 0
         while i < missing.count {
             let batch = Array(missing[i..<min(i + 4, missing.count)])
             i += 4
-            let got = await withTaskGroup(of: (String, TitleFacts?).self) { g -> [(String, TitleFacts?)] in
+            let got = await withTaskGroup(of: (String, PassportFacts?).self) { g -> [(String, PassportFacts?)] in
                 for w in batch { g.addTask { (w.imdbId, await lookup(w.type, w.imdbId)) } }
-                var r: [(String, TitleFacts?)] = []
+                var r: [(String, PassportFacts?)] = []
                 for await x in g { r.append(x) }
                 return r
             }
-            for (id, f) in got { if let f = f { cache[id] = f; found = true } }
+            for (id, f) in got { if let f = f { cache[id] = CachedPassportFacts(facts: f, v: PassportStore.version, savedAt: now); found = true } }
         }
-        if found { save(cache) }
-        return cache
+        if found { write(cache) }
+        return cache.mapValues(\.facts)
+    }
+
+    // ---------- The file's format (pure, tested) ----------
+
+    static func encode(_ map: [String: CachedPassportFacts]) -> JSONObject {
+        var root: JSONObject = [:]
+        for (k, c) in map {
+            let f = c.facts
+            var o: JSONObject = ["countries": f.countries, "v": c.v, "at": Int64(c.savedAt)]
+            if let l = f.language { o["language"] = l }
+            if let y = f.year { o["year"] = y }
+            if let r = f.release { o["release"] = r }
+            if let t = f.tmdbId { o["tmdb"] = t }
+            if let v = f.vote { o["vote"] = v }
+            if let n = f.votes { o["votes"] = n }
+            if let b = f.backdrop { o["backdrop"] = b }
+            if let n = f.name { o["name"] = n }
+            if !f.directors.isEmpty { o["directors"] = f.directors.map { ["id": $0.id, "name": $0.name] as JSONObject } }
+            root[k] = o
+        }
+        return root
+    }
+
+    static func decode(_ data: Data) -> [String: CachedPassportFacts] {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject else { return [:] }
+        var out: [String: CachedPassportFacts] = [:]
+        for (k, v) in o {
+            guard let f = v as? JSONObject else { continue }
+            let directors = f.objs("directors").compactMap { d -> PassportDirector? in
+                guard let id = d.int("id"), let n = d.str("name") else { return nil }
+                return PassportDirector(id: id, name: n)
+            }
+            let facts = PassportFacts(countries: f.strings("countries"), language: f.str("language"), year: f.int("year"), release: f.str("release"),
+                                      directors: directors, tmdbId: f.int("tmdb"), vote: f.double("vote"), votes: f.int("votes"),
+                                      backdrop: f.str("backdrop"), name: f.str("name"))
+            out[k] = CachedPassportFacts(facts: facts, v: f.int("v") ?? 1, savedAt: f.double("at") ?? 0)
+        }
+        return out
     }
 }

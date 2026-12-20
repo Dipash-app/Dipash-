@@ -169,7 +169,12 @@ struct BeyondTheFrameView: View {
         } else if model.article == nil, let e = model.error {
             ErrorState(message: e) { Task { await model.load(title, app: app, force: true) } }
         } else if let a = model.article, a.worthShowing {
-            ForEach(plan(a)) { item in block(item, a, viewport: viewport) }
+            let items = plan(a)
+            ForEach(items) { item in
+                // Cinema Journal phase 2: the Rabbit Hole, numbered as the next chapter, just before the sources.
+                if item.id == "credit", Theme.journal { FrameRabbitTeaser(title: title, chapter: (items.compactMap(\.chapter).max() ?? 0) + 1) }
+                block(item, a, viewport: viewport)
+            }
         } else {
             Text("There isn't enough reliable material about this film yet. Beyond the Frame only shows what its Wikipedia article, Wikidata and TMDB really say.")
                 .font(Theme.ui(14)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)

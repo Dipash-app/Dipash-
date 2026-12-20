@@ -88,6 +88,7 @@ struct TitleDestinations: ViewModifier {
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
             // Cinema Journal (iPhone).
             .navigationDestination(for: FrameLink.self) { BeyondTheFrameView(link: $0) }
+            .navigationDestination(for: RabbitLink.self) { RabbitHoleView(link: $0) }
     }
 }
 

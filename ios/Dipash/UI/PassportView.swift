@@ -7,13 +7,8 @@ struct PassportView: View {
     /// Shown as a tab (Cinema Journal Collection): no title bar of its own.
     var inline = false
     @State private var summary: PassportSummary?
-
-    private static var store: PassportStore {
-        let base = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent("Dipash", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return PassportStore(dir: base)
-    }
+    /// Stamps collected: firsts from each country, decade and language, five by one director, ten not in English.
+    @State private var collected: [CollectedStamp] = []
 
     var body: some View {
         if inline {
@@ -40,13 +35,16 @@ struct PassportView: View {
     /// The saved lookups show at once; missing titles are looked up (four at a time) and the page fills in.
     private func load() async {
         let watched = PassportMath.watched(Array(app.library.progress.values))
-        let store = Self.store
-        summary = PassportMath.summarize(watched, facts: store.cached())
+        let store = PassportStore.shared
+        let known = store.cached()
+        summary = PassportMath.summarize(watched, facts: known)
+        collected = PassportMath.collected(watched, facts: known)
         guard app.tmdbConnected else { return }
         let tmdb = app.tmdb
-        let facts = await store.fill(watched) { type, imdb in (try? await tmdb.factsFor(type, imdb: imdb)) ?? nil }
+        let facts = await store.fill(watched) { type, imdb in (try? await tmdb.passportFacts(type, imdb: imdb)) ?? nil }
         if Task.isCancelled { return }
         summary = PassportMath.summarize(watched, facts: facts)
+        collected = PassportMath.collected(watched, facts: facts)
     }
 
     @ViewBuilder private func content(_ s: PassportSummary) -> some View {
@@ -72,6 +70,16 @@ struct PassportView: View {
                 ForEach(s.stamps) { stamp($0) }
             }
             .padding(.horizontal, 20)
+        }
+
+        if !collected.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(text: "Collected stamps", subtitle: "\(collected.count)")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 18) {
+                    ForEach(collected) { InkStamp(stamp: $0) }
+                }
+                .padding(.horizontal, 20)
+            }
         }
 
         if !s.countries.isEmpty {
@@ -147,5 +155,64 @@ struct PassportView: View {
             .frame(height: 140, alignment: .bottom)
             .padding(.horizontal, 20)
         }
+    }
+}
+
+/// A collected stamp, printed like a passport's entry stamp (Android `InkStamp`): a double ring in the accent colour
+/// (solid outside, dashed inside), set at a slight angle, what it's for, the mark large in the middle (country or
+/// language code, decade, count) and the date; under it, what it was given for and the film that earned it.
+private struct InkStamp: View {
+    let stamp: CollectedStamp
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ring
+                .frame(width: 132, height: 132)
+                .rotationEffect(.degrees(InkStamp.angle(stamp.id)))
+            Text(stamp.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center).padding(.top, 6)
+            Text(stamp.film).font(.caption).italic().foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center).lineLimit(2)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var ring: some View {
+        ZStack {
+            Circle().stroke(Theme.gold, lineWidth: 2).padding(2)
+            Circle().stroke(Theme.gold, style: StrokeStyle(lineWidth: 0.8, dash: [4, 3])).padding(9)
+            VStack(spacing: 2) {
+                Text(InkStamp.label(stamp.kind)).font(Theme.ui(8, .semibold)).tracking(1.4).foregroundStyle(Theme.gold)
+                Text(stamp.mark).font(Theme.display(34)).foregroundStyle(Theme.gold).lineLimit(1).minimumScaleFactor(0.5)
+                Text(InkStamp.date(stamp.at)).font(Theme.ui(8, .semibold)).tracking(1).foregroundStyle(Theme.gold.opacity(0.85))
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    static func label(_ k: CollectedStamp.Kind) -> String {
+        switch k {
+        case .country: return "ADMITTED"
+        case .decade: return "ERA"
+        case .language: return "LANGUAGE"
+        case .director: return "DIRECTOR"
+        case .world: return "WORLD CINEMA"
+        }
+    }
+
+    /// "20 DEC 2026".
+    static func date(_ ms: Double) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "d MMM yyyy"
+        return f.string(from: Date(timeIntervalSince1970: ms / 1000)).uppercased()
+    }
+
+    /// The same small tilt for a stamp every time (as Android: its id's hash, -4.8 to 4.8 degrees).
+    static func angle(_ id: String) -> Double {
+        var h: Int32 = 0
+        for u in id.utf16 { h = h &* 31 &+ Int32(u) }
+        return Double(h % 7 - 3) * 1.6
     }
 }

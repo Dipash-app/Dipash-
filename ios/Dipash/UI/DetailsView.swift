@@ -897,7 +897,10 @@ struct UniverseRow: View {
                 }
                 .padding(.horizontal, 20)
             }
-            // PHASE2: rabbit
+            // Cinema Journal: from this franchise, out along every other real connection.
+            if Theme.journal, let here = universe.items.first(where: { $0.current })?.title {
+                RabbitUniverseLink(title: here)
+            }
         }
     }
 

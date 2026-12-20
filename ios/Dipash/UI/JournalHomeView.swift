@@ -18,12 +18,14 @@ struct JournalHomeView: View {
     @EnvironmentObject var play: PlayCoordinator
     @ObservedObject var model: HomeModel
     @State private var glow: ArtworkGlow?
+    /// Phase 2 blocks made from your own films (JournalEditions.swift); nil until loaded.
+    @State private var extras: JournalExtras?
 
     var body: some View {
         let plan = currentPlan
         GeometryReader { geo in
             ScrollView {
-                JHPage(model: model, plan: plan, width: geo.size.width)
+                JHPage(model: model, plan: plan, width: geo.size.width, extras: extras)
             }
             .background {
                 ZStack {
@@ -40,6 +42,8 @@ struct JournalHomeView: View {
         .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
         // The page takes its colour from the day's feature.
         .task(id: glowSource(plan)) { if let a = glowSource(plan) { glow = await ArtworkTint.glow(a) } else { glow = nil } }
+        // Once a day per watchlist size and feature (as Android's produceState); kept in memory, facts cached on disk.
+        .task(id: "\(app.library.watchlist.count)|\(plan.feature?.id ?? "")|\(model.loading)") { await loadEditions(plan.feature) }
         .refreshable { await model.load(app) }
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -47,6 +51,15 @@ struct JournalHomeView: View {
     private var currentPlan: JournalHomePlan {
         JournalHomePlan.make(pick: model.pick, featured: model.featured, because: model.because, topRated: model.topRated,
                              trendingMovies: model.movies, newThisYear: model.newThisYear, year: Browse.currentYear())
+    }
+
+    private func loadEditions(_ feature: Title?) async {
+        // Wait for the day's feature while the page is still loading, so the blocks are worked out once.
+        if feature == nil && model.loading { return }
+        let sources = JournalEditionsSources.live(tmdb: app.tmdbConnected ? app.tmdb : nil)
+        let found = await JournalEditions.shared.load(watched: app.finishedTitles, listed: app.library.watchlist, feature: feature,
+                                                      sources: sources, today: JournalDay(Date()))
+        if !Task.isCancelled { extras = found }
     }
 
     private func glowSource(_ plan: JournalHomePlan) -> String? {
@@ -66,6 +79,7 @@ private struct JHPage: View {
     @ObservedObject var model: HomeModel
     let plan: JournalHomePlan
     let width: CGFloat
+    var extras: JournalExtras? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -99,6 +113,9 @@ private struct JHPage: View {
             featurePlaceholder
         }
         // PHASE2: anniversary
+        if let a = extras?.anniversaries.first {
+            JournalSpecialEdition(anniversary: a).padding(.top, jhGap)
+        }
         let cont = app.library.continueWatching
         if !cont.isEmpty || !model.upNext.isEmpty {
             JHContinue(items: cont, upNext: model.upNext).padding(.top, jhGap)
@@ -117,15 +134,27 @@ private struct JHPage: View {
             JHSpread(films: model.filled(plan.spread), width: width).padding(.top, jhGap)
         }
         // PHASE2: double
+        if let d = extras?.doubleFeature {
+            JournalDoubleFeature(feature: d).padding(.top, jhGap)
+        }
         if !plan.archive.isEmpty {
             JHArchive(films: model.filled(plan.archive), width: width).padding(.top, jhGap)
         }
         // PHASE2: unexpected
+        if let g = extras?.unexpected {
+            JournalUnexpectedPick(gem: g).padding(.top, jhGap)
+        }
         if !plan.fresh.isEmpty {
             JHFresh(films: model.filled(plan.fresh)).padding(.top, jhGap)
         }
         // PHASE2: reasons
+        if let r = extras?.reasons {
+            JournalThreeReasons(reasons: r).padding(.top, jhGap)
+        }
         // PHASE2: earth
+        if let p = extras?.places, !p.isEmpty {
+            JournalSomewhereOnEarth(spots: p).padding(.top, jhGap)
+        }
     }
 
     /// Rows only where a row is the natural shape: series, your saved titles, more recommendations, add-on catalogues.
