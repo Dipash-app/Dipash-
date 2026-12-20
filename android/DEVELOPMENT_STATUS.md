@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.8 (not built yet): Beyond the Frame composer photo and album links; the artwork glow in the Journal
+## 2.13.9 (versionCode 66; owner said "Build"): Beyond the Frame composer photo and album links; the artwork glow in the Journal
 Owner on 2.13.8 with the Journal on: "The trickling color in the background has gone? From the covers".
 - The slow artwork-colour glow (AmbientGlow) is back behind Journal Home (from the day's feature), and is now also behind
   Beyond the Frame (from the film's still). The title page already had it, at full strength.
