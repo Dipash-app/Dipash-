@@ -77,6 +77,55 @@ struct PaletteValues: Equatable {
     static let lumiere = PaletteValues(dark: false, background: 0xF6F3ED, surface: 0xFFFEFA, elevated: 0xEAE4D9, floating: 0xE2DACB,
                                        accent: 0xA67A3A, onAccent: 0x241C17, text: 0x231C18, textSecondary: 0x574840, divider: 0xDCD3C5)
 
+    /// Cinema Journal (Android `Palettes.Journal`, `JournalPaper`, `JournalNoir`).
+    static let journalInk = PaletteValues(dark: true, background: 0x101112, surface: 0x191A1C, elevated: 0x252629, floating: 0x2E2F33,
+                                          accent: 0xB98B64, onAccent: 0x101112, text: 0xE9E4DB, textSecondary: 0xAAA69E, divider: 0x34353A)
+    static let journalPaper = PaletteValues(dark: false, background: 0xF3EDE2, surface: 0xFBF7F0, elevated: 0xE8E0D2, floating: 0xDDD3C2,
+                                            accent: 0x8C5A2E, onAccent: 0xFBF7F0, text: 0x2A2420, textSecondary: 0x6B5F55, divider: 0xD8CDBB)
+    static let journalNoir = PaletteValues(dark: true, background: 0x000000, surface: 0x0E0E0F, elevated: 0x1A1A1B, floating: 0x242425,
+                                           accent: 0xD8C3A0, onAccent: 0x0A0A0A, text: 0xF2EEE6, textSecondary: 0xA39E95, divider: 0x2A2A2B)
+
     /// Text on the accent: the page colour on dark themes, espresso on the light one (as Android).
     var onAccentInk: UInt32 { dark ? background : onAccent }
+}
+
+/// The Cinema Journal's colours (Android `JournalPalette`): its own three, or the app's theme and accent.
+enum JournalPalette: String, CaseIterable, Identifiable, Codable {
+    case ink = "Ink", paper = "Paper", noir = "Noir", yours = "Yours"
+    var id: String { rawValue }
+    var label: String { self == .yours ? "Your theme" : rawValue }
+    var line: String {
+        switch self {
+        case .ink: return "Charcoal, paper and brass"
+        case .paper: return "Warm sepia, light"
+        case .noir: return "Ink black and ivory"
+        case .yours: return "Your theme and accent"
+        }
+    }
+    /// The Journal's own palette, or nil for "Your theme".
+    var values: PaletteValues? {
+        switch self { case .ink: return .journalInk; case .paper: return .journalPaper; case .noir: return .journalNoir; case .yours: return nil }
+    }
+    static func parse(_ s: String?) -> JournalPalette { JournalPalette(rawValue: s ?? "") ?? .ink }
+}
+
+extension AppSettings {
+    /// The Journal applies only on a phone (Android: smallest width under 600 dp; never on TV or tablets).
+    func journalOn(phone: Bool) -> Bool { journal && phone }
+    /// The palette the app draws with: the Journal's own while it is on, else the theme's.
+    func palette(systemDark: Bool, phone: Bool) -> PaletteValues {
+        if journalOn(phone: phone), let p = journalPalette.values { return p }
+        return theme.palette(systemDark: systemDark)
+    }
+    /// The accent: the Journal's brass while one of its own palettes is on, else the chosen accent on the theme.
+    func accentHex(systemDark: Bool, phone: Bool) -> UInt32 {
+        let p = palette(systemDark: systemDark, phone: phone)
+        if journalOn(phone: phone), journalPalette.values != nil { return p.accent }
+        return accent.on(p)
+    }
+    /// nil follows the phone; otherwise whether the look is dark.
+    func forcedDark(phone: Bool) -> Bool? {
+        if journalOn(phone: phone), let p = journalPalette.values { return p.dark }
+        return theme.forcedDark
+    }
 }

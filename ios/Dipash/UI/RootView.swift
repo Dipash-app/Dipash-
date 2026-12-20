@@ -6,22 +6,31 @@ struct RootView: View {
     @EnvironmentObject var play: PlayCoordinator
     @Environment(\.colorScheme) private var scheme
     @State private var tab = 0
+    @State private var journalSection = 0
 
     var body: some View {
         // The chosen theme and accent (Settings → Appearance) are applied before anything draws; a change redraws
         // the tabs (the selected tab stays).
         let _ = Theme.apply(app.settings, systemDark: scheme == .dark)
-        TabView(selection: $tab) {
-            HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
-            DiscoverView().tabItem { Label("Discover", systemImage: "magnifyingglass") }.tag(1)
-            WatchView().tabItem { Label("Watch", systemImage: "play.fill") }.tag(2)
-            LibraryView().tabItem { Label("Library", systemImage: "list.bullet") }.tag(3)
-            SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(4)
+        Group {
+            if Theme.journal {
+                // Cinema Journal (iPhone): four sections, Journal · Discover · Collection · Settings, as small-capital
+                // words; the Watch page lives inside Collection. Each section keeps its place while another shows.
+                JournalRoot(section: $journalSection)
+            } else {
+                TabView(selection: $tab) {
+                    HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
+                    DiscoverView().tabItem { Label("Discover", systemImage: "magnifyingglass") }.tag(1)
+                    WatchView().tabItem { Label("Watch", systemImage: "play.fill") }.tag(2)
+                    LibraryView().tabItem { Label("Library", systemImage: "list.bullet") }.tag(3)
+                    SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(4)
+                }
+            }
         }
         .id(Theme.key)
         .tint(Theme.gold)
         // The Watch tab's empty state: "Browse titles" opens Discover.
-        .onReceive(NotificationCenter.default.publisher(for: .dipashShowDiscover)) { _ in tab = 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .dipashShowDiscover)) { _ in tab = 1; journalSection = 1 }
         .font(Theme.ui(17, relativeTo: .body))
         .overlay {
             if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
@@ -42,6 +51,31 @@ struct RootView: View {
     }
 }
 
+/// The Cinema Journal's sections (iPhone). The pages stay alive underneath, so switching back keeps their place.
+struct JournalRoot: View {
+    @Binding var section: Int
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                page(0) { HomeView() }
+                page(1) { DiscoverView() }
+                page(2) { CollectionView() }
+                page(3) { SettingsView() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            JournalSectionBar(selected: $section)
+        }
+        .background(Theme.background.ignoresSafeArea())
+    }
+
+    private func page<V: View>(_ i: Int, @ViewBuilder _ v: () -> V) -> some View {
+        v().opacity(section == i ? 1 : 0)
+            .allowsHitTesting(section == i)
+            .accessibilityHidden(section != i)
+    }
+}
+
 /// The destinations for titles, people and TMDB credits, shared by all tabs.
 struct TitleDestinations: ViewModifier {
     func body(content: Content) -> some View {
@@ -52,6 +86,8 @@ struct TitleDestinations: ViewModifier {
             .navigationDestination(for: GenreLink.self) { GenreView(link: $0) }
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
+            // Cinema Journal (iPhone).
+            .navigationDestination(for: FrameLink.self) { BeyondTheFrameView(link: $0) }
     }
 }
 

@@ -83,6 +83,21 @@ struct AppearanceSettings: View {
     @EnvironmentObject var app: AppModel
     var body: some View {
         SettingsPage(title: "Appearance") {
+            // Cinema Journal: iPhone only (as Android phones); on iPad and Apple TV it isn't offered and does nothing.
+            if Theme.isPhone {
+                Section {
+                    Toggle("Cinema Journal design", isOn: $app.settings.journal)
+                    if app.settings.journal {
+                        Picker("Journal colours", selection: $app.settings.journalPalette) {
+                            ForEach(JournalPalette.allCases) { p in Text(p.label).tag(p) }
+                        }
+                    }
+                } footer: {
+                    Text(app.settings.journal
+                         ? "\(app.settings.journalPalette.line). An editorial film journal instead of the usual streaming layout: Journal, Discover, Collection and Settings. Kept on this iPhone only."
+                         : "An editorial film journal instead of the usual streaming layout. Turn it off to come back to this look. Kept on this iPhone only.")
+                }
+            }
             Section {
                 Toggle("Safe Story Mode", isOn: $app.settings.safeStory)
             } footer: { Text("Hides the names, descriptions and pictures of episodes past where you are.") }

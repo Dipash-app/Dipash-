@@ -8,6 +8,10 @@ struct AppSettings: Codable, Equatable {
     /// Android's names: Obsidian, Midnight, Lumiere, System; and Signature, Rose, Sage, Steel, Burgundy, Ivory.
     var theme = ThemeMode.obsidian
     var accent = AccentChoice.signature
+    /// Cinema Journal design (iPhone only; Android phones the same). Kept on this device only: not in backups,
+    /// setup transfer or sync (Portable lists its keys one by one and leaves these out).
+    var journal = false
+    var journalPalette = JournalPalette.ink
     // Streaming
     var oneTap = true
     /// The user's hard rule is never over 10 GB; this can only make it stricter.
@@ -105,6 +109,8 @@ struct AppSettings: Codable, Equatable {
         carouselAutoSlide = v(.carouselAutoSlide, d.carouselAutoSlide)
         theme = ThemeMode.parse((try? c.decodeIfPresent(String.self, forKey: .theme)) ?? nil)
         accent = AccentChoice.parse((try? c.decodeIfPresent(String.self, forKey: .accent)) ?? nil)
+        journal = v(.journal, d.journal)
+        journalPalette = JournalPalette.parse((try? c.decodeIfPresent(String.self, forKey: .journalPalette)) ?? nil)
         oneTap = v(.oneTap, d.oneTap)
         maxSizeGb = v(.maxSizeGb, d.maxSizeGb)
         oneTapOrder = v(.oneTapOrder, d.oneTapOrder)
