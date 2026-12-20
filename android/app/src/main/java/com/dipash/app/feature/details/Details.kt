@@ -1019,7 +1019,7 @@ private fun EpisodeRow(e: Episode, watched: Boolean, onClick: () -> Unit, onLong
             }
             if (hidden) Text("Hidden until you get here", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             else if (!e.overview.isNullOrBlank()) {
-                if (journal) com.dipash.app.core.design.components.JournalExpandableText(e.overview, "ep:${e.id}", 2, MaterialTheme.typography.bodySmall, c.onSurfaceVariant, Modifier.padding(top = 2.dp))
+                if (journal) com.dipash.app.core.design.components.JournalExpandableText(e.overview, "ep:${e.id}", 2, MaterialTheme.typography.bodySmall, c.onSurfaceVariant, Modifier.padding(top = 2.dp), more = "Full synopsis")
                 else Text(e.overview, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
         }

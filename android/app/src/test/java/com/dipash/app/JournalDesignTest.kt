@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.playback.PlaybackEntry
@@ -211,6 +212,9 @@ class JournalDesignTest {
         compose.onNodeWithText("SEASON 2").performClick()
         compose.onNodeWithText("Season 2").assertExists()
         compose.onNodeWithText("Aurora").assertExists()
+        // Episodes use the shorter link (owner); the title's own story keeps "Show complete synopsis".
+        compose.onAllNodesWithText("Full synopsis").onFirst().performClick()
+        compose.onNodeWithText("Show less").assertExists()
     }
 
     @Test fun pullQuoteIsTheFirstSentence() {

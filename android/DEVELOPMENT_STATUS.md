@@ -40,8 +40,8 @@ Journal design only (phones); the classic look and TV are unchanged.
   link, your servers and Playlists. Same small-capital tabs as before; the four fit on one line of a phone.
 - **"More" links in the journal's own style:** brass words with a small arrow, no fill or outline (never a button), each
   shown only where there is real content behind it.
-  - *Show complete synopsis ↓ / Show less ↑* (opens in place): the title page's story, episode synopses, and on a
-    person's page "Show complete biography". It appears only when the text is really cut off.
+  - *Show complete synopsis ↓ / Show less ↑* (opens in place): the title page's story, episode synopses ("Full synopsis ↓",
+    shorter as it repeats down the list; owner), and on a person's page "Show complete biography". It appears only when the text is really cut off.
   - *Read the full story →*: Home's day feature (replacing the READ MORE button) opens the title's own page (whole
     story, cast, trailers, Behind the film). On a title page, under "DIRECTED BY", it opens the director's page
     (TMDB biography and films); shown only when TMDB knows the director (needs a TMDB key).
