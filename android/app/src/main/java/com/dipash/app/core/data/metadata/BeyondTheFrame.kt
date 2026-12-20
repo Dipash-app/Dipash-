@@ -35,6 +35,12 @@ import java.util.Locale
  * (and the ids the answers name) are sent: no account, nothing about the user. Raw answers are cached for a week.
  */
 
+/** Album pages that open on the album itself in the music apps (null: only a search is possible). */
+data class FrameListen(val spotify: String? = null, val apple: String? = null)
+
+/** One listen link: its label and the addresses to try in order (an app's own address first, then the web). */
+data class ListenLink(val label: String, val uris: List<String>, val exact: Boolean)
+
 /** One of the magazine's sections, in the order they appear. */
 enum class FrameCategory(val title: String, val kicker: String) {
     BehindTheScenes("Behind the scenes", "How it was made"),
@@ -117,7 +123,12 @@ data class FrameArticle(
     val stories: List<FrameStory>,
     val quote: FrameStory?,
     val facts: FrameFacts,
+    /** Exact album pages on Spotify and Apple Music, when MusicBrainz or Apple's own search found them. */
+    val listen: FrameListen = FrameListen(),
 ) {
+    /** The film's name without Wikipedia's "(film)" / "(2005 film)". */
+    val filmName: String? get() = articleTitle?.replace(Regex("\\s*\\([^)]*\\)$"), "")?.takeIf { it.isNotBlank() }
+
     /** Fact cards worth showing (each a real Wikidata value). */
     val factCards: List<Pair<String, String>> get() = listOfNotNull(
         facts.budget?.let { "Budget" to it.label },
@@ -215,6 +226,65 @@ object FrameParsing {
             nominations = rows.filter { it["kind"] == "nominated" }.mapNotNull { it["val"] }.distinct().size,
             basedOn = works, composers = people("composer"), cinematographers = people("cinematographer"), soundtrack = album,
             budget = money("budget"), boxOffice = money("boxOffice"),
+        )
+    }
+
+    private val SPOTIFY_ALBUM = Regex("^https://open\\.spotify\\.com/(?:intl-[a-z]{2}/)?album/([A-Za-z0-9]{10,})")
+    private val APPLE_ALBUM = Regex("^https://(?:music|itunes)\\.apple\\.com/[a-z]{2}/album/[^?#\\s]+")
+
+    /**
+     * MusicBrainz releases (browsed by release group with inc=url-rels) → the first exact Spotify and Apple Music album
+     * pages among their links ("streaming", "free streaming", "purchase for download" …).
+     */
+    fun musicBrainzListen(body: String?): FrameListen = runCatching {
+        val root = Json.parseToJsonElement(body ?: return FrameListen()).jsonObject
+        val holders = listOf(root) + ((root["releases"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject })
+        val urls = holders.flatMap { h -> (h["relations"] as? JsonArray).orEmpty().mapNotNull { r ->
+            (((r as? JsonObject)?.get("url") as? JsonObject)?.get("resource") as? JsonPrimitive)?.contentOrNull
+        } }
+        FrameListen(
+            spotify = urls.firstNotNullOfOrNull { u -> SPOTIFY_ALBUM.find(u)?.let { "https://open.spotify.com/album/${it.groupValues[1]}" } },
+            apple = urls.firstNotNullOfOrNull { u -> APPLE_ALBUM.find(u)?.value?.replace("://itunes.apple.com/", "://music.apple.com/") },
+        )
+    }.getOrDefault(FrameListen())
+
+    private fun words(s: String) = s.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /**
+     * Apple's own search (iTunes Search API, entity=album) → the album page for this film's soundtrack, or null. The
+     * album must carry the film's name (or the soundtrack's exact name); soundtrack/score albums and the right year win.
+     */
+    fun itunesAlbum(body: String?, film: String?, album: String?, year: Int?): String? = runCatching {
+        val results = (Json.parseToJsonElement(body ?: return null).jsonObject["results"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val f = film?.let(::words)?.takeIf { it.isNotEmpty() }
+        val a = album?.let(::words)?.takeIf { it.isNotEmpty() }
+        results.mapNotNull { r ->
+            fun str(k: String) = (r[k] as? JsonPrimitive)?.contentOrNull
+            val name = str("collectionName")?.let(::words) ?: return@mapNotNull null
+            val url = str("collectionViewUrl")?.takeIf { APPLE_ALBUM.containsMatchIn(it) } ?: return@mapNotNull null
+            val matches = (a != null && name == a) || (f != null && (" $name ").contains(" $f "))
+            if (!matches) return@mapNotNull null
+            var score = 0
+            if (a != null && name == a) score += 4
+            if (Regex("soundtrack|score|motion picture|music from").containsMatchIn(name)) score += 2
+            if (year != null && str("releaseDate")?.take(4)?.toIntOrNull() == year) score += 1
+            score to url.substringBefore('?').replace("://itunes.apple.com/", "://music.apple.com/")
+        }.maxByOrNull { it.first }?.second
+    }.getOrNull()
+
+    /**
+     * What the Listen links open: exact album pages when known. Otherwise Spotify's own search address (its app lands on
+     * the results, unlike a web search address), then the web search; Apple Music's web search; YouTube Music's search.
+     */
+    fun listenLinks(listen: FrameListen, query: String): List<ListenLink> {
+        val web = java.net.URLEncoder.encode(query, "UTF-8")
+        val app = web.replace("+", "%20")
+        return listOf(
+            listen.spotify?.let { ListenLink("Spotify", listOf(it), true) }
+                ?: ListenLink("Spotify (search)", listOf("spotify:search:$app", "https://open.spotify.com/search/$app"), false),
+            ListenLink("YouTube Music", listOf("https://music.youtube.com/search?q=$web"), false),
+            listen.apple?.let { ListenLink("Apple Music", listOf(it), true) }
+                ?: ListenLink("Apple Music (search)", listOf("https://music.apple.com/search?term=$web"), false),
         )
     }
 
@@ -332,23 +402,27 @@ object FrameParsing {
         return null
     }
 
-    fun article(facts: FrameFacts, extract: String?, cover: String? = null): FrameArticle {
+    fun article(facts: FrameFacts, extract: String?, cover: String? = null, musicBrainz: String? = null, itunes: String? = null): FrameArticle {
         val secs = extract?.let(::sections).orEmpty()
         val title = facts.article?.let(::articleTitle)
         val f = if (cover != null) facts.copy(basedOn = facts.basedOn.mapIndexed { i, w -> if (i == 0) w.copy(cover = cover) else w }) else facts
-        return FrameArticle(title, facts.article, stories(secs), pullQuote(secs), f)
+        val base = FrameArticle(title, facts.article, stories(secs), pullQuote(secs), f)
+        val mb = musicBrainzListen(musicBrainz)
+        val apple = mb.apple ?: itunesAlbum(itunes, base.filmName, f.soundtrack?.name, f.soundtrack?.year)
+        return base.copy(listen = mb.copy(apple = apple))
     }
 
     // ---------- the cache file: the services' own answers, parsed again on reading ----------
 
-    fun encode(sparql: String, extract: String?, cover: String?, savedAt: Long): String = buildJsonObject {
+    fun encode(sparql: String, extract: String?, cover: String?, savedAt: Long, musicBrainz: String? = null, itunes: String? = null): String = buildJsonObject {
         put("t", savedAt); put("s", sparql); extract?.let { put("x", it) }; cover?.let { put("c", it) }
+        musicBrainz?.let { put("m", it) }; itunes?.let { put("i", it) }
     }.toString()
 
     fun decode(body: String): Pair<FrameArticle, Long>? = runCatching {
         val o = Json.parseToJsonElement(body).jsonObject
         fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
-        article(parseFacts(s("s")!!)!!, s("x"), s("c")) to ((o["t"] as? JsonPrimitive)?.longOrNull ?: 0L)
+        article(parseFacts(s("s")!!)!!, s("x"), s("c"), s("m"), s("i")) to ((o["t"] as? JsonPrimitive)?.longOrNull ?: 0L)
     }.getOrNull()
 }
 
@@ -363,6 +437,8 @@ class BeyondTheFrame(
     private val sparqlEndpoint: String = WikidataQueries.ENDPOINT,
     private val wikipediaApi: String = FrameParsing.WIKIPEDIA_API,
     private val openLibrary: String = "https://openlibrary.org",
+    private val musicBrainz: String = "https://musicbrainz.org",
+    private val itunes: String = "https://itunes.apple.com",
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val agent = WikidataQueries.userAgent(version)
@@ -391,9 +467,21 @@ class BeyondTheFrame(
             val json = if (olid.endsWith("W")) runCatching { get("$openLibrary/works/$olid.json", "application/json") }.getOrNull() else null
             FrameParsing.openLibraryCover(olid, json)
         }
-        val article = FrameParsing.article(facts, extract, cover)
+        // Exact album pages for the Listen links: MusicBrainz's own links for the soundtrack (open, no key), then Apple's
+        // public search for the album when MusicBrainz has no Apple Music link. Only the album's or film's name is sent.
+        val mbid = facts.soundtrack?.musicBrainz
+        val mb = mbid?.let { id ->
+            runCatching { get("$musicBrainz/ws/2/release?release-group=$id&inc=url-rels&fmt=json&limit=25", "application/json") }.getOrNull()
+        }
+        val film = FrameParsing.article(facts, null).filmName
+        val term = facts.soundtrack?.name ?: film?.let { "$it soundtrack" }
+        val it = if (FrameParsing.musicBrainzListen(mb).apple == null && term != null) runCatching {
+            get(itunes.toHttpUrl().newBuilder().addPathSegment("search").addQueryParameter("term", term).addQueryParameter("entity", "album")
+                .addQueryParameter("media", "music").addQueryParameter("limit", "10").build().toString(), "application/json")
+        }.getOrNull() else null
+        val article = FrameParsing.article(facts, extract, cover, mb, it)
         lock.withLock { memory[imdbId] = article }
-        withContext(Dispatchers.IO) { runCatching { file(imdbId)?.let { it.parentFile?.mkdirs(); it.writeText(FrameParsing.encode(sparql, extract, cover, clock())) } } }
+        withContext(Dispatchers.IO) { runCatching { file(imdbId)?.let { f -> f.parentFile?.mkdirs(); f.writeText(FrameParsing.encode(sparql, extract, cover, clock(), mb, it)) } } }
         return article
     }
 

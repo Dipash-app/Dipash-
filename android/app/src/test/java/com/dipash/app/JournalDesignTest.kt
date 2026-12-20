@@ -464,8 +464,9 @@ class JournalDesignTest {
         assertEquals(78, people.last())
         compose.onNodeWithTag("frameAlbum").performClick()
         assertTrue(urls.last().startsWith("https://musicbrainz.org/release-group/"))
-        compose.onNodeWithText("Spotify", substring = true).performClick()
-        assertTrue(urls.last().startsWith("https://open.spotify.com/search/"))
+        // No exact album known in the sample: Spotify's own search address, and the label says it's a search.
+        compose.onNodeWithText("Spotify (search)", substring = true).performClick()
+        assertEquals("spotify:search:The%20Quiet%20Year%20%28Original%20Score%29", urls.last())
         compose.onNodeWithText("Letters from the Light").performClick()
         assertEquals("https://openlibrary.org/works/OL123W", urls.last())
         compose.onAllNodes(androidx.compose.ui.test.hasTestTag("framePlace")).onFirst().performClick()

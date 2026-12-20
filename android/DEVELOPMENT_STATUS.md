@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.8 (not built yet): Beyond the Frame composer photo; the artwork glow in the Journal
+## After 2.13.8 (not built yet): Beyond the Frame composer photo and album links; the artwork glow in the Journal
 Owner on 2.13.8 with the Journal on: "The trickling color in the background has gone? From the covers".
 - The slow artwork-colour glow (AmbientGlow) is back behind Journal Home (from the day's feature), and is now also behind
   Beyond the Frame (from the film's still). The title page already had it, at full strength.
@@ -41,6 +41,16 @@ Owner on 2.13.8 with the Journal on: "The trickling color in the background has 
 - The hero pictures now fade out with an alpha mask instead of a band of page colour, so the glow runs behind them
   with no seam. The battery rules are unchanged: 10 fps, still while scrolling, after two minutes, in the background or
   with animations off. Phones only, like the Journal. Screenshot: `docs/journal/journal_glow.jpg`.
+Listen links, owner on 2.13.8: "Apple music opens … but doesnt land on the album page, youtube music opens the album page
+alright..Spotify too doesnt open album page".
+- Exact album pages first: MusicBrainz's own links for the soundtrack (its releases with url-rels, open, no key) give
+  open.spotify.com/album/… and music.apple.com/…/album/…, which both apps open on the album.
+- Apple Music without a MusicBrainz link: Apple's public iTunes Search API (entity=album, no key); the album must carry
+  the film's name or the soundtrack's exact name (soundtrack/score albums and the right year win), else no match.
+- Spotify without an exact link: the app's own `spotify:search:` address (lands on the results), then the web search if
+  the app isn't installed. Spotify's Web API needs app credentials, which aren't shipped. YouTube Music unchanged.
+- Labels say "Spotify (search)" / "Apple Music (search)" when only a search is possible. Answers are cached with the rest
+  of Beyond the Frame for a week. Only the album's or film's name is sent. Not tried live (sandbox).
 Composer photo, owner on 2.13.8: "Dario Maranelli didnt have any cover pic" (the composer card in Sound & vision).
 - The composer now comes from TMDB's full credits, whatever the job is called ("Original Music Composer", "Composer",
   "Music", "Music Director"); before, only "Original Music Composer" in the title page's crew counted, so many films fell

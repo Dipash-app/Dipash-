@@ -230,4 +230,56 @@ class BeyondTheFrameParsingTest {
         urls.forEach { assertTrue(it, Regex("""^https://commons\.wikimedia\.org/wiki/Special:FilePath/[^?]+\?width=\d+$""").matches(it)) }
         assertTrue(f.places.single().image!!.endsWith("?width=800"))
     }
+
+    private val MB = """{"releases":[
+        {"id":"r1","relations":[{"type":"discogs","url":{"resource":"https://www.discogs.com/release/1"}}]},
+        {"id":"r2","relations":[
+            {"type":"free streaming","url":{"resource":"https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"}},
+            {"type":"streaming","url":{"resource":"https://itunes.apple.com/gb/album/the-quiet-year-original-score/1440000001"}}
+        ]}
+    ]}"""
+    private val ITUNES = """{"resultCount":3,"results":[
+        {"wrapperType":"collection","collectionName":"Quiet Year Blues","collectionViewUrl":"https://music.apple.com/us/album/quiet-year-blues/1?uo=4","releaseDate":"2021-01-01T08:00:00Z"},
+        {"wrapperType":"collection","collectionName":"The Quiet Year (Original Motion Picture Soundtrack)","collectionViewUrl":"https://music.apple.com/us/album/the-quiet-year/2?uo=4","releaseDate":"2021-09-24T07:00:00Z"},
+        {"wrapperType":"collection","collectionName":"The Quiet Year","collectionViewUrl":"https://music.apple.com/us/album/the-quiet-year/3?uo=4","releaseDate":"2015-01-01T08:00:00Z"}
+    ]}"""
+
+    @Test fun musicBrainzLinksGiveExactAlbumPages() {
+        val l = FrameParsing.musicBrainzListen(MB)
+        assertEquals("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy", l.spotify)
+        assertEquals("https://music.apple.com/gb/album/the-quiet-year-original-score/1440000001", l.apple)
+        assertEquals(com.dipash.app.core.data.metadata.FrameListen(), FrameParsing.musicBrainzListen("""{"releases":[]}"""))
+        assertEquals(com.dipash.app.core.data.metadata.FrameListen(), FrameParsing.musicBrainzListen("not json"))
+    }
+
+    @Test fun applesSearchPicksTheFilmsSoundtrack() {
+        assertEquals("https://music.apple.com/us/album/the-quiet-year/2", FrameParsing.itunesAlbum(ITUNES, "The Quiet Year", null, 2021))
+        // The soundtrack's exact name wins outright.
+        assertEquals("https://music.apple.com/us/album/the-quiet-year/3", FrameParsing.itunesAlbum(ITUNES, null, "The Quiet Year", null))
+        // Nothing carrying the film's name: no album, rather than a wrong one.
+        assertNull(FrameParsing.itunesAlbum(ITUNES, "Northern Lights", null, null))
+    }
+
+    @Test fun listenOpensAlbumPagesOrSaysItsASearch() {
+        val exact = FrameParsing.listenLinks(FrameParsing.musicBrainzListen(MB), "The Quiet Year (Original Score)")
+        assertEquals(listOf("Spotify", "YouTube Music", "Apple Music"), exact.map { it.label })
+        assertEquals(listOf("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"), exact[0].uris)
+        val search = FrameParsing.listenLinks(com.dipash.app.core.data.metadata.FrameListen(), "Pride & Prejudice soundtrack")
+        assertEquals(listOf("Spotify (search)", "YouTube Music", "Apple Music (search)"), search.map { it.label })
+        assertEquals(listOf("spotify:search:Pride%20%26%20Prejudice%20soundtrack", "https://open.spotify.com/search/Pride%20%26%20Prejudice%20soundtrack"), search[0].uris)
+        assertEquals("https://music.youtube.com/search?q=Pride+%26+Prejudice+soundtrack", search[1].uris.single())
+        assertEquals("https://music.apple.com/search?term=Pride+%26+Prejudice+soundtrack", search[2].uris.single())
+    }
+
+    @Test fun resolvedListenLinksAreCachedWithTheRest() {
+        val body = FrameParsing.encode(SPARQL, EXTRACT, null, 7L, MB, ITUNES)
+        val (a, _) = FrameParsing.decode(body)!!
+        assertEquals("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy", a.listen.spotify)
+        assertEquals("https://music.apple.com/gb/album/the-quiet-year-original-score/1440000001", a.listen.apple)
+        // Without MusicBrainz's Apple link, Apple's search answer fills it in.
+        val (b, _) = FrameParsing.decode(FrameParsing.encode(SPARQL, EXTRACT, null, 7L, null, ITUNES))!!
+        assertNull(b.listen.spotify)
+        assertEquals("https://music.apple.com/us/album/the-quiet-year/2", b.listen.apple)
+        assertEquals("The Quiet Year", b.filmName)
+    }
 }

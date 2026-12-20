@@ -82,7 +82,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.net.URLEncoder
 
 /** A film worth seeing next, with the real reason it's here ("Also directed by …", "Part of …"). */
 data class FrameLink(val title: Title, val reason: String)
@@ -205,6 +204,8 @@ fun BeyondTheFrameContent(
     val t = state.tmdb
     val uri = LocalUriHandler.current
     val openUrl: (String) -> Unit = { u -> runCatching { uri.openUri(u) } }
+    // The first address something on the phone can open (an app's own address, else the web one).
+    val openFirst: (List<String>) -> Unit = { list -> list.firstOrNull { u -> runCatching { uri.openUri(u) }.isSuccess } }
     fun section(anchor: String?) = a?.articleUrl?.let { u -> if (anchor != null) "$u#$anchor" else u }
     val name = title?.name ?: a?.articleTitle.orEmpty()
     val stills = (t?.backdrops.orEmpty().ifEmpty { listOfNotNull(title?.background) })
@@ -249,7 +250,10 @@ fun BeyondTheFrameContent(
                     }
                     val composer = state.composer ?: composerOf(t, state.extras, f.composers.firstOrNull())
                     if (story[FrameCategory.SoundAndVision] != null || f.soundtrack != null || composer != null || f.composers.isNotEmpty()) item("sound") {
-                        SoundBlock(take(FrameCategory.SoundAndVision), section(story[FrameCategory.SoundAndVision]?.anchor), composer, f, name, openUrl, onPerson)
+                        SoundBlock(
+                            take(FrameCategory.SoundAndVision), section(story[FrameCategory.SoundAndVision]?.anchor), composer, f,
+                            com.dipash.app.core.data.metadata.FrameParsing.listenLinks(a.listen, f.soundtrack?.name ?: "$name soundtrack"), openUrl, openFirst, onPerson,
+                        )
                     }
                     nextStill()?.let { img -> item("still2") { FullBleed(img, "From $name · TMDB") } }
                     if (f.basedOn.isNotEmpty()) item("book") { BookBlock(f.basedOn.first(), openUrl, onPerson) }
@@ -457,8 +461,8 @@ private fun PeopleBlock(s: FrameStory?, crew: List<Person>, url: String?, openUr
 /** Music: the composer (photo, their page), the soundtrack album (Cover Art Archive, MusicBrainz) and where to listen. */
 @Composable
 private fun SoundBlock(
-    s: FrameStory?, url: String?, composer: Person?, f: com.dipash.app.core.data.metadata.FrameFacts, film: String,
-    openUrl: (String) -> Unit, onPerson: (Int) -> Unit,
+    s: FrameStory?, url: String?, composer: Person?, f: com.dipash.app.core.data.metadata.FrameFacts,
+    listen: List<com.dipash.app.core.data.metadata.ListenLink>, openUrl: (String) -> Unit, openFirst: (List<String>) -> Unit, onPerson: (Int) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = Gap).testTag("frameSound")) {
@@ -492,13 +496,10 @@ private fun SoundBlock(
                 }
             }
         }
-        // Plain searches in the listener's own app or browser; Dipash uses no music API.
-        val q = URLEncoder.encode(f.soundtrack?.name ?: "$film soundtrack", "UTF-8")
-        Row(Modifier.padding(start = JournalEdge, end = JournalEdge, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Exact album pages when MusicBrainz or Apple's search found them; otherwise a search, and the label says so.
+        Row(Modifier.padding(start = JournalEdge, end = JournalEdge, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("LISTEN", style = JournalKicker.copy(fontSize = 10.sp), color = c.onSurfaceVariant)
-            JournalLink("Spotify", "↗") { openUrl("https://open.spotify.com/search/$q") }
-            JournalLink("YouTube Music", "↗") { openUrl("https://music.youtube.com/search?q=$q") }
-            JournalLink("Apple", "↗") { openUrl("https://music.apple.com/search?term=$q") }
+            listen.forEach { l -> JournalLink(l.label, "↗", Modifier.testTag("listen:${l.label}")) { openFirst(l.uris) } }
         }
         s?.let { Column(Modifier.padding(start = JournalEdge, end = JournalEdge, top = 10.dp)) { StoryText(it, url, openUrl) } }
     }
