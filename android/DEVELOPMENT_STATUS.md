@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.7 (not built yet): Beyond the Frame, second pass; Journal colours
+## 2.13.8 (versionCode 65; owner said "Build both together when ready"): Beyond the Frame, second pass; Journal colours; split scene covers
 Owner on 2.13.7: "looks like more of text and Wikipedia … use clickable links for everything … show images in a journal,
 magazine like style … Also the journal look limits itself to one theme, expand that please". Phones with the Journal on only.
 - **Picture-led page.** A full-height still opens it; an "In this issue" strip lists the chapters the film really has;
