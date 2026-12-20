@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.6 (not built yet; waiting for "Build"): Beyond the Frame (Cinema Journal, phones)
+## 2.13.7 (versionCode 64; owner said "Ok build when ready"): Beyond the Frame (Cinema Journal, phones)
 Owner on 2.13.6: "Read the full story does nothing, just shows director page … My idea was to show various fun facts,
 facts related to movie and related things in a magazine like layout." Journal design only; classic look and TV unchanged.
 - **On the title page:** under the story, a "BEYOND THE FRAME / Every film has another story. / N stories, facts and
