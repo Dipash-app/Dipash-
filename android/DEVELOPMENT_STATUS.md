@@ -31,6 +31,16 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.8 (not built yet): Beyond the Frame composer photo
+Owner on 2.13.8: "Dario Maranelli didnt have any cover pic" (the composer card in Sound & vision).
+- The composer now comes from TMDB's full credits, whatever the job is called ("Original Music Composer", "Composer",
+  "Music", "Music Director"); before, only "Original Music Composer" in the title page's crew counted, so many films fell
+  back to Wikidata with no picture.
+- No picture on the credit: the person's own TMDB profile is asked once (by id), then the Commons photo of the same
+  person. Commons photos are always asked as sized thumbnails (`Special:FilePath/…?width=N`), with Wikimedia's user agent.
+- No picture anywhere: the person's initials on the accent colour (people row, composer, authors), never an empty circle.
+- Not confirmed live: the film wasn't named, and the sandbox can't reach TMDB or Commons.
+
 ## 2.13.8 (versionCode 65; owner said "Build both together when ready"): Beyond the Frame, second pass; Journal colours; split scene covers
 Owner on 2.13.7: "looks like more of text and Wikipedia … use clickable links for everything … show images in a journal,
 magazine like style … Also the journal look limits itself to one theme, expand that please". Phones with the Journal on only.

@@ -517,6 +517,14 @@ class JournalDesignTest {
         compose.onNodeWithTag("beyondTheFrameLink").assertDoesNotExist()
     }
 
+    @Test @Config(qualifiers = "w411dp-h2000dp-xhdpi") fun aComposerWithoutAPhotoGetsInitialsNotAnEmptyCircle() {
+        val noPhoto = richUi.copy(extras = null, composer = com.dipash.app.core.data.metadata.Person(2, "Dario Marianelli", "Music", null))
+        journal { com.dipash.app.feature.frame.BeyondTheFrameContent(film, noPhoto, PaddingValues(), {}, {}, {}) }
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasTestTag("frameSound"))
+        compose.onNodeWithText("DM", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Dario Marianelli", useUnmergedTree = true).assertExists()
+    }
+
     // ---------- Your scenes: split covers ----------
 
     private val sceneMoments = listOf(

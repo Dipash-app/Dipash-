@@ -97,7 +97,21 @@ data class FrameUi(
     /** From the title page: the scores it shows (MDBList, IMDb, TMDB). */
     val ratings: List<ExternalRating> = emptyList(),
     val links: List<FrameLink> = emptyList(),
+    /** The composer for the music card, with a photo found wherever there is one (see FrameViewModel.composer). */
+    val composer: Person? = null,
 )
+
+/** Who the music card is about, before looking for a photo: TMDB credits first, then the crew row, then Wikidata (id or 0). */
+fun composerOf(t: TmdbFrame?, extras: TmdbExtras?, wd: com.dipash.app.core.data.metadata.FramePerson?): Person? =
+    t?.composers?.firstOrNull()
+        ?: extras?.crew?.firstOrNull { it.role?.contains("Composer") == true || it.role == "Music" }
+        ?: wd?.let { Person(it.tmdbId ?: 0, it.name, "Music", it.image) }
+
+/** The credit's own picture, else the person's TMDB profile (asked once, by id), else the matching Commons photo. */
+suspend fun composerPhoto(base: Person, wd: com.dipash.app.core.data.metadata.FramePerson?, profile: suspend (Int) -> String?): String? =
+    base.photo
+        ?: (if (base.id > 0) profile(base.id) else null)
+        ?: wd?.takeIf { it.name.equals(base.name, ignoreCase = true) || (it.tmdbId != null && it.tmdbId == base.id) }?.image
 
 /** What the title page hands over when it opens Beyond the Frame: the film, its TMDB extras and its scores. */
 object FrameHandoff {
@@ -124,14 +138,28 @@ class FrameViewModel(
         viewModelScope.launch {
             val a = runCatching { frame.load(imdbId) }
             _state.value = _state.value.copy(loading = false, article = a.getOrNull(), error = a.exceptionOrNull()?.message)
+            resolveComposer()
         }
         viewModelScope.launch {
             val api = tmdb?.takeIf { it.isConnected } ?: return@launch
             val type = title?.type ?: TitleType.Movie
             val id = extras?.tmdbId ?: runCatching { api.findByImdb(type, imdbId) }.getOrNull() ?: return@launch
             runCatching { api.frame(type, id) }.getOrNull()?.let { _state.value = _state.value.copy(tmdb = it) }
+            resolveComposer()
         }
         viewModelScope.launch { _state.value = _state.value.copy(links = links()) }
+    }
+
+    /**
+     * The music card's composer: TMDB's full credits (any of its job names), else the title page's crew, else Wikidata.
+     * When the credit has no picture, the person's own TMDB profile is asked once, then the Commons photo is used.
+     */
+    private suspend fun resolveComposer() {
+        val api = tmdb?.takeIf { it.isConnected }
+        val wd = _state.value.article?.facts?.composers?.firstOrNull()
+        val base = composerOf(_state.value.tmdb, extras, wd) ?: return
+        val photo = composerPhoto(base, wd) { id -> runCatching { api?.person(id)?.photo }.getOrNull() }
+        _state.value = _state.value.copy(composer = base.copy(photo = photo))
     }
 
     /** Real connections only: the same director, the same composer (TMDB credits). The collection has its own block. */
@@ -214,7 +242,7 @@ fun BeyondTheFrameContent(
                     if (crew.isNotEmpty() || story[FrameCategory.People] != null) item("people") {
                         PeopleBlock(take(FrameCategory.People), crew, section(story[FrameCategory.People]?.anchor), openUrl, onPerson)
                     }
-                    val composer = state.extras?.crew?.firstOrNull { it.role?.contains("Composer") == true }
+                    val composer = state.composer ?: composerOf(t, state.extras, f.composers.firstOrNull())
                     if (story[FrameCategory.SoundAndVision] != null || f.soundtrack != null || composer != null || f.composers.isNotEmpty()) item("sound") {
                         SoundBlock(take(FrameCategory.SoundAndVision), section(story[FrameCategory.SoundAndVision]?.anchor), composer, f, name, openUrl, onPerson)
                     }
@@ -391,11 +419,25 @@ private fun Face(name: String, role: String?, photo: String?, onClick: (() -> Un
         Modifier.width(size + 16.dp).then(if (onClick != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick) else Modifier).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(size).clip(CircleShape).background(c.surface)) { Artwork(photo, name, Modifier.fillMaxSize(), alignment = com.dipash.app.core.design.components.FaceAlignment) }
+        Avatar(name, photo, size)
         Text(name, style = MaterialTheme.typography.titleSmall, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         role?.let { Text(it.uppercase(), style = JournalKicker.copy(fontSize = 9.sp, letterSpacing = 1.sp), color = c.primary, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 2.dp)) }
     }
 }
+
+/** A round photo; with none, the person's initials on the accent colour, never an empty circle. */
+@Composable
+private fun Avatar(name: String, photo: String?, size: Dp, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Box(modifier.size(size).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) {
+        if (photo != null) Artwork(photo, name, Modifier.fillMaxSize(), showFallbackText = false, alignment = com.dipash.app.core.design.components.FaceAlignment)
+        else Text(initials(name), style = Serif.copy(fontSize = (size.value * 0.36f).sp), color = c.onPrimary, modifier = Modifier.testTag("initials"))
+    }
+}
+
+/** "Dario Marianelli" → "DM"; one name → its first letter. */
+fun initials(name: String): String = name.split(' ', '-').filter { it.isNotBlank() && it.first().isLetter() }
+    .let { w -> if (w.size >= 2) "${w.first().first()}${w.last().first()}" else w.firstOrNull()?.take(1).orEmpty() }.uppercase()
 
 @Composable
 private fun PeopleBlock(s: FrameStory?, crew: List<Person>, url: String?, openUrl: (String) -> Unit, onPerson: (Int) -> Unit) {
@@ -418,16 +460,15 @@ private fun SoundBlock(
     Column(Modifier.padding(top = Gap).testTag("frameSound")) {
         Head(FrameCategory.SoundAndVision.kicker, FrameCategory.SoundAndVision.title)
         Row(Modifier.padding(start = JournalEdge, end = JournalEdge, top = 16.dp).fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            val wd = f.composers.firstOrNull()
-            val cName = composer?.name ?: wd?.name
-            if (cName != null) {
-                val id = composer?.id ?: wd?.tmdbId
+            if (composer != null) {
+                val cName = composer.name
+                val id = composer.id.takeIf { it > 0 }
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(c.surface)
                         .then(if (id != null) Modifier.clickable(role = Role.Button) { onPerson(id) } else Modifier).padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.size(96.dp).clip(CircleShape)) { Artwork(composer?.photo ?: wd?.image, cName, Modifier.fillMaxSize(), alignment = com.dipash.app.core.design.components.FaceAlignment) }
+                    Avatar(cName, composer.photo, 96.dp, Modifier.testTag("frameComposerPhoto"))
                     Text("MUSIC BY", style = JournalKicker.copy(fontSize = 9.sp), color = c.primary, modifier = Modifier.padding(top = 10.dp))
                     Text(cName, style = Serif.copy(fontSize = 19.sp, lineHeight = 23.sp), color = c.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
                     if (id != null) Text("Their films  →", style = MaterialTheme.typography.labelMedium, color = c.primary, modifier = Modifier.padding(top = 6.dp))

@@ -79,6 +79,8 @@ data class TmdbFrame(
     val makingOf: List<TmdbMakingOf> = emptyList(),
     val reviews: List<TmdbReview> = emptyList(),
     val year: Int? = null,
+    /** Who wrote the music, from the full credits whatever TMDB calls the job ("Original Music Composer", "Music" …). */
+    val composers: List<Person> = emptyList(),
 )
 
 /** A TMDB keyword ("heist", "dream"). */
@@ -266,7 +268,7 @@ class Tmdb(
 
     /** Beyond the Frame: one request for a title's pictures, companies, money, keywords, making-of clips and reviews. */
     suspend fun frame(type: TitleType, tmdbId: Int): TmdbFrame = parseFrame(
-        get("${path(type)}/$tmdbId", "append_to_response" to "images,keywords,videos,reviews", "include_image_language" to "en,null", "include_video_language" to "en,null"),
+        get("${path(type)}/$tmdbId", "append_to_response" to "images,keywords,videos,reviews,credits", "include_image_language" to "en,null", "include_video_language" to "en,null"),
     )
 
     /**
@@ -597,10 +599,15 @@ class Tmdb(
                 TmdbReview(r.s("author") ?: return@mapNotNull null, text, r.s("url"), r.o("author_details")?.d("rating"))
             }
             fun money(k: String) = (root[k] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
+            val composers = root.o("credits")?.a("crew").orEmpty().filter { it.s("job") in COMPOSER_JOBS }
+                .sortedBy { COMPOSER_JOBS.indexOf(it.s("job")) }
+                .mapNotNull { c -> Person((c["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null, c.s("name") ?: return@mapNotNull null, "Music", img(c.s("profile_path"), "w185")) }
+                .distinctBy { it.id }
             return TmdbFrame(
                 backdrops = backdrops, posters = posters, companies = companies, budget = money("budget"), revenue = money("revenue"),
                 keywords = root.o("keywords")?.let { parseKeywords(it) }.orEmpty(), makingOf = making, reviews = reviews,
                 year = (root.s("release_date") ?: root.s("first_air_date"))?.take(4)?.toIntOrNull(),
+                composers = composers,
             )
         }
 
@@ -640,6 +647,8 @@ class Tmdb(
                 same.first().copy(role = same.mapNotNull { it.role }.distinct().joinToString(" · ").ifEmpty { null })
             }
         }
+        /** TMDB's names for the composer's job, preferred first. */
+        val COMPOSER_JOBS = listOf("Original Music Composer", "Composer", "Music", "Music Director")
         private val KEY_JOBS = listOf("Director", "Screenplay", "Writer", "Novel", "Original Music Composer", "Director of Photography")
 
         /** Countries whose rating is shown, in order of preference. */

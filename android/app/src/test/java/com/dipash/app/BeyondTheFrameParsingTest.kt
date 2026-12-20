@@ -72,7 +72,7 @@ class BeyondTheFrameParsingTest {
             {"kind":{"value":"budget"},"val":{"value":"4500000"},"cur":{"value":"GBP"}},
             {"kind":{"value":"boxOffice"},"val":{"value":"1200000"},"cur":{"value":"USD"}},
             {"kind":{"value":"boxOffice"},"val":{"value":"23400000"},"cur":{"value":"USD"}},
-            {"kind":{"value":"composer"},"val":{"value":"http://www.wikidata.org/entity/Q6"},"valLabel":{"value":"Jon Vale"},"tmdb":{"value":"77"}}
+            {"kind":{"value":"composer"},"val":{"value":"http://www.wikidata.org/entity/Q6"},"valLabel":{"value":"Jon Vale"},"tmdb":{"value":"77"},"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Jon%20Vale.jpg"}}
         ]}}"""
     }
 
@@ -199,5 +199,35 @@ class BeyondTheFrameParsingTest {
         assertEquals("From North Light", com.dipash.app.feature.discover.BrowseSpec(m, "company", "7|North Light").title)
         assertEquals("Biggest earners of 2021", com.dipash.app.feature.discover.BrowseSpec(m, "earners", "2021").title)
         assertTrue(com.dipash.app.feature.discover.BrowseSpec(m, "keyword", "1|lighthouse").title.startsWith("“lighthouse”"))
+    }
+
+    @Test fun theComposerIsFoundWhateverTmdbCallsTheJobAndGetsAPhoto() = kotlinx.coroutines.runBlocking {
+        val root = kotlinx.serialization.json.Json.parseToJsonElement("""{"credits":{"crew":[
+            {"id":1,"name":"Joe Wright","job":"Director","profile_path":"/j.jpg"},
+            {"id":2,"name":"Dario Marianelli","job":"Music","profile_path":null}
+        ]}}""").jsonObject
+        val f = com.dipash.app.core.data.metadata.Tmdb.parseFrame(root)
+        val base = com.dipash.app.feature.frame.composerOf(f, null, null)!!
+        assertEquals("Dario Marianelli", base.name); assertEquals(2, base.id); assertNull(base.photo)
+        // No picture on the credit: the person's own profile is asked, by id.
+        val asked = mutableListOf<Int>()
+        assertEquals("https://image.tmdb.org/t/p/h632/dm.jpg", com.dipash.app.feature.frame.composerPhoto(base, null) { asked += it; "https://image.tmdb.org/t/p/h632/dm.jpg" })
+        assertEquals(listOf(2), asked)
+        // No TMDB picture either: the Commons photo of the same person.
+        val wd = com.dipash.app.core.data.metadata.FramePerson("Dario Marianelli", "https://commons.wikimedia.org/wiki/Special:FilePath/DM.jpg?width=400", 2)
+        assertEquals(wd.image, com.dipash.app.feature.frame.composerPhoto(base, wd) { null })
+        // Only Wikidata knows him (no TMDB key): his Commons photo, and no profile request without an id.
+        val only = com.dipash.app.feature.frame.composerOf(null, null, wd.copy(tmdbId = null))!!
+        assertEquals(wd.image, com.dipash.app.feature.frame.composerPhoto(only, wd.copy(tmdbId = null)) { error("no id, no request") })
+        assertEquals("DM", com.dipash.app.feature.frame.initials("Dario Marianelli"))
+        assertEquals("V", com.dipash.app.feature.frame.initials("Vangelis"))
+    }
+
+    @Test fun commonsPhotosAreAskedAsSizedThumbnails() {
+        val f = FrameParsing.parseFacts(SPARQL)!!
+        val urls = listOfNotNull(f.places.single().image) + f.composers.mapNotNull { it.image } + f.basedOn.flatMap { it.authors }.mapNotNull { it.image }
+        assertTrue(urls.isNotEmpty())
+        urls.forEach { assertTrue(it, Regex("""^https://commons\.wikimedia\.org/wiki/Special:FilePath/[^?]+\?width=\d+$""").matches(it)) }
+        assertTrue(f.places.single().image!!.endsWith("?width=800"))
     }
 }
