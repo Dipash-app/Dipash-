@@ -709,9 +709,10 @@ class JournalDesignTest {
 
     /** The page colour well below the picture (behind the story), where the owner saw plain paper. */
     private fun pageSample(path: String): Int {
-        val f = java.io.File(path)
-        compose.onRoot().captureRoboImage(f.path)
-        val b = android.graphics.BitmapFactory.decodeFile(f.path)
+        // Always written (forced record), so the pixels can be read back with or without -Proborazzi.test.record.
+        // (captureToImage would wait forever: the glow keeps drawing.)
+        compose.onRoot().captureRoboImage(path, roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(taskType = com.github.takahirom.roborazzi.RoborazziTaskType.Record))
+        val b = android.graphics.BitmapFactory.decodeFile(path) ?: error("no screenshot at $path")
         return b.getPixel((b.width * 0.93f).toInt(), (b.height * 0.42f).toInt()) and 0xFFFFFF
     }
 
