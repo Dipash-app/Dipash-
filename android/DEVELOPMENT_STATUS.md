@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.10 (not built yet): Cinema Journal phase 2 (Rabbit Hole, Home additions, stamps, Somewhere on Earth, anniversaries)
+## 2.13.11 (versionCode 68; owner said "Build"): Cinema Journal phase 2 (Rabbit Hole, Home additions, stamps, Somewhere on Earth, anniversaries)
 Owner: "Start phase 2", relayed by the key window. Android phones with the Journal on; TV, tablets and the classic look are
 unchanged (the Passport's new stamps show in both looks). Screenshots, Ink left and Paper right: `docs/journal/phase2_*.jpg`.
 In:
