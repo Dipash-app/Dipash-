@@ -6,6 +6,9 @@ import com.dipash.app.core.model.TitleDetails
 import com.dipash.app.core.model.TitleType
 import com.dipash.app.core.security.SecretStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -54,7 +57,49 @@ data class TmdbExtras(
     val videos: List<TmdbVideo> = emptyList(),
     /** TMDB keywords (ids and names, lower case as TMDB gives them), for Déjà vu. */
     val keywords: List<Keyword> = emptyList(),
+    /** The language it was made in (ISO 639-1, e.g. "ko"). */
+    val originalLanguage: String? = null,
+    /** Films: each country's release dates (premieres with their festival note, cinemas, digital …). */
+    val releases: List<TmdbRelease> = emptyList(),
 )
+
+/** One release from TMDB's release_dates: type 1 premiere, 2 limited, 3 cinemas, 4 digital, 5 physical, 6 TV. */
+data class TmdbRelease(val country: String, val type: Int, val date: String, val note: String?)
+
+/** A person who worked with a director on two or more of their films. */
+data class Collaborator(val id: Int, val name: String, val role: String, val photo: String?, val films: Int)
+
+/**
+ * A director's signature, counted from TMDB: their films as director (released ones), the years, the genres and
+ * keywords that come back most, who keeps working with them, and the average TMDB score. Statistics only, no prose.
+ */
+data class DirectorSignature(
+    val id: Int,
+    val name: String,
+    val films: List<Title>,
+    val firstYear: Int?,
+    val lastYear: Int?,
+    val genres: List<Pair<String, Int>>,
+    val keywords: List<Pair<String, Int>>,
+    val collaborators: List<Collaborator>,
+    val averageRating: Double?,
+    val stills: List<String>,
+) {
+    /** "Mara Quinn's 7th feature · mostly drama and thriller · since 2009": only what the numbers say. */
+    fun styleLine(currentTmdbId: Int?): String? {
+        if (films.size < 2) return null
+        val sorted = films.sortedBy { it.year ?: "9999" }
+        val index = currentTmdbId?.let { id -> sorted.indexOfFirst { Tmdb.parseTitleId(it.id)?.second == id } }?.takeIf { it >= 0 }
+        val nth = index?.let { "${name.substringAfterLast(' ').ifEmpty { name }}'s ${ordinal(it + 1)} film" } ?: "${films.size} films as director"
+        val g = genres.take(2).map { it.first.lowercase(java.util.Locale.ROOT) }.takeIf { it.isNotEmpty() }?.let { "mostly ${it.joinToString(" and ")}" }
+        val since = firstYear?.let { "since $it" }
+        return listOfNotNull(nth, g, since).joinToString(" · ")
+    }
+
+    companion object {
+        fun ordinal(n: Int): String = n.toString() + when { n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th" }
+    }
+}
 
 /** A production company, with its logo when TMDB has one. */
 data class TmdbCompany(val id: Int, val name: String, val logo: String?)
@@ -257,6 +302,8 @@ class Tmdb(
             videos = videos(root),
             creditScenes = if (type == TitleType.Movie) creditScenesOf(root) else null,
             keywords = root.obj("keywords")?.let { parseKeywords(it) }.orEmpty(),
+            originalLanguage = root.str("original_language"),
+            releases = if (type == TitleType.Movie) parseReleases(root) else emptyList(),
             seasons = root.arr("seasons").mapNotNull { it as? JsonObject }.map { s ->
                 SeasonInfo(
                     number = s.int("season_number") ?: 0, name = s.str("name") ?: "Season", poster = img(s.str("poster_path"), "w342"),
@@ -270,6 +317,25 @@ class Tmdb(
     suspend fun frame(type: TitleType, tmdbId: Int): TmdbFrame = parseFrame(
         get("${path(type)}/$tmdbId", "append_to_response" to "images,keywords,videos,reviews,credits", "include_image_language" to "en,null", "include_video_language" to "en,null"),
     )
+
+    private val signatures = java.util.concurrent.ConcurrentHashMap<String, DirectorSignature>()
+
+    /**
+     * A director's signature. [full] also reads up to eight of their best-known films (credits and keywords in one
+     * request each) for collaborators and keywords; without it, one request (their credits) gives films, years, genres
+     * and the average score. Kept for the session.
+     */
+    suspend fun directorSignature(personId: Int, name: String, full: Boolean): DirectorSignature {
+        val k = "$personId:$full"
+        signatures[k]?.let { return it }
+        val credits = get("person/$personId/combined_credits")
+        val films = directedFilms(credits)
+        val details = if (!full) emptyList() else coroutineScope {
+            films.sortedByDescending { it.dbl("popularity") ?: 0.0 }.take(8).mapNotNull { it.int("id") }
+                .map { id -> async { runCatching { get("movie/$id", "append_to_response" to "credits,keywords") }.getOrNull() } }.awaitAll().filterNotNull()
+        }
+        return signature(personId, name, credits, details, java.time.LocalDate.now().toString()).also { signatures[k] = it }
+    }
 
     /**
      * Discover with one extra filter, most popular first (or highest earning for [sort] "revenue.desc"): titles with
@@ -576,6 +642,67 @@ class Tmdb(
         )
         private const val K_KEY = "tmdb_key"
         const val CREDITS_STORE_MS = 7 * 24 * 3_600_000L
+
+        /** release_dates → one entry per country and release (dates as yyyy-MM-dd). */
+        fun parseReleases(root: JsonObject): List<TmdbRelease> =
+            ((root["release_dates"] as? JsonObject)?.get("results") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.flatMap { c ->
+                val country = (c["iso_3166_1"] as? JsonPrimitive)?.contentOrNull ?: return@flatMap emptyList()
+                (c["release_dates"] as? JsonArray).orEmpty().mapNotNull { r ->
+                    val o = r as? JsonObject ?: return@mapNotNull null
+                    val date = (o["release_date"] as? JsonPrimitive)?.contentOrNull?.take(10)?.takeIf { it.length == 10 } ?: return@mapNotNull null
+                    TmdbRelease(country, (o["type"] as? JsonPrimitive)?.intOrNull ?: 0, date, (o["note"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() })
+                }
+            }
+
+        private fun JsonObject.sv(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+
+        /** Films they directed that are already out (a person's combined_credits). */
+        fun directedFilms(credits: JsonObject, today: String = java.time.LocalDate.now().toString()): List<JsonObject> =
+            (credits["crew"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { it.sv("job") == "Director" && it.sv("media_type") == "movie" && (it.sv("release_date") ?: "9999") <= today }
+                .distinctBy { it.sv("id") }
+
+        /** The signature from a person's combined_credits and, optionally, some of their films' details (pure, tested). */
+        fun signature(personId: Int, name: String, credits: JsonObject, details: List<JsonObject>, today: String): DirectorSignature {
+            val films = directedFilms(credits, today)
+            val genreNames = GENRES[TitleType.Movie].orEmpty().entries.associate { (n, id) -> id to n }
+            val genres = films.flatMap { f -> (f["genre_ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let(genreNames::get) } }
+                .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+            val years = films.mapNotNull { it.sv("release_date")?.take(4)?.toIntOrNull() }
+            val rated = films.filter { ((it["vote_count"] as? JsonPrimitive)?.intOrNull ?: 0) >= 50 }.mapNotNull { (it["vote_average"] as? JsonPrimitive)?.doubleOrNull }
+            val keywords = details.flatMap { d -> (d["keywords"] as? JsonObject)?.let { parseKeywords(it) }.orEmpty().map { it.name }.distinct() }
+                .groupingBy { it }.eachCount().filter { it.value >= 2 }.entries.sortedByDescending { it.value }.take(8).map { it.key to it.value }
+            // Who keeps coming back: top-billed actors and the composer, cinematographer, editor and writers.
+            data class Credit(val id: Int, val name: String, val role: String, val photo: String?)
+            val perFilm = details.map { d ->
+                val c = d["credits"] as? JsonObject
+                val cast = (c?.get("cast") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(10).mapNotNull { o ->
+                    Credit((o["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null, o.sv("name") ?: return@mapNotNull null, "Actor", img(o.sv("profile_path"), "w185"))
+                }
+                val crew = (c?.get("crew") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
+                    val role = when (o.sv("job")) {
+                        "Original Music Composer", "Music" -> "Music"; "Director of Photography" -> "Cinematography"; "Editor" -> "Editing"
+                        "Screenplay", "Writer" -> "Writing"; else -> return@mapNotNull null
+                    }
+                    Credit((o["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null, o.sv("name") ?: return@mapNotNull null, role, img(o.sv("profile_path"), "w185"))
+                }
+                (cast + crew).filter { it.id != personId }.distinctBy { it.id to it.role }
+            }
+            val collaborators = perFilm.flatten().groupBy { it.id to it.role }.mapNotNull { (_, list) ->
+                val films = list.size.takeIf { it >= 2 } ?: return@mapNotNull null
+                Collaborator(list[0].id, list[0].name, list[0].role, list.firstNotNullOfOrNull { it.photo }, films)
+            }.sortedWith(compareByDescending<Collaborator> { it.films }.thenBy { it.role != "Actor" }).distinctBy { it.id }.take(10)
+            val titles = films.sortedBy { it.sv("release_date") }.mapNotNull { f ->
+                val id = (f["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+                Title(tmdbTitleId(TitleType.Movie, id), TitleType.Movie, f.sv("title") ?: return@mapNotNull null, img(f.sv("poster_path"), "w342"),
+                    img(f.sv("backdrop_path"), "w1280"), year = f.sv("release_date")?.take(4), rating = (f["vote_average"] as? JsonPrimitive)?.doubleOrNull)
+            }
+            return DirectorSignature(
+                personId, name, titles, years.minOrNull(), years.maxOrNull(), genres.take(5), keywords, collaborators,
+                rated.takeIf { it.isNotEmpty() }?.average(), films.sortedByDescending { it.dbl0("popularity") }.mapNotNull { img(it.sv("backdrop_path"), "w1280") }.take(6),
+            )
+        }
+        private fun JsonObject.dbl0(k: String) = (this[k] as? JsonPrimitive)?.doubleOrNull ?: 0.0
 
         /** TMDB's answer for [frame] → its parts (pure, tested). */
         fun parseFrame(root: JsonObject): TmdbFrame {

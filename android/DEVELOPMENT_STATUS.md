@@ -31,6 +31,50 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.9 (not built yet): Cinema Journal phase 1 (Before You Watch, After the Credits, timeline, Director's Signature)
+Owner's Cinema Journal concept, relayed by the key window; phase 1 only. Android phones with the Journal on; TV, tablets
+and the classic look are unchanged. Screenshots, Ink above Paper side by side: `docs/journal/phase1_*.jpg`.
+In:
+- Before You Watch (Journal title page, films not yet watched; hidden once finished or 90% played). Facts only:
+  running time and when it would be over if started now; certificate with the board's reasons; genres and TMDB keywords
+  as mood words; the scores the page already shows; "Part 2 of 3 in …" with a link to the film it begins with; based on
+  (Wikidata P144, with year and author) and main subject (P921); original language; the director line from Director's
+  Signature ("Quinn's 4th film · mostly drama and mystery · since 2009"). A line with no real value is left out, and the
+  card only shows with at least three lines. Screenshot: `phase1_before_you_watch.jpg`.
+- After the Credits (Beyond the Frame). Shut until the film is watched in Dipash (finished or 90%), then opened only by a
+  tap past a spoiler warning. It shows the Plot section's last two paragraphs, every Themes/Analysis/Interpretation
+  section marked as interpretation, the Sequel/Future section, the films Wikidata says it follows / is followed by (P155/P156,
+  opening their title page by TMDB id, else Wikipedia), and its place in the collection. All credited and linked.
+  Interpretations now live only there (they can give the ending away). Once watched, the title page link reads "Now
+  you've seen it: After the Credits". Screenshots: `phase1_after_the_credits_warning.jpg`, `phase1_after_the_credits.jpg`.
+- Timeline (Beyond the Frame), real dated points only: source work published, filming start/end (P580/P582), the
+  premiere (TMDB type 1 with its festival note), the first cinema release (TMDB), else Wikidata's first release with its
+  place, soundtrack album year, awards by ceremony and year, the sequel's year. Hidden with fewer than three points. A
+  point with a matching article passage or picture opens to show it; the rest are plain lines. Screenshot: `phase1_timeline.jpg`.
+- Director's Signature (Beyond the Frame, with a TMDB key): counted from TMDB, not judged. Films as director (released
+  ones), years active, average TMDB score (films with 50+ votes), genres as bars, keywords in two or more films,
+  collaborators in two or more films (actors, music, camera, editing, writing; each opens their page), the filmography
+  (each opens) and stills. Screenshot: `phase1_signature.jpg`.
+- Design: chapter numbers ("04 / DIRECTOR'S SIGNATURE"); one full-screen photo moment per issue (a still with the
+  article's own quoted words, credited and linked; the plain quote when there's no still); a thin brass reading line along
+  the top of Beyond the Frame, drawn in the draw phase only so scrolling doesn't recompose the page. Screenshot: `phase1_photo_moment.jpg`.
+Network and battery: the Wikidata query is still one query, with more parts; Beyond the Frame copies cached before this
+are fetched again once (the cache file is versioned). Before You Watch adds one TMDB call (the director's credits, kept
+for the session); Director's Signature adds up to 8 small TMDB calls when Beyond the Frame opens, kept for the session.
+Nothing plays or downloads by itself, and no user data is sent.
+Skipped, honestly:
+- A dub in your preferred language: there is no reliable source for it (TMDB doesn't list dubs, and add-on streams vary), so the card says nothing about dubs.
+- The ending only appears when Wikipedia's Plot section exists; interpretations only when the article has such a section.
+Already in the app, not rebuilt: Scene Bookmarks / Moments, Film Passport, Smart Resume / Continue Watching, subtitle
+styling, audio language, source switching, the day feature, Universe Navigator, Museum, Memory Capsules, Safe Story Mode.
+Phase 2 (later): Rabbit Hole (by extending Universe Navigator), Home additions (Double Feature, Unexpected Pick, One Film
+Three Reasons), Passport stamps, Somewhere on Earth, Anniversary special edition.
+Not doable honestly, so not built: Scene Anatomy (only if Wikipedia has a scene passage, else hidden), Objects / Curious
+Case, Interviews (only quotes already in Wikipedia), and no AI-written facts or IMDb trivia scraping.
+Tests: 583 unit tests pass (parsing of the new Wikidata kinds and TMDB release dates, ending / interpretations / sequel,
+dates, timeline order and the three-point rule, Before You Watch, the signature counts, the spoiler gate, links and
+chapter numbers). Nothing was tried against the live services from the sandbox (Wikidata, Wikipedia and TMDB are unreachable here).
+
 ## After 2.13.9 (not built yet): a visible artwork glow in every Journal palette
 Owner on 2.13.9: "Dont see any color glow trickle" (a Journal title page in Paper under a strongly blue cover).
 - Paper and other light palettes: the Journal glow is now a clear tint of the cover under the head of the page (about

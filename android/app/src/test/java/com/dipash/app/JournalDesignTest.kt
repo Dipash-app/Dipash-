@@ -405,6 +405,154 @@ class JournalDesignTest {
         ),
     )
 
+    // ---------- Cinema Journal phase 1 ----------
+
+    private val richSignature = com.dipash.app.core.data.metadata.DirectorSignature(
+        id = 9, name = "Mara Quinn",
+        films = listOf(movies[1].copy(year = "2009"), movies[4].copy(year = "2013"), movies[5].copy(year = "2017"), film.copy(id = "tmdb:movie:501", year = "2021")),
+        firstYear = 2009, lastYear = 2021,
+        genres = listOf("Drama" to 4, "Mystery" to 2, "Romance" to 1),
+        keywords = listOf("island" to 3, "grief" to 3, "letters" to 2, "the sea" to 2),
+        collaborators = listOf(
+            com.dipash.app.core.data.metadata.Collaborator(77, "Jon Vale", "Music", FakeArt.face(2), 4),
+            com.dipash.app.core.data.metadata.Collaborator(31, "Ava Stone", "Actor", FakeArt.face(5), 3),
+            com.dipash.app.core.data.metadata.Collaborator(78, "Lena Ito", "Cinematography", FakeArt.face(3), 3),
+            com.dipash.app.core.data.metadata.Collaborator(32, "Noah Brandt", "Actor", null, 2),
+        ),
+        averageRating = 7.4, stills = listOf(FakeArt.backdrop(81), FakeArt.backdrop(82), FakeArt.backdrop(83)),
+    )
+    private val phaseOneUi = richUi.copy(
+        watched = true, signature = richSignature,
+        article = richArticle.copy(
+            ending = com.dipash.app.core.data.metadata.FrameStory(
+                com.dipash.app.core.data.metadata.FrameCategory.Legacy, "Plot",
+                "On the last night before the ferry stops for winter, Mara climbs the tower and reads the final letter aloud, the one addressed to her. " +
+                    "It tells her that her father chose the island over the family on the mainland, and that he never stopped writing to the daughter he left behind.\n" +
+                    "In the morning she does not take the ferry. The film ends with the lamp turning over the empty harbour, the letters sealed again in the cottage wall.",
+                "Plot",
+            ),
+            sequel = com.dipash.app.core.data.metadata.FrameStory(
+                com.dipash.app.core.data.metadata.FrameCategory.Legacy, "Sequel",
+                "A sequel, The Long Shore, was announced in 2022 with Quinn returning to write and direct. It follows Mara's brother on the mainland, and was released in May 2024 to warmer reviews than the first film.",
+                "Sequel",
+            ),
+        ),
+        extras = richExtras.copy(
+            releases = listOf(
+                com.dipash.app.core.data.metadata.TmdbRelease("IT", 1, "2021-09-03", "Venice Film Festival"),
+                com.dipash.app.core.data.metadata.TmdbRelease("GB", 3, "2021-10-22", null),
+            ),
+        ),
+    )
+
+    /** Each new Beyond the Frame block, a stretch at a time (with the reading line, chapter numbers and the photo moment). */
+    private fun phaseOneIn(palette: com.dipash.app.core.data.settings.JournalPalette, shot: String) {
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true, journalPalette = palette) {
+                com.dipash.app.feature.frame.BeyondTheFrameContent(film, phaseOneUi, PaddingValues(bottom = 80.dp), {}, {}, {})
+            }
+        }
+        repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        fun shoot(key: String, name: String, before: () -> Unit = {}) {
+            compose.onNodeWithTag("beyondTheFrame").performScrollToKey(key)
+            before()
+            repeat(4) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/${shot}_$name.png")
+        }
+        shoot("signature", "signature")
+        shoot("timeline", "timeline") {
+            compose.onAllNodesWithText("Filming begins").onFirst().performClick()
+        }
+        shoot("quote", "photo_moment")
+        shoot("after", "after_the_credits_warning")
+        shoot("after", "after_the_credits") {
+            compose.onNodeWithTag("frameReveal").performClick()
+        }
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun phaseOneInk() {
+        phaseOneIn(com.dipash.app.core.data.settings.JournalPalette.Ink, "phase1_ink")
+        compose.onNodeWithText("INTERPRETATION · THEMES", substring = true).assertExists()
+        compose.onNodeWithTag("frameProgress").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun phaseOnePaper() = phaseOneIn(com.dipash.app.core.data.settings.JournalPalette.Paper, "phase1_paper")
+
+    @Test @Config(qualifiers = "w411dp-h9000dp-xxhdpi") fun phaseOneBlocksOpenRealThingsAndChaptersAreNumbered() {
+        val people = mutableListOf<Int>()
+        val opened = mutableListOf<Title>()
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true) {
+                com.dipash.app.feature.frame.BeyondTheFrameContent(film, phaseOneUi, PaddingValues(), {}, { opened += it }, {}, onPerson = { people += it })
+            }
+        }
+        repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onNodeWithText("01 / HOW IT WAS MADE").assertExists()
+        compose.onNodeWithText("Quinn's 4th film · mostly drama and mystery · since 2009").assertExists()
+        compose.onNodeWithText("2009–21").assertExists()
+        compose.onNodeWithText("MUSIC\n4 FILMS", useUnmergedTree = true).performClick()
+        assertEquals(listOf(77), people)
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasTestTag("frameReveal"))
+        compose.onNodeWithTag("frameReveal").performClick()
+        compose.onNodeWithTag("frameAfterOpen").assertExists()
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasTestTag("frameConnection"))
+        compose.onNodeWithTag("frameConnection", useUnmergedTree = true).performClick()
+        assertEquals("tmdb:movie:502", opened.last().id)
+        compose.onNodeWithText("Part 1 of 3 in The Island Trilogy").assertDoesNotExist()
+    }
+
+    @Test fun withoutAWatchAfterTheCreditsStaysShut() {
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true) {
+                com.dipash.app.feature.frame.BeyondTheFrameContent(film, phaseOneUi.copy(watched = false), PaddingValues(), {}, {}, {})
+            }
+        }
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasTestTag("frameAfterLocked"))
+        compose.onNodeWithTag("frameReveal").assertDoesNotExist()
+        compose.onNodeWithTag("frameAfterOpen").assertDoesNotExist()
+    }
+
+    private val beforeYouWatch = com.dipash.app.core.data.metadata.BeforeYouWatch.build(
+        film, "2h 4m",
+        richExtras.copy(
+            certification = com.dipash.app.core.data.metadata.ContentRating("15", "GB", listOf("strong language", "suicide references")),
+            keywords = richTmdb.keywords.take(4), originalLanguage = "en",
+            collection = richExtras.collection!!.copy(parts = listOf(movies[6], film, movies[7])),
+        ),
+        richUi.ratings, richArticle, richSignature, java.time.LocalTime.of(20, 38),
+    )
+
+    private fun beforeYouWatchIn(palette: com.dipash.app.core.data.settings.JournalPalette, shot: String, opened: MutableList<Title> = mutableListOf()) {
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true, journalPalette = palette) {
+                com.dipash.app.feature.details.DetailsContent(
+                    com.dipash.app.feature.details.DetailsState(
+                        loading = false,
+                        details = com.dipash.app.core.model.TitleDetails(film, "2h 4m", listOf("Ava Stone"), listOf("Mara Quinn"), emptyList(), emptyList(), null),
+                        extras = richExtras, ratings = richUi.ratings,
+                    ),
+                    PaddingValues(bottom = 80.dp), {}, {}, {}, {}, { _, _ -> }, {}, onOpen = { opened += it },
+                    frame = richArticle, beforeYouWatch = beforeYouWatch,
+                )
+            }
+        }
+        repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("beyondTheFrameLink"))
+        repeat(4) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/${shot}.png")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beforeYouWatchInk() {
+        val opened = mutableListOf<Title>()
+        beforeYouWatchIn(com.dipash.app.core.data.settings.JournalPalette.Ink, "before_you_watch_ink", opened)
+        compose.onNodeWithText("2 h 4 min · over around 10:42 pm if you start now").assertExists()
+        compose.onNodeWithText("Part 2 of 3 in The Island Trilogy").assertExists()
+        compose.onNodeWithTag("journalStartWith", useUnmergedTree = true).performClick()
+        assertEquals(listOf(movies[6]), opened)
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beforeYouWatchPaper() = beforeYouWatchIn(com.dipash.app.core.data.settings.JournalPalette.Paper, "before_you_watch_paper")
+
     private fun frameIn(palette: com.dipash.app.core.data.settings.JournalPalette, mode: ThemeMode = ThemeMode.Obsidian, accent: Accent = Accent.Signature, shot: String) {
         compose.setContent {
             DipashTheme(mode, accent, journal = true, journalPalette = palette) {
@@ -413,7 +561,7 @@ class JournalDesignTest {
         }
         repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
         // A phone-wide page is too tall for one picture, so it's taken a stretch at a time from each section's top.
-        listOf("hero", "money", "sound", "book", "world", "storyLookAgain", "quote", "verdict", "honours", "companies").forEachIndexed { i, key ->
+        listOf("hero", "money", "sound", "book", "world", "timeline", "quote", "verdict", "honours", "companies").forEachIndexed { i, key ->
             compose.onNodeWithTag("beyondTheFrame").performScrollToKey(key)
             repeat(3) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/${shot}_$i.png")
@@ -429,7 +577,10 @@ class JournalDesignTest {
         }
         compose.onNodeWithText("not endorsed or certified by TMDB", substring = true).assertExists()
         compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasText("×5.1", substring = true))
-        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasText("An interpretation from critics and writers", substring = true))
+        // Interpretations can spoil the ending: with After the Credits they wait there, shut until the film is watched.
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasTestTag("frameAfterLocked"))
+        compose.onNodeWithTag("frameReveal").assertDoesNotExist()
+        compose.onNodeWithText("An interpretation from critics and writers", substring = true).assertDoesNotExist()
     }
 
     @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beyondTheFramePaper() = frameIn(com.dipash.app.core.data.settings.JournalPalette.Paper, shot = "beyond_the_frame_paper")
@@ -473,6 +624,7 @@ class JournalDesignTest {
         assertTrue(urls.last().startsWith("geo:59.0,-3.0"))
         compose.onNodeWithText("Making the storm").performClick()
         assertEquals("https://www.youtube.com/watch?v=ft1", urls.last())
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasText("BAFTA Award for Outstanding Debut"))
         compose.onNodeWithText("BAFTA Award for Outstanding Debut").performClick()
         assertEquals("https://en.wikipedia.org/wiki/75th_British_Academy_Film_Awards", urls.last())
         compose.onAllNodes(androidx.compose.ui.test.hasTestTag("frameCompany")).onFirst().performClick()

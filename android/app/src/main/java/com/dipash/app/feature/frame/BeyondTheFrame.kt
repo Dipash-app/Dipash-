@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -99,6 +102,10 @@ data class FrameUi(
     val links: List<FrameLink> = emptyList(),
     /** The composer for the music card, with a photo found wherever there is one (see FrameViewModel.composer). */
     val composer: Person? = null,
+    /** The director's films counted from TMDB (Director's Signature), with a TMDB key. */
+    val signature: com.dipash.app.core.data.metadata.DirectorSignature? = null,
+    /** Finished, or 90% played: After the Credits may open (still behind a spoiler tap). */
+    val watched: Boolean = false,
 )
 
 /** Who the music card is about, before looking for a photo: TMDB credits first, then the crew row, then Wikidata (id or 0). */
@@ -118,6 +125,7 @@ object FrameHandoff {
     @Volatile var title: Title? = null
     @Volatile var extras: TmdbExtras? = null
     @Volatile var ratings: List<ExternalRating> = emptyList()
+    @Volatile var watched: Boolean = false
 }
 
 class FrameViewModel(
@@ -127,8 +135,9 @@ class FrameViewModel(
     private val title: Title?,
     private val extras: TmdbExtras?,
     ratings: List<ExternalRating> = emptyList(),
+    watched: Boolean = false,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(FrameUi(extras = extras, ratings = ratings))
+    private val _state = MutableStateFlow(FrameUi(extras = extras, ratings = ratings, watched = watched))
     val state: StateFlow<FrameUi> = _state.asStateFlow()
 
     init { load() }
@@ -148,6 +157,11 @@ class FrameViewModel(
             resolveComposer()
         }
         viewModelScope.launch { _state.value = _state.value.copy(links = links()) }
+        viewModelScope.launch {
+            val api = tmdb?.takeIf { it.isConnected } ?: return@launch
+            val d = extras?.crew?.firstOrNull { it.role?.contains("Director") == true } ?: return@launch
+            runCatching { api.directorSignature(d.id, d.name, full = true) }.getOrNull()?.let { _state.value = _state.value.copy(signature = it) }
+        }
     }
 
     /**
@@ -234,54 +248,74 @@ fun BeyondTheFrameContent(
                     fun take(cat: FrameCategory) = story[cat]?.also { used += cat }
                     var still = 1
                     fun nextStill(): String? = stills.getOrNull(still++)
-                    item("contents") { Contents(a.stories.map { it.category.title }) }
+                    // Numbered chapters: "01 / HOW IT WAS MADE", in the order they appear.
+                    var chapter = 0
+                    fun numbered(key: String, content: @Composable () -> Unit) {
+                        val n = ++chapter
+                        item(key) { CompositionLocalProvider(LocalChapter provides n) { content() } }
+                    }
+                    val selfTmdb = state.extras?.tmdbId
+                    val after = afterTheCredits(a, story[FrameCategory.Legacy]?.anchor)
+                    // Interpretations can give the ending away, so with After the Credits they live only there.
+                    if (after != null && after.interpretations.isNotEmpty()) used += FrameCategory.LookAgain
+                    item("contents") { Contents(a.stories.filter { it.category !in used }.map { it.category.title } + listOfNotNull("After the credits".takeIf { after != null })) }
                     (take(FrameCategory.BehindTheScenes) ?: a.stories.first().also { used += it.category }).let { s ->
-                        item("lead") { Lead(s, section(s.anchor), openUrl) }
+                        numbered("lead") { Lead(s, section(s.anchor), openUrl) }
                     }
                     nextStill()?.let { img -> item("still1") { FullBleed(img, "From $name · TMDB") } }
                     val budget = t?.budget?.let { Money(it.toDouble(), "USD") to "TMDB" } ?: f.budget?.let { it to "Wikidata" }
                     val gross = t?.revenue?.let { Money(it.toDouble(), "USD") to "TMDB" } ?: f.boxOffice?.let { it to "Wikidata" }
-                    if (budget != null || gross != null) item("money") {
+                    if (budget != null || gross != null) numbered("money") {
                         MoneySpread(budget, gross, t?.year ?: title?.year?.take(4)?.toIntOrNull(), title?.type ?: TitleType.Movie, onBrowse)
                     }
                     val crew = state.extras?.crew.orEmpty().filter { it.photo != null || it.role != null }.distinctBy { it.id }
-                    if (crew.isNotEmpty() || story[FrameCategory.People] != null) item("people") {
+                    if (crew.isNotEmpty() || story[FrameCategory.People] != null) numbered("people") {
                         PeopleBlock(take(FrameCategory.People), crew, section(story[FrameCategory.People]?.anchor), openUrl, onPerson)
                     }
+                    state.signature?.takeIf { it.films.size >= 2 }?.let { sig -> numbered("signature") { SignatureSpread(sig, selfTmdb, onPerson, onOpen) } }
                     val composer = state.composer ?: composerOf(t, state.extras, f.composers.firstOrNull())
-                    if (story[FrameCategory.SoundAndVision] != null || f.soundtrack != null || composer != null || f.composers.isNotEmpty()) item("sound") {
+                    if (story[FrameCategory.SoundAndVision] != null || f.soundtrack != null || composer != null || f.composers.isNotEmpty()) numbered("sound") {
                         SoundBlock(
                             take(FrameCategory.SoundAndVision), section(story[FrameCategory.SoundAndVision]?.anchor), composer, f,
                             com.dipash.app.core.data.metadata.FrameParsing.listenLinks(a.listen, f.soundtrack?.name ?: "$name soundtrack"), openUrl, openFirst, onPerson,
                         )
                     }
                     nextStill()?.let { img -> item("still2") { FullBleed(img, "From $name · TMDB") } }
-                    if (f.basedOn.isNotEmpty()) item("book") { BookBlock(f.basedOn.first(), openUrl, onPerson) }
-                    if (f.places.isNotEmpty() || story[FrameCategory.WorldOfTheFilm] != null) item("world") {
+                    if (f.basedOn.isNotEmpty()) numbered("book") { BookBlock(f.basedOn.first(), openUrl, onPerson) }
+                    if (f.places.isNotEmpty() || story[FrameCategory.WorldOfTheFilm] != null) numbered("world") {
                         WorldBlock(take(FrameCategory.WorldOfTheFilm), section(story[FrameCategory.WorldOfTheFilm]?.anchor), f.places, openUrl)
                     }
+                    val timeline = com.dipash.app.core.data.metadata.Timeline.build(a, state.extras?.releases.orEmpty()) { i -> stills.drop(1).takeIf { it.isNotEmpty() }?.let { it[i % it.size] } }
+                    if (timeline.isNotEmpty()) numbered("timeline") { TimelineBlock(timeline, a, ::section, openUrl) }
                     listOf(FrameCategory.FactOrFiction, FrameCategory.HiddenInPlainSight, FrameCategory.LookAgain).forEachIndexed { i, cat ->
-                        take(cat)?.let { s -> item("story$cat") { Story(s, section(s.anchor), openUrl, panel = i % 2 == 0) } }
+                        if (cat !in used) take(cat)?.let { s -> numbered("story$cat") { Story(s, section(s.anchor), openUrl, panel = i % 2 == 0) } }
                     }
-                    if (t != null && t.makingOf.isNotEmpty()) item("making") { MakingOf(t.makingOf, openUrl) }
-                    a.quote?.let { q -> item("quote") { PullQuote(q.text, "Quoted in Wikipedia · “${q.heading}”", section(q.anchor), openUrl, Modifier.testTag("frameQuote")) } }
-                    nextStill()?.let { img -> item("still3") { FullBleed(img, "From $name · TMDB") } }
-                    take(FrameCategory.Legacy)?.let { s -> item("legacy") { Story(s, section(s.anchor), openUrl, panel = false) } }
-                    if (state.ratings.isNotEmpty()) item("verdict") { Verdict(state.ratings) }
+                    if (t != null && t.makingOf.isNotEmpty()) numbered("making") { MakingOf(t.makingOf, openUrl) }
+                    val momentStill = nextStill()
+                    a.quote?.let { q ->
+                        // The page's one full-screen photo moment: a still with the article's own quoted words over it.
+                        if (momentStill != null) item("quote") {
+                            PhotoMoment(momentStill, q.text, "Quoted in Wikipedia · “${q.heading}”", section(q.anchor), openUrl, Modifier.fillParentMaxHeight(0.86f).heightIn(max = 820.dp).testTag("frameQuote"))
+                        } else item("quote") { PullQuote(q.text, "Quoted in Wikipedia · “${q.heading}”", section(q.anchor), openUrl, Modifier.testTag("frameQuote")) }
+                    } ?: momentStill?.let { img -> item("still3") { FullBleed(img, "From $name · TMDB") } }
+                    take(FrameCategory.Legacy)?.let { s -> numbered("legacy") { Story(s, section(s.anchor), openUrl, panel = false) } }
+                    if (state.ratings.isNotEmpty()) numbered("verdict") { Verdict(state.ratings) }
                     t?.reviews?.firstOrNull()?.let { r ->
                         item("review") {
                             PullQuote(com.dipash.app.core.data.metadata.FrameParsing.hook(r.text), "${r.author}, reviewing on TMDB", r.url, openUrl, Modifier.testTag("frameReview"), small = true)
                         }
                     }
-                    if (f.awards.isNotEmpty()) item("honours") { Honours(f.awards, f.nominations, openUrl) }
+                    if (f.awards.isNotEmpty()) numbered("honours") { Honours(f.awards, f.nominations, openUrl) }
+                    after?.let { af -> numbered("after") { AfterTheCreditsBlock(af, state.watched, name, state.extras?.collection, selfTmdb, ::section, openUrl, onOpen) } }
                     state.extras?.collection?.takeIf { it.parts.size > 1 }?.let { col -> item("collection") { CollectionBlock(col, onOpen) } }
-                    if (t != null && t.companies.isNotEmpty()) item("companies") { Companies(t.companies, title?.type ?: TitleType.Movie, onBrowse) }
-                    if (t != null && t.keywords.isNotEmpty()) item("keywords") { Keywords(t.keywords, title?.type ?: TitleType.Movie, onBrowse) }
-                    if (state.links.isNotEmpty()) item("links") { IfYouLoved(state.links, onOpen) }
+                    if (t != null && t.companies.isNotEmpty()) numbered("companies") { Companies(t.companies, title?.type ?: TitleType.Movie, onBrowse) }
+                    if (t != null && t.keywords.isNotEmpty()) numbered("keywords") { Keywords(t.keywords, title?.type ?: TitleType.Movie, onBrowse) }
+                    if (state.links.isNotEmpty()) numbered("links") { IfYouLoved(state.links, onOpen) }
                     item("credit") { Credit(a, t != null, openUrl) }
                 }
             }
         }
+        ReadingProgress(list, Modifier.align(Alignment.TopStart))
         IconButton(
             onClick = onBack,
             modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
@@ -289,25 +323,25 @@ fun BeyondTheFrameContent(
     }
 }
 
-private val Serif = TextStyle(fontFamily = SerifDisplay)
-private val Gap: Dp = 44.dp
+internal val Serif = TextStyle(fontFamily = SerifDisplay)
+internal val Gap: Dp = 44.dp
 
 // ---------- building blocks ----------
 
 /** Brass kicker over a serif headline, under a thin rule. */
 @Composable
-private fun Head(kicker: String, title: String, modifier: Modifier = Modifier, rule: Boolean = true) {
+internal fun Head(kicker: String, title: String, modifier: Modifier = Modifier, rule: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Column(modifier.padding(horizontal = JournalEdge)) {
         if (rule) HorizontalDivider(Modifier.padding(bottom = 16.dp), color = c.outline, thickness = 0.5.dp)
-        Text(kicker.uppercase(), style = JournalKicker, color = c.primary)
+        Text(chapterPrefix() + kicker.uppercase(), style = JournalKicker, color = c.primary)
         Text(title, style = MaterialTheme.typography.headlineMedium, color = c.onBackground, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
 /** A tappable source line: "Wikipedia · Production ↗" opens that exact section. */
 @Composable
-private fun SourceLink(label: String, url: String?, openUrl: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun SourceLink(label: String, url: String?, openUrl: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val style = JournalKicker.copy(fontSize = 10.sp, letterSpacing = 0.8.sp)
     if (url == null) Text(label, style = style, color = c.onSurfaceVariant, modifier = modifier.padding(vertical = 6.dp))
@@ -316,7 +350,7 @@ private fun SourceLink(label: String, url: String?, openUrl: (String) -> Unit, m
 
 /** A story's opening line large, the rest behind "Full story", and its source. */
 @Composable
-private fun StoryText(s: FrameStory, url: String?, openUrl: (String) -> Unit, dropCap: Boolean = false, big: Boolean = false) {
+internal fun StoryText(s: FrameStory, url: String?, openUrl: (String) -> Unit, dropCap: Boolean = false, big: Boolean = false) {
     val c = MaterialTheme.colorScheme
     var open by rememberSaveable(s.anchor) { mutableStateOf(false) }
     Column(Modifier.animateContentSize()) {
@@ -421,7 +455,7 @@ private fun Figure(label: String, value: String, modifier: Modifier) {
 
 /** A round photo with a name and a role under it; tapping opens the person's page when there is one. */
 @Composable
-private fun Face(name: String, role: String?, photo: String?, onClick: (() -> Unit)?, size: Dp = 88.dp) {
+internal fun Face(name: String, role: String?, photo: String?, onClick: (() -> Unit)?, size: Dp = 88.dp) {
     val c = MaterialTheme.colorScheme
     Column(
         Modifier.width(size + 16.dp).then(if (onClick != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick) else Modifier).padding(vertical = 4.dp),
@@ -435,7 +469,7 @@ private fun Face(name: String, role: String?, photo: String?, onClick: (() -> Un
 
 /** A round photo; with none, the person's initials on the accent colour, never an empty circle. */
 @Composable
-private fun Avatar(name: String, photo: String?, size: Dp, modifier: Modifier = Modifier) {
+internal fun Avatar(name: String, photo: String?, size: Dp, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(modifier.size(size).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) {
         if (photo != null) Artwork(photo, name, Modifier.fillMaxSize(), showFallbackText = false, alignment = com.dipash.app.core.design.components.FaceAlignment)
@@ -564,7 +598,7 @@ private fun WorldBlock(s: FrameStory?, url: String?, places: List<com.dipash.app
 private fun Story(s: FrameStory, url: String?, openUrl: (String) -> Unit, panel: Boolean) {
     val c = MaterialTheme.colorScheme
     val inner = @Composable {
-        Text(s.category.kicker.uppercase(), style = JournalKicker, color = c.primary)
+        Text(chapterPrefix() + s.category.kicker.uppercase(), style = JournalKicker, color = c.primary)
         Text(s.category.title, style = MaterialTheme.typography.headlineMedium, color = c.onBackground, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
         if (s.category == FrameCategory.LookAgain) {
             Text(
@@ -607,7 +641,7 @@ private fun MakingOf(clips: List<com.dipash.app.core.data.metadata.TmdbMakingOf>
 
 /** Words set large beside a brass rule, credited and linked to where they appear. */
 @Composable
-private fun PullQuote(text: String, credit: String, url: String?, openUrl: (String) -> Unit, modifier: Modifier = Modifier, small: Boolean = false) {
+internal fun PullQuote(text: String, credit: String, url: String?, openUrl: (String) -> Unit, modifier: Modifier = Modifier, small: Boolean = false) {
     val c = MaterialTheme.colorScheme
     Column(modifier.padding(start = JournalEdge, end = JournalEdge, top = Gap)) {
         Text("“", style = Serif.copy(fontSize = 72.sp, lineHeight = 60.sp), color = c.primary)
@@ -764,4 +798,33 @@ private fun Credit(a: FrameArticle, tmdb: Boolean, openUrl: (String) -> Unit) {
         lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
         a.articleUrl?.let { u -> JournalLink("Read the whole article on Wikipedia", "↗", Modifier.padding(top = 6.dp)) { openUrl(u) } }
     }
+}
+
+/**
+ * A thin brass line along the top that grows as the page is read. It is drawn from the list position in the draw
+ * phase only, so scrolling never recomposes the page for it.
+ */
+@Composable
+internal fun ReadingProgress(list: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier = Modifier) {
+    val brass = MaterialTheme.colorScheme.primary
+    val progress = androidx.compose.runtime.remember(list) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = list.layoutInfo
+            val total = info.totalItemsCount
+            val visible = info.visibleItemsInfo
+            if (total == 0 || visible.isEmpty()) 0f
+            else if (!list.canScrollForward) 1f
+            else {
+                val first = visible.first()
+                val within = if (first.size > 0) list.firstVisibleItemScrollOffset.toFloat() / first.size else 0f
+                ((list.firstVisibleItemIndex + within) / (total - visible.size + 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+            }
+        }
+    }
+    Box(
+        modifier.fillMaxWidth().statusBarsPadding().height(2.dp).testTag("frameProgress").drawBehind {
+            val p = progress.value
+            if (p > 0f) drawRect(brass, size = androidx.compose.ui.geometry.Size(size.width * p, size.height))
+        },
+    )
 }

@@ -72,7 +72,16 @@ class BeyondTheFrameParsingTest {
             {"kind":{"value":"budget"},"val":{"value":"4500000"},"cur":{"value":"GBP"}},
             {"kind":{"value":"boxOffice"},"val":{"value":"1200000"},"cur":{"value":"USD"}},
             {"kind":{"value":"boxOffice"},"val":{"value":"23400000"},"cur":{"value":"USD"}},
-            {"kind":{"value":"composer"},"val":{"value":"http://www.wikidata.org/entity/Q6"},"valLabel":{"value":"Jon Vale"},"tmdb":{"value":"77"},"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Jon%20Vale.jpg"}}
+            {"kind":{"value":"composer"},"val":{"value":"http://www.wikidata.org/entity/Q6"},"valLabel":{"value":"Jon Vale"},"tmdb":{"value":"77"},"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Jon%20Vale.jpg"}},
+            {"kind":{"value":"followedBy"},"val":{"value":"http://www.wikidata.org/entity/Q11"},"valLabel":{"value":"The Long Shore"},"date":{"value":"2024-05-17T00:00:00Z"},"tmdb":{"value":"502"},"wiki":{"value":"https://en.wikipedia.org/wiki/The_Long_Shore"}},
+            {"kind":{"value":"followedBy"},"val":{"value":"http://www.wikidata.org/entity/Q11"},"valLabel":{"value":"The Long Shore"},"date":{"value":"2024-06-01T00:00:00Z"}},
+            {"kind":{"value":"follows"},"val":{"value":"http://www.wikidata.org/entity/Q12"},"valLabel":{"value":"Q12"}},
+            {"kind":{"value":"subject"},"val":{"value":"http://www.wikidata.org/entity/Q13"},"valLabel":{"value":"lighthouse keeper"}},
+            {"kind":{"value":"release"},"date":{"value":"2021-10-22T00:00:00Z"},"cerLabel":{"value":"United Kingdom"}},
+            {"kind":{"value":"release"},"date":{"value":"2021-09-03T00:00:00Z"},"cerLabel":{"value":"Venice"}},
+            {"kind":{"value":"filmStart"},"date":{"value":"2020-01-14T00:00:00Z"}},
+            {"kind":{"value":"filmStart"},"date":{"value":"2020-02-01T00:00:00Z"}},
+            {"kind":{"value":"filmEnd"},"date":{"value":"2020-03-20T00:00:00Z"}}
         ]}}"""
     }
 

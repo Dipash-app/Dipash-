@@ -426,6 +426,10 @@ fun DetailsContent(
     /** Cinema Journal: Beyond the Frame material, when there is enough of it (else null and no link). */
     frame: com.dipash.app.core.data.metadata.FrameArticle? = null,
     onFrame: () -> Unit = {},
+    /** Cinema Journal: spoiler-free facts for a film not watched yet (null when watched or too thin). */
+    beforeYouWatch: com.dipash.app.core.data.metadata.BeforeYouWatch? = null,
+    /** Watched (finished or 90% played): the Beyond the Frame link mentions After the Credits. */
+    frameWatched: Boolean = false,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -591,7 +595,8 @@ fun DetailsContent(
                             }
                             state.why?.let { WhyLine(it) }
                             if (journal && !t.overview.isNullOrBlank()) JournalIntro(t.id, t.overview)
-                            if (journal && frame != null) BeyondTheFrameLink(frame, onFrame)
+                            if (journal && beforeYouWatch != null) BeforeYouWatchCard(beforeYouWatch, onOpen)
+                            if (journal && frame != null) BeyondTheFrameLink(frame, onFrame, frameWatched)
                             if (journal && d.directors.isNotEmpty()) JournalDirector(
                                 d.directors, state.extras?.crew?.firstOrNull { it.role?.contains("Director") == true && it.name in d.directors }?.id, onPerson,
                             )
@@ -1131,13 +1136,63 @@ private fun JournalDirector(directors: List<String>, personId: Int?, onPerson: (
  * material. A rule, a brass kicker, a serif line and a link; never a button.
  */
 @Composable
-private fun BeyondTheFrameLink(frame: com.dipash.app.core.data.metadata.FrameArticle, onOpen: () -> Unit) {
+private fun BeyondTheFrameLink(frame: com.dipash.app.core.data.metadata.FrameArticle, onOpen: () -> Unit, watched: Boolean = false) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 24.dp).fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen).testTag("beyondTheFrameLink")) {
         androidx.compose.material3.HorizontalDivider(color = c.outline, thickness = 0.5.dp)
         Text("BEYOND THE FRAME", style = com.dipash.app.core.design.components.JournalKicker, color = c.primary, modifier = Modifier.padding(top = 14.dp))
         Text("Every film has another story.", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(top = 4.dp))
         val n = frame.stories.size
-        com.dipash.app.core.design.components.JournalLink("$n ${if (n == 1) "story" else "stories"}, facts and more", "→", Modifier.padding(top = 2.dp), onClick = onOpen)
+        val after = watched && (frame.ending != null || frame.interpretations.isNotEmpty())
+        com.dipash.app.core.design.components.JournalLink(
+            if (after) "Now you've seen it: After the Credits" else "$n ${if (n == 1) "story" else "stories"}, facts and more", "→", Modifier.padding(top = 2.dp), onClick = onOpen,
+        )
+    }
+}
+
+/**
+ * Before You Watch: what's worth knowing before pressing play, without a word of plot. Facts only (TMDB, Wikidata,
+ * the scores the page shows); a line with no real value is left out.
+ */
+@Composable
+internal fun BeforeYouWatchCard(b: com.dipash.app.core.data.metadata.BeforeYouWatch, onOpen: (Title) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val kicker = com.dipash.app.core.design.components.JournalKicker
+    Column(Modifier.padding(top = 24.dp).fillMaxWidth().testTag("journalBeforeYouWatch")) {
+        androidx.compose.material3.HorizontalDivider(color = c.outline, thickness = 0.5.dp)
+        Text("BEFORE YOU WATCH", style = kicker, color = c.primary, modifier = Modifier.padding(top = 14.dp))
+        Text("Spoiler-free. Facts only.", style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+        @Composable
+        fun line(label: String, value: String, extra: (@Composable () -> Unit)? = null) {
+            Row(Modifier.padding(top = 10.dp).fillMaxWidth()) {
+                Text(label.uppercase(), style = kicker.copy(fontSize = 9.sp, letterSpacing = 1.sp), color = c.onSurfaceVariant, modifier = Modifier.width(104.dp).padding(top = 3.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(value, style = MaterialTheme.typography.bodyMedium, color = c.onBackground)
+                    extra?.invoke()
+                }
+            }
+        }
+        b.runtimeMinutes?.let { m ->
+            val len = if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+            line("Running time", len + (b.endsAround?.let { " · over around $it if you start now" } ?: ""))
+        }
+        b.certification?.let { line("Certificate", it + (b.advice?.let { a -> " · $a" } ?: "")) }
+        if (b.mood.isNotEmpty()) Row(Modifier.padding(top = 10.dp).fillMaxWidth()) {
+            Text("MOOD", style = kicker.copy(fontSize = 9.sp, letterSpacing = 1.sp), color = c.onSurfaceVariant, modifier = Modifier.width(104.dp).padding(top = 3.dp))
+            Text(
+                b.mood.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge.copy(fontFamily = com.dipash.app.core.design.SerifDisplay, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                color = c.onBackground, modifier = Modifier.weight(1f),
+            )
+        }
+        b.ratings?.let { line("Ratings", it) }
+        b.collection?.let { col ->
+            line("Series", col, b.startWith?.let { first ->
+                { com.dipash.app.core.design.components.JournalLink("It begins with ${first.name}", "→", Modifier.testTag("journalStartWith")) { onOpen(first) } }
+            })
+        }
+        b.basedOn?.let { line("Based on", it) }
+        b.subject?.let { line("About", it.replaceFirstChar { ch -> ch.uppercase() }) }
+        b.language?.let { line("Original language", it) }
+        b.style?.let { line("Director", it) }
     }
 }

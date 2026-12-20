@@ -87,6 +87,12 @@ data class FrameAlbum(val name: String, val musicBrainz: String?, val year: Int?
 }
 
 /** Facts from Wikidata. Money is kept with its ISO currency code, never assumed. */
+/** A film Wikidata links to this one (the one it follows or the one that follows it). */
+data class FrameFilm(val name: String, val year: Int?, val tmdbId: Int?, val wiki: String?)
+
+/** A dated release from Wikidata (P577), with the country or place when given. */
+data class FrameDate(val date: String, val place: String?)
+
 data class FrameFacts(
     val article: String? = null,
     val places: List<FramePlace> = emptyList(),
@@ -98,6 +104,14 @@ data class FrameFacts(
     val soundtrack: FrameAlbum? = null,
     val budget: Money? = null,
     val boxOffice: Money? = null,
+    val follows: List<FrameFilm> = emptyList(),
+    val followedBy: List<FrameFilm> = emptyList(),
+    /** Main subjects (P921): the real event, person or idea it's about. */
+    val subjects: List<String> = emptyList(),
+    val releases: List<FrameDate> = emptyList(),
+    /** Filming began / ended (P580/P582 on the film or on its filming locations). */
+    val filmingStart: String? = null,
+    val filmingEnd: String? = null,
 ) {
     val locations: List<String> get() = places.map { it.name }
 }
@@ -125,6 +139,12 @@ data class FrameArticle(
     val facts: FrameFacts,
     /** Exact album pages on Spotify and Apple Music, when MusicBrainz or Apple's own search found them. */
     val listen: FrameListen = FrameListen(),
+    /** After the Credits: the last paragraphs of the article's Plot section (a spoiler, shown only on request). */
+    val ending: FrameStory? = null,
+    /** Every Themes / Analysis / Interpretation section, each one interpretation as the article reports it. */
+    val interpretations: List<FrameStory> = emptyList(),
+    /** The article's Sequel / Future / Follow-up section. */
+    val sequel: FrameStory? = null,
 ) {
     /** The film's name without Wikipedia's "(film)" / "(2005 film)". */
     val filmName: String? get() = articleTitle?.replace(Regex("\\s*\\([^)]*\\)$"), "")?.takeIf { it.isNotBlank() }
@@ -178,6 +198,12 @@ object FrameParsing {
               UNION { ?film wdt:P86 ?val . BIND("composer" AS ?kind) OPTIONAL { ?val wdt:P18 ?img } OPTIONAL { ?val wdt:P4985 ?tmdb } }
               UNION { ?film wdt:P344 ?val . BIND("cinematographer" AS ?kind) OPTIONAL { ?val wdt:P18 ?img } OPTIONAL { ?val wdt:P4985 ?tmdb } }
               UNION { ?film wdt:P406 ?val . BIND("soundtrack" AS ?kind) OPTIONAL { ?val wdt:P436 ?mbid } OPTIONAL { ?val wdt:P577 ?date } }
+              UNION { ?film wdt:P155 ?val . BIND("follows" AS ?kind) OPTIONAL { ?val wdt:P577 ?date } OPTIONAL { ?val wdt:P4947 ?tmdb } OPTIONAL { ?wiki schema:about ?val ; $enwiki } }
+              UNION { ?film wdt:P156 ?val . BIND("followedBy" AS ?kind) OPTIONAL { ?val wdt:P577 ?date } OPTIONAL { ?val wdt:P4947 ?tmdb } OPTIONAL { ?wiki schema:about ?val ; $enwiki } }
+              UNION { ?film wdt:P921 ?val . BIND("subject" AS ?kind) }
+              UNION { ?film p:P577 ?st . ?st ps:P577 ?date . BIND("release" AS ?kind) OPTIONAL { ?st pq:P291 ?cer } }
+              UNION { { ?film wdt:P580 ?date } UNION { ?film p:P915/pq:P580 ?date } BIND("filmStart" AS ?kind) }
+              UNION { { ?film wdt:P582 ?date } UNION { ?film p:P915/pq:P582 ?date } BIND("filmEnd" AS ?kind) }
               UNION { ?film p:P2130/psv:P2130 [ wikibase:quantityAmount ?val ; wikibase:quantityUnit ?u ] . ?u wdt:P498 ?cur . BIND("budget" AS ?kind) }
               UNION { ?film p:P2142/psv:P2142 [ wikibase:quantityAmount ?val ; wikibase:quantityUnit ?u ] . ?u wdt:P498 ?cur . BIND("boxOffice" AS ?kind) }
               SERVICE wikibase:label { bd:serviceParam wikibase:language "en". ?val rdfs:label ?valLabel . ?author rdfs:label ?authorLabel . ?cer rdfs:label ?cerLabel . }
@@ -186,6 +212,7 @@ object FrameParsing {
     }
 
     private val QID = Regex("Q\\d+")
+    private val DAY = Regex("^\\+?(\\d{4}-\\d{2}-\\d{2})")
     private val POINT = Regex("""Point\(([-\d.]+) ([-\d.]+)\)""")
     private fun label(l: String?) = l?.takeIf { it.isNotBlank() && !QID.matches(it) }
     private fun year(d: String?) = d?.let { Regex("""^\+?(\d{4})""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
@@ -221,7 +248,18 @@ object FrameParsing {
             FrameAlbum(label(g.first()["valLabel"])!!, first(g, "mbid")?.takeIf { Regex("[0-9a-f-]{36}").matches(it) }, g.mapNotNull { year(it["date"]) }.minOrNull())
         }
         val article = rows.firstOrNull { it["kind"] == "article" }?.get("val")?.let(::wiki)
+        fun films(kind: String) = of(kind).map { g ->
+            FrameFilm(label(g.first()["valLabel"])!!, g.mapNotNull { year(it["date"]) }.minOrNull(), first(g, "tmdb")?.toIntOrNull(), wiki(first(g, "wiki")))
+        }
+        fun day(d: String?) = d?.let { DAY.find(it)?.groupValues?.get(1) }
+        val releases = rows.filter { it["kind"] == "release" }.mapNotNull { r -> day(r["date"])?.let { FrameDate(it, label(r["cerLabel"])) } }
+            .distinct().sortedBy { it.date }
         return FrameFacts(
+            follows = films("follows"), followedBy = films("followedBy"),
+            subjects = of("subject").map { label(it.first()["valLabel"])!! },
+            releases = releases,
+            filmingStart = rows.filter { it["kind"] == "filmStart" }.mapNotNull { day(it["date"]) }.minOrNull(),
+            filmingEnd = rows.filter { it["kind"] == "filmEnd" }.mapNotNull { day(it["date"]) }.maxOrNull(),
             article = article, places = places, awards = awards,
             nominations = rows.filter { it["kind"] == "nominated" }.mapNotNull { it["val"] }.distinct().size,
             basedOn = works, composers = people("composer"), cinematographers = people("cinematographer"), soundtrack = album,
@@ -371,6 +409,35 @@ object FrameParsing {
         return if (one.length < 80 && parts.size > 1 && one.length + parts[1].length < 240) "$one ${parts[1]}" else one
     }
 
+    /** The Plot section's last one or two paragraphs: how it ends, in the article's words. */
+    fun ending(sections: List<Section>): FrameStory? {
+        val plot = sections.filter { it.h2.lowercase(Locale.ROOT) in listOf("plot", "synopsis", "plot summary", "story") }
+        val paras = plot.flatMap { it.text.split("\n").map { p -> p.trim() }.filter { p -> p.length > 40 } }
+        if (paras.isEmpty()) return null
+        val two = paras.takeLast(2).joinToString("\n")
+        val text = if (two.length <= 1400) two else paras.last().let { if (it.length <= 1400) it else trimToSentences(it, 1400) }
+        return FrameStory(FrameCategory.Legacy, plot.first().h2, text, plot.first().h2.replace(' ', '_'))
+    }
+
+    /** Each Themes / Analysis / Interpretation section (not only the fullest), for After the Credits. */
+    fun interpretations(sections: List<Section>): List<FrameStory> = sections
+        .filter { categoryOf(it.h2, it.h3) == FrameCategory.LookAgain && it.text.replace(Regex("\\s+"), " ").length >= 200 }
+        .map { val h = it.h3 ?: it.h2; FrameStory(FrameCategory.LookAgain, h, trimToSentences(it.text, 1400), h.replace(' ', '_')) }
+        .take(4)
+
+    /** A Sequel / Prequel / Future / Follow-up section. */
+    fun sequel(sections: List<Section>): FrameStory? = sections.firstOrNull { s ->
+        val h = (s.h3 ?: s.h2).lowercase(Locale.ROOT)
+        listOf("sequel", "prequel", "follow-up", "future", "franchise", "spin-off").any { h.contains(it) } && s.text.length >= 120
+    }?.let { val h = it.h3 ?: it.h2; FrameStory(FrameCategory.Legacy, h, trimToSentences(it.text, 1400), h.replace(' ', '_')) }
+
+    /** A Wikidata date for people: "16 September 2005", or only the year when Wikidata gives 1 January (year precision). */
+    fun dateLabel(iso: String): String {
+        val d = runCatching { java.time.LocalDate.parse(iso.take(10)) }.getOrNull() ?: return iso.take(4)
+        if (d.monthValue == 1 && d.dayOfMonth == 1) return d.year.toString()
+        return d.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
+    }
+
     /** One story per section kind, the fullest one; at least [minChars] of real text. */
     fun stories(sections: List<Section>, minChars: Int = 220): List<FrameStory> {
         val byCat = LinkedHashMap<FrameCategory, FrameStory>()
@@ -406,7 +473,7 @@ object FrameParsing {
         val secs = extract?.let(::sections).orEmpty()
         val title = facts.article?.let(::articleTitle)
         val f = if (cover != null) facts.copy(basedOn = facts.basedOn.mapIndexed { i, w -> if (i == 0) w.copy(cover = cover) else w }) else facts
-        val base = FrameArticle(title, facts.article, stories(secs), pullQuote(secs), f)
+        val base = FrameArticle(title, facts.article, stories(secs), pullQuote(secs), f, ending = ending(secs), interpretations = interpretations(secs), sequel = sequel(secs))
         val mb = musicBrainzListen(musicBrainz)
         val apple = mb.apple ?: itunesAlbum(itunes, base.filmName, f.soundtrack?.name, f.soundtrack?.year)
         return base.copy(listen = mb.copy(apple = apple))
@@ -493,7 +560,8 @@ class BeyondTheFrame(
         body
     }
 
-    private fun file(id: String) = dir?.let { File(it, "frame_$id.json") }
+    // "frame2_": the query gained connections, subjects, releases and filming dates; older copies are fetched again.
+    private fun file(id: String) = dir?.let { File(it, "frame2_$id.json") }
 
     private suspend fun readDisk(id: String): FrameArticle? = withContext(Dispatchers.IO) {
         val f = file(id)?.takeIf { it.exists() } ?: return@withContext null

@@ -508,6 +508,19 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val frame by androidx.compose.runtime.produceState<com.dipash.app.core.data.metadata.FrameArticle?>(null, frameId) {
                     value = frameId?.let { fid -> runCatching { container.frame.load(fid) }.getOrNull() }
                 }
+                // Watched means finished or 90% played (After the Credits); Before You Watch is for films not watched yet.
+                val filmWatched by androidx.compose.runtime.produceState(false, frameId) {
+                    value = frameId?.let { fid -> runCatching { container.playback.get(fid) }.getOrNull() }?.let { it.finished || it.progress >= 0.9f } == true
+                }
+                val director = state.extras?.crew?.firstOrNull { it.role?.contains("Director") == true }
+                val signature by androidx.compose.runtime.produceState<com.dipash.app.core.data.metadata.DirectorSignature?>(null, director?.id, frameId) {
+                    value = if (frameId != null && director != null) runCatching { container.tmdb.takeIf { it.isConnected }?.directorSignature(director.id, director.name, full = false) }.getOrNull() else null
+                }
+                val beforeYouWatch = androidx.compose.runtime.remember(state.details, state.extras, state.ratings, frame, signature, filmWatched) {
+                    val d = state.details
+                    if (frameId == null || filmWatched || d == null || d.title.type != TitleType.Movie) null
+                    else com.dipash.app.core.data.metadata.BeforeYouWatch.build(d.title, d.runtime, state.extras, state.ratings, frame, signature).takeIf { it.worthShowing }
+                }
                 if (tv) {
                     // TV: the title page made for the remote (stage 2), not the phone page.
                     com.dipash.app.feature.tv.TvDetails(
@@ -549,10 +562,13 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onCapsule = { capsule.key?.let { openCapsule(it, type) } },
                     capsulePrompt = capsule.prompt,
                     frame = frame?.takeIf { it.worthShowing },
+                    beforeYouWatch = beforeYouWatch,
+                    frameWatched = filmWatched,
                     onFrame = {
                         com.dipash.app.feature.frame.FrameHandoff.title = state.details?.title
                         com.dipash.app.feature.frame.FrameHandoff.extras = state.extras
                         com.dipash.app.feature.frame.FrameHandoff.ratings = state.ratings
+                        com.dipash.app.feature.frame.FrameHandoff.watched = filmWatched
                         frameId?.let { nav.navigate("frame/$it") }
                     },
                 )
@@ -580,7 +596,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val fid = e.arguments?.getString("id").orEmpty()
                 val handed = com.dipash.app.feature.frame.FrameHandoff.title?.takeIf { it.id == fid }
                 val extras = if (handed != null) com.dipash.app.feature.frame.FrameHandoff.extras else null
-                val vm = viewModel { com.dipash.app.feature.frame.FrameViewModel(container.frame, container.tmdb, fid, handed, extras, if (handed != null) com.dipash.app.feature.frame.FrameHandoff.ratings else emptyList()) }
+                val vm = viewModel { com.dipash.app.feature.frame.FrameViewModel(container.frame, container.tmdb, fid, handed, extras, if (handed != null) com.dipash.app.feature.frame.FrameHandoff.ratings else emptyList(), handed != null && com.dipash.app.feature.frame.FrameHandoff.watched) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 com.dipash.app.feature.frame.BeyondTheFrameContent(
                     handed, state, padding, { nav.popBackStack() }, open, vm::load,
