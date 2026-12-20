@@ -89,7 +89,12 @@ struct PersonView: View {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 20)
 
-            if let bio = d.biography, !bio.isEmpty {
+            if let bio = d.biography, !bio.isEmpty, Theme.journal {
+                // Cinema Journal: the biography opens in place, with the link only when it is cut off.
+                JournalExpandableText(text: bio, lines: 5, font: Theme.ui(15), color: Theme.text.opacity(0.9), more: "Show complete biography")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+            } else if let bio = d.biography, !bio.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(bio).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(bioOpen ? nil : 4)
                     if bio.count > 220 {

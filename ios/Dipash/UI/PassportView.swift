@@ -4,6 +4,8 @@ import SwiftUI
 /// to earn. Films and series are counted from watch history; where they come from needs the TMDB key.
 struct PassportView: View {
     @EnvironmentObject var app: AppModel
+    /// Shown as a tab (Cinema Journal Collection): no title bar of its own.
+    var inline = false
     @State private var summary: PassportSummary?
 
     private static var store: PassportStore {
@@ -14,6 +16,17 @@ struct PassportView: View {
     }
 
     var body: some View {
+        if inline {
+            page
+        } else {
+            page
+                .navigationTitle("Cinema passport")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .tabBar)
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if let s = summary { content(s) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
@@ -21,9 +34,6 @@ struct PassportView: View {
             .padding(.vertical, 16)
         }
         .background(Theme.background.ignoresSafeArea())
-        .navigationTitle("Cinema passport")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .task(id: app.tmdbConnected) { await load() }
     }
 

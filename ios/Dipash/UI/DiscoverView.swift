@@ -41,13 +41,16 @@ struct DiscoverView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    // Cinema Journal: "DISCOVER / Find your next obsession." over the search field.
+                    if Theme.journal { JournalDiscoverHeader(query: $query, people: app.tmdbConnected) }
                     if trimmedQuery.count < 2 { browse } else { searchResults }
                 }
                 .padding(.top, 8).padding(.bottom, 32)
             }
             .background(Theme.background)
             .navigationTitle("Discover")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: app.tmdbConnected ? "Movies, series, people…" : "Movies and series…")
+            .modifier(ClassicSearchable(on: !Theme.journal, text: $query, prompt: app.tmdbConnected ? "Movies, series, people…" : "Movies and series…"))
+            .toolbar(Theme.journal ? .hidden : .automatic, for: .navigationBar)
             .titleDestinations()
             .task(id: specKey) { reload() }
             .task(id: "\(type.rawValue)|\(region)|\(app.tmdbConnected)") { await loadProviders() }
@@ -59,6 +62,7 @@ struct DiscoverView: View {
 
     private var browse: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if Theme.journal { JournalMoods(showing: showingMood, pick: pickMood) }
             HStack(spacing: 6) {
                 Menu {
                     Button { setType(.movie) } label: { check("Movies", type == .movie) }
@@ -77,18 +81,14 @@ struct DiscoverView: View {
             }
             .padding(.horizontal, 20)
 
-            Text(spec.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
-
-            LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { n, t in
-                    poster(t)
-                        .onAppear { if n >= items.count - 9 { loadMore() } }
-                }
-                if loading && items.isEmpty {
-                    ForEach(0..<12, id: \.self) { _ in Shimmer(corner: 12).frame(width: cardWidth, height: cardWidth * 1.5) }
-                }
+            if Theme.journal {
+                // Cinema Journal: the list name in serif, the results as a gallery of mixed sizes.
+                Text(spec.title).font(Theme.display(24)).foregroundStyle(Theme.text).padding(.horizontal, 20).padding(.top, 6)
+                JournalGallery(items: items, loading: loading) { loadMore() }
+            } else {
+                Text(spec.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 20)
+                posterGrid
             }
-            .padding(.horizontal, 20)
 
             if let e = error {
                 VStack(spacing: 10) {
@@ -106,6 +106,31 @@ struct DiscoverView: View {
                 .frame(maxWidth: .infinity).padding(.top, 50)
             }
         }
+    }
+
+    private var posterGrid: some View {
+        LazyVGrid(columns: columns, spacing: 18) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { n, t in
+                poster(t)
+                    .onAppear { if n >= items.count - 9 { loadMore() } }
+            }
+            if loading && items.isEmpty {
+                ForEach(0..<12, id: \.self) { _ in Shimmer(corner: 12).frame(width: cardWidth, height: cardWidth * 1.5) }
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    /// The mood whose list is showing (Journal's "Tonight I want").
+    private var showingMood: Mood? {
+        guard bestKey == nil, case .mood(let m) = choice.source else { return nil }
+        return m
+    }
+
+    /// A mood opens its list, as in the Catalog menu; the one showing goes back to Popular.
+    private func pickMood(_ m: Mood) {
+        if showingMood == m { choice = .popular(type) } else { choice = CatalogChoice(source: .mood(m), label: m.title, genres: []) }
+        bestKey = nil
     }
 
     @ViewBuilder private func poster(_ t: Title) -> some View {
@@ -251,8 +276,14 @@ struct DiscoverView: View {
                     }
                 }
             }
-            if !searching && !films.isEmpty { grid("Movies", films) }
-            if !searching && !shows.isEmpty { grid("Series", shows) }
+            if Theme.journal {
+                // Cinema Journal: People as before, then Films and Series as an editorial list.
+                if !searching && !films.isEmpty { JournalResultList(heading: "Films", items: films) }
+                if !searching && !shows.isEmpty { JournalResultList(heading: "Series", items: shows) }
+            } else {
+                if !searching && !films.isEmpty { grid("Movies", films) }
+                if !searching && !shows.isEmpty { grid("Series", shows) }
+            }
         }
     }
 

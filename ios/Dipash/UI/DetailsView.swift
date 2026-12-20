@@ -163,15 +163,8 @@ struct DetailsView: View {
     /// actions, then the facts (year, length, age rating), the scores, the director and the story.
     private func head(_ d: TitleDetails) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 0) {
-                HeroLogo(title: t, size: 34, maxWidth: 300, maxHeight: 100)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 2)
-                if !genreLine.isEmpty {
-                    Text(genreLine).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text.opacity(0.7)).lineLimit(1)
-                        .padding(.top, 12)
-                }
-            }
-            .frame(maxWidth: .infinity)
+            // Cinema Journal: a brass kicker and the title in the display face instead of the logo.
+            if Theme.journal { JournalTitleBlock(title: t) } else { classicTitle }
             actions(d).padding(.top, 18)
             if capsulePrompt {
                 CapsulePromptCard(name: t.name, save: { editingCapsule = true }, notNow: { app.dismissCapsulePrompt(t.id) })
@@ -189,28 +182,60 @@ struct DetailsView: View {
             }
             if !badges.isEmpty { RatingBadges(scores: badges).padding(.top, 12) }
             else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 12) }
-            if !d.directors.isEmpty {
-                (Text(d.directors.count > 1 ? "Directors  " : "Director  ").foregroundStyle(Theme.text.opacity(0.55))
-                 + Text(d.directors.prefix(3).joined(separator: ", ")).foregroundStyle(Theme.text.opacity(0.9)))
-                    .font(.subheadline.weight(.medium)).lineLimit(2).padding(.top, 14)
-            }
-            if let o = t.overview, !o.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9))
-                        .lineLimit(storyOpen ? nil : 3)
-                    if o.count > 160 {
-                        Text(storyOpen ? "Show less" : "Show more").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.6))
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { storyOpen.toggle() } }
-                .padding(.top, 12)
+            if Theme.journal {
+                journalStory(d)
+            } else {
+                classicStory(d)
             }
             if let n = tmdbNote {
                 Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10)
             }
         }
         .padding(.horizontal, 20)
+    }
+
+    /// The logo with the genres under it, centred (the classic page).
+    private var classicTitle: some View {
+        VStack(spacing: 0) {
+            HeroLogo(title: t, size: 34, maxWidth: 300, maxHeight: 100)
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 2)
+            if !genreLine.isEmpty {
+                Text(genreLine).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text.opacity(0.7)).lineLimit(1)
+                    .padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Cinema Journal: the story as an article, Before You Watch, Beyond the Frame, then "DIRECTED BY".
+    @ViewBuilder private func journalStory(_ d: TitleDetails) -> some View {
+        if let o = t.overview, !o.isEmpty { JournalIntro(overview: o) }
+        BeforeYouWatchCard(title: t)
+        FrameTeaser(title: t)
+        if !d.directors.isEmpty {
+            JournalDirector(directors: d.directors, person: app.tmdbConnected ? JournalDirector.person(directors: d.directors, crew: extras?.crew) : nil)
+        }
+    }
+
+    /// The director line and the story that opens on a tap (the classic page).
+    @ViewBuilder private func classicStory(_ d: TitleDetails) -> some View {
+        if !d.directors.isEmpty {
+            (Text(d.directors.count > 1 ? "Directors  " : "Director  ").foregroundStyle(Theme.text.opacity(0.55))
+             + Text(d.directors.prefix(3).joined(separator: ", ")).foregroundStyle(Theme.text.opacity(0.9)))
+                .font(.subheadline.weight(.medium)).lineLimit(2).padding(.top, 14)
+        }
+        if let o = t.overview, !o.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(o).font(.body).foregroundStyle(Theme.text.opacity(0.9))
+                    .lineLimit(storyOpen ? nil : 3)
+                if o.count > 160 {
+                    Text(storyOpen ? "Show less" : "Show more").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.6))
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { storyOpen.toggle() } }
+            .padding(.top, 12)
+        }
     }
 
     private var genreLine: String { t.genres.prefix(3).joined(separator: "  •  ") }
@@ -244,6 +269,25 @@ struct DetailsView: View {
         return app.library.resumeMs(target.key) != nil ? "Resume" : "Watch now"
     }
 
+    /// The Play button's face: white and round (classic), or brass with square corners and small capitals ("WATCH FILM",
+    /// "RESUME S1 E2", "PLAY S1 E2") in the Cinema Journal. Same spinner either way.
+    @ViewBuilder private func playFace(_ target: PlayTarget, _ up: NextUp.Pick?, _ starting: Bool) -> some View {
+        if Theme.journal {
+            let label = t.type == .movie ? "Watch film" : playLabel(target, up)
+            JournalPlayFace(text: starting ? "Starting…" : label, starting: starting)
+        } else {
+            HStack(spacing: 8) {
+                if starting { ProgressView().tint(.black).controlSize(.small) }
+                else { Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold)) }
+                Text(starting ? "Starting…" : playLabel(target, up)).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity).frame(height: 54)
+            .background(Color.white, in: Capsule())
+            .foregroundStyle(Color.black)
+        }
+    }
+
     private func actions(_ d: TitleDetails) -> some View {
         let listed = app.inWatchlist(t)
         let fav = app.isFavourite(t)
@@ -258,15 +302,7 @@ struct DetailsView: View {
                     Button {
                         if starting { play.cancel() } else { play.play(target, app: app) }
                     } label: {
-                        HStack(spacing: 8) {
-                            if starting { ProgressView().tint(.black).controlSize(.small) }
-                            else { Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold)) }
-                            Text(starting ? "Starting…" : playLabel(target, up)).lineLimit(1).minimumScaleFactor(0.75)
-                        }
-                        .font(.headline)
-                        .frame(maxWidth: .infinity).frame(height: 54)
-                        .background(Color.white, in: Capsule())
-                        .foregroundStyle(Color.black)
+                        playFace(target, up, starting)
                     }
                     .buttonStyle(PressableStyle())
                 } else {
@@ -386,6 +422,10 @@ struct DetailsView: View {
             else if let col = extras?.collection, col.parts.count > 1 { PosterRow(title: col.name, titles: col.parts, subtitle: "\(col.parts.count) films") }
             if let r = extras?.recommendations, !r.isEmpty { PosterRow(title: "Recommendations", titles: r) }
             if let s = extras?.similar, !s.isEmpty { PosterRow(title: "More like this", titles: s) }
+            // Cinema Journal: under the similar films, the genre's own page.
+            if Theme.journal, let ex = extras, !ex.similar.isEmpty || !ex.recommendations.isEmpty {
+                JournalDiscoverMore(type: t.type, genres: t.genres)
+            }
             if t.isImdb { BehindTheFilmRow(imdb: t.id) }
         }
         .padding(.top, 20)
@@ -483,14 +523,19 @@ struct DetailsView: View {
         let hidden = app.settings.safeStory ? SafeStory.hidden(d.episodes, watched: watched) : []
         let list = d.episodes.filter { $0.season == season }
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Episodes").font(.title3.weight(.semibold)).foregroundStyle(Theme.text).padding(.horizontal, 20)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(d.seasons, id: \.self) { n in
-                        Button { season = n } label: { Chip(text: n == 0 ? "Specials" : "Season \(n)", selected: n == season) }.buttonStyle(.plain)
+            if Theme.journal {
+                // Cinema Journal: "THE EPISODES / Season 1", the seasons as small-capital words.
+                JournalSeasonPicker(seasons: d.seasons, season: $season)
+            } else {
+                Text("Episodes").font(.title3.weight(.semibold)).foregroundStyle(Theme.text).padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(d.seasons, id: \.self) { n in
+                            Button { season = n } label: { Chip(text: n == 0 ? "Specials" : "Season \(n)", selected: n == season) }.buttonStyle(.plain)
+                        }
                     }
+                    .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
             }
             if let info = extras?.seasons.first(where: { $0.number == season }), info.poster != nil || !(info.overview ?? "").isEmpty {
                 SeasonCard(info: info, episodes: list.count, watched: list.filter { watched.contains(EpisodeKey(season: $0.season, number: $0.number)) }.count)
@@ -504,19 +549,15 @@ struct DetailsView: View {
                     let target = PlayTarget(title: t, episode: e)
                     let starting = play.finding?.key == key
                     let seen = watchedKeys.contains(key)
-                    HStack(alignment: .center, spacing: 6) {
-                        Button { if starting { play.cancel() } else { play.play(target, app: app) } } label: {
-                            EpisodeRow(episode: e, watched: seen, progress: app.library.progress[key]?.fraction,
-                                       hidden: hidden.contains(EpisodeKey(season: e.season, number: e.number)), starting: starting)
+                    let isHidden = hidden.contains(EpisodeKey(season: e.season, number: e.number))
+                    Group {
+                        if Theme.journal {
+                            JournalEpisodeRow(episode: e, watched: seen, progress: app.library.progress[key]?.fraction, hidden: isHidden, starting: starting,
+                                              onPlay: { if starting { play.cancel() } else { play.play(target, app: app) } },
+                                              onFiles: { play.showSources(target, app: app) })
+                        } else {
+                            classicEpisode(e, target: target, seen: seen, hidden: isHidden, starting: starting)
                         }
-                        .buttonStyle(.plain)
-                        Button { play.showSources(target, app: app) } label: {
-                            Image(systemName: "list.bullet").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                                .frame(width: 40, height: 40)
-                                .background(Theme.surfaceHigh.opacity(0.7), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Files for episode \(e.number)")
                     }
                     .padding(.vertical, 4)
                     .contextMenu {
@@ -534,6 +575,24 @@ struct DetailsView: View {
                 }
             }
             .padding(.horizontal, 20)
+        }
+    }
+
+    /// One episode on the classic page: the row plays it, the list button shows every file.
+    private func classicEpisode(_ e: Episode, target: PlayTarget, seen: Bool, hidden: Bool, starting: Bool) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            Button { if starting { play.cancel() } else { play.play(target, app: app) } } label: {
+                EpisodeRow(episode: e, watched: seen, progress: app.library.progress[target.key]?.fraction,
+                           hidden: hidden, starting: starting)
+            }
+            .buttonStyle(.plain)
+            Button { play.showSources(target, app: app) } label: {
+                Image(systemName: "list.bullet").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.surfaceHigh.opacity(0.7), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Files for episode \(e.number)")
         }
     }
 
@@ -838,6 +897,7 @@ struct UniverseRow: View {
                 }
                 .padding(.horizontal, 20)
             }
+            // PHASE2: rabbit
         }
     }
 

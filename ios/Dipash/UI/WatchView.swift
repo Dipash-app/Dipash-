@@ -4,8 +4,24 @@ import UniformTypeIdentifiers
 /// Like Android's Watch tab: open a video or a link, the user's own sources (Jellyfin, Emby, Plex, WebDAV) and
 /// M3U playlists, then Continue Watching and Recently Played as covers.
 struct WatchView: View {
+    var body: some View {
+        NavigationStack {
+            WatchContent(section: .all)
+                .navigationTitle("Watch")
+                .watchDestinations()
+        }
+    }
+}
+
+/// What the Watch page shows: everything (classic), or one part of the Cinema Journal Collection (Android `WatchSection`).
+enum WatchSection { case all, played, sources }
+
+/// The Watch page's content. `.played` is the Journal's Watching tab (Continue Watching, Recently Played);
+/// `.sources` its Sources tab (Open a video, Play a link, your servers and Playlists).
+struct WatchContent: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
+    var section: WatchSection = .all
     @State private var picking = false
     @State private var linkSheet = false
     /// Bumped when the tab shows again, so source tiles re-read their sign-in state.
@@ -20,51 +36,58 @@ struct WatchView: View {
     private var grid: [GridItem] { [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12, alignment: .top)] }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                let cont = continueItems
-                let recent = recentItems(excluding: Set(cont.map(\.id)))
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        Button { picking = true } label: { WatchTile(icon: "play.fill", title: "Open a video", subtitle: "From this device") }
-                            .buttonStyle(PressableStyle())
-                        Button { linkSheet = true } label: { WatchTile(icon: "plus", title: "Play a link", subtitle: "MP4, MKV, HLS…") }
-                            .buttonStyle(PressableStyle())
-                    }
-                    .padding(.horizontal, 20)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if section != .played { sourcesPart }
+                if section != .sources { playedPart }
+            }
+            .padding(.vertical, 12)
+        }
+        .background(Theme.background)
+        .fileImporter(isPresented: $picking, allowedContentTypes: Self.videoTypes) { result in
+            if case .success(let url) = result { openFile(url) }
+        }
+        .sheet(isPresented: $linkSheet) {
+            LinkSheet { u in linkSheet = false; openLink(u) }
+                .presentationDetents([.height(250)])
+        }
+        .onAppear { refresh += 1 }
+    }
 
-                    SectionTitle(text: "Your sources").padding(.top, 14)
-                    sourceTiles.padding(.horizontal, 20)
+    /// Open a video, Play a link, your servers and Playlists.
+    @ViewBuilder private var sourcesPart: some View {
+        HStack(spacing: 12) {
+            Button { picking = true } label: { WatchTile(icon: "play.fill", title: "Open a video", subtitle: "From this device") }
+                .buttonStyle(PressableStyle())
+            Button { linkSheet = true } label: { WatchTile(icon: "plus", title: "Play a link", subtitle: "MP4, MKV, HLS…") }
+                .buttonStyle(PressableStyle())
+        }
+        .padding(.horizontal, 20)
 
-                    if !cont.isEmpty {
-                        SectionTitle(text: "Continue Watching").padding(.top, 20)
-                        covers(cont)
-                    }
-                    if !recent.isEmpty {
-                        SectionTitle(text: "Recently Played").padding(.top, 20)
-                        covers(recent)
-                    }
-                    if cont.isEmpty && recent.isEmpty {
-                        EmptyState(systemImage: "play.fill", title: "Nothing played yet",
-                                   message: "Open a video from your phone or paste a link. Dipash remembers where you stopped.",
-                                   actionLabel: "Browse titles") {
-                            NotificationCenter.default.post(name: .dipashShowDiscover, object: nil)
-                        }
-                    }
-                }
-                .padding(.vertical, 12)
+        SectionTitle(text: "Your sources").padding(.top, 14)
+        sourceTiles.padding(.horizontal, 20)
+    }
+
+    /// Continue Watching, then Recently Played (or the empty note).
+    @ViewBuilder private var playedPart: some View {
+        let cont = continueItems
+        let recent = recentItems(excluding: Set(cont.map(\.id)))
+        if !cont.isEmpty {
+            SectionTitle(text: "Continue Watching").padding(.top, section == .played ? 8 : 20)
+            covers(cont)
+        }
+        if !recent.isEmpty {
+            // Cinema Journal's Watching tab: what sets these apart from Continue Watching.
+            SectionTitle(text: "Recently Played", subtitle: section == .played ? "Finished, or stopped in the first 30 seconds" : nil)
+                .padding(.top, cont.isEmpty && section == .played ? 8 : 20)
+            covers(recent)
+        }
+        if cont.isEmpty && recent.isEmpty {
+            EmptyState(systemImage: "play.fill", title: "Nothing played yet",
+                       message: "Open a video from your phone or paste a link. Dipash remembers where you stopped.",
+                       actionLabel: "Browse titles") {
+                NotificationCenter.default.post(name: .dipashShowDiscover, object: nil)
             }
-            .background(Theme.background)
-            .navigationTitle("Watch")
-            .navigationDestination(for: WatchRoute.self) { route in destination(route) }
-            .fileImporter(isPresented: $picking, allowedContentTypes: Self.videoTypes) { result in
-                if case .success(let url) = result { openFile(url) }
-            }
-            .sheet(isPresented: $linkSheet) {
-                LinkSheet { u in linkSheet = false; openLink(u) }
-                    .presentationDetents([.height(250)])
-            }
-            .onAppear { refresh += 1 }
         }
     }
 
@@ -90,19 +113,6 @@ struct WatchView: View {
     private var playlistHint: String {
         let n = app.sources.playlists.playlists.count
         return n == 0 ? "M3U / M3U8" : "\(n) saved"
-    }
-
-    @ViewBuilder private func destination(_ route: WatchRoute) -> some View {
-        switch route {
-        case .source(let id):
-            SourceHomeView(sourceId: id)
-        case .folder(let id, let node):
-            if let s = app.sources.source(id) { SourceFolderView(source: s, node: node) } else { Theme.background }
-        case .playlists:
-            PlaylistsView()
-        case .playlist(let p):
-            PlaylistView(playlist: p)
-        }
     }
 
     // ---------- Covers
@@ -199,6 +209,32 @@ struct WatchView: View {
             app.alert = "That file isn't available any more. Open it again from Files."
         }
     }
+}
+
+/// Where the Watch page's tiles lead: your servers, their folders and the playlists.
+struct WatchDestinations: ViewModifier {
+    @EnvironmentObject var app: AppModel
+
+    func body(content: Content) -> some View {
+        content.navigationDestination(for: WatchRoute.self) { route in destination(route) }
+    }
+
+    @ViewBuilder private func destination(_ route: WatchRoute) -> some View {
+        switch route {
+        case .source(let id):
+            SourceHomeView(sourceId: id)
+        case .folder(let id, let node):
+            if let s = app.sources.source(id) { SourceFolderView(source: s, node: node) } else { Theme.background }
+        case .playlists:
+            PlaylistsView()
+        case .playlist(let p):
+            PlaylistView(playlist: p)
+        }
+    }
+}
+
+extension View {
+    func watchDestinations() -> some View { modifier(WatchDestinations()) }
 }
 
 /// One thing on the Watch tab's cover grids.

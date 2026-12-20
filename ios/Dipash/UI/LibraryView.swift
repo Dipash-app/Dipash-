@@ -1,8 +1,21 @@
 import SwiftUI
 
 struct LibraryView: View {
+    var body: some View {
+        NavigationStack {
+            LibraryContent()
+                .navigationTitle("Library")
+                .titleDestinations()
+        }
+    }
+}
+
+/// The Library's shelves (Films / Series / Museum picker, downloads, continue, favourites, watchlist, moments). Also
+/// the Cinema Journal Collection's Library tab, where the passport has its own tab (`showPassport: false`).
+struct LibraryContent: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
+    var showPassport = true
     @State private var kind: Kind = .all
     private let columns = [GridItem(.adaptive(minimum: 108), spacing: 12)]
 
@@ -13,28 +26,26 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented).padding(.horizontal, 20)
-                    if kind == .museum {
-                        // Batch F: the Cinema Museum, a gallery per year from this device's history.
-                        MuseumSection()
-                    } else {
-                        shelves
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).padding(.horizontal, 20)
+                if kind == .museum {
+                    // Batch F: the Cinema Museum, a gallery per year from this device's history.
+                    MuseumSection()
+                } else {
+                    shelves
                 }
-                .padding(.vertical, 12)
             }
-            .background(Theme.background)
-            .navigationTitle("Library")
-            .titleDestinations()
+            .padding(.vertical, 12)
         }
+        .background(Theme.background)
     }
 
     @ViewBuilder private var shelves: some View {
-        NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
+        if showPassport {
+            NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
+        }
         DownloadsSection(keeps: kind.keeps)
         let cont = app.library.continueWatching.filter { kind.keeps($0.title) }
         if !cont.isEmpty { ContinueRow(items: cont) }

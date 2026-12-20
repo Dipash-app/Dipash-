@@ -18,6 +18,15 @@ struct HomeView: View {
     }
 
     var body: some View {
+        if Theme.journal {
+            // Cinema Journal (iPhone): the same data, laid out as the day's edition (JournalHomeView.swift).
+            NavigationStack { JournalHomeView(model: model).titleDestinations() }
+        } else {
+            classic
+        }
+    }
+
+    private var classic: some View {
         NavigationStack {
           GeometryReader { geo in
             ScrollView {
