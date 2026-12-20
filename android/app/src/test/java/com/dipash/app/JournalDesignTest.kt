@@ -191,7 +191,7 @@ class JournalDesignTest {
         val show = title(12, TitleType.Series).copy(name = "Northern Lights", genres = listOf("Sci-Fi", "Drama"))
         val eps = (1..7).map {
             com.dipash.app.core.model.Episode("tt12:${if (it <= 4) 1 else 2}:$it", if (it <= 4) 1 else 2, it, listOf("The Signal", "Static", "North of Nowhere", "Whiteout", "The Long Way Round", "Ice Road", "Aurora")[it - 1],
-                "The crew follows a faint signal north, past the last town on the map.", FakeArt.backdrop(40 + it), "2024-03-0$it")
+                "The crew follows a faint signal north, past the last town on the map, where the road ends at a frozen lake and the radio starts answering in a voice they all recognise.", FakeArt.backdrop(40 + it), "2024-03-0$it")
         }
         journal {
             com.dipash.app.feature.details.DetailsContent(
@@ -301,6 +301,7 @@ class JournalDesignTest {
         val browsed = mutableListOf<com.dipash.app.feature.discover.BrowseSpec>()
         journal { HomeContent(state, PaddingValues(bottom = 80.dp), { opened += it.name }, {}, {}, onBrowse = { browsed += it }) }
         compose.onNodeWithText("READ MORE").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/home_links.png")
         compose.onNodeWithTag("journalReadStory").performClick()
         assertEquals(listOf(movies[4].name), opened)
         // The curator's shelf is top-rated here, so "Discover more" opens the top-rated catalogue.
@@ -312,7 +313,9 @@ class JournalDesignTest {
     @Test @Config(qualifiers = "w411dp-h2000dp-xxhdpi") fun synopsisOpensInPlaceAndTheDirectorHasAPage() {
         val people = mutableListOf<Int>()
         val genres = mutableListOf<String>()
-        val long = film.copy(overview = film.overview + " " + (1..8).joinToString(" ") { "The island keeps its own calendar, and every season asks something new of the people who stay." })
+        val long = film.copy(overview = film.overview + " Her brother wants the cottage sold before spring; the harbourmaster, who knew her father better than anyone, " +
+            "wants the letters burned. Between storms she reads them one by one, and the man who taught her to read the sea becomes a stranger, " +
+            "then a friend, then someone she has to forgive. Filmed over a single winter on the northern coast, with the islanders playing themselves.")
         journal {
             com.dipash.app.feature.details.DetailsContent(
                 com.dipash.app.feature.details.DetailsState(
@@ -327,6 +330,7 @@ class JournalDesignTest {
             )
         }
         repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/film_links_closed.png")
         compose.onNodeWithText("Show complete synopsis").performClick()
         compose.onNodeWithText("Show less").assertExists()
         compose.onNodeWithTag("journalDirectorStory").performClick()
