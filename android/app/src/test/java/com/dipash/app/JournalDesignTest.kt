@@ -270,6 +270,7 @@ class JournalDesignTest {
         assert(last.right <= compose.onRoot().fetchSemanticsNode().boundsInRoot.right)
         compose.onNodeWithText("Continue Watching").assertExists()
         compose.onNodeWithText("Recently Played").assertExists()
+        compose.onNodeWithText("Finished, or stopped in the first 30 seconds").assertExists()
         compose.onNodeWithText("Your sources").assertDoesNotExist()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/collection_watching.png")
         compose.onNodeWithTag("collectionTab:Sources").performClick()
@@ -292,6 +293,7 @@ class JournalDesignTest {
         }
         compose.onNodeWithText("Your sources").assertExists()
         compose.onNodeWithText("Continue Watching").assertExists()
+        compose.onNodeWithText("Finished, or stopped in the first 30 seconds").assertDoesNotExist()
     }
 
     @Test fun moreLinksOnlyWhereThereIsMore() {

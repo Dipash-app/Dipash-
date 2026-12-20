@@ -140,7 +140,11 @@ fun WatchContent(
                 grid("c", state.continueWatching)
             }
             if (state.recent.isNotEmpty()) {
-                item { Spacer(Modifier.height(s.lg)); SectionHeader("Recently Played") }
+                item {
+                    Spacer(Modifier.height(s.lg))
+                    // Cinema Journal's Watching tab (owner: "Yes add it"): what sets these apart from Continue Watching.
+                    SectionHeader("Recently Played", subtitle = if (section == WatchSection.Played) "Finished, or stopped in the first 30 seconds" else null)
+                }
                 grid("r", state.recent)
             }
             if (state.continueWatching.isEmpty() && state.recent.isEmpty()) {

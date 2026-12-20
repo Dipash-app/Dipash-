@@ -36,7 +36,7 @@ Journal design only (phones); the classic look and TV are unchanged.
 - **Collection has four tabs: Library · Watching · Passport · Sources** (owner: "That cinema passport and Sources can go
   in different tab in collections..Like Library, Watching, Passport and Sources"). Library: Watchlist, Favourites,
   Moments, Museum (the passport card is gone from here). Watching: Continue Watching, then Recently Played (owner:
-  "Keep them up"). Passport: the cinema passport page itself, as a tab (no back arrow). Sources: Open a video, Play a
+  "Keep them up"), with the line "Finished, or stopped in the first 30 seconds" under Recently Played (owner: "Yes add it"). Passport: the cinema passport page itself, as a tab (no back arrow). Sources: Open a video, Play a
   link, your servers and Playlists. Same small-capital tabs as before; the four fit on one line of a phone.
 - **"More" links in the journal's own style:** brass words with a small arrow, no fill or outline (never a button), each
   shown only where there is real content behind it.
