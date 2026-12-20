@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.9 (not built yet): Cinema Journal phase 1 (Before You Watch, After the Credits, timeline, Director's Signature)
+## 2.13.10 (versionCode 67; owner said "Build"): Cinema Journal phase 1 (Before You Watch, After the Credits, timeline, Director's Signature)
 Owner's Cinema Journal concept, relayed by the key window; phase 1 only. Android phones with the Journal on; TV, tablets
 and the classic look are unchanged. Screenshots, Ink above Paper side by side: `docs/journal/phase1_*.jpg`.
 In:
@@ -75,7 +75,7 @@ Tests: 583 unit tests pass (parsing of the new Wikidata kinds and TMDB release d
 dates, timeline order and the three-point rule, Before You Watch, the signature counts, the spoiler gate, links and
 chapter numbers). Nothing was tried against the live services from the sandbox (Wikidata, Wikipedia and TMDB are unreachable here).
 
-## After 2.13.9 (not built yet): a visible artwork glow in every Journal palette
+## 2.13.10 (versionCode 67), also: a visible artwork glow in every Journal palette
 Owner on 2.13.9: "Dont see any color glow trickle" (a Journal title page in Paper under a strongly blue cover).
 - Paper and other light palettes: the Journal glow is now a clear tint of the cover under the head of the page (about
   22% fading out by 80% of the height), with two large pools of its colours (28% / 22%) drifting over it. Before, it was
