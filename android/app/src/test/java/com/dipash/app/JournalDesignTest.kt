@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.playback.PlaybackEntry
 import com.dipash.app.core.data.settings.ThemeMode
@@ -512,5 +515,49 @@ class JournalDesignTest {
         frame = null
         compose.waitForIdle()
         compose.onNodeWithTag("beyondTheFrameLink").assertDoesNotExist()
+    }
+
+    // ---------- Your scenes: split covers ----------
+
+    private val sceneMoments = listOf(
+        com.dipash.app.core.data.moments.Moment(id = "m1", key = "tt0000005", title = "The Quiet Year", uri = "x", origin = "o", positionMs = 6_130_000, line = "You kept every one of them."),
+        com.dipash.app.core.data.moments.Moment(id = "m2", key = "tt0000002:1:2", title = "Northern Lights · S1 E2 · The Signal", uri = "x", origin = "o", positionMs = 1_083_000, line = "Turn the radio off. Now."),
+        com.dipash.app.core.data.moments.Moment(id = "m3", key = "file:///x.mkv", title = "Holiday 2024", uri = "x", origin = "o", positionMs = 75_000, note = "The harbour at dusk"),
+    )
+    private val sceneUi = com.dipash.app.feature.home.ScenesUi(
+        moments = sceneMoments,
+        picture = { id -> java.io.File(java.net.URI(FakeArt.thumb(id.hashCode() and 15))) },
+        poster = { m -> if (m.imdbId != null) FakeArt.poster(m.displayName, m.displayName.length) else null },
+    )
+
+    @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi") fun yourScenesSplitCoversInEveryJournalColour() {
+        var palette by androidx.compose.runtime.mutableStateOf(com.dipash.app.core.data.settings.JournalPalette.Ink)
+        var mode by androidx.compose.runtime.mutableStateOf(ThemeMode.Obsidian)
+        compose.setContent {
+            DipashTheme(mode, Accent.Signature, journal = true, journalPalette = palette) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+                    com.dipash.app.feature.home.YourScenesRow(sceneUi, androidx.compose.ui.Modifier.padding(top = 24.dp))
+                }
+            }
+        }
+        val shots = listOf(
+            Triple(com.dipash.app.core.data.settings.JournalPalette.Ink, ThemeMode.Obsidian, "ink"),
+            Triple(com.dipash.app.core.data.settings.JournalPalette.Paper, ThemeMode.Obsidian, "paper"),
+            Triple(com.dipash.app.core.data.settings.JournalPalette.Noir, ThemeMode.Obsidian, "noir"),
+            Triple(com.dipash.app.core.data.settings.JournalPalette.Yours, ThemeMode.Lumiere, "yours_lumiere"),
+        )
+        shots.forEach { (p, md, name) ->
+            palette = p; mode = md
+            repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("sceneCover"), useUnmergedTree = true).onFirst().assertExists()
+            compose.onNodeWithText("1:42:10", useUnmergedTree = true).assertExists()
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/scenes_$name.png")
+        }
+    }
+
+    @Test fun theClassicHomeUsesTheSameSplitCover() {
+        compose.setContent { DipashTheme(ThemeMode.Obsidian, Accent.Signature) { com.dipash.app.feature.home.YourScenesRow(sceneUi) } }
+        compose.onAllNodes(androidx.compose.ui.test.hasTestTag("sceneCover"), useUnmergedTree = true).onFirst().assertExists()
+        compose.onNodeWithText("“You kept every one of them.”", useUnmergedTree = true).assertExists()
     }
 }

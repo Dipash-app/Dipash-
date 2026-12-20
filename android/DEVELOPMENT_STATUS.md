@@ -59,6 +59,12 @@ magazine like style … Also the journal look limits itself to one theme, expand
 - **Journal colours** (Settings → Appearance, shown while the Journal is on): Ink (charcoal, paper and brass, the
   default), Paper (warm sepia, light), Noir (ink black and ivory), Your theme (the app theme and accent). Every Journal
   screen uses the same colour roles, so all of them follow the choice. Screenshots: `docs/journal/beyond_the_frame_{ink,paper,noir,yours_lumiere}.jpg`.
+- **Your scenes: split covers** (owner: "at one side the movie cover can be and scene glimpse at other"). Each card on
+  Home's "Your scenes" row is the title's poster (about a third) beside the saved frame (the backdrop only when there is no
+  frame), with a thin seam, rounded outer corners, a soft shadow and the time as a small accent tag on the scene; the line in
+  quotes and "Name · S1 E2" sit under it. Same card in the classic look and the Journal (one composable), in every theme;
+  files not from a catalogue have no poster, so the scene fills the card. Library → Moments is a list with editable notes,
+  not this card, and is unchanged. Screenshot: `docs/journal/your_scenes_split.jpg`.
 - **Not done, honestly:** no IMDb, Box Office Mojo or Letterboxd (no scraping); no trivia quiz (would mean inventing);
   English Wikipedia only; music links are searches, not exact album pages on those services. The sandbox can't reach
   Wikipedia, Wikidata, TMDB or image hosts, so parsing is tested on sample answers and the screenshots use a sample

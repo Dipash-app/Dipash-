@@ -45,6 +45,8 @@ data class Moment(
     val episodeLine: String? get() = title.substringAfter(" · ", "").ifEmpty { null }
     /** Artwork when there's no frame picture: the title's backdrop. */
     val backdrop: String? get() = imdbId?.let { "https://images.metahub.space/background/medium/$it/img" }
+    /** The film's or show's poster, for the split cover on "Your scenes". */
+    val poster: String? get() = imdbId?.let { "https://images.metahub.space/poster/medium/$it/img" }
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("key", key).put("title", title).put("uri", uri).put("origin", origin)
         .put("positionMs", positionMs).put("durationMs", durationMs).put("note", note).put("createdAt", createdAt)
