@@ -240,4 +240,27 @@ class JournalDesignTest {
         compose.onNodeWithText("Theme").assertExists()
         compose.onNodeWithText("Cinema Journal design").assertDoesNotExist()
     }
+
+    @Test @Config(qualifiers = "w411dp-h1600dp-xxhdpi") fun collectionPutsWhatYouWereWatchingAboveYourSources() {
+        var on by androidx.compose.runtime.mutableStateOf(true)
+        val played = state.continueWatching
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = on) {
+                com.dipash.app.feature.watch.WatchContent(
+                    com.dipash.app.feature.watch.WatchState(played.take(1), played.drop(1)), PaddingValues(bottom = 80.dp), {}, {}, {},
+                    sources = listOf(Triple("jellyfin", "Jellyfin", null), Triple("plex", "Plex", null)), playlistCount = 1,
+                )
+            }
+        }
+        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        assert(top("Continue Watching") < top("Recently Played"))
+        assert(top("Recently Played") < top("Open a video")) { "Journal: played rows first" }
+        assert(top("Open a video") < top("Your sources"))
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/collection_watch.png")
+        // The classic Watch page keeps its order.
+        on = false
+        compose.waitForIdle()
+        assert(top("Your sources") < top("Continue Watching")) { "classic: sources first" }
+    }
 }

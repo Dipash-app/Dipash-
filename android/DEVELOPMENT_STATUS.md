@@ -31,6 +31,12 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.5 (not built yet; waiting for "Build")
+- **Cinema Journal Collection: what you were watching comes first (owner on 2.13.5: "Keep them up in collection, one
+  has to go beneath the sources").** On the Watch page inside Collection, Continue Watching and then Recently Played
+  are now at the top, with Open a video / Play a link and Your sources under them. The classic Watch tab (Journal off)
+  and TV keep their order. Labels unchanged. Test: JournalDesignTest (order in both looks). 528 tests, passing.
+
 ## 2.13.5 (versionCode 62; owner said "Build"): Cinema Journal design, phase 1 (Android phones only)
 Owner's brief: the "Cinema Journal" direction (an editorial film journal instead of the usual streaming layout), Android
 app only, "so i can test easily, dont touch anything else". It is a switch, so both looks can be compared:

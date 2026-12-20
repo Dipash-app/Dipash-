@@ -112,13 +112,48 @@ fun WatchContent(
         if (uri != null) onPlay(playableFromDocument(context, uri))
     }
     val columns = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 130).coerceIn(3, 8)
+    // Cinema Journal (owner): what you were watching comes first in Collection, the tiles and sources under it.
+    val journal = com.dipash.app.core.design.LocalJournal.current
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { ScreenTitle("Watch") }
+        // Covers, three to a row on phones (more on wide screens); long-press a cover to remove it.
+        fun grid(prefix: String, list: List<PlaybackEntry>) {
+            list.chunked(columns).forEachIndexed { i, row ->
+                item(key = prefix + i + row.first().key) {
+                    Row(Modifier.padding(horizontal = s.screen).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(s.md)) {
+                        row.forEach { e -> com.dipash.app.core.design.components.PlaybackCover(e, { onPlay(e.toPlayable()) }, { onRemove(e.key) }, Modifier.weight(1f)) }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        // Continue Watching, then Recently Played (or the empty note).
+        fun played() {
+            if (state.continueWatching.isNotEmpty()) {
+                item { Spacer(Modifier.height(s.lg)); SectionHeader("Continue Watching") }
+                grid("c", state.continueWatching)
+            }
+            if (state.recent.isNotEmpty()) {
+                item { Spacer(Modifier.height(s.lg)); SectionHeader("Recently Played") }
+                grid("r", state.recent)
+            }
+            if (state.continueWatching.isEmpty() && state.recent.isEmpty()) {
+                item {
+                    EmptyState(
+                        Icons.Filled.PlayArrow, "Nothing played yet",
+                        "Open a video from your phone or paste a link. Dipash remembers where you stopped.",
+                        actionLabel = "Browse titles", onAction = onDiscover,
+                    )
+                }
+            }
+        }
+        if (journal) played()
         item {
+            if (journal) Spacer(Modifier.height(s.lg))
             Row(Modifier.padding(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
                 ActionTile(Icons.Filled.PlayArrow, "Open a video", "From this device", Modifier.weight(1f)) { picker.launch(arrayOf("video/*")) }
                 ActionTile(Icons.Filled.Add, "Play a link", "MP4, MKV, HLS…", Modifier.weight(1f)) { linkDialog = true }
@@ -140,34 +175,7 @@ fun WatchContent(
                 }
             }
         }
-        // Covers, three to a row on phones (more on wide screens); long-press a cover to remove it.
-        fun grid(prefix: String, list: List<PlaybackEntry>) {
-            list.chunked(columns).forEachIndexed { i, row ->
-                item(key = prefix + i + row.first().key) {
-                    Row(Modifier.padding(horizontal = s.screen).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(s.md)) {
-                        row.forEach { e -> com.dipash.app.core.design.components.PlaybackCover(e, { onPlay(e.toPlayable()) }, { onRemove(e.key) }, Modifier.weight(1f)) }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-        if (state.continueWatching.isNotEmpty()) {
-            item { Spacer(Modifier.height(s.lg)); SectionHeader("Continue Watching") }
-            grid("c", state.continueWatching)
-        }
-        if (state.recent.isNotEmpty()) {
-            item { Spacer(Modifier.height(s.lg)); SectionHeader("Recently Played") }
-            grid("r", state.recent)
-        }
-        if (state.continueWatching.isEmpty() && state.recent.isEmpty()) {
-            item {
-                EmptyState(
-                    Icons.Filled.PlayArrow, "Nothing played yet",
-                    "Open a video from your phone or paste a link. Dipash remembers where you stopped.",
-                    actionLabel = "Browse titles", onAction = onDiscover,
-                )
-            }
-        }
+        if (!journal) played()
     }
     if (linkDialog) LinkDialog(onDismiss = { linkDialog = false }, onPlay = { linkDialog = false; onPlay(it) })
 }
