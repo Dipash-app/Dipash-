@@ -112,17 +112,23 @@ fun ArtworkGlow.barColor(): Color = top.shade(0.45f, 0.8f, 0.22f, 0.34f)
  * when the system's animations are turned off.
  */
 @Composable
-fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true) {
+fun AmbientGlow(
+    glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true,
+    /** Cinema Journal: on dark pages a quieter, deeper wash that stays close to the page colour; light pages as usual. */
+    editorial: Boolean = false,
+) {
     val bg = MaterialTheme.colorScheme.background
     val dark = Dipash.palette.dark
+    // How far the dark wash leans from the page colour toward the artwork's: all the way normally, about half for the Journal.
+    val lean = if (editorial && dark) 0.4f else 1f
     val topTarget = when {
         glow == null -> bg
-        dark -> glow.top.shade(0.5f, 0.85f, 0.3f, 0.46f)
+        dark -> androidx.compose.ui.graphics.lerp(bg, glow.top.shade(0.5f, 0.85f, 0.3f, 0.46f), lean)
         else -> glow.top
     }
     val bottomTarget = when {
         glow == null -> bg
-        dark -> glow.bottom.shade(0.5f, 0.85f, 0.24f, 0.38f)
+        dark -> androidx.compose.ui.graphics.lerp(bg, glow.bottom.shade(0.5f, 0.85f, 0.24f, 0.38f), lean * 0.85f)
         else -> glow.bottom
     }
     val lightTarget = glow?.top?.shade(0.4f, 0.75f, 0.5f, 0.65f) ?: bg
@@ -169,7 +175,7 @@ fun AmbientGlow(glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Flo
         return
     }
     Canvas(modifier.fillMaxSize()) {
-        paintGlow(bg, glow != null, dark, top, bottom, light, strength, clock.floatValue, still)
+        paintGlow(bg, glow != null, dark, top, bottom, light, if (editorial && dark) strength * 0.6f else strength, clock.floatValue, still)
     }
 }
 

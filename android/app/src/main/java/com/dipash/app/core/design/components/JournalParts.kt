@@ -1,5 +1,7 @@
 package com.dipash.app.core.design.components
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -109,3 +111,17 @@ fun JournalExpandableText(
         if (cut || open) JournalLink(if (open) "Show less" else more, if (open) "↑" else "↓", Modifier.padding(top = 2.dp).testTag("journalExpand")) { open = !open }
     }
 }
+
+/**
+ * Fades a picture itself out toward its bottom edge (an alpha mask, not a colour laid over it), so whatever is behind
+ * the page, such as the artwork glow, shows through with no seam. [stops] are (position, opacity) pairs.
+ */
+fun androidx.compose.ui.Modifier.fadeToBottom(vararg stops: Pair<Float, Float>): androidx.compose.ui.Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(*stops.map { (p, a) -> p to androidx.compose.ui.graphics.Color.Black.copy(alpha = a) }.toTypedArray()),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }

@@ -71,6 +71,7 @@ import com.dipash.app.core.design.components.Artwork
 import com.dipash.app.core.design.components.ErrorState
 import com.dipash.app.core.design.components.ImageUrls
 import com.dipash.app.core.design.components.JournalEdge
+import com.dipash.app.core.design.components.fadeToBottom
 import com.dipash.app.core.design.components.JournalKicker
 import com.dipash.app.core.design.components.JournalLink
 import com.dipash.app.core.design.components.Shimmer
@@ -207,8 +208,12 @@ fun BeyondTheFrameContent(
     fun section(anchor: String?) = a?.articleUrl?.let { u -> if (anchor != null) "$u#$anchor" else u }
     val name = title?.name ?: a?.articleTitle.orEmpty()
     val stills = (t?.backdrops.orEmpty().ifEmpty { listOfNotNull(title?.background) })
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // The film's colours drifting slowly behind the page (quiet on dark pages, pale pools on light ones).
+    val wash = com.dipash.app.core.design.components.rememberArtworkGlow(stills.firstOrNull() ?: title?.poster)
     Box(Modifier.fillMaxSize().background(c.background)) {
-        LazyColumn(Modifier.fillMaxSize().testTag("beyondTheFrame"), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 40.dp)) {
+        com.dipash.app.core.design.components.AmbientGlow(wash, moving = !list.isScrollInProgress, editorial = true)
+        LazyColumn(Modifier.fillMaxSize().testTag("beyondTheFrame"), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 40.dp)) {
             item("hero") { Hero(name, stills.firstOrNull() ?: title?.poster, a) }
             when {
                 state.loading && a == null -> item("loading") {
@@ -344,8 +349,7 @@ private fun FullBleed(img: String, caption: String) {
 private fun Hero(name: String, still: String?, a: FrameArticle?) {
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().aspectRatio(4f / 5f)) {
-        Artwork(still, name, Modifier.fillMaxSize(), requestWidth = ImageUrls.BACKDROP, showFallbackText = false)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.72f to c.background.copy(alpha = 0.75f), 1f to c.background)))
+        Artwork(still, name, Modifier.fillMaxSize().fadeToBottom(0.3f to 1f, 0.72f to 0.25f, 1f to 0f), requestWidth = ImageUrls.BACKDROP, showFallbackText = false)
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = JournalEdge, vertical = 8.dp)) {
             Text("BEYOND THE FRAME", style = JournalKicker, color = c.primary)
             Text(name, style = MaterialTheme.typography.displayMedium, color = c.onBackground, modifier = Modifier.padding(top = 8.dp))

@@ -31,8 +31,17 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.8 (not built yet): Beyond the Frame composer photo
-Owner on 2.13.8: "Dario Maranelli didnt have any cover pic" (the composer card in Sound & vision).
+## After 2.13.8 (not built yet): Beyond the Frame composer photo; the artwork glow in the Journal
+Owner on 2.13.8 with the Journal on: "The trickling color in the background has gone? From the covers".
+- The slow artwork-colour glow (AmbientGlow) is back behind Journal Home (from the day's feature), and is now also behind
+  Beyond the Frame (from the film's still). The title page already had it, at full strength.
+- Journal glow is "editorial": on dark palettes (Ink, Noir, dark app themes) it leans less than half way from the page
+  colour toward the artwork's and its light pools are softer. On light palettes (Paper, Lumière) it's the pale pools
+  the light themes already use. "Your theme" follows the app theme.
+- The hero pictures now fade out with an alpha mask instead of a band of page colour, so the glow runs behind them
+  with no seam. The battery rules are unchanged: 10 fps, still while scrolling, after two minutes, in the background or
+  with animations off. Phones only, like the Journal. Screenshot: `docs/journal/journal_glow.jpg`.
+Composer photo, owner on 2.13.8: "Dario Maranelli didnt have any cover pic" (the composer card in Sound & vision).
 - The composer now comes from TMDB's full credits, whatever the job is called ("Original Music Composer", "Composer",
   "Music", "Music Director"); before, only "Original Music Composer" in the title page's crew counted, so many films fell
   back to Wikidata with no picture.

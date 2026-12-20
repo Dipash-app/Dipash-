@@ -1,5 +1,6 @@
 package com.dipash.app.feature.home
 
+import com.dipash.app.core.design.components.fadeToBottom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,13 +100,17 @@ internal fun JournalHome(
     val fresh = f.newReleases.filter { it.id !in used }.take(5)
     // The page takes a faint colour from the day's feature, behind the masthead only.
     val glow = rememberArtworkGlow(feature?.background?.let { ImageUrls.sized(it, ImageUrls.BACKDROP) })
-    val wash = glow?.let { lerp(c.background, it.top, 0.16f) } ?: c.background
 
+    // The day feature's colours drifting slowly behind the whole page, quieter than the classic look's
+    // (AmbientGlow's battery rules: still while scrolling, after two minutes, in the background or with animations off).
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    com.dipash.app.core.design.components.AmbientGlow(glow, moving = !list.isScrollInProgress, editorial = true)
     LazyColumn(
-        Modifier.fillMaxSize().background(c.background).testTag("journalHome"),
+        Modifier.fillMaxSize().testTag("journalHome"), state = list,
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 32.dp),
     ) {
-        item("masthead") { Masthead(today, wash) }
+        item("masthead") { Masthead(today) }
         if (topCards != null) item("topCards") { Column(Modifier.padding(start = Edge, end = Edge, top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { topCards() } }
         if (f.error != null && feature == null) {
             item("error") { ErrorState(f.error, onRetry) }
@@ -134,6 +139,7 @@ internal fun JournalHome(
             )
         }
     }
+    }
 }
 
 private val Edge = 22.dp
@@ -141,11 +147,11 @@ private val Gap = 44.dp
 
 /** "SUNDAY, 20 DECEMBER" over a thin rule; the edition number is the day of the year. */
 @Composable
-private fun Masthead(today: LocalDate, wash: Color) {
+private fun Masthead(today: LocalDate) {
     val c = MaterialTheme.colorScheme
     val date = remember(today) { today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())).uppercase() }
     Column(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(wash, c.background)))
+        Modifier.fillMaxWidth()
             .statusBarsPadding().padding(start = Edge, end = Edge, top = 18.dp, bottom = 22.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -169,8 +175,7 @@ private fun DailyEdition(t: Title, saved: Boolean, onOpen: (Title) -> Unit, onWa
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 10f).clickable(role = Role.Button) { onOpen(t) },
         ) {
-            Artwork(t.background ?: t.poster, t.name, Modifier.fillMaxSize(), requestWidth = ImageUrls.BACKDROP)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to c.background)))
+            Artwork(t.background ?: t.poster, t.name, Modifier.fillMaxSize().fadeToBottom(0.55f to 1f, 1f to 0f), requestWidth = ImageUrls.BACKDROP)
         }
         Column(Modifier.padding(horizontal = Edge)) {
             Text(if (t.type == TitleType.Series) "THE FEATURE SERIES" else "THE FEATURE PRESENTATION", style = Kicker, color = c.primary)

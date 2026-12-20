@@ -434,10 +434,10 @@ fun DetailsContent(
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         val wash = rememberArtworkGlow(art)
-        AmbientGlow(wash, moving = !list.isScrollInProgress)
         val tv = LocalTv.current
         // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.
         val journal = com.dipash.app.core.design.LocalJournal.current && !tv
+        AmbientGlow(wash, moving = !list.isScrollInProgress, editorial = journal)
         // TV: the picture stays behind the page on the right, fading into it on the left and bottom, and the title, buttons
         // and story sit in a left column over it (owner: the phone layout stretched across the TV).
         if (tv) TvBackdrop(d?.title, scrolled = list.firstVisibleItemIndex > 1)
