@@ -31,6 +31,17 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.9 (not built yet): a visible artwork glow in every Journal palette
+Owner on 2.13.9: "Dont see any color glow trickle" (a Journal title page in Paper under a strongly blue cover).
+- Paper and other light palettes: the Journal glow is now a clear tint of the cover under the head of the page (about
+  22% fading out by 80% of the height), with two large pools of its colours (28% / 22%) drifting over it. Before, it was
+  the classic light pools (16% / 12%), which disappeared on warm paper.
+- Ink, Noir and dark themes: the wash now leans 80% of the classic strength (was 40%), with light pools at 85%.
+- Nothing opaque covers it on the title page: the picture fades out with a mask and the page has no fill. The drift runs
+  when the page is idle, and the battery rules are unchanged.
+- Tested with a saturated blue-teal cover: the page behind the story is measurably blue in Paper and Ink, and the same
+  spot changes colour after six seconds idle. Screenshot: `docs/journal/glow_title_blue.jpg` (Ink left, Paper right).
+
 ## 2.13.9 (versionCode 66; owner said "Build"): Beyond the Frame composer photo and album links; the artwork glow in the Journal
 Owner on 2.13.8 with the Journal on: "The trickling color in the background has gone? From the covers".
 - The slow artwork-colour glow (AmbientGlow) is back behind Journal Home (from the day's feature), and is now also behind

@@ -114,13 +114,13 @@ fun ArtworkGlow.barColor(): Color = top.shade(0.45f, 0.8f, 0.22f, 0.34f)
 @Composable
 fun AmbientGlow(
     glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true,
-    /** Cinema Journal: on dark pages a quieter, deeper wash that stays close to the page colour; light pages as usual. */
+    /** Cinema Journal: on dark pages a slightly deeper wash than the classic one; on light pages clearer tinted pools. */
     editorial: Boolean = false,
 ) {
     val bg = MaterialTheme.colorScheme.background
     val dark = Dipash.palette.dark
     // How far the dark wash leans from the page colour toward the artwork's: all the way normally, about half for the Journal.
-    val lean = if (editorial && dark) 0.4f else 1f
+    val lean = if (editorial && dark) 0.8f else 1f
     val topTarget = when {
         glow == null -> bg
         dark -> androidx.compose.ui.graphics.lerp(bg, glow.top.shade(0.5f, 0.85f, 0.3f, 0.46f), lean)
@@ -175,7 +175,7 @@ fun AmbientGlow(
         return
     }
     Canvas(modifier.fillMaxSize()) {
-        paintGlow(bg, glow != null, dark, top, bottom, light, if (editorial && dark) strength * 0.6f else strength, clock.floatValue, still)
+        paintGlow(bg, glow != null, dark, top, bottom, light, if (editorial && dark) strength * 0.85f else strength, clock.floatValue, still, editorial)
     }
 }
 
@@ -184,6 +184,7 @@ private const val GLOW_TV_PX = 192
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.paintGlow(
     bg: Color, hasGlow: Boolean, dark: Boolean, top: Color, bottom: Color, light: Color, strength: Float, sec: Float, still: Boolean,
+    editorial: Boolean = false,
 ) {
         drawRect(bg)
         if (!hasGlow) return
@@ -199,6 +200,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.paintGlow(
             drawRect(Brush.verticalGradient(0f to top, 0.35f to top.copy(alpha = 0.85f), 0.75f to bottom.copy(alpha = 0.8f), 1f to bottom.copy(alpha = 0.6f)))
             drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.32f * strength), Color.Transparent), a, ra), ra, a)
             drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.5f * strength), Color.Transparent), b, rb), rb, b)
+        } else if (editorial) {
+            // Cinema Journal on paper: a clear tint of the cover under the head of the page, fading out lower down,
+            // with two large pools of its colours drifting over it.
+            drawRect(Brush.verticalGradient(0f to top.copy(alpha = 0.22f * strength), 0.45f to bottom.copy(alpha = 0.1f * strength), 0.8f to Color.Transparent), size = androidx.compose.ui.geometry.Size(w, h))
+            drawCircle(Brush.radialGradient(listOf(top.copy(alpha = 0.28f * strength), Color.Transparent), a, ra * 1.15f), ra * 1.15f, a)
+            drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.22f * strength), Color.Transparent), b, rb * 1.15f), rb * 1.15f, b)
         } else {
             drawCircle(Brush.radialGradient(listOf(top.copy(alpha = 0.16f * strength), Color.Transparent), a, ra), ra, a)
             drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.12f * strength), Color.Transparent), b, rb), rb, b)

@@ -526,6 +526,62 @@ class JournalDesignTest {
         compose.onNodeWithText("Dario Marianelli", useUnmergedTree = true).assertExists()
     }
 
+    // ---------- The artwork glow on the Journal title page ----------
+
+    /** A saturated blue-teal cover, like the owner's (deep blue sky over teal water). */
+    private val blueCover: String by lazy {
+        val w = 1280; val h = 720
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint().apply {
+            shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0xFF0B3D91.toInt(), 0xFF1478C8.toInt(), 0xFF0E8C8C.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        }
+        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        val f = java.io.File(System.getProperty("java.io.tmpdir"), "blue-cover.png")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        android.net.Uri.fromFile(f).toString()
+    }
+
+    private fun titlePageIn(palette: com.dipash.app.core.data.settings.JournalPalette) {
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true, journalPalette = palette) {
+                com.dipash.app.feature.details.DetailsContent(
+                    com.dipash.app.feature.details.DetailsState(loading = false, details = com.dipash.app.core.model.TitleDetails(
+                        film.copy(name = "The Deep Blue", background = blueCover), "2h 4m", listOf("Ava Stone"), listOf("Mara Quinn"), emptyList(), emptyList(), null)),
+                    PaddingValues(), {}, {}, {}, {}, { _, _ -> }, {},
+                )
+            }
+        }
+        repeat(20) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+    }
+
+    /** The page colour well below the picture (behind the story), where the owner saw plain paper. */
+    private fun pageSample(path: String): Int {
+        val f = java.io.File(path)
+        compose.onRoot().captureRoboImage(f.path)
+        val b = android.graphics.BitmapFactory.decodeFile(f.path)
+        return b.getPixel((b.width * 0.93f).toInt(), (b.height * 0.42f).toInt()) and 0xFFFFFF
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun theTitlePageGlowsInTheCoversColourOnPaper() {
+        titlePageIn(com.dipash.app.core.data.settings.JournalPalette.Paper)
+        val p = pageSample("build/outputs/roborazzi/journal/glow_title_paper.png")
+        val r = p shr 16 and 0xFF; val g = p shr 8 and 0xFF; val bl = p and 0xFF
+        // Paper is warm (red above blue); under a blue cover the page has to lean visibly blue.
+        assertTrue("page colour #${Integer.toHexString(p)} isn't tinted by the cover", bl > r + 6)
+        assertTrue(g > 0)
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun theTitlePageGlowsInInkAndDrifts() {
+        titlePageIn(com.dipash.app.core.data.settings.JournalPalette.Ink)
+        val before = pageSample("build/outputs/roborazzi/journal/glow_title_ink.png")
+        val r = before shr 16 and 0xFF; val bl = before and 0xFF
+        assertTrue("page colour #${Integer.toHexString(before)} isn't tinted by the cover", bl > r + 10)
+        // Left alone, the light drifts: the same spot changes colour over a few seconds (10 frames a second).
+        repeat(60) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        assertTrue("the glow didn't move", pageSample("build/tmp/glow_ink_later.png") != before)
+    }
+
     // ---------- Your scenes: split covers ----------
 
     private val sceneMoments = listOf(
