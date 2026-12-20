@@ -1,5 +1,41 @@
 # Dipash for iPhone and iPad — development status
 
+## 0.12.0 — Cinema Journal (iPhone; not built yet: owner: "Now these changes needs to go to iphone first", scope "Whole Journal", "iPhone only")
+
+The whole Cinema Journal from Dipash for Android 2.13.5–2.13.11, on iPhone only. Nothing here has been tried on an
+iPhone: the SwiftUI was written without a compiler here (checked by the first Codemagic build, so expect compile fixes).
+The pure parts are tested on Linux (Core tests 1251, all passing; 248 new). Nothing was tried against the live services
+from the sandbox (TMDB, Wikipedia, Wikidata, Commons, MusicBrainz, Open Library, iTunes Search).
+- **The switch:** Settings → Appearance → Cinema Journal design (off by default), and Journal colours: Ink (default),
+  Paper (light), Noir, Your theme. Kept on this iPhone only (not in backups, setup transfer or sync). On iPad and Apple TV
+  it isn't offered and a saved "on" does nothing. Off: every page is as before.
+- **Four sections** instead of the five tabs: Journal · Discover · Collection · Settings, small capitals with a brass rule
+  over the one you're in. Collection has Library · Watching · Passport · Sources (Watching: Continue Watching, then
+  Recently Played "Finished, or stopped in the first 30 seconds"; Sources: open a video, play a link, servers, playlists).
+- **Journal Home:** masthead (date, "The Daily Edition · Nº <day of year>"), the day's feature (Watch film, Save, "Read the
+  full story →"), Continue your story, Your scenes (poster beside the saved frame), The curator's shelf, A world worth
+  exploring, From the archive (top rated, 15+ years old), Recently released, then the remaining rows; a film isn't
+  repeated. The feature's colours glow behind the page at the Journal's strength (still; no drift animation on iPhone).
+- **Discover, search, title pages, person:** as Android's Journal: "Find your next obsession.", "Tonight I want" (the six
+  existing moods), a mixed-size gallery; search as an editorial list; THE FEATURE PRESENTATION / SERIES, the title in
+  the display face, brass WATCH FILM / RESUME S1 E2, the story as an article with a pull quote, "Show complete
+  synopsis", DIRECTED BY, THE EPISODES with season words, "Discover more <genre> →"; "Show complete biography".
+- **Beyond the Frame** (from a Journal title page with enough real material): Wikipedia sections as stories, Wikidata
+  facts (places with Commons photos and Apple Maps links, awards, based on, composer, budget and box office in their
+  own currency), TMDB stills, clips, review and crew, MusicBrainz/Cover Art Archive album with listen links (iTunes
+  Search for Apple Music when there's no exact link), Open Library book. Cached a week; only ids and names are sent.
+- **Phase 1:** Before You Watch (title page, films not yet watched), After the Credits (locked until watched, spoiler
+  warning first), the timeline, Director's Signature, chapter numbers, the photo moment and the reading line.
+- **Phase 2:** the Rabbit Hole (from the Universe row and the end of Beyond the Frame; each step says why; only Wikidata
+  subjects and settings without a TMDB key); Home: anniversary special edition, Double Feature, Unexpected Pick, One
+  Film Three Reasons, Somewhere on Earth; Passport collected stamps (shown in both looks). Network and battery as Android
+  2.13.11: Home's blocks once a day in memory, at most 12 new passport lookups and one discover page a day, Beyond the
+  Frame fetched for at most three films a day; the Rabbit Hole looks up only when you tap. Passport facts are now
+  version 2 (looked up again once, refreshed every 60 days).
+- **Differences from Android:** no slow drift of the glow; a person's credits are kept 14 days (the existing store);
+  people search in Discover needs a TMDB key, as before. Skipped as on Android: rare-keyword ranking (common TMDB tags
+  are left out instead), natural-language search, recent searches.
+
 ## 0.11.0 — Batch G (owner: "Build G")
 
 Nothing here has been tried on an iPhone, iPad or Apple TV: the SwiftUI was written without a compiler here (checked

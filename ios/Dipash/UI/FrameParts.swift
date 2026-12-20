@@ -10,6 +10,7 @@ import SwiftUI
 let FrameGap: CGFloat = 44
 
 /// Opens an address given as text (nothing for nil or a bad address).
+@MainActor
 func frameOpen(_ openURL: OpenURLAction, _ s: String?) {
     guard let s, let u = URL(string: s) else { return }
     openURL(u)

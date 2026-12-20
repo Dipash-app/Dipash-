@@ -22,7 +22,7 @@ enum Theme {
     private(set) static var journal = false
 
     /// An iPhone (the Journal is for phones only, as on Android).
-    static var isPhone: Bool {
+    @MainActor static var isPhone: Bool {
         #if os(iOS)
         return UIDevice.current.userInterfaceIdiom == .phone
         #else
@@ -30,7 +30,7 @@ enum Theme {
         #endif
     }
 
-    static func apply(_ s: AppSettings, systemDark: Bool) {
+    @MainActor static func apply(_ s: AppSettings, systemDark: Bool) {
         registerFonts()
         let phone = isPhone
         let p = s.palette(systemDark: systemDark, phone: phone)
