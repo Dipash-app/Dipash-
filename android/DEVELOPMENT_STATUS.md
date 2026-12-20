@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.5 (not built yet; waiting for "Build"): Cinema Journal, owner's feedback on 2.13.5
+## 2.13.6 (versionCode 63; owner said "Build"): Cinema Journal, owner's feedback on 2.13.5
 Journal design only (phones); the classic look and TV are unchanged.
 - **Collection has four tabs: Library · Watching · Passport · Sources** (owner: "That cinema passport and Sources can go
   in different tab in collections..Like Library, Watching, Passport and Sources"). Library: Watchlist, Favourites,
