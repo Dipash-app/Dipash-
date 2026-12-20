@@ -124,10 +124,13 @@ fun HomeContent(
     scenes: ScenesUi = ScenesUi(),
     /** Cinema Journal: "Discover more" opens a full catalogue page. */
     onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
+    /** Cinema Journal: blocks made from your own films (null until loaded, or off). */
+    journalExtras: com.dipash.app.core.data.journal.JournalExtras? = null,
+    onPerson: (Int) -> Unit = {},
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds)
-        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse)
+        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson)
         return
     }
     val s = Dipash.spacing

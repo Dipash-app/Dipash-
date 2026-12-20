@@ -158,7 +158,23 @@ data class CreditScenes(val during: Boolean, val after: Boolean) {
 }
 
 /** Where a title comes from, for the Passport: countries (ISO codes), original language, year. */
-data class TitleFacts(val countries: List<String>, val language: String?, val year: Int?)
+data class TitleFacts(
+    val countries: List<String>,
+    val language: String?,
+    val year: Int?,
+    /** Release date (films) or first air date (series), yyyy-MM-dd: anniversaries. */
+    val release: String? = null,
+    /** Films: their directors (TMDB person id and name): Double Feature, "5 by one director". */
+    val directors: List<Pair<Int, String>> = emptyList(),
+    val tmdbId: Int? = null,
+    val vote: Double? = null,
+    val votes: Int? = null,
+    val backdrop: String? = null,
+    val name: String? = null,
+)
+
+/** A film found by [Tmdb.hiddenGems], with how many TMDB votes it has. */
+data class Gem(val title: Title, val votes: Int, val popularity: Double)
 
 /** An official age rating: "UA 16+" (IN), "R" (US), "TV-MA", "15" (GB)… with reasons such as "Violence". */
 data class ContentRating(
@@ -385,13 +401,20 @@ class Tmdb(
     suspend fun factsFor(type: TitleType, imdbId: String): TitleFacts? {
         if (!isConnected) return null
         val id = findByImdb(type, imdbId) ?: return null
-        val root = get("${path(type)}/$id")
-        val countries = if (type == TitleType.Movie)
-            root.arr("production_countries").mapNotNull { (it as? JsonObject)?.str("iso_3166_1") }
-        else root.arr("origin_country").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        val date = root.str(if (type == TitleType.Movie) "release_date" else "first_air_date")
-        return TitleFacts(countries.distinct(), root.str("original_language"), date?.take(4)?.toIntOrNull())
+        val root = get("${path(type)}/$id", *(if (type == TitleType.Movie) arrayOf("append_to_response" to "credits") else emptyArray()))
+        return parseFacts(type, id, root)
     }
+
+    /**
+     * Films well rated by enough people that few have found (TMDB discover: average 7.3+, 300 to 4000 votes,
+     * best rated first). For The Unexpected Pick.
+     */
+    suspend fun hiddenGems(page: Int): List<Gem> = parseGems(
+        get(
+            "discover/movie", "sort_by" to "vote_average.desc", "include_adult" to "false", "page" to page.toString(),
+            "vote_average.gte" to "7.3", "vote_count.gte" to "300", "vote_count.lte" to "4000", "without_genres" to "99,10770",
+        ),
+    )
 
     suspend fun collection(id: Int): TitleCollection {
         val root = get("collection/$id")
@@ -644,6 +667,32 @@ class Tmdb(
         const val CREDITS_STORE_MS = 7 * 24 * 3_600_000L
 
         /** release_dates → one entry per country and release (dates as yyyy-MM-dd). */
+        /** A title's details (films with credits) → the facts the Passport and the Journal keep (pure, tested). */
+        fun parseFacts(type: TitleType, id: Int, root: JsonObject): TitleFacts {
+            val countries = if (type == TitleType.Movie)
+                (root["production_countries"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.sv("iso_3166_1") }
+            else (root["origin_country"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            val date = root.sv(if (type == TitleType.Movie) "release_date" else "first_air_date")?.takeIf { it.length >= 10 }?.take(10)
+            val directors = ((root["credits"] as? JsonObject)?.get("crew") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { it.sv("job") == "Director" }.mapNotNull { o -> (o["id"] as? JsonPrimitive)?.intOrNull?.let { i -> o.sv("name")?.let { i to it } } }.distinctBy { it.first }
+            return TitleFacts(
+                countries.distinct(), root.sv("original_language"), date?.take(4)?.toIntOrNull(), date, directors, id,
+                (root["vote_average"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0 }, (root["vote_count"] as? JsonPrimitive)?.intOrNull,
+                img(root.sv("backdrop_path"), "w1280"), root.sv("title") ?: root.sv("name"),
+            )
+        }
+
+        /** discover results → films with their vote counts (pure, tested). */
+        fun parseGems(root: JsonObject): List<Gem> = (root["results"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
+            val id = (o["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val name = o.sv("title") ?: return@mapNotNull null
+            Gem(
+                Title(tmdbTitleId(TitleType.Movie, id), TitleType.Movie, name, img(o.sv("poster_path"), "w342"), img(o.sv("backdrop_path"), "w1280"),
+                    year = o.sv("release_date")?.take(4), rating = (o["vote_average"] as? JsonPrimitive)?.doubleOrNull, overview = o.sv("overview")),
+                (o["vote_count"] as? JsonPrimitive)?.intOrNull ?: 0, (o["popularity"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
+            )
+        }
+
         fun parseReleases(root: JsonObject): List<TmdbRelease> =
             ((root["release_dates"] as? JsonObject)?.get("results") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.flatMap { c ->
                 val country = (c["iso_3166_1"] as? JsonPrimitive)?.contentOrNull ?: return@flatMap emptyList()

@@ -60,7 +60,7 @@ data class Universe(val name: String, val items: List<UniverseItem>) {
 }
 
 @androidx.compose.runtime.Composable
-fun UniverseRow(u: Universe, onOpen: (Title) -> Unit) {
+fun UniverseRow(u: Universe, onRabbitHole: (() -> Unit)? = null, onOpen: (Title) -> Unit) {
     val s = com.dipash.app.core.design.Dipash.spacing
     val c = androidx.compose.material3.MaterialTheme.colorScheme
     val next = u.next
@@ -79,6 +79,12 @@ fun UniverseRow(u: Universe, onOpen: (Title) -> Unit) {
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
         ) {
             items(u.items.size) { i -> UniverseCard(u.items[i], isNext = u.items[i] == next) { onOpen(u.items[i].title) } }
+        }
+        // Cinema Journal: from this franchise, out along every other real connection.
+        onRabbitHole?.let {
+            com.dipash.app.core.design.components.JournalLink(
+                "Down the rabbit hole", "→", androidx.compose.ui.Modifier.padding(start = s.screen, top = 6.dp).testTag("universeRabbitHole"), onClick = it,
+            )
         }
     }
 }

@@ -159,7 +159,7 @@ class FrameViewModel(
         viewModelScope.launch { _state.value = _state.value.copy(links = links()) }
         viewModelScope.launch {
             val api = tmdb?.takeIf { it.isConnected } ?: return@launch
-            val d = extras?.crew?.firstOrNull { it.role?.contains("Director") == true } ?: return@launch
+            val d = extras?.crew?.firstOrNull { it.role == "Director" } ?: return@launch
             runCatching { api.directorSignature(d.id, d.name, full = true) }.getOrNull()?.let { _state.value = _state.value.copy(signature = it) }
         }
     }
@@ -212,6 +212,7 @@ fun BeyondTheFrameContent(
     onRetry: () -> Unit,
     onPerson: (Int) -> Unit = {},
     onBrowse: (BrowseSpec) -> Unit = {},
+    onRabbitHole: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val a = state.article
@@ -311,6 +312,7 @@ fun BeyondTheFrameContent(
                     if (t != null && t.companies.isNotEmpty()) numbered("companies") { Companies(t.companies, title?.type ?: TitleType.Movie, onBrowse) }
                     if (t != null && t.keywords.isNotEmpty()) numbered("keywords") { Keywords(t.keywords, title?.type ?: TitleType.Movie, onBrowse) }
                     if (state.links.isNotEmpty()) numbered("links") { IfYouLoved(state.links, onOpen) }
+                    onRabbitHole?.let { go -> numbered("rabbit") { RabbitHoleTeaser(name, go) } }
                     item("credit") { Credit(a, t != null, openUrl) }
                 }
             }
@@ -827,4 +829,18 @@ internal fun ReadingProgress(list: androidx.compose.foundation.lazy.LazyListStat
             if (p > 0f) drawRect(brass, size = androidx.compose.ui.geometry.Size(size.width * p, size.height))
         },
     )
+}
+
+/** The way into the Rabbit Hole (part of the Universe Navigator) from the end of the issue. */
+@Composable
+private fun RabbitHoleTeaser(name: String, onGo: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = Gap).fillMaxWidth().clickable(role = Role.Button, onClick = onGo).testTag("frameRabbitHole")) {
+        Head("Keep going", "Down the rabbit hole")
+        Text(
+            "From $name to its makers, to their other films, to what those films are about, one real connection at a time.",
+            style = Serif.copy(fontSize = 19.sp, lineHeight = 26.sp), color = c.onSurfaceVariant, modifier = Modifier.padding(start = JournalEdge, end = JournalEdge, top = 10.dp),
+        )
+        JournalLink("Start with $name", "→", Modifier.padding(start = JournalEdge, top = 4.dp), onClick = onGo)
+    }
 }

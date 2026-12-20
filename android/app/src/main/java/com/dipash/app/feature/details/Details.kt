@@ -426,6 +426,8 @@ fun DetailsContent(
     /** Cinema Journal: Beyond the Frame material, when there is enough of it (else null and no link). */
     frame: com.dipash.app.core.data.metadata.FrameArticle? = null,
     onFrame: () -> Unit = {},
+    /** Cinema Journal: the Rabbit Hole from this film (under the Universe Navigator row). */
+    onRabbitHole: (() -> Unit)? = null,
     /** Cinema Journal: spoiler-free facts for a film not watched yet (null when watched or too thin). */
     beforeYouWatch: com.dipash.app.core.data.metadata.BeforeYouWatch? = null,
     /** Watched (finished or 90% played): the Beyond the Frame link mentions After the Credits. */
@@ -677,7 +679,7 @@ fun DetailsContent(
                         }
                     }
                     val universe = state.universe
-                    if (universe != null) item("collection") { com.dipash.app.feature.universe.UniverseRow(universe, onOpen) }
+                    if (universe != null) item("collection") { com.dipash.app.feature.universe.UniverseRow(universe, onRabbitHole.takeIf { journal }, onOpen) }
                     else ex?.collection?.takeIf { it.parts.size > 1 }?.let { col ->
                         item("collection") { TitleRow(col.name, col.parts, onOpen, "${col.parts.size} films") }
                     }

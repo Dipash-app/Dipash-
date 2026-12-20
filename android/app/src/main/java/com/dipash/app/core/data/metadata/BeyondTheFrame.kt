@@ -90,6 +90,9 @@ data class FrameAlbum(val name: String, val musicBrainz: String?, val year: Int?
 /** A film Wikidata links to this one (the one it follows or the one that follows it). */
 data class FrameFilm(val name: String, val year: Int?, val tmdbId: Int?, val wiki: String?)
 
+/** What a film is about (P921 main subject) or where its story is set (P840), with its Wikidata id: Rabbit Hole doors. */
+data class FrameTopic(val label: String, val qid: String, val setting: Boolean)
+
 /** A dated release from Wikidata (P577), with the country or place when given. */
 data class FrameDate(val date: String, val place: String?)
 
@@ -108,6 +111,8 @@ data class FrameFacts(
     val followedBy: List<FrameFilm> = emptyList(),
     /** Main subjects (P921): the real event, person or idea it's about. */
     val subjects: List<String> = emptyList(),
+    /** Subjects and story settings with their ids (subjects first). */
+    val topics: List<FrameTopic> = emptyList(),
     val releases: List<FrameDate> = emptyList(),
     /** Filming began / ended (P580/P582 on the film or on its filming locations). */
     val filmingStart: String? = null,
@@ -201,6 +206,7 @@ object FrameParsing {
               UNION { ?film wdt:P155 ?val . BIND("follows" AS ?kind) OPTIONAL { ?val wdt:P577 ?date } OPTIONAL { ?val wdt:P4947 ?tmdb } OPTIONAL { ?wiki schema:about ?val ; $enwiki } }
               UNION { ?film wdt:P156 ?val . BIND("followedBy" AS ?kind) OPTIONAL { ?val wdt:P577 ?date } OPTIONAL { ?val wdt:P4947 ?tmdb } OPTIONAL { ?wiki schema:about ?val ; $enwiki } }
               UNION { ?film wdt:P921 ?val . BIND("subject" AS ?kind) }
+              UNION { ?film wdt:P840 ?val . BIND("setIn" AS ?kind) }
               UNION { ?film p:P577 ?st . ?st ps:P577 ?date . BIND("release" AS ?kind) OPTIONAL { ?st pq:P291 ?cer } }
               UNION { { ?film wdt:P580 ?date } UNION { ?film p:P915/pq:P580 ?date } BIND("filmStart" AS ?kind) }
               UNION { { ?film wdt:P582 ?date } UNION { ?film p:P915/pq:P582 ?date } BIND("filmEnd" AS ?kind) }
@@ -257,6 +263,9 @@ object FrameParsing {
         return FrameFacts(
             follows = films("follows"), followedBy = films("followedBy"),
             subjects = of("subject").map { label(it.first()["valLabel"])!! },
+            topics = listOf("subject" to false, "setIn" to true).flatMap { (k, setting) ->
+                of(k).mapNotNull { g -> g.first()["val"]?.substringAfterLast('/')?.takeIf { it.matches(QID) }?.let { FrameTopic(label(g.first()["valLabel"])!!, it, setting) } }
+            },
             releases = releases,
             filmingStart = rows.filter { it["kind"] == "filmStart" }.mapNotNull { day(it["date"]) }.minOrNull(),
             filmingEnd = rows.filter { it["kind"] == "filmEnd" }.mapNotNull { day(it["date"]) }.maxOrNull(),
@@ -560,8 +569,8 @@ class BeyondTheFrame(
         body
     }
 
-    // "frame2_": the query gained connections, subjects, releases and filming dates; older copies are fetched again.
-    private fun file(id: String) = dir?.let { File(it, "frame2_$id.json") }
+    // "frame3_": the query gained connections, subjects, settings, releases and filming dates; older copies are fetched again.
+    private fun file(id: String) = dir?.let { File(it, "frame3_$id.json") }
 
     private suspend fun readDisk(id: String): FrameArticle? = withContext(Dispatchers.IO) {
         val f = file(id)?.takeIf { it.exists() } ?: return@withContext null

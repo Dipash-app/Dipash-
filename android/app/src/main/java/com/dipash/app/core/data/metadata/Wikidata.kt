@@ -45,6 +45,26 @@ object WikidataQueries {
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val QID = Regex("Q\\d+")
+    private val IMDB = Regex("tt\\d{5,}")
+
+    /** Films whose main subject (P921) or story setting (P840) is [qid], with IMDb ids; null for a bad id. */
+    fun filmsAboutQuery(qid: String, setting: Boolean): String? {
+        if (!QID.matches(qid)) return null
+        val prop = if (setting) "P840" else "P921"
+        return "SELECT ?film ?filmLabel ?imdb (MIN(?d) AS ?date) WHERE { ?film wdt:$prop wd:$qid ; wdt:P31 wd:Q11424 ; wdt:P345 ?imdb . " +
+            "OPTIONAL { ?film wdt:P577 ?d } SERVICE wikibase:label { bd:serviceParam wikibase:language \"en\". } } GROUP BY ?film ?filmLabel ?imdb LIMIT 24"
+    }
+
+    /** The films query's answer → titles (IMDb ids, artwork from Cinemeta's image host), oldest first. */
+    fun parseFilmsAbout(body: String): List<com.dipash.app.core.model.Title>? = bindings(body)?.mapNotNull { r ->
+        val imdb = r["imdb"]?.takeIf { IMDB.matches(it) } ?: return@mapNotNull null
+        val name = r["filmLabel"]?.takeIf { it.isNotBlank() && !QID.matches(it) } ?: return@mapNotNull null
+        com.dipash.app.core.model.Title(
+            imdb, com.dipash.app.core.model.TitleType.Movie, name, poster = "https://images.metahub.space/poster/medium/$imdb/img",
+            background = "https://images.metahub.space/background/medium/$imdb/img", year = r["date"]?.removePrefix("+")?.take(4),
+        )
+    }?.distinctBy { it.id }?.sortedBy { it.year ?: "9999" }
 
     /** SPARQL JSON results: each binding as variable → value. Null when the body isn't SPARQL JSON. */
     fun bindings(body: String): List<Map<String, String>>? {
@@ -142,6 +162,18 @@ class Wikidata(
                 f.writeText(buildJsonObject { m.forEach { (k, v) -> put(k, buildJsonObject { v.first?.let { put("u", it) }; put("t", v.second) }) } }.toString())
             }
         }
+    }
+
+    private val topicFilms = HashMap<String, List<com.dipash.app.core.model.Title>>()
+
+    /** Films about [qid] (or set there), kept for the session: The Rabbit Hole. */
+    suspend fun filmsAbout(qid: String, setting: Boolean): List<com.dipash.app.core.model.Title> {
+        val key = "$qid:$setting"
+        photoLock.withLock { topicFilms[key] }?.let { return it }
+        val q = WikidataQueries.filmsAboutQuery(qid, setting) ?: return emptyList()
+        val list = WikidataQueries.parseFilmsAbout(sparql(q)) ?: throw WikidataException("Wikidata gave an answer Dipash can't read.")
+        photoLock.withLock { topicFilms[key] = list }
+        return list
     }
 
     private suspend fun sparql(query: String): String {

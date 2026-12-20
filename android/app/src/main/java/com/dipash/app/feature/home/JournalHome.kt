@@ -83,6 +83,8 @@ internal fun JournalHome(
     scenes: ScenesUi,
     today: LocalDate = LocalDate.now(),
     onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
+    extras: com.dipash.app.core.data.journal.JournalExtras? = null,
+    onPerson: (Int) -> Unit = {},
 ) {
     val f = state.feeds
     val c = MaterialTheme.colorScheme
@@ -120,12 +122,17 @@ internal fun JournalHome(
             feature != null -> item("feature") { DailyEdition(feature, feature.id in state.watchlistIds, onOpen, onWatch, onToggleWatchlist) }
             f.loading -> item("featurePh") { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.fillMaxWidth().aspectRatio(16f / 10f)); Spacer(Modifier.height(16.dp)); Shimmer(Modifier.size(220.dp, 28.dp)) } }
         }
+        extras?.anniversaries?.firstOrNull()?.let { a -> item("anniversary") { SpecialEdition(a, onOpen) } }
         if (state.continueWatching.isNotEmpty() || state.upNext.isNotEmpty()) item("continue") { ContinueStory(state, onPlay, onUpNext) }
         if (scenes.moments.isNotEmpty()) item("scenes") { YourScenesRow(scenes, Modifier.padding(top = Gap)) }
         if (shelf != null && shelfItems.isNotEmpty()) item("shelf") { CuratorsShelf(shelf.first, shelfItems, onOpen, shelfMore?.let { m -> { onBrowse(m) } }) }
         if (spread.size == 3) item("spread") { Spread(spread, onOpen) }
+        extras?.doubleFeature?.let { d -> item("double") { DoubleFeatureBlock(d, onOpen, onPerson) } }
         if (archive.isNotEmpty()) item("archive") { Archive(archive, onOpen) }
+        extras?.unexpected?.let { g -> item("unexpected") { UnexpectedPick(g, onOpen) } }
         if (fresh.isNotEmpty()) item("fresh") { FreshList(fresh, onOpen) }
+        extras?.reasons?.let { r -> item("reasons") { ThreeReasonsBlock(r, onOpen) } }
+        extras?.places?.takeIf { it.isNotEmpty() }?.let { p -> item("earth") { SomewhereOnEarth(p, onOpen) } }
         if (f.trendingSeries.isNotEmpty()) row("series", "On the small screen", "Series people are watching now", f.trendingSeries, onOpen)
         if (state.watchlist.isNotEmpty()) row("saved", "Saved for later", null, state.watchlist, onOpen)
         state.because.drop(1).forEach { b -> row("because-" + b.heading, b.heading, null, b.items, onOpen) }
@@ -142,8 +149,8 @@ internal fun JournalHome(
     }
 }
 
-private val Edge = 22.dp
-private val Gap = 44.dp
+internal val Edge = 22.dp
+internal val Gap = 44.dp
 
 /** "SUNDAY, 20 DECEMBER" over a thin rule; the edition number is the day of the year. */
 @Composable
@@ -198,7 +205,7 @@ private fun DailyEdition(t: Title, saved: Boolean, onOpen: (Title) -> Unit, onWa
 
 /** A section's heading: a small brass kicker above a serif line. */
 @Composable
-private fun Heading(kicker: String, title: String, sub: String? = null) {
+internal fun Heading(kicker: String, title: String, sub: String? = null) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(start = Edge, end = Edge, bottom = 14.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 14.dp), color = c.outline, thickness = 0.5.dp)

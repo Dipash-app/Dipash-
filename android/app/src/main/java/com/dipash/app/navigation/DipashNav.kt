@@ -285,6 +285,11 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val homeMoments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
                 val homeScope = rememberCoroutineScope()
+                // Cinema Journal (phones): blocks from your own films, built once a day from cached facts.
+                val journalFeature = state.feeds.tonightsPick ?: state.feeds.featured.firstOrNull()
+                val journalExtras by androidx.compose.runtime.produceState<com.dipash.app.core.data.journal.JournalExtras?>(null, journal, tv, state.watchlist.size, journalFeature?.id, state.feeds.loading) {
+                    value = if (journal && !tv && !state.feeds.loading) runCatching { container.journalEditions.load(state.watchlist, journalFeature) }.getOrNull() else null
+                }
                 // TV: its own Home, made for the remote (feature/tv); phones and tablets keep theirs.
                 if (tv) CompositionLocalProvider(com.dipash.app.feature.tv.LocalTvMenu provides openMenu) {
                     com.dipash.app.feature.tv.TvHome(
@@ -301,6 +306,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         },
                         topCards = com.dipash.app.feature.capsules.rememberHomeCards(openExhibit, openCapsule),
                         onBrowse = browse,
+                        journalExtras = journalExtras,
+                        onPerson = { nav.navigate("person/$it") },
                         scenes = com.dipash.app.feature.home.ScenesUi(
                             moments = homeMoments,
                             picture = { container.moments.picture(it) },
@@ -512,7 +519,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val filmWatched by androidx.compose.runtime.produceState(false, frameId) {
                     value = frameId?.let { fid -> runCatching { container.playback.get(fid) }.getOrNull() }?.let { it.finished || it.progress >= 0.9f } == true
                 }
-                val director = state.extras?.crew?.firstOrNull { it.role?.contains("Director") == true }
+                val director = state.extras?.crew?.firstOrNull { it.role == "Director" }
                 val signature by androidx.compose.runtime.produceState<com.dipash.app.core.data.metadata.DirectorSignature?>(null, director?.id, frameId) {
                     value = if (frameId != null && director != null) runCatching { container.tmdb.takeIf { it.isConnected }?.directorSignature(director.id, director.name, full = false) }.getOrNull() else null
                 }
@@ -563,6 +570,13 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     capsulePrompt = capsule.prompt,
                     frame = frame?.takeIf { it.worthShowing },
                     beforeYouWatch = beforeYouWatch,
+                    onRabbitHole = {
+                        state.details?.title?.let { t ->
+                            com.dipash.app.feature.universe.RabbitHandoff.title = t
+                            com.dipash.app.feature.universe.RabbitHandoff.extras = state.extras
+                            nav.navigate("rabbit")
+                        }
+                    },
                     frameWatched = filmWatched,
                     onFrame = {
                         com.dipash.app.feature.frame.FrameHandoff.title = state.details?.title
@@ -601,6 +615,23 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 com.dipash.app.feature.frame.BeyondTheFrameContent(
                     handed, state, padding, { nav.popBackStack() }, open, vm::load,
                     onPerson = { nav.navigate("person/$it") }, onBrowse = browse,
+                    onRabbitHole = handed?.let { t ->
+                        {
+                            com.dipash.app.feature.universe.RabbitHandoff.title = t
+                            com.dipash.app.feature.universe.RabbitHandoff.extras = extras
+                            nav.navigate("rabbit")
+                        }
+                    },
+                )
+            }
+            screen("rabbit") {
+                val start = com.dipash.app.feature.universe.RabbitHandoff.title
+                if (start == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return@screen }
+                val startExtras = com.dipash.app.feature.universe.RabbitHandoff.extras
+                val vm = viewModel { com.dipash.app.feature.universe.RabbitHoleViewModel(container.tmdb, container.frame, container.wikidata, start, startExtras) }
+                val state by vm.state.collectAsStateWithLifecycle()
+                com.dipash.app.feature.universe.RabbitHoleContent(
+                    state, padding, { nav.popBackStack() }, vm::go, vm::backTo, vm::retry, open, onPerson = { nav.navigate("person/$it") },
                 )
             }
             screen("person/{id}") { e ->

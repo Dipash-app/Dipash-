@@ -31,6 +31,57 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.10 (not built yet): Cinema Journal phase 2 (Rabbit Hole, Home additions, stamps, Somewhere on Earth, anniversaries)
+Owner: "Start phase 2", relayed by the key window. Android phones with the Journal on; TV, tablets and the classic look are
+unchanged (the Passport's new stamps show in both looks). Screenshots, Ink left and Paper right: `docs/journal/phase2_*.jpg`.
+In:
+- The Rabbit Hole, part of the Universe Navigator: from a film, a chain of real connections you choose step by step,
+  each saying why. Films lead to their director, composer, cinematographer and writers (TMDB credits), the author of the
+  source work (Wikidata, when they have a TMDB id), the main subject (P921) and story setting (P840), the collection,
+  and TMDB keywords (very common ones such as "duringcreditsstinger" left out). People lead to their best-known other
+  work ("Also directed by …", "… plays …"); subjects and settings to other films about or set there (Wikidata, IMDb ids
+  only); collections to their parts; keywords to the most-voted films with them. Tap an earlier step to go back. Opened
+  from "Down the rabbit hole" under the Universe Navigator row on Journal title pages and at the end of Beyond the Frame.
+  Without a TMDB key only subjects and settings lead on, and the page says so. Screenshot: `phase2_rabbit_hole.jpg`.
+- Home, The Double Feature: two of your films (watched or listed) by the same director, in the order they were made,
+  "Both directed by …"; with no such pair, the day's feature and another film its director made (TMDB credits).
+  Screenshot: `phase2_double_feature.jpg`.
+- Home, The Unexpected Pick: TMDB discover, average 7.3+ from 300 to 4,000 votes, best rated first, documentaries and TV
+  films left out, never one you've watched or listed; it changes daily. Screenshot: `phase2_unexpected_pick.jpg`.
+- Home, One Film, Three Reasons: a film from your list with three real facts, or nothing: awards won (Wikidata), its
+  TMDB score with the number of votes (100+), and a crew link (its director made a film you've watched; else its source
+  work; else its director), then its composer. Screenshot: `phase2_three_reasons.jpg`.
+- Passport, collected stamps: the first film you finished from each country, decade and language, five films by one
+  director, and ten films not in English, each naming the film and the date. Drawn as an ink entry stamp (double ring,
+  slight angle), no badges. Screenshot: `phase2_passport_stamps.jpg`.
+- Home, Somewhere on Earth: filming locations from your watched and listed films (Wikidata via Beyond the Frame), led by
+  one with a Commons photo (it changes daily), with the film, Open in Maps and Wikipedia, and a few more places.
+  Screenshot: `phase2_somewhere_on_earth.jpg`.
+- Home, anniversary special edition: a film you've watched or listed that was released on this day (TMDB release date)
+  in an earlier year gets a framed special edition at the top ("25 years ago today"); 29 February counts on 28 February.
+  Screenshot: `phase2_anniversary.jpg`.
+Data, network and battery:
+- The Passport's per-title facts now also keep the release date, directors, TMDB score and votes and a backdrop (one
+  TMDB call per film, with credits). Older copies are looked up again once, and every copy is refreshed after 60 days,
+  so changed release dates come through.
+- Journal Home builds its blocks once a day, in memory. It looks up at most 12 new films a day, one discover page, and
+  the feature's director's credits only when you have no pair. It uses Beyond the Frame material already cached; it
+  fetches it for at most three films a day (one for Three Reasons, two for places when none are known).
+- The Beyond the Frame query adds story settings (P840), so copies cached before are fetched again once.
+- The Rabbit Hole looks things up only when you tap: one film costs TMDB extras plus Beyond the Frame (cached); a person
+  costs their credits (cached a week); a subject costs one Wikidata query (kept for the session).
+- Nothing plays or downloads by itself; no user data is sent (only film and person ids).
+Skipped, honestly:
+- "Rare" keywords: TMDB doesn't say how rare a keyword is without a search for each, so the Rabbit Hole leaves out a list of very
+  common ones instead of ranking by rarity.
+- Story order for franchises: still release order (TMDB publishes no story order).
+Fix found on the way: the director lookups added in phase 1 matched "Director of Photography" too; they now match the
+Director job exactly.
+Tests: plain `./gradlew testDebugUnitTest` (no flags) passes. New: TMDB facts and hidden gems parsing, the Passport file
+versioning and 60-day refresh, collected stamps, anniversaries (including 29 February), Double Feature, Unexpected Pick,
+Three Reasons, places, the Rabbit Hole's doors and the Wikidata films query, and UI tests that check each block opens
+the real thing. Nothing was tried against the live services from the sandbox.
+
 ## 2.13.10 (versionCode 67; owner said "Build"): Cinema Journal phase 1 (Before You Watch, After the Credits, timeline, Director's Signature)
 Owner's Cinema Journal concept, relayed by the key window; phase 1 only. Android phones with the Journal on; TV, tablets
 and the classic look are unchanged. Screenshots, Ink above Paper side by side: `docs/journal/phase1_*.jpg`.

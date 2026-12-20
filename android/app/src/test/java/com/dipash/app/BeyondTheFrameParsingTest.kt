@@ -77,6 +77,7 @@ class BeyondTheFrameParsingTest {
             {"kind":{"value":"followedBy"},"val":{"value":"http://www.wikidata.org/entity/Q11"},"valLabel":{"value":"The Long Shore"},"date":{"value":"2024-06-01T00:00:00Z"}},
             {"kind":{"value":"follows"},"val":{"value":"http://www.wikidata.org/entity/Q12"},"valLabel":{"value":"Q12"}},
             {"kind":{"value":"subject"},"val":{"value":"http://www.wikidata.org/entity/Q13"},"valLabel":{"value":"lighthouse keeper"}},
+            {"kind":{"value":"setIn"},"val":{"value":"http://www.wikidata.org/entity/Q14"},"valLabel":{"value":"Orkney"}},
             {"kind":{"value":"release"},"date":{"value":"2021-10-22T00:00:00Z"},"cerLabel":{"value":"United Kingdom"}},
             {"kind":{"value":"release"},"date":{"value":"2021-09-03T00:00:00Z"},"cerLabel":{"value":"Venice"}},
             {"kind":{"value":"filmStart"},"date":{"value":"2020-01-14T00:00:00Z"}},

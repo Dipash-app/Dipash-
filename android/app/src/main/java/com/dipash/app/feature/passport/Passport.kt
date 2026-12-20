@@ -29,7 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -46,7 +50,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class PassportState(val loading: Boolean = true, val summary: PassportSummary = PassportSummary(), val tmdb: Boolean = true)
+data class PassportState(
+    val loading: Boolean = true,
+    val summary: PassportSummary = PassportSummary(),
+    val tmdb: Boolean = true,
+    /** Stamps collected: firsts from each country, decade and language, five by one director, ten not in English. */
+    val collected: List<com.dipash.app.core.data.passport.CollectedStamp> = emptyList(),
+)
 
 class PassportViewModel(playback: PlaybackRepository, repo: PassportRepository, tmdbConnected: Boolean) : ViewModel() {
     private val _state = MutableStateFlow(PassportState(tmdb = tmdbConnected))
@@ -56,9 +66,10 @@ class PassportViewModel(playback: PlaybackRepository, repo: PassportRepository, 
         viewModelScope.launch {
             val watched = PassportMath.watched(playback.portable())
             // What's known shows at once; new titles are looked up and filled in.
-            _state.value = _state.value.copy(summary = PassportMath.summarize(watched, repo.cached()))
-            val facts = if (tmdbConnected) repo.fill(watched) else repo.cached()
-            _state.value = _state.value.copy(loading = false, summary = PassportMath.summarize(watched, facts))
+            val known = repo.cached()
+            _state.value = _state.value.copy(summary = PassportMath.summarize(watched, known), collected = PassportMath.collected(watched, known))
+            val facts = if (tmdbConnected) repo.fill(watched) else known
+            _state.value = _state.value.copy(loading = false, summary = PassportMath.summarize(watched, facts), collected = PassportMath.collected(watched, facts))
         }
     }
 }
@@ -102,6 +113,17 @@ fun PassportContent(state: PassportState, contentPadding: PaddingValues, inline:
                     Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { StampTile(it, Modifier.weight(1f).fillMaxHeight()) }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        if (state.collected.isNotEmpty()) item("collected") {
+            Header("Collected stamps", "${state.collected.size}")
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.testTag("passportCollected")) {
+                state.collected.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        row.forEach { InkStamp(it, Modifier.weight(1f)) }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -188,4 +210,48 @@ private fun Header(title: String, trailing: String?) {
 private fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface).padding(14.dp))
+}
+
+/**
+ * A collected stamp, printed like a passport's entry stamp: a double ring in the accent colour, set at a slight
+ * angle, the mark large in the middle (country or language code, decade, count), what it's for, the film and the date.
+ */
+@Composable
+private fun InkStamp(stamp: com.dipash.app.core.data.passport.CollectedStamp, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    val ink = c.primary
+    val angle = ((stamp.id.hashCode() % 7) - 3) * 1.6f
+    val date = java.time.Instant.ofEpochMilli(stamp.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)).uppercase()
+    Column(modifier.testTag("inkStamp"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(132.dp).graphicsLayer { rotationZ = angle }.drawBehind {
+                val r = size.minDimension / 2
+                drawCircle(ink, r - 2.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                drawCircle(ink, r - 9.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    0.8.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                ))
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(kindLabel(stamp.kind), style = com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 8.sp, letterSpacing = 1.4.sp), color = ink)
+                Text(
+                    stamp.mark, style = androidx.compose.ui.text.TextStyle(fontFamily = com.dipash.app.core.design.SerifDisplay, fontSize = 34.sp, lineHeight = 38.sp),
+                    color = ink, maxLines = 1,
+                )
+                Text(date, style = com.dipash.app.core.design.components.JournalKicker.copy(fontSize = 8.sp, letterSpacing = 1.sp), color = ink.copy(alpha = 0.85f))
+            }
+        }
+        Text(stamp.title, style = MaterialTheme.typography.titleSmall, color = c.onBackground, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        Text(stamp.film, style = MaterialTheme.typography.bodySmall.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+private fun kindLabel(k: com.dipash.app.core.data.passport.CollectedStamp.Kind) = when (k) {
+    com.dipash.app.core.data.passport.CollectedStamp.Kind.Country -> "ADMITTED"
+    com.dipash.app.core.data.passport.CollectedStamp.Kind.Decade -> "ERA"
+    com.dipash.app.core.data.passport.CollectedStamp.Kind.Language -> "LANGUAGE"
+    com.dipash.app.core.data.passport.CollectedStamp.Kind.Director -> "DIRECTOR"
+    com.dipash.app.core.data.passport.CollectedStamp.Kind.World -> "WORLD CINEMA"
 }

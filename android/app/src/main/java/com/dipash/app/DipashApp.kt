@@ -105,6 +105,8 @@ class AppContainer(context: Context) {
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** Where your watched titles come from, for the Passport (looked up once with the user's TMDB key). */
     val passport by lazy { com.dipash.app.core.data.passport.PassportRepository(context.filesDir.resolve("passport")) { t, id -> tmdb.factsFor(t, id) } }
+    /** Cinema Journal Home extras (Double Feature, Unexpected Pick, Three Reasons, Somewhere on Earth, anniversaries). */
+    val journalEditions by lazy { com.dipash.app.core.data.journal.JournalEditions(tmdb, frame, passport, playback) }
     /** Saved moments (scene bookmarks), kept on this device. */
     val moments by lazy { com.dipash.app.core.data.moments.MomentsRepository(context.filesDir.resolve("moments")) }
     /** Batch F: memory capsules (synced) and the prompt state (this device only). */
