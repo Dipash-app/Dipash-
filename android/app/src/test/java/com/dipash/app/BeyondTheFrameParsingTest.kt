@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.jsonObject
 
 /** Beyond the Frame: Wikipedia sections → magazine stories, Wikidata answers → facts. Sample text is made up for tests. */
 class BeyondTheFrameParsingTest {
@@ -60,15 +61,18 @@ class BeyondTheFrameParsingTest {
 
         val SPARQL = """{"results":{"bindings":[
             {"kind":{"value":"article"},"val":{"value":"https://en.wikipedia.org/wiki/The_Quiet_Year_(film)"}},
-            {"kind":{"value":"location"},"val":{"value":"http://www.wikidata.org/entity/Q1"},"valLabel":{"value":"Orkney"}},
+            {"kind":{"value":"location"},"val":{"value":"http://www.wikidata.org/entity/Q1"},"valLabel":{"value":"Orkney"},"coord":{"value":"Point(-3.0 59.0)"},"iso":{"value":"GB"},"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Orkney%20cliffs.jpg"},"wiki":{"value":"https://en.wikipedia.org/wiki/Orkney"}},
             {"kind":{"value":"location"},"val":{"value":"http://www.wikidata.org/entity/Q2"},"valLabel":{"value":"Q2"}},
-            {"kind":{"value":"award"},"val":{"value":"http://www.wikidata.org/entity/Q3"},"valLabel":{"value":"BAFTA Award for Outstanding Debut"}},
+            {"kind":{"value":"award"},"val":{"value":"http://www.wikidata.org/entity/Q3"},"valLabel":{"value":"BAFTA Award for Outstanding Debut"},"date":{"value":"2022-03-13T00:00:00Z"},"cerLabel":{"value":"75th British Academy Film Awards"},"cwiki":{"value":"https://en.wikipedia.org/wiki/75th_British_Academy_Film_Awards"}},
+            {"kind":{"value":"award"},"val":{"value":"http://www.wikidata.org/entity/Q9"},"valLabel":{"value":"Sutherland Trophy"},"date":{"value":"2021-10-01T00:00:00Z"}},
+            {"kind":{"value":"basedOn"},"val":{"value":"http://www.wikidata.org/entity/Q7"},"valLabel":{"value":"Letters from the Light"},"olid":{"value":"OL123W"},"date":{"value":"1998-01-01T00:00:00Z"},"author":{"value":"http://www.wikidata.org/entity/Q8"},"authorLabel":{"value":"Ruth Moss"},"authorTmdb":{"value":"4242"}},
+            {"kind":{"value":"soundtrack"},"val":{"value":"http://www.wikidata.org/entity/Q10"},"valLabel":{"value":"The Quiet Year (Original Score)"},"mbid":{"value":"0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"},"date":{"value":"2021-09-24T00:00:00Z"}},
             {"kind":{"value":"nominated"},"val":{"value":"http://www.wikidata.org/entity/Q4"},"valLabel":{"value":"x"}},
             {"kind":{"value":"nominated"},"val":{"value":"http://www.wikidata.org/entity/Q5"},"valLabel":{"value":"y"}},
             {"kind":{"value":"budget"},"val":{"value":"4500000"},"cur":{"value":"GBP"}},
             {"kind":{"value":"boxOffice"},"val":{"value":"1200000"},"cur":{"value":"USD"}},
             {"kind":{"value":"boxOffice"},"val":{"value":"23400000"},"cur":{"value":"USD"}},
-            {"kind":{"value":"composer"},"val":{"value":"http://www.wikidata.org/entity/Q6"},"valLabel":{"value":"Jon Vale"}}
+            {"kind":{"value":"composer"},"val":{"value":"http://www.wikidata.org/entity/Q6"},"valLabel":{"value":"Jon Vale"},"tmdb":{"value":"77"}}
         ]}}"""
     }
 
@@ -119,11 +123,81 @@ class BeyondTheFrameParsingTest {
     }
 
     @Test fun enoughMaterialOrNoLinkAndTheCacheRoundTrips() {
-        val a = FrameParsing.article(FrameParsing.parseFacts(SPARQL)!!, EXTRACT)
+        val a = FrameParsing.article(FrameParsing.parseFacts(SPARQL)!!, EXTRACT, "https://covers.openlibrary.org/b/id/9-L.jpg")
         assertTrue(a.worthShowing)
-        val (back, t) = FrameParsing.decode(FrameParsing.encode(a, 42L))!!
+        val (back, t) = FrameParsing.decode(FrameParsing.encode(SPARQL, EXTRACT, "https://covers.openlibrary.org/b/id/9-L.jpg", 42L))!!
         assertEquals(a, back); assertEquals(42L, t)
+        assertEquals("https://covers.openlibrary.org/b/id/9-L.jpg", back.facts.basedOn.first().cover)
         val thin = FrameParsing.article(FrameParsing.parseFacts("""{"results":{"bindings":[]}}""")!!, "== Production ==\n$long")
         assertFalse(thin.worthShowing)
+    }
+
+    @Test fun placesCarryCoordinatesFlagPhotoAndAMapLink() {
+        val p = FrameParsing.parseFacts(SPARQL)!!.places.single()
+        assertEquals(59.0, p.lat!!, 0.0); assertEquals(-3.0, p.lon!!, 0.0)
+        assertEquals("\uD83C\uDDEC\uD83C\uDDE7", p.flag)
+        assertEquals("geo:59.0,-3.0?q=59.0,-3.0(Orkney)", p.geo)
+        assertTrue(p.image!!.contains("Orkney"))
+        assertEquals("https://en.wikipedia.org/wiki/Orkney", p.wiki)
+    }
+
+    @Test fun awardsHaveYearCeremonyAndLinkInOrder() {
+        val aw = FrameParsing.parseFacts(SPARQL)!!.awards
+        assertEquals(listOf("Sutherland Trophy", "BAFTA Award for Outstanding Debut"), aw.map { it.name })
+        assertEquals(2022, aw[1].year)
+        assertEquals("75th British Academy Film Awards", aw[1].ceremony)
+        assertEquals("https://en.wikipedia.org/wiki/75th_British_Academy_Film_Awards", aw[1].wiki)
+    }
+
+    @Test fun bookAlbumAndComposerAreLinkable() {
+        val f = FrameParsing.parseFacts(SPARQL)!!
+        val w = f.basedOn.single()
+        assertEquals("Letters from the Light", w.name); assertEquals(1998, w.year)
+        assertEquals("https://openlibrary.org/works/OL123W", w.openLibraryUrl)
+        assertEquals(4242, w.authors.single().tmdbId)
+        val al = f.soundtrack!!
+        assertEquals("https://coverartarchive.org/release-group/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/front-250", al.cover)
+        assertEquals("https://musicbrainz.org/release-group/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b", al.page)
+        assertEquals(77, f.composers.single().tmdbId)
+    }
+
+    @Test fun openLibraryCoversFromWorksAndEditions() {
+        assertEquals("https://covers.openlibrary.org/b/id/8231856-L.jpg", FrameParsing.openLibraryCover("OL1W", """{"title":"x","covers":[8231856,1]}"""))
+        assertEquals("https://covers.openlibrary.org/b/olid/OL5M-L.jpg", FrameParsing.openLibraryCover("OL5M", null))
+        assertNull(FrameParsing.openLibraryCover("OL1W", """{"covers":[-1]}"""))
+        assertNull(FrameParsing.openLibraryCover("OL1W", null))
+    }
+
+    @Test fun hooksAreTheOpeningSentence() {
+        assertEquals("The director spent four winters on the island before writing a page, living with the keepers' families.", FrameParsing.hook(long))
+        assertEquals("It rained. Then the crew moved the whole set to the harbour wall overnight.", FrameParsing.hook("It rained. Then the crew moved the whole set to the harbour wall overnight. More followed."))
+    }
+
+    @Test fun tmdbFrameKeepsTextlessStillsStudiosClipsAndRealReviews() {
+        val root = kotlinx.serialization.json.Json.parseToJsonElement("""{
+            "release_date":"2021-09-24","budget":5000000,"revenue":0,
+            "production_companies":[{"id":7,"name":"North Light","logo_path":"/n.png"},{"id":8,"name":"Harbour Films","logo_path":null}],
+            "images":{"backdrops":[{"file_path":"/t.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/a.jpg","iso_639_1":null,"vote_average":5},{"file_path":"/b.jpg","iso_639_1":null,"vote_average":7}],
+              "posters":[{"file_path":"/p.jpg","vote_average":1}]},
+            "keywords":{"keywords":[{"id":1,"name":"lighthouse"},{"id":2,"name":"island"}]},
+            "videos":{"results":[{"site":"YouTube","type":"Trailer","key":"tr","name":"Trailer"},{"site":"YouTube","type":"Featurette","key":"ft","name":"Making the storm"},{"site":"Vimeo","type":"Featurette","key":"v","name":"x"}]},
+            "reviews":{"results":[{"author":"short","content":"Too short."},{"author":"Marion","url":"https://www.themoviedb.org/review/1","content":"A patient, generous film that trusts its audience to sit with silence and weather, and is rewarded for it.","author_details":{"rating":8}}]}
+        }""").jsonObject
+        val f = com.dipash.app.core.data.metadata.Tmdb.parseFrame(root)
+        assertEquals(listOf("b.jpg", "a.jpg", "t.jpg"), f.backdrops.map { it.substringAfterLast('/') })
+        assertEquals(listOf("North Light", "Harbour Films"), f.companies.map { it.name }); assertNull(f.companies[1].logo)
+        assertEquals(5_000_000L, f.budget); assertNull(f.revenue)
+        assertEquals(listOf("lighthouse", "island"), f.keywords.map { it.name })
+        assertEquals(listOf("ft"), f.makingOf.map { it.key })
+        assertEquals("https://www.youtube.com/watch?v=ft", f.makingOf[0].url)
+        assertEquals(listOf("Marion"), f.reviews.map { it.author })
+        assertEquals(2021, f.year)
+    }
+
+    @Test fun newBrowseKindsHaveTitles() {
+        val m = com.dipash.app.core.model.TitleType.Movie
+        assertEquals("From North Light", com.dipash.app.feature.discover.BrowseSpec(m, "company", "7|North Light").title)
+        assertEquals("Biggest earners of 2021", com.dipash.app.feature.discover.BrowseSpec(m, "earners", "2021").title)
+        assertTrue(com.dipash.app.feature.discover.BrowseSpec(m, "keyword", "1|lighthouse").title.startsWith("“lighthouse”"))
     }
 }

@@ -18,6 +18,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -53,6 +54,31 @@ data class TmdbExtras(
     val videos: List<TmdbVideo> = emptyList(),
     /** TMDB keywords (ids and names, lower case as TMDB gives them), for Déjà vu. */
     val keywords: List<Keyword> = emptyList(),
+)
+
+/** A production company, with its logo when TMDB has one. */
+data class TmdbCompany(val id: Int, val name: String, val logo: String?)
+
+/** A making-of clip on YouTube (TMDB video types "Featurette" and "Behind the Scenes"). */
+data class TmdbMakingOf(val key: String, val name: String, val type: String) {
+    val thumbnail: String get() = "https://i.ytimg.com/vi/$key/hqdefault.jpg"
+    val url: String get() = "https://www.youtube.com/watch?v=$key"
+}
+
+/** A review posted on TMDB, credited to its author. */
+data class TmdbReview(val author: String, val text: String, val url: String?, val rating: Double?)
+
+/** Beyond the Frame's share of TMDB: pictures, companies, money (films only), keywords, making-of clips, reviews. */
+data class TmdbFrame(
+    val backdrops: List<String> = emptyList(),
+    val posters: List<String> = emptyList(),
+    val companies: List<TmdbCompany> = emptyList(),
+    val budget: Long? = null,
+    val revenue: Long? = null,
+    val keywords: List<Keyword> = emptyList(),
+    val makingOf: List<TmdbMakingOf> = emptyList(),
+    val reviews: List<TmdbReview> = emptyList(),
+    val year: Int? = null,
 )
 
 /** A TMDB keyword ("heist", "dream"). */
@@ -237,6 +263,20 @@ class Tmdb(
             },
         )
     }
+
+    /** Beyond the Frame: one request for a title's pictures, companies, money, keywords, making-of clips and reviews. */
+    suspend fun frame(type: TitleType, tmdbId: Int): TmdbFrame = parseFrame(
+        get("${path(type)}/$tmdbId", "append_to_response" to "images,keywords,videos,reviews", "include_image_language" to "en,null", "include_video_language" to "en,null"),
+    )
+
+    /**
+     * Discover with one extra filter, most popular first (or highest earning for [sort] "revenue.desc"): titles with
+     * a TMDB keyword, from a production company, or the year's biggest earners.
+     */
+    suspend fun discover(type: TitleType, page: Int, filter: Pair<String, String>?, sort: String = "popularity.desc"): List<Title> = get(
+        "discover/${path(type)}", "sort_by" to sort, "include_adult" to "false", "page" to page.toString(),
+        *(if (filter != null) arrayOf(filter) else emptyArray()),
+    ).arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }
 
     /** What's trending on TMDB this week (films or series), for the home carousel. Ids are TMDB ids until resolved. */
     suspend fun trending(type: TitleType): List<Title> =
@@ -534,6 +574,35 @@ class Tmdb(
         )
         private const val K_KEY = "tmdb_key"
         const val CREDITS_STORE_MS = 7 * 24 * 3_600_000L
+
+        /** TMDB's answer for [frame] → its parts (pure, tested). */
+        fun parseFrame(root: JsonObject): TmdbFrame {
+            fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            fun JsonObject.o(k: String) = this[k] as? JsonObject
+            fun JsonObject.a(k: String) = (this[k] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            fun JsonObject.d(k: String) = (this[k] as? JsonPrimitive)?.doubleOrNull
+            val images = root.o("images")
+            // Pictures without text first (language null), then the best rated; a handful is plenty for a page.
+            val backdrops = images?.a("backdrops").orEmpty().sortedWith(compareBy<JsonObject>({ it.s("iso_639_1") != null }, { -(it.d("vote_average") ?: 0.0) }))
+                .mapNotNull { img(it.s("file_path"), "w1280") }.distinct().take(8)
+            val posters = images?.a("posters").orEmpty().sortedByDescending { it.d("vote_average") ?: 0.0 }.mapNotNull { img(it.s("file_path"), "w500") }.distinct().take(4)
+            val companies = root.a("production_companies").mapNotNull { c ->
+                val id = (c["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+                TmdbCompany(id, c.s("name") ?: return@mapNotNull null, img(c.s("logo_path"), "w300"))
+            }
+            val making = root.o("videos")?.a("results").orEmpty().filter { it.s("site") == "YouTube" && it.s("type") in listOf("Featurette", "Behind the Scenes") }
+                .mapNotNull { v -> TmdbMakingOf(v.s("key") ?: return@mapNotNull null, v.s("name") ?: "Featurette", v.s("type")!!) }.take(6)
+            val reviews = root.o("reviews")?.a("results").orEmpty().mapNotNull { r ->
+                val text = r.s("content")?.replace(Regex("\\s+"), " ")?.takeIf { it.length >= 80 } ?: return@mapNotNull null
+                TmdbReview(r.s("author") ?: return@mapNotNull null, text, r.s("url"), r.o("author_details")?.d("rating"))
+            }
+            fun money(k: String) = (root[k] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
+            return TmdbFrame(
+                backdrops = backdrops, posters = posters, companies = companies, budget = money("budget"), revenue = money("revenue"),
+                keywords = root.o("keywords")?.let { parseKeywords(it) }.orEmpty(), makingOf = making, reviews = reviews,
+                year = (root.s("release_date") ?: root.s("first_air_date"))?.take(4)?.toIntOrNull(),
+            )
+        }
 
         /** Keywords from a keywords answer: films use "keywords", series "results". */
         fun parseKeywords(root: JsonObject): List<Keyword> {

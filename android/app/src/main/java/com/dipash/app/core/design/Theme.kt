@@ -71,6 +71,20 @@ object Palettes {
         mutedAccent = Color(0xFF8A4F55), divider = Color(0xFF34353A), error = Color(0xFFD9817A), success = Color(0xFF8FA98A),
     )
 
+    /** Cinema Journal "Paper": a warm sepia page, espresso ink, deep brass; for daylight reading. */
+    val JournalPaper = CinemaPalette(
+        dark = false, background = Color(0xFFF3EDE2), surface = Color(0xFFFBF7F0), elevated = Color(0xFFE8E0D2), floating = Color(0xFFDDD3C2),
+        accent = Color(0xFF8C5A2E), onAccent = Color(0xFFFBF7F0), text = Color(0xFF2A2420), textSecondary = Color(0xFF6B5F55),
+        mutedAccent = Color(0xFF8A4F55), divider = Color(0xFFD8CDBB), error = Color(0xFFA8443C), success = Color(0xFF5C7A55),
+    )
+
+    /** Cinema Journal "Noir": true black, ivory type, pale gold; wine for highlights. */
+    val JournalNoir = CinemaPalette(
+        dark = true, background = Color(0xFF000000), surface = Color(0xFF0E0E0F), elevated = Color(0xFF1A1A1B), floating = Color(0xFF242425),
+        accent = Color(0xFFD8C3A0), onAccent = Color(0xFF0A0A0A), text = Color(0xFFF2EEE6), textSecondary = Color(0xFFA39E95),
+        mutedAccent = Color(0xFF7A2E36), divider = Color(0xFF2A2A2B), error = Color(0xFFE08A84), success = Color(0xFF93AD8E),
+    )
+
     /** Warm ivory, cream, espresso and muted burgundy. */
     val Lumiere = CinemaPalette(
         dark = false, background = Color(0xFFF6F3ED), surface = Color(0xFFFFFEFA), elevated = Color(0xFFEAE4D9), floating = Color(0xFFE2DACB),
@@ -226,11 +240,14 @@ fun DipashTheme(
     wide: Boolean = false,
     tv: Boolean = false,
     journal: Boolean = false,
+    /** The Journal's colours: its own three, or [JournalPalette.Yours] for the theme and accent above. */
+    journalPalette: com.dipash.app.core.data.settings.JournalPalette = com.dipash.app.core.data.settings.JournalPalette.Ink,
     content: @Composable () -> Unit,
 ) {
     val journalOn = journal && !tv
-    val palette = if (journalOn) Palettes.Journal else paletteFor(themeMode, isSystemInDarkTheme())
-    val target = scheme(palette, if (journalOn) palette.accent else accent.on(palette))
+    val own = if (journalOn) journalPaletteFor(journalPalette) else null
+    val palette = own ?: paletteFor(themeMode, isSystemInDarkTheme())
+    val target = scheme(palette, if (own != null) palette.accent else accent.on(palette))
     // Theme changes fade rather than snap.
     val bg by animateColorAsState(target.background, tween(350), label = "bg")
     val surface by animateColorAsState(target.surface, tween(350), label = "surface")
@@ -264,3 +281,11 @@ val PlainBringIntoView: androidx.compose.foundation.gestures.BringIntoViewSpec =
 
 val ColorScheme.isDark: Boolean get() = background.luminanceApprox() < 0.5f
 private fun Color.luminanceApprox() = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+
+/** The Journal's own palette for [p], or null for "Your theme" (the app's theme and accent). */
+fun journalPaletteFor(p: com.dipash.app.core.data.settings.JournalPalette): CinemaPalette? = when (p) {
+    com.dipash.app.core.data.settings.JournalPalette.Ink -> Palettes.Journal
+    com.dipash.app.core.data.settings.JournalPalette.Paper -> Palettes.JournalPaper
+    com.dipash.app.core.data.settings.JournalPalette.Noir -> Palettes.JournalNoir
+    com.dipash.app.core.data.settings.JournalPalette.Yours -> null
+}

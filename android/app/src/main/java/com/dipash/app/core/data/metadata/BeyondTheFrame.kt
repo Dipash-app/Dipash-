@@ -8,8 +8,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -26,11 +24,15 @@ import java.util.Locale
 /*
  * Beyond the Frame (Cinema Journal): a magazine page per film built only from real, openly licensed sources.
  * - Wikipedia (English), through the official Action API: the film article's own sections (Production, Music,
- *   Reception, Themes …), quoted or trimmed at sentence ends, each linked back to its section. CC BY-SA 4.0.
- * - Wikidata (CC0): the article's name, filming locations, awards won and nominated, what it's based on, composer,
- *   cinematographer, budget and box office.
+ *   Reception, Themes …), quoted or trimmed at sentence ends, each linked back to its exact section. CC BY-SA 4.0.
+ * - Wikidata (CC0): filming locations (with coordinates, country and photo), awards won (year, ceremony) and
+ *   nominations, the work it's based on (Open Library id, author, photos), composer and cinematographer (photos,
+ *   TMDB ids), the soundtrack album (MusicBrainz id), budget and box office.
+ * - Wikimedia Commons: the photos Wikidata names (each file under its own licence; credited on the page).
+ * - Open Library: the book's cover. Cover Art Archive: the soundtrack's cover (built from the MusicBrainz id).
+ * - TMDB pictures, studios, money, keywords, clips and reviews come from Tmdb.frame, not from here.
  * Nothing is written for a film: if a category has no real material, it isn't shown. Only the IMDb id being viewed
- * is sent (no account, nothing about the user). Answers are cached on disk for a week.
+ * (and the ids the answers name) are sent: no account, nothing about the user. Raw answers are cached for a week.
  */
 
 /** One of the magazine's sections, in the order they appear. */
@@ -45,21 +47,54 @@ enum class FrameCategory(val title: String, val kicker: String) {
     Legacy("The legacy", "Reception and influence"),
 }
 
-/** A story: a section of the article, trimmed at a sentence end, with the heading it came from. */
-data class FrameStory(val category: FrameCategory, val heading: String, val text: String, val anchor: String)
+/**
+ * A story: a section of the article, trimmed at a sentence end, with the heading it came from. [hook] is its first
+ * sentence or two, shown first; the rest opens in place.
+ */
+data class FrameStory(val category: FrameCategory, val heading: String, val text: String, val anchor: String) {
+    val hook: String get() = FrameParsing.hook(text)
+    val hasMore: Boolean get() = text.length > hook.length + 20
+}
+
+/** A filming location: its Commons photo, its place on the map, its country (ISO code, for the flag), its article. */
+data class FramePlace(val name: String, val image: String?, val lat: Double?, val lon: Double?, val country: String?, val wiki: String?) {
+    /** 🇬🇧 from "GB". */
+    val flag: String? get() = country?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }?.let { cc -> cc.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("") }
+    val geo: String? get() = if (lat != null && lon != null) "geo:$lat,$lon?q=$lat,$lon(${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")})" else null
+}
+
+/** An award won: the award, the year, the ceremony, and the Wikipedia page to open (the ceremony's when known). */
+data class FrameAward(val name: String, val year: Int?, val ceremony: String?, val wiki: String?)
+
+/** A person from Wikidata (composer, cinematographer, author): Commons photo and TMDB id when Wikidata has them. */
+data class FramePerson(val name: String, val image: String?, val tmdbId: Int?)
+
+/** What the film is based on: the work, its authors, when it came out, its Open Library id and cover. */
+data class FrameWork(val name: String, val authors: List<FramePerson>, val year: Int?, val openLibrary: String?, val cover: String?, val image: String?, val wiki: String?) {
+    val openLibraryUrl: String? get() = openLibrary?.let { id -> if (id.endsWith("W")) "https://openlibrary.org/works/$id" else "https://openlibrary.org/books/$id" }
+}
+
+/** The soundtrack album: MusicBrainz release group (for the Cover Art Archive picture and the page). */
+data class FrameAlbum(val name: String, val musicBrainz: String?, val year: Int?) {
+    val cover: String? get() = musicBrainz?.let { "https://coverartarchive.org/release-group/$it/front-250" }
+    val page: String? get() = musicBrainz?.let { "https://musicbrainz.org/release-group/$it" }
+}
 
 /** Facts from Wikidata. Money is kept with its ISO currency code, never assumed. */
 data class FrameFacts(
     val article: String? = null,
-    val locations: List<String> = emptyList(),
-    val awards: List<String> = emptyList(),
+    val places: List<FramePlace> = emptyList(),
+    val awards: List<FrameAward> = emptyList(),
     val nominations: Int = 0,
-    val basedOn: List<String> = emptyList(),
-    val composers: List<String> = emptyList(),
-    val cinematographers: List<String> = emptyList(),
+    val basedOn: List<FrameWork> = emptyList(),
+    val composers: List<FramePerson> = emptyList(),
+    val cinematographers: List<FramePerson> = emptyList(),
+    val soundtrack: FrameAlbum? = null,
     val budget: Money? = null,
     val boxOffice: Money? = null,
-)
+) {
+    val locations: List<String> get() = places.map { it.name }
+}
 
 data class Money(val amount: Double, val currency: String) {
     /** "$165 million", "₹2.5 billion", "€900,000". */
@@ -75,7 +110,7 @@ data class Money(val amount: Double, val currency: String) {
     private fun trim(v: Double) = String.format(Locale.US, "%.1f", v).removeSuffix(".0")
 }
 
-/** The whole page's material. [quote] is a real sentence from the article (a critic's words in quotation marks). */
+/** The page's material from Wikipedia and Wikidata. [quote] is a real sentence from the article quoting a critic. */
 data class FrameArticle(
     val articleTitle: String?,
     val articleUrl: String?,
@@ -89,14 +124,15 @@ data class FrameArticle(
         facts.boxOffice?.let { "Box office" to it.label },
         facts.awards.size.takeIf { it > 0 }?.let { "Awards won" to it.toString() },
         facts.nominations.takeIf { it > 0 }?.let { "Nominations" to it.toString() },
-        facts.basedOn.firstOrNull()?.let { "Based on" to it },
-        facts.composers.firstOrNull()?.let { "Music by" to it },
-        facts.cinematographers.firstOrNull()?.let { "Shot by" to it },
-        facts.locations.takeIf { it.isNotEmpty() }?.let { "Filmed in" to it.take(3).joinToString(", ") },
+        facts.basedOn.firstOrNull()?.let { "Based on" to it.name },
+        facts.composers.firstOrNull()?.let { "Music by" to it.name },
+        facts.cinematographers.firstOrNull()?.let { "Shot by" to it.name },
+        facts.places.takeIf { it.isNotEmpty() }?.let { "Filmed in" to it.take(3).joinToString(", ") { p -> p.name } },
     )
 
-    /** Real items on the page: stories, the facts block (at least two facts), the honours list. */
-    val items: Int get() = stories.size + (if (factCards.size >= 2) 1 else 0) + (if (facts.awards.isNotEmpty()) 1 else 0)
+    /** Real items on the page: stories, the facts block (at least two facts), the honours, the places, the book, the album. */
+    val items: Int get() = stories.size + (if (factCards.size >= 2) 1 else 0) + (if (facts.awards.isNotEmpty()) 1 else 0) +
+        (if (facts.places.isNotEmpty()) 1 else 0) + (if (facts.basedOn.isNotEmpty()) 1 else 0) + (if (facts.soundtrack != null) 1 else 0)
 
     /** "Beyond the Frame" is offered only with enough real material: at least three items, two of them stories. */
     val worthShowing: Boolean get() = items >= MIN_ITEMS && stories.size >= 2
@@ -112,42 +148,81 @@ object FrameParsing {
     /** One SPARQL query for the film with this IMDb id; null when the id isn't an IMDb id (nothing else goes in). */
     fun factsQuery(imdbId: String): String? {
         if (!IMDB.matches(imdbId)) return null
+        val enwiki = "schema:isPartOf <https://en.wikipedia.org/>"
         return """
-            SELECT ?kind ?val ?valLabel ?cur WHERE {
+            SELECT ?kind ?val ?valLabel ?cur ?img ?coord ?iso ?tmdb ?olid ?date ?wiki ?mbid ?author ?authorLabel ?authorImg ?authorTmdb ?cerLabel ?cwiki WHERE {
               ?film wdt:P345 "$imdbId" .
-              { ?val schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . BIND("article" AS ?kind) }
-              UNION { ?film wdt:P915 ?val . BIND("location" AS ?kind) }
-              UNION { ?film wdt:P166 ?val . BIND("award" AS ?kind) }
+              { ?val schema:about ?film ; $enwiki . BIND("article" AS ?kind) }
+              UNION { ?film wdt:P915 ?val . BIND("location" AS ?kind)
+                OPTIONAL { ?val wdt:P18 ?img } OPTIONAL { ?val wdt:P625 ?coord } OPTIONAL { ?val wdt:P17/wdt:P297 ?iso }
+                OPTIONAL { ?wiki schema:about ?val ; $enwiki } }
+              UNION { ?film p:P166 ?st . ?st ps:P166 ?val . BIND("award" AS ?kind)
+                OPTIONAL { ?st pq:P585 ?date } OPTIONAL { ?wiki schema:about ?val ; $enwiki }
+                OPTIONAL { ?st pq:P805 ?cer . OPTIONAL { ?cwiki schema:about ?cer ; $enwiki } } }
               UNION { ?film wdt:P1411 ?val . BIND("nominated" AS ?kind) }
-              UNION { ?film wdt:P144 ?val . BIND("basedOn" AS ?kind) }
-              UNION { ?film wdt:P86 ?val . BIND("composer" AS ?kind) }
-              UNION { ?film wdt:P344 ?val . BIND("cinematographer" AS ?kind) }
+              UNION { ?film wdt:P144 ?val . BIND("basedOn" AS ?kind)
+                OPTIONAL { ?val wdt:P648 ?olid } OPTIONAL { ?val wdt:P577 ?date } OPTIONAL { ?val wdt:P18 ?img }
+                OPTIONAL { ?wiki schema:about ?val ; $enwiki }
+                OPTIONAL { ?val wdt:P50 ?author . OPTIONAL { ?author wdt:P18 ?authorImg } OPTIONAL { ?author wdt:P4985 ?authorTmdb } } }
+              UNION { ?film wdt:P86 ?val . BIND("composer" AS ?kind) OPTIONAL { ?val wdt:P18 ?img } OPTIONAL { ?val wdt:P4985 ?tmdb } }
+              UNION { ?film wdt:P344 ?val . BIND("cinematographer" AS ?kind) OPTIONAL { ?val wdt:P18 ?img } OPTIONAL { ?val wdt:P4985 ?tmdb } }
+              UNION { ?film wdt:P406 ?val . BIND("soundtrack" AS ?kind) OPTIONAL { ?val wdt:P436 ?mbid } OPTIONAL { ?val wdt:P577 ?date } }
               UNION { ?film p:P2130/psv:P2130 [ wikibase:quantityAmount ?val ; wikibase:quantityUnit ?u ] . ?u wdt:P498 ?cur . BIND("budget" AS ?kind) }
               UNION { ?film p:P2142/psv:P2142 [ wikibase:quantityAmount ?val ; wikibase:quantityUnit ?u ] . ?u wdt:P498 ?cur . BIND("boxOffice" AS ?kind) }
-              SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-            } LIMIT 400
+              SERVICE wikibase:label { bd:serviceParam wikibase:language "en". ?val rdfs:label ?valLabel . ?author rdfs:label ?authorLabel . ?cer rdfs:label ?cerLabel . }
+            } LIMIT 800
         """.trimIndent()
     }
 
-    /** Wikidata's answer → facts. Labels that are only an item id (no English label) are left out. */
+    private val QID = Regex("Q\\d+")
+    private val POINT = Regex("""Point\(([-\d.]+) ([-\d.]+)\)""")
+    private fun label(l: String?) = l?.takeIf { it.isNotBlank() && !QID.matches(it) }
+    private fun year(d: String?) = d?.let { Regex("""^\+?(\d{4})""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+    private fun commons(img: String?, width: Int) = img?.let(WikidataQueries::commonsFileName)?.let { WikidataQueries.commonsUrl(it).replace("width=300", "width=$width") }
+    private fun wiki(u: String?) = u?.takeIf { it.startsWith("https://en.wikipedia.org/wiki/") }
+
+    /** Wikidata's answer → facts. Items with no English label are left out; each item once, with its first picture. */
     fun parseFacts(body: String): FrameFacts? {
         val rows = WikidataQueries.bindings(body) ?: return null
-        fun labels(kind: String) = rows.filter { it["kind"] == kind }.mapNotNull { r ->
-            r["valLabel"]?.takeIf { l -> l.isNotBlank() && !Regex("Q\\d+").matches(l) }
-        }.distinct()
+        fun of(kind: String) = rows.filter { it["kind"] == kind }.groupBy { it["val"] }.values.filter { label(it.first()["valLabel"]) != null }
+        fun first(g: List<Map<String, String>>, k: String) = g.firstNotNullOfOrNull { it[k] }
+        fun people(kind: String) = of(kind).map { g -> FramePerson(label(g.first()["valLabel"])!!, commons(first(g, "img"), 400), first(g, "tmdb")?.toIntOrNull()) }
         fun money(kind: String) = rows.filter { it["kind"] == kind }.mapNotNull { r ->
             val v = r["val"]?.toDoubleOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
             val c = r["cur"]?.takeIf { Regex("[A-Z]{3}").matches(it) } ?: return@mapNotNull null
             Money(v, c)
         }.let { list -> list.filter { it.currency == "USD" }.maxByOrNull { it.amount } ?: list.maxByOrNull { it.amount } }
-        val article = rows.firstOrNull { it["kind"] == "article" }?.get("val")?.takeIf { it.startsWith("https://en.wikipedia.org/wiki/") }
+        val places = of("location").map { g ->
+            val p = first(g, "coord")?.let { POINT.find(it) }
+            FramePlace(label(g.first()["valLabel"])!!, commons(first(g, "img"), 800), p?.groupValues?.get(2)?.toDoubleOrNull(), p?.groupValues?.get(1)?.toDoubleOrNull(), first(g, "iso"), wiki(first(g, "wiki")))
+        }
+        val awards = rows.filter { it["kind"] == "award" && label(it["valLabel"]) != null }
+            .groupBy { it["val"] to year(it["date"]) }.values.map { g ->
+                FrameAward(label(g.first()["valLabel"])!!, year(first(g, "date")), label(first(g, "cerLabel")), wiki(first(g, "cwiki")) ?: wiki(first(g, "wiki")))
+            }.sortedWith(compareBy({ it.year ?: 9999 }, { it.name }))
+        val works = of("basedOn").map { g ->
+            val authors = g.filter { label(it["authorLabel"]) != null }.groupBy { it["author"] }.values.map { a ->
+                FramePerson(label(a.first()["authorLabel"])!!, commons(first(a, "authorImg"), 400), first(a, "authorTmdb")?.toIntOrNull())
+            }
+            FrameWork(label(g.first()["valLabel"])!!, authors, g.mapNotNull { year(it["date"]) }.minOrNull(), first(g, "olid")?.takeIf { Regex("OL\\d+[WM]").matches(it) }, null, commons(first(g, "img"), 500), wiki(first(g, "wiki")))
+        }
+        val album = of("soundtrack").firstOrNull()?.let { g ->
+            FrameAlbum(label(g.first()["valLabel"])!!, first(g, "mbid")?.takeIf { Regex("[0-9a-f-]{36}").matches(it) }, g.mapNotNull { year(it["date"]) }.minOrNull())
+        }
+        val article = rows.firstOrNull { it["kind"] == "article" }?.get("val")?.let(::wiki)
         return FrameFacts(
-            article = article,
-            locations = labels("location"), awards = labels("award"),
+            article = article, places = places, awards = awards,
             nominations = rows.filter { it["kind"] == "nominated" }.mapNotNull { it["val"] }.distinct().size,
-            basedOn = labels("basedOn"), composers = labels("composer"), cinematographers = labels("cinematographer"),
+            basedOn = works, composers = people("composer"), cinematographers = people("cinematographer"), soundtrack = album,
             budget = money("budget"), boxOffice = money("boxOffice"),
         )
+    }
+
+    /** Open Library: a work's JSON → its first cover picture (edition ids go straight to the cover service). */
+    fun openLibraryCover(olid: String, workJson: String?): String? {
+        if (olid.endsWith("M")) return "https://covers.openlibrary.org/b/olid/$olid-L.jpg"
+        val id = runCatching { ((Json.parseToJsonElement(workJson ?: return null).jsonObject["covers"] as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.contentOrNull?.toLongOrNull() }.getOrNull()
+        return id?.takeIf { it > 0 }?.let { "https://covers.openlibrary.org/b/id/$it-L.jpg" }
     }
 
     /** "https://en.wikipedia.org/wiki/Interstellar_(film)" → "Interstellar (film)". */
@@ -219,6 +294,13 @@ object FrameParsing {
         return sb.toString()
     }
 
+    /** The first sentence, or the first two when the first is short: the story's opening line. */
+    fun hook(text: String): String {
+        val parts = text.split(SENTENCE_END)
+        val one = parts.first()
+        return if (one.length < 80 && parts.size > 1 && one.length + parts[1].length < 240) "$one ${parts[1]}" else one
+    }
+
     /** One story per section kind, the fullest one; at least [minChars] of real text. */
     fun stories(sections: List<Section>, minChars: Int = 220): List<FrameStory> {
         val byCat = LinkedHashMap<FrameCategory, FrameStory>()
@@ -227,7 +309,7 @@ object FrameParsing {
             val clean = s.text.replace(Regex("\\s+"), " ").trim()
             if (clean.length < minChars) return@forEach
             val heading = s.h3 ?: s.h2
-            val story = FrameStory(cat, heading, trimToSentences(s.text), heading.replace(' ', '_'))
+            val story = FrameStory(cat, heading, trimToSentences(s.text, 1400), heading.replace(' ', '_'))
             val have = byCat[cat]
             if (have == null || (have.text.length < 300 && story.text.length > have.text.length)) byCat[cat] = story
         }
@@ -250,44 +332,23 @@ object FrameParsing {
         return null
     }
 
-    fun article(facts: FrameFacts, extract: String?): FrameArticle {
+    fun article(facts: FrameFacts, extract: String?, cover: String? = null): FrameArticle {
         val secs = extract?.let(::sections).orEmpty()
         val title = facts.article?.let(::articleTitle)
-        return FrameArticle(title, facts.article, stories(secs), pullQuote(secs), facts)
+        val f = if (cover != null) facts.copy(basedOn = facts.basedOn.mapIndexed { i, w -> if (i == 0) w.copy(cover = cover) else w }) else facts
+        return FrameArticle(title, facts.article, stories(secs), pullQuote(secs), f)
     }
 
-    // ---------- the cache file (our own small JSON) ----------
+    // ---------- the cache file: the services' own answers, parsed again on reading ----------
 
-    fun encode(a: FrameArticle, savedAt: Long): String = buildJsonObject {
-        put("t", savedAt)
-        a.articleTitle?.let { put("title", it) }
-        a.articleUrl?.let { put("url", it) }
-        fun story(s: FrameStory) = buildJsonObject { put("c", s.category.name); put("h", s.heading); put("x", s.text); put("a", s.anchor) }
-        put("stories", buildJsonArray { a.stories.forEach { add(story(it)) } })
-        a.quote?.let { put("quote", story(it)) }
-        val f = a.facts
-        put("facts", buildJsonObject {
-            f.article?.let { put("article", it) }
-            fun list(k: String, l: List<String>) = put(k, buildJsonArray { l.forEach { add(it) } })
-            list("loc", f.locations); list("aw", f.awards); put("nom", f.nominations); list("bo", f.basedOn); list("co", f.composers); list("ci", f.cinematographers)
-            f.budget?.let { put("bud", it.amount); put("budc", it.currency) }
-            f.boxOffice?.let { put("box", it.amount); put("boxc", it.currency) }
-        })
+    fun encode(sparql: String, extract: String?, cover: String?, savedAt: Long): String = buildJsonObject {
+        put("t", savedAt); put("s", sparql); extract?.let { put("x", it) }; cover?.let { put("c", it) }
     }.toString()
 
     fun decode(body: String): Pair<FrameArticle, Long>? = runCatching {
         val o = Json.parseToJsonElement(body).jsonObject
-        fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
-        fun JsonObject.l(k: String) = (this[k] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        fun story(x: JsonObject) = FrameStory(FrameCategory.valueOf(x.s("c")!!), x.s("h")!!, x.s("x")!!, x.s("a")!!)
-        val f = o["facts"] as JsonObject
-        fun money(a: String, c: String) = f.s(a)?.toDoubleOrNull()?.let { amt -> f.s(c)?.let { Money(amt, it) } }
-        FrameArticle(
-            o.s("title"), o.s("url"),
-            (o["stories"] as JsonArray).map { story(it as JsonObject) },
-            (o["quote"] as? JsonObject)?.let(::story),
-            FrameFacts(f.s("article"), f.l("loc"), f.l("aw"), f.s("nom")?.toIntOrNull() ?: 0, f.l("bo"), f.l("co"), f.l("ci"), money("bud", "budc"), money("box", "boxc")),
-        ) to ((o["t"] as? JsonPrimitive)?.longOrNull ?: 0L)
+        fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+        article(parseFacts(s("s")!!)!!, s("x"), s("c")) to ((o["t"] as? JsonPrimitive)?.longOrNull ?: 0L)
     }.getOrNull()
 }
 
@@ -301,6 +362,7 @@ class BeyondTheFrame(
     private val dir: File?,
     private val sparqlEndpoint: String = WikidataQueries.ENDPOINT,
     private val wikipediaApi: String = FrameParsing.WIKIPEDIA_API,
+    private val openLibrary: String = "https://openlibrary.org",
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val agent = WikidataQueries.userAgent(version)
@@ -315,8 +377,8 @@ class BeyondTheFrame(
     suspend fun load(imdbId: String): FrameArticle? {
         cached(imdbId)?.let { return it }
         val query = FrameParsing.factsQuery(imdbId) ?: return null
-        val facts = FrameParsing.parseFacts(get(sparqlEndpoint.toHttpUrl().newBuilder().addQueryParameter("query", query).addQueryParameter("format", "json").build().toString(), "application/sparql-results+json"))
-            ?: throw IOException("Wikidata gave an answer Dipash can't read.")
+        val sparql = get(sparqlEndpoint.toHttpUrl().newBuilder().addQueryParameter("query", query).addQueryParameter("format", "json").build().toString(), "application/sparql-results+json")
+        val facts = FrameParsing.parseFacts(sparql) ?: throw IOException("Wikidata gave an answer Dipash can't read.")
         val extract = facts.article?.let(FrameParsing::articleTitle)?.let { title ->
             val url = wikipediaApi.toHttpUrl().newBuilder()
                 .addQueryParameter("action", "query").addQueryParameter("prop", "extracts").addQueryParameter("explaintext", "1")
@@ -324,9 +386,14 @@ class BeyondTheFrame(
                 .addQueryParameter("format", "json").addQueryParameter("formatversion", "2").build().toString()
             runCatching { FrameParsing.extract(get(url, "application/json")) }.getOrNull()
         }
-        val article = FrameParsing.article(facts, extract)
+        // The book's cover from Open Library (open, no key): one small request for a work id, none for an edition id.
+        val cover = facts.basedOn.firstOrNull()?.openLibrary?.let { olid ->
+            val json = if (olid.endsWith("W")) runCatching { get("$openLibrary/works/$olid.json", "application/json") }.getOrNull() else null
+            FrameParsing.openLibraryCover(olid, json)
+        }
+        val article = FrameParsing.article(facts, extract, cover)
         lock.withLock { memory[imdbId] = article }
-        writeDisk(imdbId, article)
+        withContext(Dispatchers.IO) { runCatching { file(imdbId)?.let { it.parentFile?.mkdirs(); it.writeText(FrameParsing.encode(sparql, extract, cover, clock())) } } }
         return article
     }
 
@@ -344,10 +411,6 @@ class BeyondTheFrame(
         val f = file(id)?.takeIf { it.exists() } ?: return@withContext null
         val (a, t) = runCatching { FrameParsing.decode(f.readText()) }.getOrNull() ?: return@withContext null
         a.takeIf { WikidataQueries.isFresh(t, clock(), STORE_MS) }
-    }
-
-    private suspend fun writeDisk(id: String, a: FrameArticle) = withContext(Dispatchers.IO) {
-        runCatching { file(id)?.let { it.parentFile?.mkdirs(); it.writeText(FrameParsing.encode(a, clock())) } }
     }
 
     companion object { const val STORE_MS = 7 * 24 * 3_600_000L }

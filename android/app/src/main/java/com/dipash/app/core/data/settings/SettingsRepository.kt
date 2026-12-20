@@ -10,6 +10,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 
 /** Obsidian (dark, default), Midnight (navy), Lumière (warm light), or follow the system (Obsidian/Lumière). */
+/** Cinema Journal's colours: three of its own, or the app's theme and accent ("Your theme"). */
+enum class JournalPalette(val label: String, val line: String) {
+    Ink("Ink", "Charcoal, paper and brass"),
+    Paper("Paper", "Warm sepia, light"),
+    Noir("Noir", "Ink black and ivory"),
+    Yours("Your theme", "Your theme and accent");
+
+    companion object { fun from(name: String?) = entries.firstOrNull { it.name == name } ?: Ink }
+}
+
 enum class ThemeMode(val label: String, val line: String) {
     Obsidian("Obsidian", "Charcoal & champagne"),
     Midnight("Midnight", "Navy & steel"),
@@ -109,6 +119,8 @@ data class AppSettings(
     val frameMeter: Boolean = false,
     /** Settings → Appearance: the Cinema Journal design (phones and tablets; this device only). */
     val journal: Boolean = false,
+    /** The Journal's colours while it is on. */
+    val journalPalette: JournalPalette = JournalPalette.Ink,
     val player: PlayerPrefs = PlayerPrefs(),
     val audio: AudioPrefs = AudioPrefs(),
     /** One-tap Play's order as step codes ("TB:1080p,RD:720p"); empty means the default order (see StreamPicker). */
@@ -204,6 +216,7 @@ class SettingsRepository(private val context: Context) {
     private val safeStoryKey = androidx.datastore.preferences.core.booleanPreferencesKey("safe_story")
     private val frameMeterKey = androidx.datastore.preferences.core.booleanPreferencesKey("frame_meter")
     private val journalKey = androidx.datastore.preferences.core.booleanPreferencesKey("journal_design")
+    private val journalPaletteKey = androidx.datastore.preferences.core.stringPreferencesKey("journal_palette")
     private val oneTapOrderKey = stringPreferencesKey("one_tap_order")
     private val oneTapRemuxKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_remux")
     private val oneTap4KKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_4k")
@@ -271,6 +284,7 @@ class SettingsRepository(private val context: Context) {
             safeStory = p[safeStoryKey] ?: false,
             frameMeter = p[frameMeterKey] ?: false,
             journal = p[journalKey] ?: false,
+            journalPalette = JournalPalette.from(p[journalPaletteKey]),
             oneTapOrder = p[oneTapOrderKey] ?: "",
             oneTapRemux = p[oneTapRemuxKey] ?: false,
             oneTap4K = p[oneTap4KKey] ?: false,
@@ -348,6 +362,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSafeStory(on: Boolean) { context.dataStore.edit { it[safeStoryKey] = on } }
     suspend fun setFrameMeter(on: Boolean) { context.dataStore.edit { it[frameMeterKey] = on } }
     suspend fun setJournal(on: Boolean) { context.dataStore.edit { it[journalKey] = on } }
+    suspend fun setJournalPalette(p: JournalPalette) { context.dataStore.edit { it[journalPaletteKey] = p.name } }
     /** Step codes in order; an empty list goes back to the default order. */
     suspend fun setOneTapOrder(codes: List<String>) {
         context.dataStore.edit { if (codes.isEmpty()) it.remove(oneTapOrderKey) else it[oneTapOrderKey] = codes.distinct().joinToString(",") }

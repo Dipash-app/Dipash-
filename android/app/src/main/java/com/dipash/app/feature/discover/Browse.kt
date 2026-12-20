@@ -69,6 +69,9 @@ data class BrowseSpec(val type: TitleType, val kind: String, val value: String) 
             "addon" -> AddonCatalog.keyParts(value)?.first() ?: "Add-on"
             "provider" -> value.split('|').let { p -> listOfNotNull(p.getOrNull(3), p.getOrNull(2)?.ifBlank { null }, type.label).joinToString(" ") }
             "language" -> "${Tmdb.LANGUAGES.firstOrNull { it.first == value }?.second ?: value} ${type.label}"
+            "keyword" -> "“${value.substringAfter('|')}” · ${type.label}"
+            "company" -> "From ${value.substringAfter('|')}"
+            "earners" -> if (value.isBlank()) "Biggest earners" else "Biggest earners of $value"
             else -> "$value ${type.label}"
         }
 
@@ -79,6 +82,8 @@ data class BrowseSpec(val type: TitleType, val kind: String, val value: String) 
         "decade" -> value.toIntOrNull()?.let { start -> (start..start + 9).filter { it <= LocalDate.now().year }.map { Feed.Year(type, it) } }.orEmpty()
         "mood" -> Mood.entries.firstOrNull { it.name == value }?.genres?.map { Feed.Genre(type, it) }.orEmpty()
         "best" -> BestOf.parse(value)?.let { b -> (b.from..b.to).reversed().map { Feed.Year(type, it) } }.orEmpty()
+        // TMDB discover pages (Beyond the Frame): one list, paged by TMDB.
+        "keyword", "company", "earners" -> listOf(Feed.Popular(type))
         else -> listOf(Feed.Genre(type, value))
     }
 }
@@ -164,6 +169,19 @@ class BrowsePager(
                                 }
                                 spec.kind == "language" -> (tmdb ?: throw IllegalStateException("Add your TMDB key in Settings → Metadata"))
                                     .byLanguage(spec.type, spec.value, tmdbPage + 1).also { tmdbPage++ }
+                                spec.kind in listOf("keyword", "company", "earners") -> {
+                                    val api = tmdb ?: throw IllegalStateException("Add your TMDB key in Settings → Metadata")
+                                    val id = spec.value.substringBefore('|')
+                                    when (spec.kind) {
+                                        "keyword" -> api.discover(spec.type, tmdbPage + 1, "with_keywords" to id)
+                                        "company" -> api.discover(spec.type, tmdbPage + 1, "with_companies" to id)
+                                        else -> api.discover(
+                                            spec.type, tmdbPage + 1,
+                                            spec.value.toIntOrNull()?.let { (if (spec.type == TitleType.Movie) "primary_release_year" else "first_air_date_year") to it.toString() },
+                                            sort = "revenue.desc",
+                                        )
+                                    }.also { tmdbPage++ }
+                                }
                                 tmdbBest -> if (i == 0) tmdb!!.bestOf(spec.type, best!!.from, best.to, tmdbPage + 1, best.genre).also { tmdbPage++ } else emptyList<Title>().also { exhausted[i] = true }
                                 tmdbMood -> if (i == 0) tmdb!!.byMood(spec.type, mood!!.genres, tmdbPage + 1).also { tmdbPage++ } else emptyList<Title>().also { exhausted[i] = true }
                                 else -> metadata.feed(feeds[i], skips[i])

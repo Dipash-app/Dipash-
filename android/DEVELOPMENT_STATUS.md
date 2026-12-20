@@ -31,6 +31,40 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.7 (not built yet): Beyond the Frame, second pass; Journal colours
+Owner on 2.13.7: "looks like more of text and Wikipedia … use clickable links for everything … show images in a journal,
+magazine like style … Also the journal look limits itself to one theme, expand that please". Phones with the Journal on only.
+- **Picture-led page.** A full-height still opens it; an "In this issue" strip lists the chapters the film really has;
+  each story shows only its opening line large (drop cap on the lead) with "Full story ↓" opening the rest in place;
+  full-width TMDB stills between sections; big numerals for money, scores and honours; panels alternate with plain pages.
+- **Everything that looks tappable opens something real:**
+  - every story's source line opens its exact Wikipedia section (`…#Development`);
+  - money spread (budget, box office, "×N its budget back", named source TMDB or Wikidata) → Discover "Biggest earners of YEAR"
+    (TMDB discover, sorted by revenue);
+  - crew photo row → each person's page; composer card → their page;
+  - soundtrack card (Cover Art Archive cover, from the Wikidata MusicBrainz id) → MusicBrainz; Listen → plain searches on
+    Spotify, YouTube Music and Apple Music (no music API, nothing sent but the album name);
+  - Based on: book card (Open Library cover, author, first published) → Open Library (or the work's Wikipedia page);
+    author photo → their TMDB page when Wikidata has the id;
+  - filming places: Commons photo, flag, "Open in Maps" → `geo:` link for the maps app;
+  - making-of clips (TMDB featurettes / behind the scenes) → YouTube;
+  - Wikipedia critic quote → Reception section; a TMDB user review as a credited pull quote → the review;
+  - scores from the title page (MDBList/IMDb/TMDB, whatever it already shows) as big numbers;
+  - honours: year · award · ceremony → the ceremony's Wikipedia page;
+  - collection artwork and films in order → their pages; studio logo wall → Discover "From <studio>";
+    keyword chips → Discover by keyword; "If you loved this" (same director/composer) → their pages.
+- **Sources** (credited at the foot): Wikipedia (CC BY-SA), Wikidata (CC0), Wikimedia Commons, Open Library,
+  MusicBrainz/Cover Art Archive, TMDB (with its notice). One TMDB request (`append_to_response=images,keywords,videos,reviews`).
+  Only ids are sent; nothing about the user. Wikipedia/Wikidata/Open Library answers cached a week as raw answers.
+- **Journal colours** (Settings → Appearance, shown while the Journal is on): Ink (charcoal, paper and brass, the
+  default), Paper (warm sepia, light), Noir (ink black and ivory), Your theme (the app theme and accent). Every Journal
+  screen uses the same colour roles, so all of them follow the choice. Screenshots: `docs/journal/beyond_the_frame_{ink,paper,noir,yours_lumiere}.jpg`.
+- **Not done, honestly:** no IMDb, Box Office Mojo or Letterboxd (no scraping); no trivia quiz (would mean inventing);
+  English Wikipedia only; music links are searches, not exact album pages on those services. The sandbox can't reach
+  Wikipedia, Wikidata, TMDB or image hosts, so parsing is tested on sample answers and the screenshots use a sample
+  film with drawn placeholder pictures; it has not been tried live yet. Wikidata coverage varies a lot by film, so
+  many films will show fewer blocks (each block hides when it has nothing real).
+
 ## 2.13.7 (versionCode 64; owner said "Ok build when ready"): Beyond the Frame (Cinema Journal, phones)
 Owner on 2.13.6: "Read the full story does nothing, just shows director page … My idea was to show various fun facts,
 facts related to movie and related things in a magazine like layout." Journal design only; classic look and TV unchanged.

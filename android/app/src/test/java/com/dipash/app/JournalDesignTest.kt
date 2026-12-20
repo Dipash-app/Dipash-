@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import com.dipash.app.navigation.JournalBar
 import com.dipash.app.navigation.Tab
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -356,24 +358,133 @@ class JournalDesignTest {
         com.dipash.app.core.data.metadata.FrameParsing.parseFacts(BeyondTheFrameParsingTest.SPARQL)!!, BeyondTheFrameParsingTest.EXTRACT,
     )
 
-    @Test @Config(qualifiers = "w411dp-h5200dp-xxhdpi") fun beyondTheFrame() {
-        val opened = mutableListOf<String>()
-        journal {
-            com.dipash.app.feature.frame.BeyondTheFrameContent(
-                film, com.dipash.app.feature.frame.FrameUi(loading = false, article = frameArticle, links = listOf(
-                    com.dipash.app.feature.frame.FrameLink(movies[2], "Also directed by Mara Quinn"),
-                    com.dipash.app.feature.frame.FrameLink(movies[5], "Also scored by Jon Vale"),
-                )),
-                PaddingValues(bottom = 80.dp), {}, { opened += it.name }, {},
-            )
+    /** A full issue: the sample article with pictures standing in for Commons/Open Library/TMDB images (the sandbox can't reach them). */
+    private val richArticle = frameArticle.copy(
+        facts = frameArticle.facts.copy(
+            places = frameArticle.facts.places.map { it.copy(image = FakeArt.backdrop(61)) } +
+                com.dipash.app.core.data.metadata.FramePlace("Stromness harbour", FakeArt.backdrop(62), 58.96, -3.3, "GB", null),
+            basedOn = frameArticle.facts.basedOn.map { w -> w.copy(cover = FakeArt.poster("Letters from the Light", 63), authors = w.authors.map { it.copy(image = FakeArt.face(64)) }) },
+        ),
+    )
+    private val richTmdb = com.dipash.app.core.data.metadata.TmdbFrame(
+        backdrops = (51..55).map { FakeArt.backdrop(it) }, posters = listOf(film.poster!!),
+        companies = listOf(
+            com.dipash.app.core.data.metadata.TmdbCompany(7, "North Light Pictures", null),
+            com.dipash.app.core.data.metadata.TmdbCompany(8, "Harbour Films", null),
+            com.dipash.app.core.data.metadata.TmdbCompany(9, "Screen Scotland", null),
+        ),
+        budget = 6_100_000, revenue = 31_400_000,
+        keywords = listOf("lighthouse", "island", "grief", "letters", "father daughter relationship", "winter", "scotland").mapIndexed { i, k -> com.dipash.app.core.data.metadata.Keyword(i + 1, k) },
+        makingOf = listOf(com.dipash.app.core.data.metadata.TmdbMakingOf("ft1", "Making the storm", "Featurette")),
+        reviews = listOf(com.dipash.app.core.data.metadata.TmdbReview("Marion", "A patient, generous film that trusts its audience to sit with silence and weather. It is rewarded for it.", "https://www.themoviedb.org/review/1", 8.0)),
+        year = 2021,
+    )
+    private val richExtras = com.dipash.app.core.data.metadata.TmdbExtras(
+        tmdbId = 501,
+        crew = listOf(
+            com.dipash.app.core.data.metadata.Person(9, "Mara Quinn", "Director", FakeArt.face(1)),
+            com.dipash.app.core.data.metadata.Person(77, "Jon Vale", "Original Music Composer", FakeArt.face(2)),
+            com.dipash.app.core.data.metadata.Person(78, "Lena Ito", "Director of Photography", FakeArt.face(3)),
+            com.dipash.app.core.data.metadata.Person(79, "Ruth Moss", "Novel", FakeArt.face(64)),
+        ),
+        collection = com.dipash.app.core.data.metadata.TitleCollection(3, "The Island Trilogy", FakeArt.backdrop(70), listOf(film, movies[6], movies[7])),
+    )
+    private val richUi = com.dipash.app.feature.frame.FrameUi(
+        loading = false, article = richArticle, tmdb = richTmdb, extras = richExtras,
+        ratings = listOf(
+            com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Imdb, 7.6, "7.6"),
+            com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Tomatoes, 94.0, "94%"),
+            com.dipash.app.core.data.metadata.ExternalRating(com.dipash.app.core.data.metadata.RatingSource.Metacritic, 82.0, "82"),
+        ),
+        links = listOf(
+            com.dipash.app.feature.frame.FrameLink(movies[2], "Also directed by Mara Quinn"),
+            com.dipash.app.feature.frame.FrameLink(movies[5], "Also scored by Jon Vale"),
+        ),
+    )
+
+    private fun frameIn(palette: com.dipash.app.core.data.settings.JournalPalette, mode: ThemeMode = ThemeMode.Obsidian, accent: Accent = Accent.Signature, shot: String) {
+        compose.setContent {
+            DipashTheme(mode, accent, journal = true, journalPalette = palette) {
+                com.dipash.app.feature.frame.BeyondTheFrameContent(film, richUi, PaddingValues(bottom = 80.dp), {}, {}, {})
+            }
         }
         repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
-        listOf("frameFeature", "frameFacts", "frameQuote", "frameHonours", "frameLinks", "frameCredit").forEach { compose.onNodeWithTag(it).assertExists() }
-        compose.onNodeWithText("An interpretation from critics and writers", substring = true).assertExists()
-        compose.onNodeWithText("CC BY-SA 4.0", substring = true).assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/beyond_the_frame.png")
-        compose.onNodeWithText(movies[2].name).performClick()
-        assertEquals(listOf(movies[2].name), opened)
+        // A phone-wide page is too tall for one picture, so it's taken a stretch at a time from each section's top.
+        listOf("hero", "money", "sound", "book", "world", "storyLookAgain", "quote", "verdict", "honours", "companies").forEachIndexed { i, key ->
+            compose.onNodeWithTag("beyondTheFrame").performScrollToKey(key)
+            repeat(3) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/${shot}_$i.png")
+        }
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beyondTheFrameInk() {
+        frameIn(com.dipash.app.core.data.settings.JournalPalette.Ink, shot = "beyond_the_frame_ink")
+        listOf("frameFeature", "frameMoney", "framePeople", "frameSound", "frameAlbum", "frameBook", "frameWorld", "frameMaking", "frameQuote",
+            "frameVerdict", "frameReview", "frameHonours", "frameCollection", "frameCompanies", "frameKeywords", "frameLinks", "frameCredit").forEach {
+            compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasTestTag(it))
+            compose.onNodeWithTag(it).assertExists()
+        }
+        compose.onNodeWithText("not endorsed or certified by TMDB", substring = true).assertExists()
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasText("×5.1", substring = true))
+        compose.onNodeWithTag("beyondTheFrame").performScrollToNode(androidx.compose.ui.test.hasText("An interpretation from critics and writers", substring = true))
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beyondTheFramePaper() = frameIn(com.dipash.app.core.data.settings.JournalPalette.Paper, shot = "beyond_the_frame_paper")
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beyondTheFrameNoir() = frameIn(com.dipash.app.core.data.settings.JournalPalette.Noir, shot = "beyond_the_frame_noir")
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun beyondTheFrameInYourLightTheme() =
+        frameIn(com.dipash.app.core.data.settings.JournalPalette.Yours, ThemeMode.Lumiere, Accent.entries.last(), shot = "beyond_the_frame_yours_lumiere")
+
+    @Test @Config(qualifiers = "w411dp-h9000dp-xxhdpi") fun everythingOnThePageOpensSomethingReal() {
+        val urls = mutableListOf<String>()
+        val people = mutableListOf<Int>()
+        val browsed = mutableListOf<com.dipash.app.feature.discover.BrowseSpec>()
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = true) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides object : androidx.compose.ui.platform.UriHandler {
+                    override fun openUri(uri: String) { urls += uri }
+                }) {
+                    com.dipash.app.feature.frame.BeyondTheFrameContent(film, richUi, PaddingValues(), {}, { opened += it.name }, {}, onPerson = { people += it }, onBrowse = { browsed += it })
+                }
+            }
+        }
+        repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        // The lead story opens in place, and its source is its exact Wikipedia section.
+        compose.onAllNodesWithText("Full story", substring = true).onFirst().performClick()
+        compose.onNodeWithText("Wikipedia · Development", substring = true).performClick()
+        assertEquals("https://en.wikipedia.org/wiki/The_Quiet_Year_(film)#Development", urls.last())
+        compose.onNodeWithTag("frameEarners").performClick()
+        assertEquals(com.dipash.app.feature.discover.BrowseSpec(TitleType.Movie, "earners", "2021"), browsed.last())
+        compose.onNodeWithText("Lena Ito").performClick()
+        assertEquals(78, people.last())
+        compose.onNodeWithTag("frameAlbum").performClick()
+        assertTrue(urls.last().startsWith("https://musicbrainz.org/release-group/"))
+        compose.onNodeWithText("Spotify", substring = true).performClick()
+        assertTrue(urls.last().startsWith("https://open.spotify.com/search/"))
+        compose.onNodeWithText("Letters from the Light").performClick()
+        assertEquals("https://openlibrary.org/works/OL123W", urls.last())
+        compose.onAllNodes(androidx.compose.ui.test.hasTestTag("framePlace")).onFirst().performClick()
+        assertTrue(urls.last().startsWith("geo:59.0,-3.0"))
+        compose.onNodeWithText("Making the storm").performClick()
+        assertEquals("https://www.youtube.com/watch?v=ft1", urls.last())
+        compose.onNodeWithText("BAFTA Award for Outstanding Debut").performClick()
+        assertEquals("https://en.wikipedia.org/wiki/75th_British_Academy_Film_Awards", urls.last())
+        compose.onAllNodes(androidx.compose.ui.test.hasTestTag("frameCompany")).onFirst().performClick()
+        assertEquals(com.dipash.app.feature.discover.BrowseSpec(TitleType.Movie, "company", "7|North Light Pictures"), browsed.last())
+        compose.onNodeWithText("lighthouse").performClick()
+        assertEquals(com.dipash.app.feature.discover.BrowseSpec(TitleType.Movie, "keyword", "1|lighthouse"), browsed.last())
+        compose.onNodeWithText(movies[6].name).performClick()
+        assertEquals(listOf(movies[6].name), opened)
+    }
+
+    @Test fun journalColoursHaveTwoOwnPalettesAndYourTheme() {
+        val pal = com.dipash.app.core.data.settings.JournalPalette.entries
+        assertEquals(listOf("Ink", "Paper", "Noir", "Yours"), pal.map { it.name })
+        assertEquals(com.dipash.app.core.data.settings.JournalPalette.Ink, com.dipash.app.core.data.settings.JournalPalette.from(null))
+        assertEquals(false, com.dipash.app.core.design.journalPaletteFor(com.dipash.app.core.data.settings.JournalPalette.Paper)!!.dark)
+        assertEquals(null, com.dipash.app.core.design.journalPaletteFor(com.dipash.app.core.data.settings.JournalPalette.Yours))
     }
 
     @Test fun beyondTheFrameSaysSoWhenThereIsTooLittle() {

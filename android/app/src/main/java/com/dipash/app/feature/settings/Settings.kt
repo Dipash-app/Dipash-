@@ -144,6 +144,7 @@ class SettingsViewModel(
     fun setSafeStory(on: Boolean) { viewModelScope.launch { settings.setSafeStory(on) } }
     fun setFrameMeter(on: Boolean) { viewModelScope.launch { settings.setFrameMeter(on) } }
     fun setJournal(on: Boolean) { viewModelScope.launch { settings.setJournal(on) } }
+    fun setJournalPalette(p: com.dipash.app.core.data.settings.JournalPalette) { viewModelScope.launch { settings.setJournalPalette(p) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
     fun setOneTapOrder(codes: List<String>) { viewModelScope.launch { settings.setOneTapOrder(codes) } }
@@ -219,6 +220,7 @@ fun SettingsContent(
     onSafeStory: (Boolean) -> Unit = {},
     onFrameMeter: (Boolean) -> Unit = {},
     onJournal: (Boolean) -> Unit = {},
+    onJournalPalette: (com.dipash.app.core.data.settings.JournalPalette) -> Unit = {},
     /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
     learned: List<String> = emptyList(),
     onForgetLearned: () -> Unit = {},
@@ -264,10 +266,22 @@ fun SettingsContent(
                 if (!tvPane && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600) {
                     ToggleRow(
                         "Cinema Journal design",
-                        "Try the new editorial look: charcoal and brass, serif headlines, a Journal home and four sections. " +
-                            "It uses its own colours while on; your theme and accent come back when it's off.",
+                        "Try the new editorial look: serif headlines, a Journal home and four sections, in the colours you pick below.",
                         state.journal, onJournal,
                     )
+                    if (state.journal) {
+                        Label("Journal colours")
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.dipash.app.core.data.settings.JournalPalette.entries.forEach { p ->
+                                JournalPaletteTile(p, p == state.journalPalette, state.themeMode, state.accent, Modifier.weight(1f)) { onJournalPalette(p) }
+                            }
+                        }
+                        Text(
+                            if (state.journalPalette == com.dipash.app.core.data.settings.JournalPalette.Yours) "The Journal uses the theme and accent below."
+                            else "${state.journalPalette.line}. The theme and accent below apply when the Journal palette is “Your theme” or the Journal is off.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     Divider()
                 }
                 Label("Theme")
@@ -864,6 +878,29 @@ private fun Label(text: String) {
 
 @Composable
 private fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+/** A small preview of a Journal palette: its page, a serif "Aa" in its ink and a brass rule. */
+@Composable
+private fun JournalPaletteTile(p: com.dipash.app.core.data.settings.JournalPalette, selected: Boolean, theme: ThemeMode, accent: Accent, modifier: Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val pal = com.dipash.app.core.design.journalPaletteFor(p) ?: com.dipash.app.core.design.paletteFor(theme, androidx.compose.foundation.isSystemInDarkTheme())
+    val brass = if (p == com.dipash.app.core.data.settings.JournalPalette.Yours) accent.on(pal) else pal.accent
+    Column(
+        modifier.clip(MaterialTheme.shapes.medium).selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp).testTag("journalPalette:${p.name}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(3.dp)).background(pal.background)
+                .border(BorderStroke(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.outline), RoundedCornerShape(3.dp)).padding(8.dp),
+        ) {
+            Text("Aa", style = androidx.compose.ui.text.TextStyle(fontFamily = com.dipash.app.core.design.SerifDisplay, fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)), color = pal.text, modifier = Modifier.align(Alignment.TopStart))
+            Box(Modifier.align(Alignment.BottomStart).size(26.dp, 2.dp).background(brass))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(p.label, style = MaterialTheme.typography.labelLarge, color = if (selected) c.onSurface else c.onSurfaceVariant, maxLines = 1)
+    }
+}
 
 /** A small preview of a theme: its background, a card and its accent. */
 @Composable

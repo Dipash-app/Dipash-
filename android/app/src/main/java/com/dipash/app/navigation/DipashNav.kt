@@ -463,6 +463,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onSafeStory = vm::setSafeStory,
                     onFrameMeter = vm::setFrameMeter,
                     onJournal = vm::setJournal,
+                    onJournalPalette = vm::setJournalPalette,
                     learned = learned,
                     onForgetLearned = { container.assistant.forget(); learned = emptyList() },
                     addonCount = addons.size,
@@ -551,6 +552,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onFrame = {
                         com.dipash.app.feature.frame.FrameHandoff.title = state.details?.title
                         com.dipash.app.feature.frame.FrameHandoff.extras = state.extras
+                        com.dipash.app.feature.frame.FrameHandoff.ratings = state.ratings
                         frameId?.let { nav.navigate("frame/$it") }
                     },
                 )
@@ -578,9 +580,12 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val fid = e.arguments?.getString("id").orEmpty()
                 val handed = com.dipash.app.feature.frame.FrameHandoff.title?.takeIf { it.id == fid }
                 val extras = if (handed != null) com.dipash.app.feature.frame.FrameHandoff.extras else null
-                val vm = viewModel { com.dipash.app.feature.frame.FrameViewModel(container.frame, container.tmdb, fid, handed, extras) }
+                val vm = viewModel { com.dipash.app.feature.frame.FrameViewModel(container.frame, container.tmdb, fid, handed, extras, if (handed != null) com.dipash.app.feature.frame.FrameHandoff.ratings else emptyList()) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                com.dipash.app.feature.frame.BeyondTheFrameContent(handed, state, padding, { nav.popBackStack() }, open, vm::load)
+                com.dipash.app.feature.frame.BeyondTheFrameContent(
+                    handed, state, padding, { nav.popBackStack() }, open, vm::load,
+                    onPerson = { nav.navigate("person/$it") }, onBrowse = browse,
+                )
             }
             screen("person/{id}") { e ->
                 val pid = e.arguments?.getString("id")?.toIntOrNull() ?: 0
