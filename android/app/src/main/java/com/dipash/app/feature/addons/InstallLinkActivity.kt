@@ -29,7 +29,7 @@ class InstallLinkActivity : ComponentActivity() {
         }
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
-            DipashTheme(settings.themeMode, settings.accent) {
+            DipashTheme(settings.themeMode, settings.accent, look = settings.look) {
                 link.value?.let { url ->
                     InstallLinkDialog(url) { msg ->
                         msg?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }

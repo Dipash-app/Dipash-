@@ -5,6 +5,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.alpha
+import com.dipash.app.core.design.black
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
@@ -138,6 +143,7 @@ class SettingsViewModel(
         }
     }
     fun setTheme(m: ThemeMode) { viewModelScope.launch { settings.setThemeMode(m) } }
+    fun setLook(look: com.dipash.app.core.design.Look, accent: Accent?) { viewModelScope.launch { settings.setLook(look, accent) } }
     fun setDns(choice: com.dipash.app.core.network.DnsChoice) { dns?.select(choice) }
     fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a) } }
     fun setAutoSubtitles(on: Boolean) { viewModelScope.launch { settings.setAutoSubtitles(on) } }
@@ -221,6 +227,8 @@ fun SettingsContent(
     onFrameMeter: (Boolean) -> Unit = {},
     onJournal: (Boolean) -> Unit = {},
     onJournalPalette: (com.dipash.app.core.data.settings.JournalPalette) -> Unit = {},
+    /** Appearance: a new look (mode and palettes), with the accent that comes with it when there is one. */
+    onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit = { _, _ -> },
     /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
     learned: List<String> = emptyList(),
     onForgetLearned: () -> Unit = {},
@@ -275,7 +283,7 @@ fun SettingsContent(
                         Label("Journal colours")
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             com.dipash.app.core.data.settings.JournalPalette.entries.forEach { p ->
-                                JournalPaletteTile(p, p == state.journalPalette, state.themeMode, state.accent, Modifier.weight(1f)) { onJournalPalette(p) }
+                                JournalPaletteTile(p, p == state.journalPalette, state.look, state.accent, Modifier.weight(1f)) { onJournalPalette(p) }
                             }
                         }
                         Text(
@@ -286,15 +294,7 @@ fun SettingsContent(
                     }
                     Divider()
                 }
-                Label("Theme")
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeMode.entries.forEach { m -> ThemeTile(m, m == state.themeMode, Modifier.weight(1f)) { onTheme(m) } }
-                }
-                Divider()
-                Label("Accent")
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Accent.entries.forEach { a -> Swatch(a, a == state.accent) { onAccent(a) } }
-                }
+                AppearanceLooks(state, onLook)
                 Divider()
                 ToggleRow("Safe Story Mode", "Hides the names, descriptions and pictures of episodes past where you are", state.safeStory, onSafeStory)
             }
@@ -883,9 +883,9 @@ private fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), 
 
 /** A small preview of a Journal palette: its page, a serif "Aa" in its ink and a brass rule. */
 @Composable
-private fun JournalPaletteTile(p: com.dipash.app.core.data.settings.JournalPalette, selected: Boolean, theme: ThemeMode, accent: Accent, modifier: Modifier, onClick: () -> Unit) {
+private fun JournalPaletteTile(p: com.dipash.app.core.data.settings.JournalPalette, selected: Boolean, look: com.dipash.app.core.design.Look, accent: Accent, modifier: Modifier, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val pal = com.dipash.app.core.design.journalPaletteFor(p) ?: com.dipash.app.core.design.paletteFor(theme, androidx.compose.foundation.isSystemInDarkTheme())
+    val pal = com.dipash.app.core.design.journalPaletteFor(p) ?: look.palette(androidx.compose.foundation.isSystemInDarkTheme())
     val brass = if (p == com.dipash.app.core.data.settings.JournalPalette.Yours) accent.on(pal) else pal.accent
     Column(
         modifier.clip(MaterialTheme.shapes.medium).selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
@@ -904,43 +904,207 @@ private fun JournalPaletteTile(p: com.dipash.app.core.data.settings.JournalPalet
     }
 }
 
-/** A small preview of a theme: its background, a card and its accent. */
+/**
+ * Appearance's looks: the mode (Light, Dark, Black, Auto), the dark and light palettes as swatches (the side on
+ * screen first), the accents, and the theme dice. Every choice changes the look at once.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ThemeTile(mode: ThemeMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun AppearanceLooks(state: AppSettings, onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val p = com.dipash.app.core.design.paletteFor(mode, androidx.compose.foundation.isSystemInDarkTheme())
-    Column(modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val look = state.look
+    val shown = look.palette(systemDark)
+    val lightNow = look.isLight(systemDark)
+    Label("Theme")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.dipash.app.core.design.LookMode.entries.forEach { m ->
+            ModeTile(m, look, m == look.mode, Modifier.weight(1f)) { onLook(look.copy(mode = m), null) }
+        }
+    }
+    Text(
+        look.mode.line + if (look.mode == com.dipash.app.core.design.LookMode.Auto) ": ${look.light.label} by day, ${look.dark.label} at night." else ".",
+        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    )
+    val sides = if (lightNow) listOf(true, false) else listOf(false, true)
+    sides.forEach { light ->
+        Label(if (light) "Light palettes" else "Dark palettes")
+        val list = if (light) com.dipash.app.core.design.AppPalette.light else com.dipash.app.core.design.AppPalette.dark
+        val scroll = androidx.compose.foundation.rememberScrollState()
+        // The palette kept for this side starts in view (it can be far along the row).
+        val step = with(androidx.compose.ui.platform.LocalDensity.current) { 92.dp.roundToPx() }
+        val kept = list.indexOf(if (light) look.light else look.dark)
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            if (kept > 2) { androidx.compose.runtime.snapshotFlow { scroll.maxValue }.first { it in 1 until Int.MAX_VALUE }; scroll.scrollTo((kept - 1) * step) }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(scroll)
+                .padding(horizontal = 12.dp, vertical = 8.dp).testTag(if (light) "palettes:light" else "palettes:dark"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            list.forEach { p ->
+                val chosen = if (light) look.light == p else look.dark == p
+                PaletteSwatch(p, light, chosen, onScreen = chosen && light == lightNow, black = !light && look.mode == com.dipash.app.core.design.LookMode.Black) {
+                    onLook(look.choose(p, light), p.ownAccent)
+                }
+            }
+        }
+    }
+    Divider()
+    Label("Accent")
+    val ownOnly = shown.ownAccentOnly
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).testTag("accents"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Accent.entries.forEach { a -> Swatch(a, shown, a == state.accent, a.offeredOn(shown)) { onLook(look, a) } }
+    }
+    val note = when {
+        ownOnly -> "${look.active(systemDark).label} keeps its own accent; your accent returns with the other palettes."
+        !shown.dark -> "On light palettes the accents take a deeper tone, so text stays readable. The greyed ones are for dark palettes" +
+            (if (!state.accent.offeredOn(shown)) "; until then the palette's own accent is used." else ".")
+        else -> null
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
+    Divider()
+    ThemeDiceRow(state, systemDark, onLook)
+}
+
+/** One tap: a random readable look, at once, named in a message with Undo. Long-press: back to the look before. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ThemeDiceRow(state: AppSettings, systemDark: Boolean, onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    var message by remember { mutableStateOf<String?>(null) }
+    var undoable by remember { mutableStateOf(false) }
+    val back = {
+        com.dipash.app.core.design.ThemeDice.previous?.let { onLook(it.look, it.accent); message = "Back to your previous look"; undoable = false }
+    }
+    androidx.compose.runtime.LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(6_000); message = null } }
+    Row(
+        Modifier.fillMaxWidth()
+            .combinedClickable(
+                onClickLabel = "Roll a random theme", onLongClickLabel = "Back to the previous theme",
+                onLongClick = { back() },
+                onClick = {
+                    val roll = com.dipash.app.core.design.ThemeDice.roll(state.look, state.accent, systemDark)
+                    onLook(roll.look, roll.accent); message = roll.name; undoable = true
+                },
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp).testTag("themeDice"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DiceIcon(c.primary, Modifier.size(28.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Theme dice", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+            Text("A random readable look: palette and accent. Long-press to go back.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+    }
+    message?.let { m ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(MaterialTheme.shapes.small)
+                .background(c.surfaceVariant).padding(start = 14.dp, end = 4.dp).testTag("themeDiceMessage"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(m, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+            if (undoable) TextButton(onClick = { back() }, modifier = Modifier.testTag("themeDiceUndo")) { Text("Undo") }
+        }
+    }
+}
+
+/** A die showing five, drawn in [color]. */
+@Composable
+private fun DiceIcon(color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.minDimension
+        drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.09f))
+        val r = w * 0.085f
+        listOf(0.3f to 0.3f, 0.7f to 0.3f, 0.5f to 0.5f, 0.3f to 0.7f, 0.7f to 0.7f).forEach { (x, y) ->
+            drawCircle(color, r, androidx.compose.ui.geometry.Offset(w * x, w * y))
+        }
+    }
+}
+
+/** A small preview of a mode: the page of the palette it shows, a card and its accent. */
+@Composable
+private fun ModeTile(mode: com.dipash.app.core.design.LookMode, look: com.dipash.app.core.design.Look, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val dark = look.dark.darkVariant ?: com.dipash.app.core.design.Palettes.Obsidian
+    val light = look.light.lightVariant ?: com.dipash.app.core.design.Palettes.Lumiere
+    val p = when (mode) {
+        com.dipash.app.core.design.LookMode.Light -> light
+        com.dipash.app.core.design.LookMode.Black -> dark.black()
+        else -> dark
+    }
+    Column(
+        modifier.clip(MaterialTheme.shapes.medium).selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp).testTag("mode:${mode.name}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
-            Modifier.fillMaxWidth().height(64.dp).clip(MaterialTheme.shapes.small)
-                .then(if (mode == ThemeMode.System) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(com.dipash.app.core.design.Palettes.Obsidian.background, com.dipash.app.core.design.Palettes.Lumiere.background))) else Modifier.background(p.background))
+            Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.small)
+                .then(if (mode == com.dipash.app.core.design.LookMode.Auto) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(0.5f to light.background, 0.5f to dark.background)) else Modifier.background(p.background))
                 .border(BorderStroke(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.outline), MaterialTheme.shapes.small)
                 .padding(8.dp),
         ) {
-            Box(Modifier.align(Alignment.TopStart).size(22.dp, 30.dp).clip(RoundedCornerShape(4.dp)).background(p.elevated))
-            Box(Modifier.align(Alignment.BottomEnd).size(26.dp, 8.dp).clip(CircleShape).background(p.accent))
+            Box(Modifier.align(Alignment.TopStart).size(20.dp, 26.dp).clip(RoundedCornerShape(4.dp)).background(if (mode == com.dipash.app.core.design.LookMode.Auto) light.elevated else p.elevated))
+            Box(Modifier.align(Alignment.BottomEnd).size(22.dp, 7.dp).clip(CircleShape).background(if (mode == com.dipash.app.core.design.LookMode.Auto) dark.accent else p.accent))
         }
         Spacer(Modifier.height(6.dp))
         Text(mode.label, style = MaterialTheme.typography.labelLarge, color = if (selected) c.onSurface else c.onSurfaceVariant)
     }
 }
 
+/** A palette's swatch: its page, a card, a line of its text and its accent; ringed when it is the one kept for its side. */
 @Composable
-private fun Swatch(accent: Accent, selected: Boolean, onClick: () -> Unit) {
-    val color = accent.on(com.dipash.app.core.design.Dipash.palette)
-    // The whole swatch and its label is one 48 dp+ target, read out as "Champagne, selected".
+private fun PaletteSwatch(p: com.dipash.app.core.design.AppPalette, light: Boolean, selected: Boolean, onScreen: Boolean, black: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val pal = (p.variant(light) ?: return).let { if (black) it.black() else it }
     Column(
-        Modifier.clip(MaterialTheme.shapes.small)
-            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.width(84.dp).clip(MaterialTheme.shapes.medium)
+            .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp).testTag("palette:${if (light) "light" else "dark"}:${p.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(color)
+            Modifier.fillMaxWidth().height(58.dp).clip(MaterialTheme.shapes.small).background(pal.background)
+                .border(BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) c.primary else c.outline.copy(alpha = 0.7f)), MaterialTheme.shapes.small)
+                .padding(7.dp),
+        ) {
+            Box(Modifier.align(Alignment.TopStart).fillMaxWidth(0.62f).height(24.dp).clip(RoundedCornerShape(4.dp)).background(pal.elevated).padding(4.dp)) {
+                Box(Modifier.align(Alignment.TopStart).fillMaxWidth(0.8f).height(3.dp).background(pal.text))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.5f).height(3.dp).background(pal.textSecondary))
+            }
+            Box(Modifier.align(Alignment.BottomEnd).size(20.dp, 7.dp).clip(CircleShape).background(pal.accent))
+            if (onScreen) Icon(Icons.Filled.Check, null, tint = pal.text, modifier = Modifier.align(Alignment.TopEnd).size(14.dp))
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(p.label, style = MaterialTheme.typography.labelMedium, color = if (selected) c.onSurface else c.onSurfaceVariant, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Swatch(accent: Accent, on: com.dipash.app.core.design.CinemaPalette, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val color = if (accent == Accent.Signature) on.accent else (if (on.dark) accent.dark else accent.light) ?: accent.dark ?: on.accent
+    // The whole swatch and its label is one 48 dp+ target, read out as "Champagne, selected".
+    Column(
+        Modifier.width(62.dp).clip(MaterialTheme.shapes.small)
+            .selectable(selected = selected, enabled = enabled, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 4.dp).testTag("accent:${accent.name}")
+            .then(if (enabled) Modifier else Modifier.alpha(0.35f)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(32.dp).clip(CircleShape).background(color)
                 .border(BorderStroke(if (selected) 2.dp else 0.dp, MaterialTheme.colorScheme.onSurface), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { if (selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(18.dp)) }
+        ) { if (selected) Icon(Icons.Filled.Check, null, tint = com.dipash.app.core.design.onAccentFor(on, color), modifier = Modifier.size(16.dp)) }
         Spacer(Modifier.height(4.dp))
-        Text(accent.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(accent.label, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

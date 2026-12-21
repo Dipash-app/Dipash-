@@ -104,6 +104,8 @@ data class TrackChoice(val audio: String?, val text: String?, val textOn: Boolea
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.Obsidian,
     val accent: Accent = Accent.Signature,
+    /** Mode (Light, Dark, Black, Auto) and the palette kept for each of dark and light. [themeMode] is its nearest older name. */
+    val look: com.dipash.app.core.design.Look = com.dipash.app.core.design.Look(),
     val subtitles: SubtitleStyle = SubtitleStyle(),
     /** Which debrid service to use for torrents when more than one is connected ("rd" / "tb"). */
     val preferredDebrid: String? = null,
@@ -190,6 +192,9 @@ private val Context.dataStore by preferencesDataStore("settings")
 class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme")
     private val accentKey = stringPreferencesKey("accent")
+    private val lookModeKey = stringPreferencesKey("look_mode")
+    private val paletteDarkKey = stringPreferencesKey("palette_dark")
+    private val paletteLightKey = stringPreferencesKey("palette_light")
     private val subSizeKey = stringPreferencesKey("sub_size")
     private val subColorKey = stringPreferencesKey("sub_color")
     private val subEdgeKey = stringPreferencesKey("sub_edge")
@@ -256,6 +261,7 @@ class SettingsRepository(private val context: Context) {
         AppSettings(
             themeMode = ThemeMode.parse(p[themeKey]),
             accent = Accent.parse(p[accentKey]),
+            look = lookOf(p),
             subtitles = SubtitleStyle(
                 size = SubtitleSize.entries.firstOrNull { it.name == p[subSizeKey] } ?: SubtitleSize.Medium,
                 color = SubtitleColor.entries.firstOrNull { it.name == p[subColorKey] } ?: SubtitleColor.White,
@@ -377,7 +383,24 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { if (ms == 0L) it.remove(delayKey(show)) else it[delayKey(show)] = ms }
     }
 
-    suspend fun setThemeMode(mode: ThemeMode) { context.dataStore.edit { it[themeKey] = mode.name } }
+    private fun lookOf(p: androidx.datastore.preferences.core.Preferences) =
+        com.dipash.app.core.design.Look.read(p[lookModeKey], p[paletteDarkKey], p[paletteLightKey], ThemeMode.parse(p[themeKey]))
+
+    /** The older single choice (backups from older versions, the iPhone app): becomes the look, keeping the other side's palette. */
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { writeLook(it, com.dipash.app.core.design.Look.fromLegacy(mode, lookOf(it))) }
+    }
+
+    /** The look, and the accent with it when given (a palette that brings its own accent, the dice, going back). */
+    suspend fun setLook(look: com.dipash.app.core.design.Look, accent: Accent? = null) {
+        context.dataStore.edit { writeLook(it, look); if (accent != null) it[accentKey] = accent.name }
+    }
+
+    private fun writeLook(p: androidx.datastore.preferences.core.MutablePreferences, look: com.dipash.app.core.design.Look) {
+        p[lookModeKey] = look.mode.name; p[paletteDarkKey] = look.dark.name; p[paletteLightKey] = look.light.name
+        // Older versions read only this: the nearest of their four (unknown palettes there fall back to Obsidian).
+        p[themeKey] = look.legacy().name
+    }
     suspend fun setAudioLanguages(codes: List<String>) { context.dataStore.edit { it[langKey] = codes.distinct().joinToString(",") } }
     suspend fun setWatchRegion(code: String) { context.dataStore.edit { it[regionKey] = code } }
     suspend fun setAccent(accent: Accent) { context.dataStore.edit { it[accentKey] = accent.name } }

@@ -47,6 +47,8 @@ data class CinemaPalette(
     val divider: Color,
     val error: Color,
     val success: Color,
+    /** Paper & Ink and Ivory & Gold keep their own accent whatever accent is chosen (as in AudioHub). */
+    val ownAccentOnly: Boolean = false,
 )
 
 object Palettes {
@@ -93,16 +95,46 @@ object Palettes {
     )
 }
 
-/** Curated accents that sit well on every theme. "Signature" keeps each theme's own accent. */
+/**
+ * Accents: Dipash's own six, then AudioHub's set. [dark] is the tone on dark palettes, [light] the deeper tone used on
+ * light ones (AudioHub's `l`); an accent with no light tone is offered on dark palettes only. "Signature" keeps each
+ * palette's own accent. The names are the stable ids kept in settings and backups (old names stay valid).
+ */
 enum class Accent(val label: String, val dark: Color?, val light: Color?) {
     Signature("Signature", null, null),
     Rose("Rose", Color(0xFFD9A5A0), Color(0xFF9C5F5A)),
     Sage("Sage", Color(0xFFA9C1A4), Color(0xFF5E7A5A)),
     Steel("Steel", Color(0xFF9DB4CF), Color(0xFF4E6B8C)),
     Burgundy("Burgundy", Color(0xFFC98B94), Color(0xFF825B61)),
-    Ivory("Ivory", Color(0xFFE9E3D6), Color(0xFF6B5B50));
+    Ivory("Ivory", Color(0xFFE9E3D6), Color(0xFF6B5B50)),
+    // AudioHub's accents (src/lib/theme.js ACCENTS). Its "Sage" is the same idea as Dipash's Sage above, which is kept.
+    Brass("Brass", Color(0xFFDCB675), Color(0xFF8A6322)),
+    Studio("Studio orange", Color(0xFFF7991C), Color(0xFFC45F00)),
+    AudioYam("AudioYam", Color(0xFF8FE9FF), Color(0xFF0E7490)),
+    Orchid("Orchid", Color(0xFFDCB0FF), Color(0xFF7E22CE)),
+    Sunset("Sunset", Color(0xFFFFB57A), Color(0xFFC2410C)),
+    Ocean("Ocean", Color(0xFF7CC8FF), Color(0xFF0369A1)),
+    Emerald("Emerald", Color(0xFF7EE2B8), Color(0xFF047857)),
+    Amber("Amber", Color(0xFFFFD479), Color(0xFFB45309)),
+    Crimson("Crimson", Color(0xFFFF8A8A), Color(0xFFB91C1C)),
+    Lavender("Lavender", Color(0xFFCBB8FF), Color(0xFF6750A4)),
+    Peach("Peach", Color(0xFFFFB68F), Color(0xFF8F4C2A)),
+    Mint("Mint", Color(0xFF8FDCC3), Color(0xFF006B56)),
+    Sky("Sky", Color(0xFFA8C8FF), Color(0xFF335F9E)),
+    Blush("Blush", Color(0xFFFFAFC9), Color(0xFF984061)),
+    Champagne("Champagne", Color(0xFFC8A96A), null),
+    Dusk("Dusk", Color(0xFF9A8FC2), null),
+    Terracotta("Terracotta", Color(0xFFC47B5F), null),
+    Slate("Slate", Color(0xFF7F94B0), null),
+    Rosewood("Rosewood", Color(0xFFB57380), null),
+    Teal("Deep teal", Color(0xFF5F9A98), null),
+    Graphite("Graphite", Color(0xFFB9B4AC), null);
 
-    fun on(p: CinemaPalette): Color = (if (p.dark) dark else light) ?: p.accent
+    /** The colour on [p]: its own accent for Signature, for an accent [p] doesn't offer, and on Paper & Ink / Ivory & Gold. */
+    fun on(p: CinemaPalette): Color = if (p.ownAccentOnly) p.accent else (if (p.dark) dark else light) ?: p.accent
+
+    /** Whether this accent can be picked on [p] (light palettes need its deeper tone; Signature always). */
+    fun offeredOn(p: CinemaPalette): Boolean = !p.ownAccentOnly && (this == Signature || (if (p.dark) dark else light) != null)
 
     companion object {
         /** Older versions stored Gold/Violet/Teal; anything unknown falls back to the theme's own accent. */
@@ -117,8 +149,23 @@ fun paletteFor(mode: ThemeMode, systemDark: Boolean): CinemaPalette = when (mode
     ThemeMode.Lumiere -> Palettes.Lumiere
 }
 
-private fun scheme(p: CinemaPalette, accent: Color): ColorScheme {
-    val onAccent = if (p.dark) p.background else p.onAccent
+/** Text on the accent: the palette's own choice when it reads (4.5:1), else black or white, whichever reads better. */
+fun onAccentFor(p: CinemaPalette, accent: Color): Color {
+    val own = if (p.dark) p.background else p.onAccent
+    if (contrast(own, accent) >= 4.5) return own
+    return if (contrast(Color.White, accent) >= contrast(Color.Black, accent)) Color.White else Color.Black
+}
+
+/** WCAG contrast ratio between two opaque colours (1 to 21). */
+fun contrast(a: Color, b: Color): Double {
+    fun ch(c: Float): Double = if (c <= 0.04045f) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    fun lum(c: Color) = 0.2126 * ch(c.red) + 0.7152 * ch(c.green) + 0.0722 * ch(c.blue)
+    val la = lum(a); val lb = lum(b)
+    return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+}
+
+internal fun scheme(p: CinemaPalette, accent: Color): ColorScheme {
+    val onAccent = onAccentFor(p, accent)
     // Selected chips and toggles: a quiet wash of the accent, never Material's default lavender.
     val tint = androidx.compose.ui.graphics.lerp(p.elevated, accent, if (p.dark) 0.28f else 0.22f)
     return if (p.dark) darkColorScheme(
@@ -251,13 +298,16 @@ fun DipashTheme(
     journal: Boolean = false,
     /** The Journal's colours: its own three, or [JournalPalette.Yours] for the theme and accent above. */
     journalPalette: com.dipash.app.core.data.settings.JournalPalette = com.dipash.app.core.data.settings.JournalPalette.Ink,
+    /** Mode and the palette kept for each of light and dark; null uses [themeMode] (the older single choice). */
+    look: Look? = null,
     content: @Composable () -> Unit,
 ) {
     val journalOn = journal && !tv
     // TV with the Journal on: its palette and serif headings, the TV's own sizes and screens.
     val tvJournal = journal && tv
     val own = if (journalOn || tvJournal) journalPaletteFor(journalPalette) else null
-    val palette = own ?: paletteFor(themeMode, isSystemInDarkTheme())
+    val systemDark = isSystemInDarkTheme()
+    val palette = own ?: (look ?: Look.fromLegacy(themeMode)).palette(systemDark)
     val target = scheme(palette, if (own != null) palette.accent else accent.on(palette))
     // Theme changes fade rather than snap.
     val bg by animateColorAsState(target.background, tween(350), label = "bg")
