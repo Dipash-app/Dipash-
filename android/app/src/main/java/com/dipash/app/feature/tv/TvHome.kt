@@ -93,6 +93,30 @@ fun TvHome(
     onResume: (PlaybackEntry) -> Unit,
     onUpNext: (UpNext) -> Unit,
     modifier: Modifier = Modifier,
+    /** One-tap Play for a film (the Journal's "Watch film"); null opens the title page instead. */
+    onWatch: ((Title) -> Unit)? = null,
+    /** Save to or remove from your list (the Journal's "Save"); null hides the button. */
+    onToggleSave: ((Title) -> Unit)? = null,
+    /** The Journal's blocks from your own films (Cinema Journal on TV only). */
+    extras: com.dipash.app.core.data.journal.JournalExtras? = null,
+    onPerson: (Int) -> Unit = {},
+) {
+    // Cinema Journal on TV (Settings → Appearance): its own Home, read like an edition. Off: this classic Home, unchanged.
+    if (com.dipash.app.core.design.LocalTvJournal.current) {
+        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier)
+    } else {
+        TvClassicHome(state, onOpen, onResume, onUpNext, modifier)
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun TvClassicHome(
+    state: HomeUiState,
+    onOpen: (Title) -> Unit,
+    onResume: (PlaybackEntry) -> Unit,
+    onUpNext: (UpNext) -> Unit,
+    modifier: Modifier,
 ) {
     val rows = remember(state) { tvRows(state) }
     val bg = MaterialTheme.colorScheme.background
@@ -346,12 +370,16 @@ private fun TvHeroInfo(hero: androidx.compose.runtime.State<TvCardItem?>, modifi
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TvCardRow(
+internal fun TvCardRow(
     row: TvRowModel,
     restoreAt: Int,
     restore: FocusRequester,
     onFocused: (Int, TvCardItem) -> Unit,
     onClick: (TvCardItem) -> Unit,
+    /** Names under the posters too (the Journal, which has no picture-and-story area above the rows). */
+    named: Boolean = false,
+    /** The row's heading; null keeps the classic one. */
+    heading: (@Composable () -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val rowState = rememberLazyListState(initialFirstVisibleItemIndex = restoreAt.coerceAtLeast(0))
@@ -362,7 +390,7 @@ private fun TvCardRow(
     val menu = LocalTvMenu.current
     val rowScope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth()) {
-        Text(
+        if (heading != null) heading() else Text(
             row.heading, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp), color = c.onBackground,
             modifier = Modifier.padding(start = TvDims.edge, bottom = 10.dp),
         )
@@ -385,7 +413,8 @@ private fun TvCardRow(
             itemsIndexed(row.items, key = { i, _ -> keys[i] }) { i, item ->
                 TvCard(
                     item,
-                    Modifier.then(if (i == restoreAt) Modifier.focusRequester(restore) else Modifier)
+                    named = named,
+                    modifier = Modifier.then(if (i == restoreAt) Modifier.focusRequester(restore) else Modifier)
                         .focusRequester(requesters.getOrPut(i) { FocusRequester() })
                         .onFocusChanged { if (it.isFocused) { last = i; onFocused(i, item) } }
                         // Left from the first card opens the side menu.
@@ -401,7 +430,7 @@ private fun TvCardRow(
 
 /** A poster (2:3) or, for Continue Watching, a wide picture with the progress under it. Focus: grows, gold edge, soft glow. */
 @Composable
-fun TvCard(item: TvCardItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun TvCard(item: TvCardItem, modifier: Modifier = Modifier, named: Boolean = false, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
     val width: Dp = if (item.wide) TvDims.wide else TvDims.poster
@@ -424,7 +453,7 @@ fun TvCard(item: TvCardItem, modifier: Modifier = Modifier, onClick: () -> Unit)
                 }
             }
         }
-        if (item.wide) {
+        if (item.wide || named) {
             Text(item.title, style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp, start = 2.dp))
         }

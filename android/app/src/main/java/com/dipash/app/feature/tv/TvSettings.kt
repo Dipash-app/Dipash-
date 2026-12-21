@@ -29,7 +29,7 @@ import kotlinx.coroutines.delay
 
 /** The TV settings' sections, in the phone's order, with what each holds. */
 internal val TvSettingsSections = listOf(
-    "Appearance" to "Theme, accent colour and spoilers",
+    "Appearance" to "Cinema Journal, theme, accent colour and spoilers",
     "Streaming" to "Debrid services, one-tap order and add-ons",
     "Downloads" to "Wi-Fi only and space used",
     "Language" to "Audio and subtitle languages",

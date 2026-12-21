@@ -141,7 +141,7 @@ object JournalEditionsMath {
 /**
  * Builds the Journal's extra Home blocks once a day (kept in memory; facts and Beyond the Frame material are
  * cached on disk). Network: a few TMDB lookups for films not seen before, one discover page, the feature's director's
- * credits when needed, and Beyond the Frame for at most three films a day. Phones with the Journal on only.
+ * credits when needed, and Beyond the Frame for at most three films a day. Phones and TVs with the Journal on only.
  */
 class JournalEditions(
     private val tmdb: Tmdb?,
@@ -150,7 +150,14 @@ class JournalEditions(
     private val playback: PlaybackRepository,
 ) {
     private val lock = Mutex()
-    private var memo: Pair<String, JournalExtras>? = null
+    @Volatile private var memo: Pair<String, JournalExtras>? = null
+
+    /**
+     * Today's blocks if they were already built for these films (in memory only; nothing is fetched). Lets a page
+     * coming back (TV: Back from a title page) show them at once, so the remote returns to the same block.
+     */
+    fun peek(listed: List<Title>, feature: Title?, today: LocalDate = LocalDate.now()): JournalExtras? =
+        memo?.takeIf { it.first == "$today|${listed.size}|${feature?.id}" }?.second
 
     suspend fun load(listed: List<Title>, feature: Title?, today: LocalDate = LocalDate.now()): JournalExtras {
         val key = "$today|${listed.size}|${feature?.id}"

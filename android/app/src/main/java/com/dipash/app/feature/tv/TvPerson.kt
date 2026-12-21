@@ -181,7 +181,7 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
 private fun TvCredit(credit: PersonCredit, row: String, modifier: Modifier, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.width(TvDims.poster)) {
-        TvCard(credit.title.toCard(row), modifier, onClick)
+        TvCard(credit.title.toCard(row), modifier, onClick = onClick)
         Text(PersonFacts.yearLabel(credit.year), style = MaterialTheme.typography.labelMedium, color = c.primary, modifier = Modifier.padding(top = 6.dp))
         credit.role?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = c.onBackground.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)

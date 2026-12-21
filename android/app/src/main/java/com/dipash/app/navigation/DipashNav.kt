@@ -285,15 +285,25 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val homeMoments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
                 val homeScope = rememberCoroutineScope()
-                // Cinema Journal (phones): blocks from your own films, built once a day from cached facts.
+                // Cinema Journal (phones, and TVs with their own Journal): blocks from your own films, built once a day
+                // from cached facts. Today's, if already built, show at once (TV: Back lands on the same block).
+                val tvJournal = com.dipash.app.core.design.LocalTvJournal.current
+                val journalOn = (journal && !tv) || tvJournal
                 val journalFeature = state.feeds.tonightsPick ?: state.feeds.featured.firstOrNull()
-                val journalExtras by androidx.compose.runtime.produceState<com.dipash.app.core.data.journal.JournalExtras?>(null, journal, tv, state.watchlist.size, journalFeature?.id, state.feeds.loading) {
-                    value = if (journal && !tv && !state.feeds.loading) runCatching { container.journalEditions.load(state.watchlist, journalFeature) }.getOrNull() else null
+                val journalExtras by androidx.compose.runtime.produceState(
+                    if (journalOn) container.journalEditions.peek(state.watchlist, journalFeature) else null,
+                    journalOn, state.watchlist.size, journalFeature?.id, state.feeds.loading,
+                ) {
+                    value = if (journalOn && !state.feeds.loading) runCatching { container.journalEditions.load(state.watchlist, journalFeature) }.getOrNull() else null
                 }
                 // TV: its own Home, made for the remote (feature/tv); phones and tablets keep theirs.
                 if (tv) CompositionLocalProvider(com.dipash.app.feature.tv.LocalTvMenu provides openMenu) {
                     com.dipash.app.feature.tv.TvHome(
                         state, onOpen = open, onResume = { play(it.toPlayable()) }, onUpNext = { streamsVm.autoPlay(it.target) },
+                        onWatch = { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) },
+                        onToggleSave = vm::toggleWatchlist,
+                        extras = if (tvJournal) journalExtras else null,
+                        onPerson = { nav.navigate("person/$it") },
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {

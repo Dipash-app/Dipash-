@@ -78,7 +78,50 @@ internal fun TvRail(
             .focusGroup()
             .testTag("tvRail"),
     ) {
-        Column(
+        // Cinema Journal on TV: the same five places, named in spaced small capitals under smaller icons, with a brass
+        // marker beside the one you are on. Same width, same focus (the focused item on white).
+        val journal = com.dipash.app.core.design.LocalTvJournal.current
+        if (journal) Column(
+            Modifier.fillMaxHeight().padding(start = 4.dp, top = 27.dp, bottom = 27.dp).testTag("tvRailJournal"),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            Tab.entries.forEach { tab ->
+                val selected = tab == current
+                var focused by remember { mutableStateOf(false) }
+                val fg = when { focused -> Color.Black; selected -> c.onBackground; else -> c.onSurfaceVariant.copy(alpha = 0.8f) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(2.dp).height(22.dp).background(if (selected) c.primary else Color.Transparent))
+                    Spacer(Modifier.width(3.dp))
+                    androidx.tv.material3.Surface(
+                        onClick = { onTab(tab) },
+                        modifier = Modifier.size(width = 64.dp, height = 52.dp)
+                            .focusRequester(requesters.getValue(tab))
+                            .onFocusChanged { focused = it.isFocused }
+                            .semantics { this.selected = selected }
+                            .testTag("tvRailItem:" + tab.route),
+                        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+                        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+                            containerColor = Color.Transparent, focusedContainerColor = Color.White,
+                            contentColor = fg, focusedContentColor = Color.Black,
+                        ),
+                        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    ) {
+                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(if (selected || focused) tab.selectedIcon else tab.icon, null, tint = if (selected && !focused) c.primary else fg, modifier = Modifier.size(20.dp))
+                            androidx.compose.material3.Text(
+                                tvJournalLabel(tab).uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.SemiBold,
+                                ),
+                                color = fg, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        } else Column(
             Modifier.fillMaxHeight().padding(start = 14.dp, top = 27.dp, bottom = 27.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
@@ -109,4 +152,14 @@ internal fun TvRail(
             }
         }
     }
+}
+
+/**
+ * The TV Journal's names for the menu's places: Home is the Journal; Discover is Search on TV (search plus browsing);
+ * Watch and Library stay their own pages on TV (the phone's Journal folds Watch into Collection; the TV keeps both).
+ */
+internal fun tvJournalLabel(tab: Tab): String = when (tab) {
+    Tab.Home -> "Journal"
+    Tab.Discover -> "Search"
+    else -> tab.label
 }
