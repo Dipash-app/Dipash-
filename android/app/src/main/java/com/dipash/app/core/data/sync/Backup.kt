@@ -89,7 +89,11 @@ class Backup(
         capsuleRows?.let { put("capsules", com.dipash.app.core.data.capsules.CapsuleJson.encode(it)) }
         prefs?.let { s ->
             putJsonObject("settings") {
-                put("theme", s.themeMode.name); put("accent", s.accent.name)
+                // "theme" stays the older four (Obsidian, Midnight, Lumiere, System: the nearest one), read by older
+                // versions and the iPhone app; the look itself travels in three more keys they ignore. A new accent's
+                // name falls back to Signature there.
+                put("theme", s.look.legacy().name); put("accent", s.accent.name)
+                put("lookMode", s.look.mode.name); put("paletteDark", s.look.dark.name); put("paletteLight", s.look.light.name)
                 put("subSize", s.subtitles.size.name); put("subColor", s.subtitles.color.name); put("subEdge", s.subtitles.edge.name)
                 put("debrid", s.preferredDebrid); put("region", s.watchRegion); put("languages", s.audioLanguages.joinToString(","))
                 put("autoSubtitles", s.autoSubtitles)
@@ -136,7 +140,8 @@ class Backup(
         }
         var restoredSettings = false
         (root["settings"] as? JsonObject)?.let { s -> settings?.let { repo ->
-            s.s("theme")?.let { repo.setThemeMode(ThemeMode.parse(it)) }
+            if (s.s("lookMode") != null) repo.setLook(com.dipash.app.core.design.Look.read(s.s("lookMode"), s.s("paletteDark"), s.s("paletteLight"), ThemeMode.parse(s.s("theme"))))
+            else s.s("theme")?.let { repo.setThemeMode(ThemeMode.parse(it)) }
             s.s("accent")?.let { repo.setAccent(Accent.parse(it)) }
             // Only size, colour and edge travel in a backup: the font, box darkness, height, weight and spacing
             // set on this device are kept, and a value this device doesn't know leaves its own choice alone.

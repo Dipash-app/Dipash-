@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 container.settings.settings.collect { s -> withContext(Dispatchers.IO) { com.dipash.app.core.data.settings.LookMirror.remember(this@MainActivity, s) } }
             }
             val systemDark = isSystemInDarkTheme()
-            val dark = paletteFor(settings.themeMode, systemDark).dark
+            val dark = settings.look.palette(systemDark).dark
             var route by remember { mutableStateOf<String?>(null) }
             // Light status-bar icons over artwork and in dark mode; dark icons on light pages.
             val lightIcons = dark || isArtworkScreen(route)
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
             }
             val config = LocalConfiguration.current
             val tv = (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
-            DipashTheme(settings.themeMode, settings.accent, wide = config.screenWidthDp >= 600, tv = tv, journal = settings.journal && (tv || config.smallestScreenWidthDp < 600), journalPalette = settings.journalPalette) {
+            DipashTheme(settings.themeMode, settings.accent, wide = config.screenWidthDp >= 600, tv = tv, journal = settings.journal && (tv || config.smallestScreenWidthDp < 600), journalPalette = settings.journalPalette, look = settings.look) {
                 androidx.compose.runtime.CompositionLocalProvider(com.dipash.app.core.design.components.LocalTv provides tv) {
                     DipashNav(version) { route = it }
                     CrashReport()
