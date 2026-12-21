@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
@@ -199,6 +200,15 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         if (tab == CollectionTab.Library) switchTab(nav, Tab.Library)
         else { collectionTab = tab; if (nav.currentDestination?.route != Tab.Watch.route) switchTab(nav, Tab.Watch) }
     }
+    // Journal design, phones: a section reached by a swipe slides in from the side it was swiped from (route, forward).
+    var swipedTo by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    LaunchedEffect(route) { if (swipedTo?.first != route) swipedTo = null }
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val swipeGo: (JournalStop, Boolean) -> Unit = { stop, forward ->
+        val here = nav.currentDestination?.route
+        stop.collection?.takeIf { stop.tab == Tab.Watch }?.let { collectionTab = it }
+        if (here != stop.tab.route) { swipedTo = stop.tab.route to forward; switchTab(nav, stop.tab) }
+    }
     val railRequesters = remember { Tab.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     var railFocused by remember { mutableStateOf(false) }
     val currentTab = Tab.entries.firstOrNull { it.route == route }
@@ -267,12 +277,24 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         val padding = if (showBar) scaffoldPadding else WindowInsets.navigationBars.asPaddingValues()
         SharedTransitionLayout {
         CompositionLocalProvider(LocalSharedScope provides this, com.dipash.app.core.design.components.LocalSafeStory provides appSettings.safeStory) {
+        // Journal, phones: which way the section reached by a swipe slides (true: the new page comes in from the right).
+        fun androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.swipeSide(): Boolean? =
+            swipedTo?.takeIf { !tv && it.first == targetState.destination.route }?.let { it.second != rtl }
+        val enter: androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition = {
+            swipeSide()?.let { fromRight -> androidx.compose.animation.slideInHorizontally(tween(SWIPE_SLIDE_MS, easing = FastOutSlowInEasing)) { w -> if (fromRight) w else -w } }
+                ?: fadeIn(tween(if (tv) 150 else 320, easing = FastOutSlowInEasing))
+        }
+        val exit: androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+            swipeSide()?.let { fromRight -> androidx.compose.animation.slideOutHorizontally(tween(SWIPE_SLIDE_MS, easing = FastOutSlowInEasing)) { w -> if (fromRight) -w else w } }
+                ?: if (tv) ExitTransition.None else fadeOut(tween(200))
+        }
         NavHost(
             nav, startDestination = Tab.Home.route,
+            // Journal, phones: a sideways swipe on a section moves to the next one (never on pages opened from a section).
+            modifier = Modifier.journalSwipe(rail, stop = { journalStop(nav.currentDestination?.route, collectionTab) }, onGo = swipeGo),
             // TV: a quick fade in and the old page goes at once. Cross-fading two full pages (each with its glow and
             // picture) for 320 ms was too much for weaker TV boxes.
-            enterTransition = { fadeIn(tween(if (tv) 150 else 320, easing = FastOutSlowInEasing)) }, exitTransition = { if (tv) ExitTransition.None else fadeOut(tween(200)) },
-            popEnterTransition = { fadeIn(tween(if (tv) 150 else 320, easing = FastOutSlowInEasing)) }, popExitTransition = { if (tv) ExitTransition.None else fadeOut(tween(200)) },
+            enterTransition = enter, exitTransition = exit, popEnterTransition = enter, popExitTransition = exit,
         ) {
             screen(Tab.Home.route) {
                 val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb) }
@@ -366,7 +388,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     state, play, vm::remove, { switchTab(nav, Tab.Discover) },
                     sources = sourceTiles, playlistCount = playlists.size,
                     onSource = { nav.navigate("source/$it") }, onPlaylists = { nav.navigate("playlists") },
-                ) else CollectionFrame(journal, collectionTab, pickCollection) {
+                ) else CollectionFrame(journal, collectionTab, pickCollection) { CollectionSlide(journal, collectionTab) { collectionTab ->
                     if (journal && collectionTab == CollectionTab.Passport) {
                         val passportVm = viewModel { com.dipash.app.feature.passport.PassportViewModel(container.playback, container.passport, container.tmdb.isConnected) }
                         val passport by passportVm.state.collectAsStateWithLifecycle()
@@ -381,7 +403,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                             else -> com.dipash.app.feature.watch.WatchSection.Played
                         },
                     )
-                }
+                } }
             }
             screen(Tab.Library.route) {
                 val vm = viewModel { LibraryViewModel(container.library) }
@@ -983,6 +1005,29 @@ private fun CollectionFrame(journal: Boolean, current: CollectionTab, onPick: (C
         JournalCollectionTabs(current, onPick)
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { content() }
     }
+}
+
+/** Length of the sideways slide between Journal sections and Collection's tabs. */
+private const val SWIPE_SLIDE_MS = 240
+
+/**
+ * Journal design: Watching, Passport and Sources slide sideways into place (tapped or swiped), each keeping its own
+ * place in its list while another is shown. Classic look: the page as it was.
+ */
+@Composable
+internal fun CollectionSlide(journal: Boolean, current: CollectionTab, content: @Composable (CollectionTab) -> Unit) {
+    if (!journal) return content(current)
+    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    androidx.compose.animation.AnimatedContent(
+        current, Modifier.fillMaxSize(), label = "collectionTab",
+        transitionSpec = {
+            val fromRight = (targetState.ordinal > initialState.ordinal) != rtl
+            val spec = tween<androidx.compose.ui.unit.IntOffset>(SWIPE_SLIDE_MS, easing = FastOutSlowInEasing)
+            androidx.compose.animation.slideInHorizontally(spec) { w -> if (fromRight) w else -w } togetherWith
+                androidx.compose.animation.slideOutHorizontally(spec) { w -> if (fromRight) -w else w }
+        },
+    ) { tab -> holder.SaveableStateProvider(tab.name) { content(tab) } }
 }
 
 private fun switchTab(nav: NavHostController, tab: Tab) {
