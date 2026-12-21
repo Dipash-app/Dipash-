@@ -129,14 +129,18 @@ fun HomeContent(
     onPerson: (Int) -> Unit = {},
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
-        PrefetchArtwork(state.feeds)
+        PrefetchArtwork(state.feeds, visiblePerRow = 6) { JournalRows }
         JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson)
         return
     }
     val s = Dipash.spacing
     val f = state.feeds
     val c = MaterialTheme.colorScheme
-    PrefetchArtwork(f)
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Covers a row shows without scrolling: the screen's width over a card's width (plus its gap), rounded up.
+    val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val perRow = (((screenDp - s.screen.value) / (s.poster.value + s.md.value)).toInt() + 1).coerceAtLeast(1)
+    PrefetchArtwork(f, perRow) { list.layoutInfo.visibleItemsInfo.mapNotNullTo(HashSet()) { it.key as? String } }
     // Soft glow in the colour of the banner artwork, fading into the page.
     var heroArt by remember { mutableStateOf<String?>(null) }
     val wash = rememberArtworkGlow(heroArt)
@@ -144,7 +148,6 @@ fun HomeContent(
     val glow by animateColorAsState(if (Dipash.palette.dark) Color.Black else wash?.let { lerp(c.background, it.top, 0.10f) } ?: c.background, tween(700), label = "glow")
     Box(Modifier.fillMaxSize()) {
     // Slowly drifting light in the banner's colour behind the whole page.
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     AmbientGlow(wash, moving = !list.isScrollInProgress)
     LazyColumn(
         Modifier.fillMaxSize(), state = list,
@@ -199,13 +202,15 @@ fun HomeContent(
         }
         state.because.forEach { b -> row("because-" + b.heading, b.heading, b.items, onOpen, s.section) }
         if (state.watchlist.isNotEmpty()) row("watchlist", "Your Watchlist", state.watchlist, onOpen, s.section)
-        if (f.loading) {
-            repeat(3) { i -> item("ph$i") { Column(Modifier.padding(top = s.section)) { Shimmer(Modifier.padding(horizontal = s.screen).size(160.dp, 20.dp)); Spacer(Modifier.height(s.md)); PosterRowPlaceholder() } } }
-        }
         if (f.trendingMovies.isNotEmpty()) row("movies", "Trending Movies", f.trendingMovies, onOpen, s.section)
         if (f.trendingSeries.isNotEmpty()) row("series", "Trending Series", f.trendingSeries, onOpen, s.section)
         if (f.newReleases.isNotEmpty()) row("new", "New This Year", f.newReleases, onOpen, s.section)
         if (f.topRated.isNotEmpty()) row("top", "All-Time Greats", f.topRated, onOpen, s.section, "The highest rated films")
+        // Rows appear as each catalogue arrives; placeholders below them stand for the ones still on their way.
+        if (f.loading) {
+            val missing = listOf(f.trendingMovies, f.trendingSeries, f.newReleases, f.topRated).count { it.isEmpty() }.coerceAtMost(3)
+            repeat(missing) { i -> item("ph$i") { Column(Modifier.padding(top = s.section)) { Shimmer(Modifier.padding(horizontal = s.screen).size(160.dp, 20.dp)); Spacer(Modifier.height(s.md)); PosterRowPlaceholder() } } }
+        }
         state.addonRows.forEach { r ->
             row("addon-" + r.catalog.key, r.catalog.name, r.items, onOpen, s.section, "From ${r.catalog.addonName}")
         }
@@ -225,21 +230,27 @@ private fun androidx.compose.foundation.lazy.LazyListScope.row(
 }
 
 /**
- * Starts downloading the banner backdrops and the first covers of every row as soon as the feeds arrive,
- * so they are already in Coil's cache when the user swipes or scrolls to them.
+ * Fetches ahead the banner's next backdrops and the covers the user will reach next: in rows on screen, the ones just
+ * past the visible cards (the cards load their own; fetching those too downloaded them twice on first run), and the
+ * first covers of rows not on screen yet. It starts once the first covers on screen have arrived (or after 1.5 s),
+ * so it never competes with them.
  */
 @Composable
-private fun PrefetchArtwork(f: HomeFeeds) {
+private fun PrefetchArtwork(f: HomeFeeds, visiblePerRow: Int, onScreen: () -> Set<String>) {
     val context = LocalContext.current
     LaunchedEffect(f.featured, f.trendingMovies, f.trendingSeries, f.newReleases, f.topRated) {
-        // After a short pause, so what's on screen loads first; a few at a time, sized exactly as shown.
-        kotlinx.coroutines.delay(400)
+        com.dipash.app.core.design.components.ArtworkLoaded.awaitArrivals(count = 3, timeoutMs = 1_500)
         val backdrops = f.featured.drop(1).take(4).mapNotNull { com.dipash.app.core.design.components.ImageUrls.sized(it.background, com.dipash.app.core.design.components.ImageUrls.BACKDROP) }
-        val posters = listOf(f.trendingMovies, f.trendingSeries, f.newReleases, f.topRated)
-            .flatMap { row -> com.dipash.app.core.design.components.ArtworkPrefetch.nextPosters(row, -1, ahead = 6) }
+        val posters = com.dipash.app.core.design.components.ArtworkPrefetch.homePosters(
+            listOf("movies" to f.trendingMovies, "series" to f.trendingSeries, "new" to f.newReleases, "top" to f.topRated),
+            onScreen(), visiblePerRow,
+        )
         com.dipash.app.core.design.components.ArtworkPrefetch.fetch(context, (backdrops + posters).distinct())
     }
 }
+
+/** Journal: every row counts as on screen and skips the first six covers, which the page's own blocks show. */
+private val JournalRows = setOf("movies", "series", "new", "top")
 
 @Composable
 private fun Hero(

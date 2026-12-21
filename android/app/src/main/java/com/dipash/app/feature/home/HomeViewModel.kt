@@ -71,6 +71,11 @@ class HomeViewModel(
     private val playback: PlaybackRepository,
     private val addons: AddonRepository? = null,
     private val tmdb: Tmdb? = null,
+    /** The last Home, shown at once on the next launch (null: nothing kept, e.g. in tests). */
+    private val feedCache: HomeFeedCache? = null,
+    /** How long the banner may wait for TMDB's trending titles before it settles on Cinemeta's. */
+    private val trendingCapMs: Long = TRENDING_CAP_MS,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
     private val feeds = MutableStateFlow(HomeFeeds())
     private val addonRows = MutableStateFlow<List<AddonRow>>(emptyList())
@@ -194,6 +199,7 @@ class HomeViewModel(
     companion object {
         private const val MAX_ADDON_ROWS = 12
         private const val MAX_SHOWS = 10
+        const val TRENDING_CAP_MS = 1_500L
 
         /**
          * "Picked for you": titles recommended for more than one of the things you watched or saved, the most
@@ -227,73 +233,196 @@ class HomeViewModel(
         }
     }
 
-    init { refresh() }
+    init { start() }
 
-    fun refresh() {
-        feeds.value = feeds.value.copy(loading = true, error = null)
-        viewModelScope.launch {
-            coroutineScope {
-                val popularMovies = async { load(Feed.Popular(TitleType.Movie)) }
-                val popularSeries = async { load(Feed.Popular(TitleType.Series)) }
-                val newMovies = async { load(Feed.Year(TitleType.Movie, LocalDate.now().year)) }
-                val topMovies = async { load(Feed.TopRated(TitleType.Movie)) }
-                val topSeries = async { load(Feed.TopRated(TitleType.Series)) }
+    /** Home's five catalogues, by where they go. Popular first: they are the top of the page and the banner. */
+    private enum class Slot { Movies, Series, Fresh, Top, TopSeries }
 
-                val movies = popularMovies.await()
-                val series = popularSeries.await()
-                val top = topMovies.await()
-                val topS = topSeries.await()
-                val all = listOf(movies, series, newMovies.await(), top, topS)
-                if (all.all { it == null }) {
-                    feeds.value = HomeFeeds(loading = false, error = "Check your internet connection and try again.")
-                    return@coroutineScope
-                }
-                // Hero: a fresh mix every day from what's trending (TMDB, with a key) and popular, minus films you've finished.
-                val featured = featured(movies.orEmpty(), series.orEmpty(), newMovies.await().orEmpty())
-                val featuredIds = featured.map { it.id }.toSet()
-                // Tonight's pick: a highly rated title, changing once a day.
-                val pickPool = (top.orEmpty().take(40) + topS.orEmpty().take(20)).filter { it.id !in featuredIds }
-                val pick = pickPool.getOrNull(LocalDate.now().dayOfYear % pickPool.size.coerceAtLeast(1))
-                feeds.value = HomeFeeds(
-                    loading = false,
-                    featured = featured,
-                    tonightsPick = pick,
-                    trendingMovies = movies.orEmpty().filter { it.id !in featuredIds },
-                    trendingSeries = series.orEmpty().filter { it.id !in featuredIds },
-                    newReleases = newMovies.await().orEmpty(),
-                    topRated = top.orEmpty(),
-                )
-            }
+    /** One load's rows as they arrive (main thread only); null: not arrived yet (or failed). */
+    private class Rows {
+        val got = HashMap<Slot, List<Title>?>()
+        fun settled(slot: Slot) = slot in got
+        operator fun get(slot: Slot): List<Title>? = got[slot]
+    }
+
+    /** The saved Home from the last launch, shown until fresh rows replace it; null when there is none. */
+    private var saved: HomeFeeds? = null
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    private fun start() {
+        loadJob = viewModelScope.launch {
+            // The saved copy and the catalogues are asked for at once; the copy (a small local file) wins easily.
+            val savedRead = async(kotlinx.coroutines.Dispatchers.IO) { feedCache?.let { runCatching { it.read() }.getOrNull() } }
+            loadFresh(savedRead)
         }
     }
+
+    /**
+     * Loads Home again. Rows already on screen stay until fresh ones replace them (a quiet refresh); with nothing to
+     * show yet (first run, or after an error) the placeholders return.
+     */
+    fun refresh() {
+        loadJob?.cancel()
+        val shown = feeds.value
+        feeds.value = if (shown.hasRows) shown.copy(loading = false, error = null) else HomeFeeds(loading = true)
+        loadJob = viewModelScope.launch { loadFresh(null) }
+    }
+
+    /**
+     * Each catalogue's row is shown as soon as it arrives, instead of waiting for all five. The banner comes from
+     * Cinemeta's popular rows at once; TMDB's trending titles (with a key, asked at the very start) join it only if
+     * they are ready within [trendingCapMs] of the banner appearing, and the slide on screen is kept, so nothing
+     * jumps under the user. When everything has settled, the result is saved for the next launch.
+     */
+    private suspend fun loadFresh(savedRead: kotlinx.coroutines.Deferred<HomeFeedCache.Saved?>?) = coroutineScope {
+        val day = today()
+        val api = tmdb?.takeIf { it.isConnected }
+        val trending = async { if (api == null) null else coroutineScope {
+            val m = async { runCatching { api.trending(TitleType.Movie) }.getOrNull().orEmpty() }
+            val s = async { runCatching { api.trending(TitleType.Series) }.getOrNull().orEmpty() }
+            m.await() to s.await()
+        } }
+        val finished = async { runCatching { playback.portable() }.getOrDefault(emptyList()).filter { it.finished && ':' !in it.key }.map { it.key }.toSet() }
+        val feedsFor = mapOf(
+            Slot.Movies to Feed.Popular(TitleType.Movie), Slot.Series to Feed.Popular(TitleType.Series),
+            Slot.Fresh to Feed.Year(TitleType.Movie, day.year), Slot.Top to Feed.TopRated(TitleType.Movie), Slot.TopSeries to Feed.TopRated(TitleType.Series),
+        )
+        val pending = feedsFor.mapValues { (_, feed) -> async { load(feed) } }
+
+        // The saved copy first, if nothing newer is on screen.
+        savedRead?.await()?.let { copy ->
+            val shown = copy.feeds.withPickFor(day, copy.day)
+            saved = shown
+            if (!feeds.value.hasRows) feeds.value = shown
+        }
+        // What stays on screen until each fresh row replaces it: the saved copy, or (a refresh) the rows shown now.
+        val base = saved ?: feeds.value.takeIf { it.hasRows }
+        val rows = Rows()
+        var hero: List<Title>? = null
+        var pick: Title? = null
+        var pickDone = false
+
+        fun publish(loading: Boolean) {
+            val p = pick ?: base?.tonightsPick
+            val h = (hero ?: base?.featured.orEmpty()).filter { it.id != p?.id }
+            val ids = h.mapTo(HashSet()) { it.id }
+            feeds.value = HomeFeeds(
+                loading = loading && base == null,
+                featured = h,
+                tonightsPick = p,
+                trendingMovies = (rows[Slot.Movies] ?: base?.trendingMovies.orEmpty()).filter { it.id !in ids },
+                trendingSeries = (rows[Slot.Series] ?: base?.trendingSeries.orEmpty()).filter { it.id !in ids },
+                newReleases = rows[Slot.Fresh] ?: base?.newReleases.orEmpty(),
+                topRated = rows[Slot.Top] ?: base?.topRated.orEmpty(),
+            )
+        }
+
+        suspend fun cinemetaHero(): List<Title> = HeroLogic.keepFirst(
+            feeds.value.featured.firstOrNull(),
+            HeroLogic.pick(rows[Slot.Movies].orEmpty(), rows[Slot.Series].orEmpty(), rows[Slot.Fresh].orEmpty(), null, null, finished.await(), day, openSeed) { _, _ -> null },
+            finished.await(),
+        )
+
+        var upgrade: kotlinx.coroutines.Job? = null
+        // Rows land in the order they arrive (each catalogue is its own request).
+        val order = kotlinx.coroutines.channels.Channel<Slot>(Slot.entries.size)
+        pending.forEach { (slot, d) -> launch { d.join(); order.send(slot) } }
+        repeat(pending.size) {
+            val slot = order.receive()
+            rows.got[slot] = pending.getValue(slot).await()
+            if (hero == null && rows.settled(Slot.Movies) && rows.settled(Slot.Series) && (rows[Slot.Movies] != null || rows[Slot.Series] != null)) {
+                // The banner at once from Cinemeta; never waiting on TMDB.
+                hero = cinemetaHero()
+                if (api != null) upgrade = launch {
+                    // TMDB's trending titles (asked at the start) join within the cap, the slide on screen kept.
+                    val better = kotlinx.coroutines.withTimeoutOrNull(trendingCapMs) { trending.await()?.let { withTrending(it, rows, finished.await(), day) } }
+                    if (!better.isNullOrEmpty()) {
+                        hero = HeroLogic.keepFirst(feeds.value.featured.firstOrNull(), better, finished.await())
+                        publish(loading = feeds.value.loading)
+                    }
+                }
+            }
+            if (!pickDone && rows.settled(Slot.Top) && rows.settled(Slot.TopSeries)) {
+                pickDone = true
+                val exclude = hero.orEmpty().mapTo(HashSet()) { it.id }
+                pick = HeroLogic.tonightsPick(rows[Slot.Top].orEmpty(), rows[Slot.TopSeries].orEmpty(), exclude, day, keep = (saved ?: feeds.value).tonightsPick)
+            }
+            publish(loading = it < pending.size - 1)
+        }
+        upgrade?.join()
+        trending.cancel()
+
+        if (Slot.entries.all { rows[it] == null }) {
+            // Nothing arrived: keep the saved Home if there is one, or say what's wrong.
+            feeds.value = base?.copy(loading = false, error = null)
+                ?: HomeFeeds(loading = false, error = "Check your internet connection and try again.")
+            return@coroutineScope
+        }
+        if (hero.isNullOrEmpty()) { hero = cinemetaHero(); publish(loading = false) }
+        val result = feeds.value
+        saved = null
+        feedCache?.let { c -> launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { c.write(result, day.toEpochDay()) } } }
+    }
+
+    /** The banner with TMDB's trending titles mixed in (their IMDb ids looked up), or null if none could be used. */
+    private suspend fun withTrending(t: Pair<List<Title>, List<Title>>, rows: Rows, finished: Set<String>, day: LocalDate): List<Title>? {
+        val api = tmdb ?: return null
+        return HeroLogic.pick(rows[Slot.Movies].orEmpty(), rows[Slot.Series].orEmpty(), rows[Slot.Fresh].orEmpty(), t.first, t.second, finished, day, openSeed) { type, id ->
+            runCatching { api.imdbId(type, id) }.getOrNull()
+        }.takeIf { it.isNotEmpty() }
+    }
+
+    /** A saved copy from another day gets today's pick from its own top rows (the pick changes once a day). */
+    private fun HomeFeeds.withPickFor(day: LocalDate, savedDay: Long): HomeFeeds =
+        if (savedDay == day.toEpochDay()) this
+        else copy(tonightsPick = HeroLogic.tonightsPick(topRated, emptyList(), featured.mapTo(HashSet()) { it.id }, day, keep = null) ?: tonightsPick)
 
     /** Changes the carousel's order each time the app opens; which titles it holds changes once a day. */
     private val openSeed = System.nanoTime()
 
-    private suspend fun featured(movies: List<Title>, series: List<Title>, fresh: List<Title>): List<Title> = coroutineScope {
-        val api = tmdb?.takeIf { it.isConnected }
-        val trendM = async { api?.let { runCatching { it.trending(TitleType.Movie) }.getOrNull() }.orEmpty() }
-        val trendS = async { api?.let { runCatching { it.trending(TitleType.Series) }.getOrNull() }.orEmpty() }
-        val finished = runCatching { playback.portable() }.getOrDefault(emptyList()).filter { it.finished && ':' !in it.key }.map { it.key }.toSet()
-        val picks = HeroPicker.pick(
-            movies = trendM.await() + movies + fresh.take(10), series = trendS.await() + series,
-            exclude = finished, day = LocalDate.now().toEpochDay(), seed = openSeed, count = HeroPicker.COUNT + 3,
-        )
-        // Trending titles come with TMDB ids: find their IMDb ids, so streams, logos and the page all work.
-        val resolved = picks.map { t ->
-            async {
-                val (type, id) = Tmdb.parseTitleId(t.id) ?: return@async t
-                val imdb = runCatching { api?.imdbId(type, id) }.getOrNull() ?: return@async null
-                t.copy(id = imdb, logo = "https://images.metahub.space/logo/medium/$imdb/img")
-            }
-        }.awaitAll().filterNotNull()
-        resolved.filter { it.id !in finished }.distinctBy { it.id }.take(HeroPicker.COUNT)
-    }
-
     fun toggleWatchlist(title: Title) { viewModelScope.launch { library.toggleWatchlist(title) } }
 
-
     private suspend fun load(feed: Feed): List<Title>? = runCatching { metadata.feed(feed) }.getOrNull()
+}
+
+/** The banner and Tonight's pick, apart from where their titles come from, so they are tested directly. */
+object HeroLogic {
+    /**
+     * The banner from Cinemeta's popular rows and new films, with TMDB's trending titles first when given ([trendM],
+     * [trendS]). Trending titles carry TMDB ids: [imdbOf] finds their IMDb ids, so streams, logos and the page all
+     * work; those it can't are left out. Films you've finished are left out.
+     */
+    suspend fun pick(
+        movies: List<Title>, series: List<Title>, fresh: List<Title>, trendM: List<Title>?, trendS: List<Title>?,
+        finished: Set<String>, day: LocalDate, seed: Long, imdbOf: suspend (TitleType, Int) -> String?,
+    ): List<Title> = coroutineScope {
+        val picks = HeroPicker.pick(
+            movies = trendM.orEmpty() + movies + fresh.take(10), series = trendS.orEmpty() + series,
+            exclude = finished, day = day.toEpochDay(), seed = seed, count = HeroPicker.COUNT + 3,
+        )
+        picks.map { t ->
+            async {
+                val (type, id) = Tmdb.parseTitleId(t.id) ?: return@async t
+                val imdb = imdbOf(type, id) ?: return@async null
+                t.copy(id = imdb, logo = "https://images.metahub.space/logo/medium/$imdb/img")
+            }
+        }.awaitAll().filterNotNull().filter { it.id !in finished }.distinctBy { it.id }.take(HeroPicker.COUNT)
+    }
+
+    /** Keeps the slide already on screen ([first]) where it is, so a newer banner never swaps it under the user. */
+    fun keepFirst(first: Title?, next: List<Title>, finished: Set<String>): List<Title> =
+        if (first == null || first.id in finished || next.isEmpty()) next
+        else listOf(first) + next.filter { it.id != first.id }.take(HeroPicker.COUNT - 1)
+
+    /**
+     * Tonight's pick: a highly rated title, changing once a day. [keep] (the one already shown) stays while it is
+     * still among today's choices, so a fresh load doesn't change it (nor rebuild the Journal around it).
+     */
+    fun tonightsPick(top: List<Title>, topSeries: List<Title>, exclude: Set<String>, day: LocalDate, keep: Title?): Title? {
+        val pool = (top.take(40) + topSeries.take(20)).filter { it.id !in exclude }
+        keep?.let { k -> pool.firstOrNull { it.id == k.id }?.let { return it } }
+        return pool.getOrNull(day.dayOfYear % pool.size.coerceAtLeast(1))
+    }
 }
 
 /**

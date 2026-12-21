@@ -61,9 +61,8 @@ data class DnsStatus(val wanted: DnsChoice, val inUse: DnsChoice?, val checking:
 }
 
 /**
- * The reachability check: a real DNS question (example.com, type A) sent over HTTPS (RFC 8484 GET), with a short
- * timeout and one retry. Only a proper DNS answer counts, so a captive portal or block page that returns 200 with
- * a web page doesn't pass.
+ * What counts as a DNS answer over HTTPS (RFC 8484): the wire question for example.com and the checks on a reply.
+ * The app's own check now asks through the resolver lookups use ([SwitchableDns]), so its connection is reused.
  */
 object DnsProbe {
     /** The DNS wire query for example.com A, ID 0, recursion desired. */
@@ -89,42 +88,7 @@ object DnsProbe {
         return rcode != 2 && rcode != 5
     }
 
-    const val TIMEOUT_MS = 4_000L
     const val RETRY_PAUSE_MS = 1_000L
-
-    /** Asks [choice] for example.com, reaching the service at its fixed addresses. Blocking; call off the main thread. */
-    fun answers(choice: DnsChoice): Boolean {
-        val url = choice.url?.toHttpUrl() ?: return false
-        val fixed = runCatching { choice.bootstrap.map { InetAddress.getByName(it) } }.getOrDefault(emptyList())
-        val client = OkHttpClient.Builder()
-            .dns(object : Dns {
-                override fun lookup(hostname: String): List<InetAddress> =
-                    if (hostname == url.host && fixed.isNotEmpty()) fixed else Dns.SYSTEM.lookup(hostname)
-            })
-            .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .build()
-        val request = okhttp3.Request.Builder()
-            .url(url.newBuilder().addQueryParameter("dns", QUESTION_PARAM).build())
-            .header("Accept", "application/dns-message")
-            .build()
-        try {
-            for (attempt in 0 until 2) {
-                val ok = runCatching {
-                    client.newCall(request).execute().use { r -> accepts(r.code, r.body?.bytes()) }
-                }.getOrDefault(false)
-                if (ok) return true
-                if (attempt == 0) Thread.sleep(RETRY_PAUSE_MS)
-            }
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        } finally {
-            client.dispatcher.executorService.shutdown()
-            client.connectionPool.evictAll()
-        }
-        return false
-    }
 }
 
 /** Where the choice is kept: read synchronously at start, so the first request already uses it. */
@@ -154,8 +118,15 @@ class SwitchableDns(
     private val system: Dns = Dns.SYSTEM,
     private val resolverFor: (DnsChoice) -> Dns? = ::dohFor,
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
-    private val probe: (DnsChoice) -> Boolean = DnsProbe::answers,
+    /**
+     * The reachability check. Null (the app): the check is asked through the very resolver lookups will use, so its
+     * encrypted connection is already open for the first real lookup, and the app's main hosts are looked up
+     * straight after it passes ([warmHosts]).
+     */
+    private val probe: ((DnsChoice) -> Boolean)? = null,
     private val runInBackground: (Runnable) -> Unit = { checkExecutor.execute(it) },
+    /** Names looked up in the background once a service passes the check, so the first covers don't wait on DNS. */
+    private val warmHosts: List<String> = if (probe == null) WARM_HOSTS else emptyList(),
 ) : Dns {
     @Volatile var choice: DnsChoice = store.load()
         private set
@@ -188,16 +159,35 @@ class SwitchableDns(
         _status.value = DnsStatus(wanted, null, true)
         runInBackground(Runnable {
             for (candidate in order) {
-                val ok = runCatching { probe(candidate) }.getOrDefault(false)
+                val ok = runCatching { probe?.invoke(candidate) ?: viaResolver(candidate) }.getOrDefault(false)
                 if (generation.get() != mine) return@Runnable
                 if (ok) {
                     downUntil = 0L
                     _status.value = DnsStatus(wanted, candidate, false)
+                    // Still on the check's thread: look up the app's main hosts now, over the connection the check
+                    // just opened. Lookups never wait on this; a name asked meanwhile is simply looked up as usual.
+                    for (host in warmHosts) {
+                        if (generation.get() != mine) return@Runnable
+                        runCatching { lookup(host) }
+                    }
                     return@Runnable
                 }
             }
             if (generation.get() == mine) _status.value = DnsStatus(wanted, null, false)
         })
+    }
+
+    /**
+     * The check through [candidate]'s own resolver (the one lookups use): a real question for example.com, answered
+     * with addresses, with one retry. A captive portal or block page fails, since it is no DNS answer.
+     */
+    private fun viaResolver(candidate: DnsChoice): Boolean {
+        val resolver = resolvers.getOrPut(candidate) { resolverFor(candidate) ?: return false }
+        for (attempt in 0 until 2) {
+            if (runCatching { resolver.lookup(PROBE_HOST).isNotEmpty() }.getOrDefault(false)) return true
+            if (attempt == 0) try { Thread.sleep(DnsProbe.RETRY_PAUSE_MS) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
+        }
+        return false
     }
 
     fun select(next: DnsChoice) {
@@ -247,6 +237,9 @@ class SwitchableDns(
         }
 
         const val CACHE_MS = 10 * 60_000L
+        const val PROBE_HOST = "example.com"
+        /** Catalogue, covers and (with a key) TMDB: what the first screen asks for. Only names; nothing about the user. */
+        val WARM_HOSTS = listOf("images.metahub.space", "v3-cinemeta.strem.io", "image.tmdb.org", "api.themoviedb.org")
         const val FALLBACK_MS = 60_000L
 
         private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")

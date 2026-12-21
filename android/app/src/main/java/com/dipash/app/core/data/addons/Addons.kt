@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -151,7 +154,9 @@ private const val CINEMETA_ID = "com.linvo.cinemeta"
 class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /** Manifests are parsed off the main thread (a big add-on's manifest lists hundreds of catalogues). */
     val addons: Flow<List<Addon>> = dao.all().map { list -> list.mapNotNull { e -> runCatching { Addon(e, parseManifest(e.manifestJson)) }.getOrNull() } }
+        .flowOn(Dispatchers.Default)
 
     /** Accepts stremio:// links, base URLs and full manifest URLs. Returns the manifest URL. */
     fun normalise(input: String): String {
@@ -168,7 +173,7 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
     suspend fun preview(input: String): Pair<AddonManifest, Boolean> {
         val url = normalise(input)
         val text = try { http.getText(url) } catch (e: IOException) { throw IOException("Couldn't reach the add-on (${e.message})") }
-        val manifest = try { parseManifest(text) } catch (e: Exception) { throw IOException("That link isn't a Stremio add-on") }
+        val manifest = try { withContext(Dispatchers.Default) { parseManifest(text) } } catch (e: Exception) { throw IOException("That link isn't a Stremio add-on") }
         return manifest to (dao.get(url) != null)
     }
 
@@ -176,7 +181,7 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
     suspend fun install(input: String): AddonManifest {
         val url = normalise(input)
         val text = try { http.getText(url) } catch (e: IOException) { throw IOException("Couldn't reach the add-on (${e.message})") }
-        val manifest = try { parseManifest(text) } catch (e: Exception) { throw IOException("That URL isn't a Stremio add-on manifest") }
+        val manifest = try { withContext(Dispatchers.Default) { parseManifest(text) } } catch (e: Exception) { throw IOException("That URL isn't a Stremio add-on manifest") }
         val existing = dao.get(url)
         dao.upsert(AddonEntry(url, text, existing?.position ?: (dao.maxPosition() + 1), existing?.enabled ?: true, existing?.installedAt ?: System.currentTimeMillis()))
         return manifest
@@ -210,7 +215,7 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
                 launch {
                     val r = try {
                         val text = withTimeout(20_000) { http.getText("${addon.base}/stream/${type.key}/${enc(videoId)}.json") }
-                        AddonStreams(addon.manifest.name, false, parseStreams(addon.manifest.name, text))
+                        AddonStreams(addon.manifest.name, false, withContext(Dispatchers.Default) { parseStreams(addon.manifest.name, text) })
                     } catch (e: Exception) {
                         AddonStreams(addon.manifest.name, false, error = if (e is kotlinx.coroutines.TimeoutCancellationException) "Timed out" else e.message ?: "Failed")
                     }
@@ -229,7 +234,7 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
             async {
                 runCatching {
                     val text = withTimeout(15_000) { http.getText("${addon.base}/subtitles/${type.key}/${enc(videoId)}.json") }
-                    parseSubtitles(addon.manifest.name, text)
+                    withContext(Dispatchers.Default) { parseSubtitles(addon.manifest.name, text) }
                 }.getOrDefault(emptyList())
             }
         }.awaitAll().flatten()

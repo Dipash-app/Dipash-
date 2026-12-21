@@ -50,10 +50,19 @@ fun rememberArtworkGlow(url: String?): ArtworkGlow? {
     var glow by remember(url) { mutableStateOf(AmbientCache.get(url)) }
     LaunchedEffect(url) {
         if (url == null || glow != null) return@LaunchedEffect
-        val result = SingletonImageLoader.get(context).execute(
-            // The same sized address the pictures use, so the disk copy is shared instead of fetching an original.
-            ImageRequest.Builder(context).data(ImageUrls.sized(url, ImageUrls.BACKDROP)).size(Size(24, 24)).allowHardware(false).build()
-        )
+        // The same sized address the pictures use, so the disk copy is shared instead of fetching an original.
+        val sized = ImageUrls.sized(url, ImageUrls.BACKDROP) ?: return@LaunchedEffect
+        fun request(cachedOnly: Boolean) = ImageRequest.Builder(context).data(sized).size(Size(24, 24)).allowHardware(false)
+            .apply { if (cachedOnly) networkCachePolicy(coil3.request.CachePolicy.DISABLED) }.build()
+        val loader = SingletonImageLoader.get(context)
+        // When the banner is downloading this very picture, wait for it and read the copy it saved, instead of a
+        // second download of the same backdrop racing the one on screen.
+        var result = loader.execute(request(cachedOnly = true))
+        if (result !is SuccessResult) {
+            // Real time, off the frame clock (the wait is for a download, not an animation).
+            withContext(Dispatchers.Default) { ArtworkLoaded.await(sized, timeoutMs = 6_000) }
+            result = loader.execute(request(cachedOnly = false))
+        }
         val bitmap = (result as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
         glow = withContext(Dispatchers.Default) { glowColors(bitmap) }?.also { AmbientCache.put(url, it) }
     }

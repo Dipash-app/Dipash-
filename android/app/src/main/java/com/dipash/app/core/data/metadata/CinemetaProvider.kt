@@ -5,6 +5,8 @@ import com.dipash.app.core.model.Title
 import com.dipash.app.core.model.TitleDetails
 import com.dipash.app.core.model.TitleType
 import com.dipash.app.core.network.getText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -53,7 +55,13 @@ class CinemetaProvider(
         catalog(type, "top", listOf("search=" + enc(query)))
 
     override suspend fun details(type: TitleType, id: String): TitleDetails {
-        val root = json.parseToJsonElement(http.getText("$base/meta/${type.key}/${enc(id)}.json")).jsonObject
+        val text = http.getText("$base/meta/${type.key}/${enc(id)}.json")
+        // Parsing a large series (hundreds of episodes) is real work: never on the main thread.
+        return withContext(Dispatchers.Default) { parseDetails(text, type) }
+    }
+
+    private fun parseDetails(text: String, type: TitleType): TitleDetails {
+        val root = json.parseToJsonElement(text).jsonObject
         val meta = root["meta"] as? JsonObject ?: throw IllegalStateException("Title not found")
         val title = meta.toTitle(type) ?: throw IllegalStateException("Title not found")
         val episodes = (meta["videos"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.toEpisode() }
@@ -71,8 +79,11 @@ class CinemetaProvider(
 
     suspend fun catalog(type: TitleType, id: String, extras: List<String>): List<Title> {
         val path = "$base/catalog/${type.key}/$id" + (if (extras.isEmpty()) "" else "/" + extras.joinToString("&")) + ".json"
-        val root = json.parseToJsonElement(http.getText(path)).jsonObject
-        return (root["metas"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }
+        val text = http.getText(path)
+        return withContext(Dispatchers.Default) {
+            val root = json.parseToJsonElement(text).jsonObject
+            (root["metas"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }
+        }
     }
 
     private fun JsonObject.toTitle(fallbackType: TitleType): Title? {

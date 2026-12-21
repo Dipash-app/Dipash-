@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dipash.app.core.data.settings.AppSettings
 import com.dipash.app.core.data.settings.ThemeMode
 import com.dipash.app.core.design.DipashTheme
 import com.dipash.app.core.design.paletteFor
@@ -45,7 +44,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleLaunch(intent)
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         setContent {
-            val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
+            // The last known look first (read synchronously), so a Journal or Lumière user doesn't see the default
+            // look flash before DataStore answers; the copy follows every change.
+            val firstLook = remember { com.dipash.app.core.data.settings.LookMirror.initial(this@MainActivity) }
+            val settings by container.settings.settings.collectAsStateWithLifecycle(firstLook)
+            LaunchedEffect(Unit) {
+                container.settings.settings.collect { s -> withContext(Dispatchers.IO) { com.dipash.app.core.data.settings.LookMirror.remember(this@MainActivity, s) } }
+            }
             val systemDark = isSystemInDarkTheme()
             val dark = paletteFor(settings.themeMode, systemDark).dark
             var route by remember { mutableStateOf<String?>(null) }

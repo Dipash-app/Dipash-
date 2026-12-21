@@ -8,6 +8,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.DisposableEffect
+import coil3.decode.DataSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,14 +52,18 @@ fun Artwork(
     requestWidth: Int = 0,
 ) {
     var shown by remember(url) { mutableStateOf(false) }
-    // A failed image keeps being retried, waiting longer each time, for as long as it is on screen.
-    // If Cinemeta's server has none, another source (TMDB, with the user's key) is asked once.
+    // Pictures already on the phone (memory or disk) appear at once; only downloaded ones fade in.
+    var instant by remember(url) { mutableStateOf(false) }
+    // A failed image is retried a few times, waiting longer each time, while it is on screen (it is tried again the
+    // next time it appears). If Cinemeta's server has none, another source (TMDB, with the user's key) is asked
+    // once; a picture the host says doesn't exist (404/410) isn't asked for again.
     var attempt by remember(url) { mutableStateOf(0) }
     var alternative by remember(url) { mutableStateOf<String?>(null) }
     var askedAlternative by remember(url) { mutableStateOf(false) }
     val model = remember(url, requestWidth, alternative) { ImageUrls.sized(alternative ?: url, requestWidth) }
     val retry = remember(url) { mutableStateOf(false) }
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(280), label = "artwork")
+    var failedCode by remember(url) { mutableStateOf<Int?>(null) }
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, if (instant) snap() else tween(280), label = "artwork")
     Box(modifier.background(placeholderBrush(fallbackText)), contentAlignment = Alignment.Center) {
         if (showFallbackText) {
             Text(
@@ -70,15 +77,25 @@ fun Artwork(
             )
         }
         if (model != null) key(model, attempt) {
+            DisposableEffect(Unit) {
+                ArtworkLoaded.started(model)
+                onDispose { ArtworkLoaded.finished(model, shown = false) }
+            }
             AsyncImage(
                 model = model,
                 contentDescription = null,
                 contentScale = contentScale,
                 alignment = alignment,
                 modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
-                onSuccess = { shown = true },
+                onSuccess = { s ->
+                    instant = s.result.dataSource != DataSource.NETWORK
+                    shown = true
+                    ArtworkLoaded.finished(model, shown = true)
+                },
                 onError = { e ->
                     Log.w("Artwork", "Image failed: $model", e.result.throwable)
+                    ArtworkLoaded.finished(model, shown = false)
+                    failedCode = ArtworkFallback.httpCode(e.result.throwable)
                     retry.value = true
                 },
             )
@@ -89,7 +106,9 @@ fun Artwork(
                 askedAlternative = true
                 ArtworkFallback.alternative(url)?.let { alternative = it; retry.value = false; return@LaunchedEffect }
             }
-            kotlinx.coroutines.delay(ArtworkFallback.backoffMs(attempt))
+            // Stop for good after a 404/410 or a few tries; the placeholder with the name stays.
+            val wait = ArtworkFallback.nextRetryMs(attempt, failedCode) ?: return@LaunchedEffect
+            kotlinx.coroutines.delay(wait)
             retry.value = false
             attempt++
         }

@@ -51,6 +51,8 @@ class AppContainer(context: Context) {
         chain.proceed(if (wiki) req.newBuilder().header("User-Agent", com.dipash.app.core.data.metadata.WikidataQueries.userAgent(version)).build() else req)
     }.build() }
     val metadata: MetadataProvider by lazy { CinemetaProvider(http) }
+    /** The last Home that loaded, shown at once on the next launch (catalogue data only, this device only). */
+    val homeFeeds by lazy { com.dipash.app.feature.home.HomeFeedCache(context.filesDir.resolve("home/feeds.json")) }
     private val db by lazy { DipashDatabase.create(context) }
     val library by lazy { LibraryRepository(db.library()) }
     val playback: PlaybackRepository by lazy {

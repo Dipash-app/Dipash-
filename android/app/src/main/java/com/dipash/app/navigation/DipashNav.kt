@@ -297,7 +297,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             enterTransition = enter, exitTransition = exit, popEnterTransition = enter, popExitTransition = exit,
         ) {
             screen(Tab.Home.route) {
-                val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb) }
+                val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb, container.homeFeeds) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by this entry so the stream page (pushed on top) shares it, as from a title page.
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }

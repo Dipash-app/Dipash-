@@ -13,6 +13,8 @@ import javax.crypto.spec.GCMParameterSpec
 /** Small key/value store for tokens. Never log what goes in here. */
 interface SecretStore {
     fun get(key: String): String?
+    /** Whether a value is stored, without decrypting it (cheap; safe on the main thread). */
+    fun has(key: String): Boolean = get(key) != null
     fun put(key: String, value: String)
     fun remove(key: String)
 }
@@ -68,6 +70,9 @@ class KeystoreSecretStore(context: Context) : SecretStore {
             null
         }
     }
+
+    /** Not synchronized and no Keystore call: only whether the ciphertext is there. */
+    override fun has(key: String): Boolean = prefs.contains(key)
 
     @Synchronized
     override fun put(key: String, value: String) {

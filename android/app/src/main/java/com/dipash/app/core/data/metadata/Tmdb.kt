@@ -226,7 +226,9 @@ class Tmdb(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val _connected = MutableStateFlow(secrets.get(K_KEY) != null)
+    // Only whether a key is stored (no Keystore decryption), so making this object on the main thread never waits
+    // on the secrets lock while other parts read their secrets in the background. The key itself is read on IO.
+    private val _connected = MutableStateFlow(secrets.has(K_KEY))
     val connected: StateFlow<Boolean> = _connected
     val isConnected: Boolean get() = _connected.value
     private val imdbCache = HashMap<String, Int>()
@@ -588,8 +590,12 @@ class Tmdb(
 
     // ---------- plumbing ----------
 
-    private suspend fun get(endpoint: String, vararg query: Pair<String, String>, key: String? = secrets.get(K_KEY)): JsonObject {
-        val k = key ?: throw TmdbException("Add your TMDB key in Settings → Metadata")
+    private suspend fun get(endpoint: String, vararg query: Pair<String, String>, key: String? = null): JsonObject {
+        val k = key ?: withContext(Dispatchers.IO) { secrets.get(K_KEY) } ?: run {
+            // A stored key that can't be read any more (e.g. restored on another device) means not connected.
+            _connected.value = false
+            throw TmdbException("Add your TMDB key in Settings → Metadata")
+        }
         val url: HttpUrl = "$base/$endpoint".toHttpUrl().newBuilder().apply {
             query.forEach { (n, v) -> addQueryParameter(n, v) }
             if (!k.isBearer()) addQueryParameter("api_key", k)
