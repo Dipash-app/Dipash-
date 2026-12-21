@@ -303,8 +303,8 @@ internal class TvJournalSpot(var block: Int = 0, var id: String = "") {
     }
 }
 
-private val Kicker = JournalKicker.copy(fontSize = 12.sp, lineHeight = 16.sp)
-private val Serif = TextStyle(fontFamily = SerifDisplay)
+internal val Kicker = JournalKicker.copy(fontSize = 12.sp, lineHeight = 16.sp)
+internal val Serif = TextStyle(fontFamily = SerifDisplay)
 private val Edge: Dp = TvDims.edge
 
 /** "Dipash." and today's date over a thin rule; the edition number is the day of the year. */
@@ -368,7 +368,7 @@ private fun DailyEdition(
 
 /** A flat Journal button for the remote: brass when [filled], a faint wash otherwise, brass words for a [link]; white when focused. */
 @Composable
-private fun JButton(text: String, filled: Boolean, modifier: Modifier, link: Boolean = false, onClick: () -> Unit) {
+internal fun JButton(text: String, filled: Boolean, modifier: Modifier, link: Boolean = false, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, modifier = modifier,
@@ -389,7 +389,7 @@ private fun JButton(text: String, filled: Boolean, modifier: Modifier, link: Boo
 
 /** A block the remote can rest on as a whole: a brass edge and a faint wash when focused; OK opens what it shows. */
 @Composable
-private fun JBlock(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun JBlock(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, modifier = modifier,
@@ -405,7 +405,7 @@ private fun JBlock(modifier: Modifier, onClick: () -> Unit, content: @Composable
 
 /** A section's heading: a thin rule, a small brass kicker, a serif line and an optional plain line under it. */
 @Composable
-private fun Heading(kicker: String, title: String, sub: String? = null) {
+internal fun Heading(kicker: String, title: String, sub: String? = null) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(start = Edge, end = Edge, bottom = 10.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp), color = c.outline, thickness = 0.5.dp)

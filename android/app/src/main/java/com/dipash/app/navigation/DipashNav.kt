@@ -520,8 +520,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val detailStreams by streamsVm.state.collectAsStateWithLifecycle()
                 StreamHost(streamsVm, onShowList = { nav.navigate("streams") })
                 val capsule = com.dipash.app.feature.capsules.rememberTitleCapsule(state.details, state.watched, openCapsule)
-                // Cinema Journal: Beyond the Frame (Wikipedia + Wikidata), looked up only in the Journal design, cached a week.
-                val frameId = state.details?.title?.id?.takeIf { journal && !tv && it.startsWith("tt") }
+                // Cinema Journal: Beyond the Frame (Wikipedia + Wikidata), looked up only in the Journal design (phones, and
+                // TVs with their own Journal), cached a week.
+                val tvJournal = com.dipash.app.core.design.LocalTvJournal.current
+                val frameId = state.details?.title?.id?.takeIf { ((journal && !tv) || tvJournal) && it.startsWith("tt") }
                 val frame by androidx.compose.runtime.produceState<com.dipash.app.core.data.metadata.FrameArticle?>(null, frameId) {
                     value = frameId?.let { fid -> runCatching { container.frame.load(fid) }.getOrNull() }
                 }
@@ -555,6 +557,24 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onLinkSearch = vm::searchLink, onLinkPick = vm::pickLink, onLinkReset = vm::resetLink,
                         capsuleMenu = capsule.menu,
                         onCapsule = { capsule.key?.let { openCapsule(it, type) } },
+                        // Cinema Journal on TV: the same material and ways on as the phone's title page.
+                        frame = frame?.takeIf { it.worthShowing },
+                        frameWatched = filmWatched,
+                        beforeYouWatch = beforeYouWatch,
+                        onFrame = {
+                            com.dipash.app.feature.frame.FrameHandoff.title = state.details?.title
+                            com.dipash.app.feature.frame.FrameHandoff.extras = state.extras
+                            com.dipash.app.feature.frame.FrameHandoff.ratings = state.ratings
+                            com.dipash.app.feature.frame.FrameHandoff.watched = filmWatched
+                            frameId?.let { nav.navigate("frame/$it") }
+                        },
+                        onRabbitHole = {
+                            state.details?.title?.let { t ->
+                                com.dipash.app.feature.universe.RabbitHandoff.title = t
+                                com.dipash.app.feature.universe.RabbitHandoff.extras = state.extras
+                                nav.navigate("rabbit")
+                            }
+                        },
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
@@ -622,16 +642,20 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val extras = if (handed != null) com.dipash.app.feature.frame.FrameHandoff.extras else null
                 val vm = viewModel { com.dipash.app.feature.frame.FrameViewModel(container.frame, container.tmdb, fid, handed, extras, if (handed != null) com.dipash.app.feature.frame.FrameHandoff.ratings else emptyList(), handed != null && com.dipash.app.feature.frame.FrameHandoff.watched) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                com.dipash.app.feature.frame.BeyondTheFrameContent(
+                val toRabbit = handed?.let { t ->
+                    {
+                        com.dipash.app.feature.universe.RabbitHandoff.title = t
+                        com.dipash.app.feature.universe.RabbitHandoff.extras = extras
+                        nav.navigate("rabbit")
+                    }
+                }
+                // TV: the issue made for the remote, with no outside links (feature/tv).
+                if (tv) com.dipash.app.feature.tv.TvBeyondTheFrame(
+                    handed, state, open, vm::load, onPerson = { nav.navigate("person/$it") }, onBrowse = browse, onRabbitHole = toRabbit,
+                ) else com.dipash.app.feature.frame.BeyondTheFrameContent(
                     handed, state, padding, { nav.popBackStack() }, open, vm::load,
                     onPerson = { nav.navigate("person/$it") }, onBrowse = browse,
-                    onRabbitHole = handed?.let { t ->
-                        {
-                            com.dipash.app.feature.universe.RabbitHandoff.title = t
-                            com.dipash.app.feature.universe.RabbitHandoff.extras = extras
-                            nav.navigate("rabbit")
-                        }
-                    },
+                    onRabbitHole = toRabbit,
                 )
             }
             screen("rabbit") {
@@ -640,7 +664,9 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val startExtras = com.dipash.app.feature.universe.RabbitHandoff.extras
                 val vm = viewModel { com.dipash.app.feature.universe.RabbitHoleViewModel(container.tmdb, container.frame, container.wikidata, start, startExtras) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                com.dipash.app.feature.universe.RabbitHoleContent(
+                // TV: the chain down the left, the doors as large rows; Back goes up the chain a step.
+                if (tv) com.dipash.app.feature.tv.TvRabbitHole(state, vm::go, vm::backTo, vm::retry, open, onPerson = { nav.navigate("person/$it") })
+                else com.dipash.app.feature.universe.RabbitHoleContent(
                     state, padding, { nav.popBackStack() }, vm::go, vm::backTo, vm::retry, open, onPerson = { nav.navigate("person/$it") },
                 )
             }

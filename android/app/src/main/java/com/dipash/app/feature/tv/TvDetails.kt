@@ -133,8 +133,19 @@ fun TvDetails(
     /** "Memory capsule" (titles finished or with history): a button among the others. */
     capsuleMenu: Boolean = false,
     onCapsule: () -> Unit = {},
+    /** Cinema Journal on TV: Beyond the Frame material, when there is enough of it (else null and no entry). */
+    frame: com.dipash.app.core.data.metadata.FrameArticle? = null,
+    onFrame: () -> Unit = {},
+    /** Watched (finished or 90% played): the Beyond the Frame entry mentions After the Credits. */
+    frameWatched: Boolean = false,
+    /** Cinema Journal on TV: spoiler-free facts for a film not watched yet (null when watched or too thin). */
+    beforeYouWatch: com.dipash.app.core.data.metadata.BeforeYouWatch? = null,
+    /** Cinema Journal on TV: the Rabbit Hole from this film (under the collection row, as under the phone's Universe row). */
+    onRabbitHole: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
+    // Cinema Journal on TV (TV Settings → Appearance): the same page, buttons and rows, set like a film journal.
+    val journal = com.dipash.app.core.design.LocalTvJournal.current
     val d = state.details
     val t = d?.title
     val list = rememberLazyListState()
@@ -153,7 +164,8 @@ fun TvDetails(
 
     Box(modifier.fillMaxSize().background(c.background).testTag("tvDetails")) {
         val wash = rememberArtworkGlow(t?.background ?: t?.poster)
-        AmbientGlow(wash)
+        // The Journal's tint is one still picture (no drifting glow on TV).
+        if (journal) AmbientGlow(wash, editorial = true, moving = false) else AmbientGlow(wash)
         val dim by animateFloatAsState(if (list.firstVisibleItemIndex > 0) 0.3f else 1f, label = "tvDetailsDim")
         TvDetailsBackdrop(t?.background ?: t?.poster, Modifier.graphicsLayer { alpha = dim })
         when {
@@ -184,8 +196,15 @@ fun TvDetails(
                 val connections = ex != null && com.dipash.app.core.data.metadata.Connections.pickPeople(ex.cast, ex.crew).size >= 2
                 val videos = ex?.videos.orEmpty()
                 // The rows in order, so each knows its place when it comes up to the top.
+                // Journal: the story, director, Before You Watch and Beyond the Frame under the buttons (real material only).
+                // Beyond the Frame only with enough real material (as on phones); Before You Watch only with a few real lines.
+                val frameOk = frame?.takeIf { it.worthShowing }
+                val before = beforeYouWatch?.takeIf { it.worthShowing }
+                val journalPart = journal && (!t.overview.isNullOrBlank() || d.directors.isNotEmpty() || before != null || frameOk != null)
+                val rabbit = if (journal && state.universe != null) onRabbitHole else null
                 val order = buildList {
                     add("head")
+                    if (journalPart) add("journal")
                     if (d.episodes.isNotEmpty()) { add("seasons"); add("episodes") }
                     if (castSorted.isNotEmpty()) add("cast")
                     if (videos.isNotEmpty()) add("videos")
@@ -195,7 +214,7 @@ fun TvDetails(
                 fun at(k: String) = order.indexOf(k)
                 var linkOpen by rememberSaveable { mutableStateOf(false) }
 
-                LazyColumn(Modifier.fillMaxSize(), state = list,
+                LazyColumn(Modifier.fillMaxSize().testTag("tvDetailsList"), state = list,
                     // Room below the last row, so every row can come up to the top of the screen.
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 300.dp)) {
                     item("head") {
@@ -204,20 +223,27 @@ fun TvDetails(
                             onPlay = { playTarget?.let(onPlay) }, onSources = { playTarget?.let(onSources) },
                             onToggleWatchlist = onToggleWatchlist, onToggleFavourite = onToggleFavourite, onTrailer = onTrailer,
                             onCapsule = if (capsuleMenu) onCapsule else null,
+                            journal = journal,
                             keyed = { k -> Modifier.tvKey(k) }, enterAction = { k -> keys[k] },
                             // A moment after the focus move, so the list's own "bring it into view" doesn't undo it.
                             onFocused = { scope.launch { delay(40); showHead(list, wholeHead = false) } },
                             onUpFromActions = { scope.launch { showHead(list, wholeHead = true) } },
                         )
                     }
+                    if (journalPart) item("journal") {
+                        TvJournalArticle(
+                            t, d, ex?.crew.orEmpty(), before, frameOk, frameWatched, onFrame, onPerson, onOpen,
+                            keyed = { k -> Modifier.tvKey(k) },
+                        )
+                    }
                     if (d.episodes.isNotEmpty()) {
                         item("seasons") {
                             val index = at("seasons")
                             Column(Modifier.padding(top = 4.dp)) {
-                                TvRowHeading("Episodes")
+                                if (journal) TvJournalEpisodesHeading(season) else TvRowHeading("Episodes")
                                 TvFocusRow(seasons, key = { it }, tag = "tvSeasons", startAt = seasons.indexOf(season).coerceAtLeast(0), spacing = 10.dp,
                                     onRowFocused = { rowToTop(index) }) { _, n, m ->
-                                    TvSeasonChip(if (n == 0) "Specials" else "Season $n", selected = n == season, m.tvKey("season:$n")) { season = n }
+                                    TvSeasonChip(if (n == 0) "Specials" else "Season $n", selected = n == season, m.tvKey("season:$n"), journal = journal) { season = n }
                                 }
                                 // The season's own story, when TMDB has one.
                                 ex?.seasons?.firstOrNull { it.number == season }?.overview?.takeIf { it.isNotBlank() }?.let {
@@ -282,6 +308,10 @@ fun TvDetails(
                                     onRowFocused = { rowToTop(index) }) { i, card, m ->
                                     TvCard(card, m.tvKey("$rowKey:$i")) { titles.getOrNull(i)?.let(onOpen) }
                                 }
+                                // Journal: from this franchise, out along every other real connection.
+                                if (rowKey == "collection" && rabbit != null) {
+                                    JButton("DOWN THE RABBIT HOLE  →", filled = false, Modifier.tvKey("rabbit").padding(start = TvDims.edge).testTag("tvJournalRabbitHole"), link = true, onClick = rabbit)
+                                }
                             }
                         }
                     }
@@ -318,6 +348,7 @@ private fun TvDetailsHead(
     onToggleFavourite: () -> Unit,
     onTrailer: (String) -> Unit,
     onCapsule: (() -> Unit)?,
+    journal: Boolean = false,
     keyed: (String) -> Modifier,
     /** The focus requester for a key given to [keyed], to come back into the row there. */
     enterAction: (String) -> androidx.compose.ui.focus.FocusRequester,
@@ -342,7 +373,29 @@ private fun TvDetailsHead(
         Modifier.fillMaxWidth().heightIn(min = TV_HEAD).padding(start = TvDims.edge + 8.dp, top = 40.dp, end = TvDims.edge),
         verticalArrangement = Arrangement.Bottom,
     ) {
-        Column(Modifier.widthIn(max = 520.dp)) {
+        if (journal) Column(Modifier.widthIn(max = 560.dp)) {
+            // Journal: kicker, the title in the display face (no logo), genres in small capitals, the facts and scores.
+            TvJournalTitleBlock(t, d, ex?.certification)
+            val imdbJ = t.rating?.takeIf { t.id.startsWith("tt") }
+            val tmdbJ = ex?.rating ?: t.rating?.takeIf { !t.id.startsWith("tt") }
+            val scoresJ = state.ratings.ifEmpty {
+                listOfNotNull(
+                    imdbJ?.let { ExternalRating(RatingSource.Imdb, it, "%.1f".format(it)) },
+                    tmdbJ?.let { ExternalRating(RatingSource.Tmdb, it, "${(it * 10).roundToInt()}%") },
+                )
+            }
+            if (scoresJ.isNotEmpty()) { Spacer(Modifier.height(10.dp)); RatingBadges(scoresJ.take(5), false) }
+            state.why?.let { why ->
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = c.primary)); append("Why you might like it  "); pop()
+                        append(why)
+                    },
+                    style = MaterialTheme.typography.labelLarge, color = c.onBackground.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp).testTag("tvWhy"),
+                )
+            }
+        } else Column(Modifier.widthIn(max = 520.dp)) {
             HeroLogo(t, Modifier.heightIn(max = 80.dp).widthIn(max = 400.dp))
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -411,18 +464,20 @@ private fun TvDetailsHead(
                 androidx.tv.material3.Button(
                     onClick = onPlay,
                     modifier = keyed("play").onFocusChanged { if (it.isFocused) { label = null; lastAction = "play" } }.height(46.dp).testTag("tvPlay"),
-                    shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+                    // Journal: brass with square corners, its words in small capitals.
+                    shape = ButtonDefaults.shape(RoundedCornerShape(if (journal) 3 else 50)),
                     colors = ButtonDefaults.colors(
-                        containerColor = Color.White.copy(alpha = 0.9f), contentColor = Color.Black,
+                        containerColor = if (journal) c.primary else Color.White.copy(alpha = 0.9f), contentColor = if (journal) c.onPrimary else Color.Black,
                         focusedContainerColor = Color.White, focusedContentColor = Color.Black,
                     ),
                     scale = ButtonDefaults.scale(focusedScale = 1.06f),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 26.dp),
                 ) { TvContent { Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (starting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                    if (starting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.tv.material3.LocalContentColor.current)
                     else Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
+                    if (journal) Text(tvJournalPlayLabel(t, up, starting), style = Kicker.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp), maxLines = 1)
+                    else Text(
                         when {
                             starting -> "Starting…"
                             t.type == TitleType.Movie || up == null -> "Watch now"
@@ -437,9 +492,9 @@ private fun TvDetailsHead(
                 Surface(
                     onClick = a.onClick,
                     modifier = keyed("action:${a.key}").onFocusChanged { if (it.isFocused) { label = a.label; lastAction = "action:${a.key}" } }.size(46.dp).testTag("tvAction:${a.key}"),
-                    shape = ClickableSurfaceDefaults.shape(CircleShape),
+                    shape = ClickableSurfaceDefaults.shape(if (journal) RoundedCornerShape(3.dp) else CircleShape),
                     colors = ClickableSurfaceDefaults.colors(
-                        containerColor = c.onBackground.copy(alpha = 0.14f), contentColor = if (a.on) c.primary else c.onBackground,
+                        containerColor = c.onBackground.copy(alpha = if (journal) 0.08f else 0.14f), contentColor = if (a.on) c.primary else c.onBackground,
                         focusedContainerColor = Color.White, focusedContentColor = Color.Black,
                     ),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
@@ -507,13 +562,14 @@ private fun TvDetailsBackdrop(url: String?, modifier: Modifier) {
 }
 
 @Composable
-private fun TvSeasonChip(text: String, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+private fun TvSeasonChip(text: String, selected: Boolean, modifier: Modifier, journal: Boolean = false, onSelect: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(
         onClick = onSelect,
         // The season follows the remote: resting on a chip shows its episodes below, OK isn't needed.
         modifier = modifier.onFocusChanged { if (it.isFocused) onSelect() }.height(38.dp).testTag("tvSeason:$text"),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        // Journal: the seasons as words in small capitals, square corners.
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(if (journal) 3 else 50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) c.onBackground.copy(alpha = 0.22f) else c.onBackground.copy(alpha = 0.08f),
             contentColor = if (selected) c.onBackground else c.onBackground.copy(alpha = 0.7f),
@@ -523,7 +579,8 @@ private fun TvSeasonChip(text: String, selected: Boolean, modifier: Modifier, on
     ) {
         TvContent {
             Box(Modifier.height(38.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal))
+                if (journal) Text(text.uppercase(), style = Kicker.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold))
+                else Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal))
             }
         }
     }
