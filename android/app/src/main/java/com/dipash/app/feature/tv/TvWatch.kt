@@ -98,6 +98,8 @@ fun TvWatch(
         }) { onSource(id) }
     } + Tile("playlists", Icons.AutoMirrored.Filled.List, "Playlists", if (playlistCount == 0) "M3U / M3U8" else "$playlistCount saved", onPlaylists)
     val firstTile = remember { FocusRequester() }
+    // Cinema Journal on TV: the page's heading as kicker and serif line, rows headed in small capitals. Off: classic.
+    val journal = com.dipash.app.core.design.LocalTvJournal.current
 
     LazyColumn(
         modifier.fillMaxSize().background(c.background).testTag("tvWatch"),
@@ -105,18 +107,19 @@ fun TvWatch(
         verticalArrangement = Arrangement.spacedBy(TvDims.rowGap),
     ) {
         item("title") {
-            Text("Watch", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.padding(start = TvDims.edge))
+            if (journal) JPaneHeading("The collection", "Watch", Modifier.padding(start = TvDims.edge))
+            else Text("Watch", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.padding(start = TvDims.edge))
         }
         item("tiles") {
             TvFocusRow(tiles, key = { it.key }, tag = "tvWatchTiles") { i, t, m ->
                 TvTile(t.icon, t.title, t.sub, (if (i == 0) m.focusRequester(firstTile) else m).testTag("tvTile:${t.key}"), t.onClick)
             }
         }
-        fun entries(key: String, heading: String, list: List<PlaybackEntry>) {
+        fun entries(key: String, heading: String, list: List<PlaybackEntry>, sub: String? = null) {
             if (list.isEmpty()) return
             item(key) {
                 Column {
-                    TvRowHeading(heading)
+                    TvSectionHeading(heading, sub)
                     TvFocusRow(list, key = { it.key }, tag = "tvWatch:$key") { _, e, m ->
                         TvCard(e.toTvCard(key, artwork(e)), m.onPreviewKeyEvent { ev ->
                             if (ev.key == Key.Menu && ev.type == KeyEventType.KeyUp) { removing = e; true } else false
@@ -126,7 +129,8 @@ fun TvWatch(
             }
         }
         entries("continue", "Continue Watching", state.continueWatching)
-        entries("recent", "Recently Played", state.recent)
+        // As on phones: what Recently Played holds, said under its heading (Journal only; the classic row is unchanged).
+        entries("recent", "Recently Played", state.recent, if (journal) "Finished, or stopped in the first 30 seconds" else null)
         if (state.continueWatching.isEmpty() && state.recent.isEmpty()) item("empty") {
             Column(Modifier.padding(start = TvDims.edge, top = 24.dp)) {
                 Text("Nothing played yet", style = MaterialTheme.typography.titleLarge, color = c.onBackground)

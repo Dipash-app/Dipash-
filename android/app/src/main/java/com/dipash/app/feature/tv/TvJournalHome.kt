@@ -405,9 +405,9 @@ internal fun JBlock(modifier: Modifier, onClick: () -> Unit, content: @Composabl
 
 /** A section's heading: a thin rule, a small brass kicker, a serif line and an optional plain line under it. */
 @Composable
-internal fun Heading(kicker: String, title: String, sub: String? = null) {
+internal fun Heading(kicker: String, title: String, sub: String? = null, edge: Dp = Edge) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(start = Edge, end = Edge, bottom = 10.dp)) {
+    Column(Modifier.padding(start = edge, end = edge, bottom = 10.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp), color = c.outline, thickness = 0.5.dp)
         Text(kicker.uppercase(), style = Kicker, color = c.primary)
         Text(title, style = MaterialTheme.typography.headlineSmall, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

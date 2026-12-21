@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import com.dipash.app.core.data.moments.Moment
@@ -79,6 +80,9 @@ fun TvLibrary(
     val c = MaterialTheme.colorScheme
     val shelfFocus = remember { Shelf.entries.associateWith { FocusRequester() } }
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    // Cinema Journal on TV: the panes' headings as kicker and serif line, shelves in small capitals, the passport
+    // under its own rule. Off: the classic TV Library.
+    val journal = com.dipash.app.core.design.LocalTvJournal.current
     Row(modifier.fillMaxSize().background(c.background).testTag("tvLibrary")) {
         // Left: the shelves. Coming back from the right lands on the shelf that is open.
         Column(
@@ -87,7 +91,8 @@ fun TvLibrary(
                 .focusProperties { enter = { shelfFocus.getValue(state.shelf) } }.focusGroup(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("Library", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground,
+            if (journal) JPaneHeading("The collection", "Library", Modifier.padding(start = 14.dp, bottom = 14.dp))
+            else Text("Library", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground,
                 modifier = Modifier.padding(start = 14.dp, bottom = 14.dp))
             Shelf.entries.forEach { s ->
                 val count = when (s) {
@@ -101,6 +106,10 @@ fun TvLibrary(
             }
             if (onPassport != null) {
                 Spacer(Modifier.height(14.dp))
+                if (journal) {
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 14.dp, bottom = 10.dp), color = c.outline, thickness = 0.5.dp)
+                    Text("PASSPORT", style = Kicker, color = c.primary, modifier = Modifier.padding(start = 14.dp, bottom = 4.dp))
+                }
                 TvPaneItem("Film passport", null, false, Modifier.testTag("tvShelf:Passport"), onClick = onPassport)
             }
         }
@@ -113,7 +122,8 @@ fun TvLibrary(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item("head", span = full) {
-                Text(state.shelf.label, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground)
+                if (journal) JPaneHeading("Library", state.shelf.label)
+                else Text(state.shelf.label, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground)
             }
             when (state.shelf) {
                 Shelf.Museum -> museumItems(museum, System.currentTimeMillis(), onExhibit, onYear)
@@ -152,14 +162,20 @@ fun TvLibrary(
 
 /** A line in a TV left pane (a shelf, a settings section). Focus: white; the open one: tinted, with a gold bar. */
 @Composable
-internal fun TvPaneItem(text: String, trailing: String?, selected: Boolean, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+internal fun TvPaneItem(
+    text: String, trailing: String?, selected: Boolean, modifier: Modifier = Modifier, onFocus: () -> Unit = {},
+    /** With the TV Journal on, the words in small capitals (a pane's sections); off for free text such as add-on names. */
+    caps: Boolean = true,
+    onClick: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
+    val journal = caps && com.dipash.app.core.design.LocalTvJournal.current
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(44.dp).onFocusChanged { if (it.isFocused) onFocus() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(if (journal) 3.dp else 10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) c.onBackground.copy(alpha = 0.12f) else Color.Transparent,
+            containerColor = if (selected) c.onBackground.copy(alpha = if (journal) 0.07f else 0.12f) else Color.Transparent,
             contentColor = if (selected) c.onBackground else c.onBackground.copy(alpha = 0.7f),
             focusedContainerColor = Color.White, focusedContentColor = Color.Black,
         ),
@@ -168,7 +184,9 @@ internal fun TvPaneItem(text: String, trailing: String?, selected: Boolean, modi
         TvContent {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(4.dp).height(20.dp).background(if (selected) c.primary else Color.Transparent, RoundedCornerShape(2.dp)))
-                Text(text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                if (journal) Text(text.uppercase(), style = Kicker.copy(fontSize = 13.sp, letterSpacing = 1.4.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                else Text(text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
                 if (trailing != null) Text(trailing, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 14.dp))
             }

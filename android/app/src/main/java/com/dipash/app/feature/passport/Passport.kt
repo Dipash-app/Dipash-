@@ -78,6 +78,8 @@ class PassportViewModel(playback: PlaybackRepository, repo: PassportRepository, 
 @Composable
 /** [inline]: shown as a tab (Cinema Journal Collection), so no back arrow or title of its own. */
 fun PassportContent(state: PassportState, contentPadding: PaddingValues, inline: Boolean = false, onBack: () -> Unit) {
+    // On a TV: the same passport laid out for the remote and the sofa (the phone layout below is unchanged).
+    if (com.dipash.app.core.design.components.LocalTv.current && !inline) return com.dipash.app.feature.tv.TvPassport(state)
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
     val sum = state.summary
@@ -217,7 +219,7 @@ private fun Note(text: String) {
  * angle, the mark large in the middle (country or language code, decade, count), what it's for, the film and the date.
  */
 @Composable
-private fun InkStamp(stamp: com.dipash.app.core.data.passport.CollectedStamp, modifier: Modifier) {
+internal fun InkStamp(stamp: com.dipash.app.core.data.passport.CollectedStamp, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val ink = c.primary
     val angle = ((stamp.id.hashCode() % 7) - 3) * 1.6f

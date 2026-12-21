@@ -992,7 +992,7 @@ internal fun TvReader(r: TvRead, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     BackHandler(onBack = onClose)
     Box(
-        Modifier.fillMaxSize().background(c.background.copy(alpha = 0.97f)).testTag("tvFrameReader")
+        Modifier.fillMaxSize().background(c.background).testTag("tvFrameReader")
             .focusRequester(focus)
             .onPreviewKeyEvent { e ->
                 when (e.key) {

@@ -104,10 +104,13 @@ fun TvSearch(
     var editing by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(focusSearch) { if (focusSearch > 0) editing = true }
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    // Cinema Journal on TV: the Discover heading over the box, results as editorial entries in two columns, the moods
+    // as numbered lines. Off: the classic TV Search.
+    val journal = com.dipash.app.core.design.LocalTvJournal.current
 
     Box(modifier.fillMaxSize().background(c.background).testTag("tvSearch")) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(7),
+            columns = GridCells.Fixed(if (journal && searching) 2 else 7),
             state = grid,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = TvDims.edge, end = TvDims.edge, top = 28.dp, bottom = 60.dp),
@@ -115,7 +118,15 @@ fun TvSearch(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item("box", span = full) {
-                TvSearchBox(state.query, onQuery, editing, { editing = it }, box)
+                if (journal) Column(Modifier.testTag("tvJournalDiscover")) {
+                    Text("DISCOVER", style = Kicker, color = c.primary)
+                    Text("Find your next obsession.", style = MaterialTheme.typography.displaySmall, color = c.onBackground, modifier = Modifier.padding(top = 6.dp))
+                    Text(
+                        "A title, an actor or a director, or begin with a mood.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
+                    )
+                    TvSearchBox(state.query, onQuery, editing, { editing = it }, box)
+                } else TvSearchBox(state.query, onQuery, editing, { editing = it }, box)
             }
             if (searching) {
                 when {
@@ -124,9 +135,10 @@ fun TvSearch(
                     state.movieResults.isEmpty() && state.seriesResults.isEmpty() && state.people.isEmpty() ->
                         item("none", span = full) { TvHint("Nothing found for “${state.query.trim()}”.") }
                 }
-                if (state.movieResults.isNotEmpty()) item("films", span = full) { TvResultRow("Movies", "films", state.movieResults, onOpen) }
-                if (state.seriesResults.isNotEmpty()) item("series", span = full) { TvResultRow("Series", "series", state.seriesResults, onOpen) }
-                if (state.people.isNotEmpty()) item("people", span = full) {
+                if (journal) journalResults(state, onOpen, onPerson)
+                else if (state.movieResults.isNotEmpty()) item("films", span = full) { TvResultRow("Movies", "films", state.movieResults, onOpen) }
+                if (!journal && state.seriesResults.isNotEmpty()) item("series", span = full) { TvResultRow("Series", "series", state.seriesResults, onOpen) }
+                if (!journal && state.people.isNotEmpty()) item("people", span = full) {
                     Column(Modifier.padding(start = 0.dp)) {
                         TvGridHeading("People")
                         TvFocusRow(state.people, key = { it.id }, tag = "tvSearchPeople", modifier = Modifier.tvBleed(TvDims.edge), spacing = 10.dp) { _, p, m ->
@@ -153,8 +165,11 @@ fun TvSearch(
                         }
                     }
                 }
+                if (journal) item("moods", span = full) { JMoods(state, onCatalog) }
                 item("heading", span = full) {
-                    Text(
+                    if (journal) JGridHeading(
+                        state.type.label, if (state.genreEnabled) state.spec.title else state.catalog.label, modifier = Modifier.padding(top = 6.dp),
+                    ) else Text(
                         if (state.genreEnabled) state.spec.title else "${state.catalog.label} · ${state.type.label}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground,
                     )
@@ -199,7 +214,7 @@ internal fun TvPicker(title: String, entries: List<com.dipash.app.feature.discov
                 entries.forEachIndexed { i, e ->
                     item("e$i") {
                         if (e.header) Text(e.label, style = MaterialTheme.typography.labelLarge, color = c.primary, modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp))
-                        else TvPaneItem(e.label, if (e.selected) "✓" else null, e.selected, (if (i == start) Modifier.focusRequester(first) else Modifier).testTag("tvPick:${e.label}")) { e.onClick(); onClose() }
+                        else TvPaneItem(e.label, if (e.selected) "✓" else null, e.selected, (if (i == start) Modifier.focusRequester(first) else Modifier).testTag("tvPick:${e.label}"), caps = false) { e.onClick(); onClose() }
                     }
                 }
             }
@@ -353,4 +368,33 @@ internal fun TvHint(text: String) {
 private fun TvGridHeading(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+}
+
+/**
+ * Search results in the Journal, as the phone prints them, laid out for the remote: the people first (their faces in a
+ * row), then the films and the series, each under its heading with the number of matches, as editorial entries in two
+ * columns. Every entry opens its page.
+ */
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.journalResults(state: DiscoverState, onOpen: (Title) -> Unit, onPerson: (Int) -> Unit) {
+    val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    if (state.people.isNotEmpty()) item("people", span = full) {
+        Column(Modifier.testTag("tvJournalPeople")) {
+            JGridHeading("People", "${state.people.size} ${if (state.people.size == 1) "match" else "matches"}")
+            TvFocusRow(state.people, key = { it.id }, tag = "tvSearchPeople", modifier = Modifier.tvBleed(TvDims.edge), spacing = 10.dp) { _, p, m ->
+                TvSearchPerson(p, m) { onPerson(p.id) }
+            }
+        }
+    }
+    fun group(key: String, heading: String, titles: List<Title>) {
+        if (titles.isEmpty()) return
+        item("j:$key", span = full) {
+            JGridHeading(heading, "${titles.size} ${if (titles.size == 1) "match" else "matches"}", modifier = Modifier.padding(top = 6.dp).testTag("tvJournalResults:$key"))
+        }
+        val keys = com.dipash.app.core.design.components.uniqueKeys(titles) { "j:$key:" + it.id }
+        itemsIndexed(titles, key = { i, _ -> keys[i] }) { i, t ->
+            JResult(t, Modifier.testTag("tvJournalResult:$key:$i")) { onOpen(t) }
+        }
+    }
+    group("films", "Films", state.movieResults)
+    group("series", "Series", state.seriesResults)
 }

@@ -70,6 +70,11 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
     var saved by rememberSaveable { mutableStateOf<String?>(null) }
     var savedRow by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     val back = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Cinema Journal on TV: the job as a kicker over the name in the display face, the biography as an article with
+    // "Full story" opening the whole text on the screen, rows headed in small capitals. Off: the classic TV page.
+    val journal = com.dipash.app.core.design.LocalTvJournal.current
+    var reading by remember { mutableStateOf<TvRead?>(null) }
+    val fullStory = remember { androidx.compose.ui.focus.FocusRequester() }
     Box(modifier.fillMaxSize().background(c.background).testTag("tvPerson")) {
         Box(Modifier.fillMaxWidth().height(320.dp).background(Brush.verticalGradient(listOf(c.primary.copy(alpha = 0.16f), Color.Transparent))))
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 40.dp, bottom = 300.dp), verticalArrangement = Arrangement.spacedBy(TvDims.rowGap)) {
@@ -94,8 +99,13 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
                             }
                             return@Column
                         }
-                        Text(p.name, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        PersonFacts.job(p.department)?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelLarge, color = c.primary, modifier = Modifier.padding(top = 4.dp)) }
+                        if (journal) {
+                            PersonFacts.job(p.department)?.let { Text(it.uppercase(), style = Kicker, color = c.primary, modifier = Modifier.padding(bottom = 4.dp)) }
+                            Text(p.name, style = MaterialTheme.typography.headlineLarge, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("tvJournalPersonName"))
+                        } else {
+                            Text(p.name, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            PersonFacts.job(p.department)?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelLarge, color = c.primary, modifier = Modifier.padding(top = 4.dp)) }
+                        }
                         PersonFacts.lifeLine(p.birthday, p.deathday)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.75f), modifier = Modifier.padding(top = 10.dp)) }
                         p.placeOfBirth?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onBackground.copy(alpha = 0.6f), modifier = Modifier.padding(top = 2.dp)) }
                         val titles = p.filmography.map { it.title }.distinctBy { it.id }.ifEmpty { p.credits }
@@ -108,7 +118,9 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
                         if (state.photoFromWikidata) Text(com.dipash.app.core.data.metadata.WikidataQueries.PHOTO_CREDIT, style = MaterialTheme.typography.labelSmall, color = c.onBackground.copy(alpha = 0.5f), modifier = Modifier.padding(top = 8.dp))
                     }
                     Spacer(Modifier.width(32.dp))
-                    if (p != null && !p.biography.isNullOrBlank()) {
+                    if (journal && p != null && !p.biography.isNullOrBlank()) {
+                        JBiography(p.name, p.biography, fullStory, Modifier.weight(1f)) { reading = it }
+                    } else if (p != null && !p.biography.isNullOrBlank()) {
                         // The biography is a button, so the remote can reach it and open the rest.
                         Surface(
                             onClick = { bioOpen = !bioOpen },
@@ -136,7 +148,7 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
                 val i = rowIndex++
                 item("known") {
                     Column {
-                        TvRowHeading("Known for")
+                        TvSectionHeading("Known for")
                         TvFocusRow(p.knownFor, key = { it.id }, tag = "tvKnown", onRowFocused = { rowToTop(i) }) { idx, t, m ->
                             val k = "known:${t.id}"
                             TvCard(t.toCard("known"), (if (idx == 0) m.focusRequester(first) else m).then(if (k == saved) Modifier.focusRequester(back) else Modifier)
@@ -150,7 +162,7 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
                 val unique = credits.distinctBy { it.title.id }
                 item("dept:$dept") {
                     Column {
-                        TvRowHeading("${PersonFacts.job(dept) ?: dept} · ${unique.size}")
+                        TvSectionHeading("${PersonFacts.job(dept) ?: dept} · ${unique.size}")
                         TvFocusRow(unique, key = { it.title.id }, tag = "tvCredits:$dept", onRowFocused = { rowToTop(i) }) { idx, cr, m ->
                             val k = "$dept:${cr.title.id}"
                             TvCredit(cr, "credit:$dept", (if (p.knownFor.isEmpty() && i == 1 && idx == 0) m.focusRequester(first) else m)
@@ -163,6 +175,13 @@ fun TvPerson(state: PersonState, onRetry: () -> Unit, onOpen: (Title) -> Unit, m
             if (p.filmography.isEmpty() && p.credits.isEmpty()) item("none") {
                 Text("No titles listed on TMDB.", style = MaterialTheme.typography.bodyMedium, color = c.onBackground.copy(alpha = 0.6f), modifier = Modifier.padding(start = TvDims.edge))
             }
+        }
+        // The whole biography on the screen; Back closes it and the remote returns to "Full story".
+        reading?.let { r -> TvReader(r) { reading = null } }
+        var wasReading by remember { mutableStateOf(false) }
+        LaunchedEffect(reading) {
+            if (reading != null) wasReading = true
+            else if (wasReading) { delay(40); runCatching { fullStory.requestFocus() } }
         }
     }
     // The remote starts on their first title (or Try again); the biography is one press Up.

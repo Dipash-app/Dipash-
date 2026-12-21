@@ -48,7 +48,9 @@ fun TvBrowse(title: String, state: BrowseState, onOpen: (Title) -> Unit, onLoadM
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item("title", span = { GridItemSpan(maxLineSpan) }) {
-            Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.padding(bottom = 4.dp))
+            // Cinema Journal on TV: the list's name under a brass kicker, in the display face. Off: the classic line.
+            if (com.dipash.app.core.design.LocalTvJournal.current) JGridHeading("Discover", title, modifier = Modifier.testTag("tvJournalBrowseHeading"))
+            else Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.padding(bottom = 4.dp))
         }
         val keys = com.dipash.app.core.design.components.uniqueKeys(state.items) { it.id }
         itemsIndexed(state.items, key = { i, _ -> keys[i] }) { i, t ->
