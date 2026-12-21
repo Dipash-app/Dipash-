@@ -189,7 +189,8 @@ private fun TvClassicHome(
         // Start on the card the remote was on (the first card the first time), once the rows exist.
         LaunchedEffect(rows.isNotEmpty()) {
             if (rows.isNotEmpty() && !restored) {
-                delay(50)
+                // Two drawn frames, so the rows are laid out and the card exists (frames, not a fixed wait).
+                repeat(2) { androidx.compose.runtime.withFrameNanos { } }
                 runCatching { restore.requestFocus() }
                 restored = true
             }

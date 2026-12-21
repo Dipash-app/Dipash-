@@ -20,6 +20,8 @@ object LookMirror {
         Field("accent", { it.accent.name }) { s, v -> s.copy(accent = Accent.parse(v)) },
         Field("journal", { it.journal.toString() }) { s, v -> s.copy(journal = v == "true") },
         Field("journalPalette", { it.journalPalette.name }) { s, v -> s.copy(journalPalette = JournalPalette.from(v)) },
+        // Mode, the light and dark palettes, as one value (see Look.encode).
+        Field("look", { it.look.encode() }) { s, v -> s.copy(look = com.dipash.app.core.design.Look.decode(v) ?: s.look) },
     )
 
     /** The look keys and values of [s]. */

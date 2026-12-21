@@ -371,7 +371,8 @@ class StartupSpeedTest {
         assertEquals(Accent.entries.last(), first.accent)
         assertTrue(first.journal)
         assertEquals(JournalPalette.Noir, first.journalPalette)
+        assertEquals("the mode and both palettes come back too", mine.look, first.look)
         assertEquals("only the look is mirrored", AppSettings().player, first.player)
-        assertEquals(mapOf("theme" to "Lumiere", "accent" to Accent.entries.last().name, "journal" to "true", "journalPalette" to "Noir"), LookMirror.snapshot(mine))
+        assertEquals(mapOf("theme" to "Lumiere", "accent" to Accent.entries.last().name, "journal" to "true", "journalPalette" to "Noir", "look" to mine.look.encode()), LookMirror.snapshot(mine))
     }
 }

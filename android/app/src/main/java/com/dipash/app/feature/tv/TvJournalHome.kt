@@ -190,7 +190,8 @@ internal fun TvJournalHome(
         // Start on the element the remote was on (the feature's Watch button the first time), once there is one.
         LaunchedEffect(firstId != null) {
             if (firstId != null && !restored) {
-                delay(50)
+                // Two drawn frames, so the rows are laid out and the card exists (frames, not a fixed wait).
+                repeat(2) { androidx.compose.runtime.withFrameNanos { } }
                 if (runCatching { restore.requestFocus() }.isFailure) runCatching { first.requestFocus() }
                 restored = true
             }
