@@ -31,6 +31,50 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.11 (not built yet): Cinema Journal on Google TV / Android TV
+Owner: "can the new look with all features be built for TV too", then "start Google TV journal". The phone-only rule
+now covers phones and TVs; tablets are still excluded. The switch is Settings → Appearance → Cinema Journal design and
+Journal colours, now in TV Settings too, kept on this device only. Switch off: every TV screen is the classic one
+(tests check each), with one exception: the Passport (below). Screenshots, Ink left and Paper right:
+`docs/journal/tv_journal_{home,title,search,library_passport,person}.jpg`, `tv_beyond_the_frame.jpg`, `tv_rabbit_hole.jpg`.
+- **How it works:** `LocalTvJournal` is on only on a TV with the switch on. `LocalJournal` stays off on TV, so phone
+  layouts never appear there. The Journal palettes use TV-sized type with serif headings. The side menu shows JOURNAL /
+  SEARCH / WATCH / LIBRARY / SETTINGS in small capitals with a brass marker. All five TV pages stay: Watch is its own
+  page on TV, so the menu has no Collection.
+- **Journal Home on TV:** the masthead, then the day's feature (WATCH FILM / SAVE / FULL STORY, which opens the title
+  page), then the anniversary edition, Continue your story, The curator's shelf, Double Feature (with the director's
+  page), From the archive, Unexpected Pick, Recently released, Three Reasons, Somewhere on Earth, then the remaining TV
+  rows with no repeats. Every block takes the remote and hides when empty. Somewhere on Earth has no Maps or Wikipedia
+  links; the photo and the places open their films.
+- **Title page:** kicker, the title in the serif face, brass WATCH FILM / RESUME S1 E3 (the same play, sources and menu
+  logic), the story as a pull quote with Full story, DIRECTED BY (opens person pages), Before You Watch, the Beyond the
+  Frame entry (only with enough material), THE EPISODES heading, and "Down the rabbit hole" under the collection row.
+- **Beyond the Frame on TV:** the same data and chapters as on phones. "In this issue" jumps to a chapter, each
+  story's opening line shows large, and Full story opens a full-screen reader. Big numerals, Director's Signature, the
+  timeline, After the Credits (locked until watched, then a warning, then REVEAL). People, films, studios, keywords and
+  "biggest earners" open TV pages.
+- **Rabbit Hole on TV:** the chain on the left, the doors on the right with their why. OK goes through a door, Back
+  steps back, and OPEN goes to the film or person page.
+- **Search, Library, Watch, person, Settings:** "Find your next obsession." with the TV's six existing moods as numbered
+  lines; results as an editorial list (people first, then films and series with their first lines). Journal headings in
+  Library and Watch, with "Finished, or stopped in the first 30 seconds" under Recently Played. The person page opens
+  the biography with a pull quote, and FULL STORY opens the reader.
+- **Passport on TV (both looks):** a TV layout at 10-foot sizes. Every total, stamp, collected stamp and line can be
+  reached with the remote. Before, the phone page sat inside the TV page and the remote couldn't move through it.
+- **Reading stops:** plain text, figures and photos on the Frame page and the Passport can take focus so the D-pad can
+  reach them. Focus shows only a quiet brass edge line; there is no button look and no action.
+- **Left out on TV:** all outside links (Wikipedia, YouTube making-of clips, Spotify, Apple Music, MusicBrainz, Open
+  Library, maps); their credit lines stay. Also left out: the glow animation (a still tint instead), the reading-progress
+  bar, "Three films. Three different worlds", the shelf's "Discover more", "Tonight deserves a good story." (the screen
+  is too short), and Your scenes (the classic TV Home has none). Section labels written for the TV: "THE COLLECTION",
+  "PREFERENCES", and on the Passport "MILESTONES", "YOUR TRAVELS", "WHERE THE FILMS WERE MADE", "ORIGINAL LANGUAGE",
+  "WHEN THEY WERE MADE".
+- **Network and battery:** the same once-a-day Journal loading as phones (JournalExtras now also loads on TV with the
+  Journal on); Beyond the Frame and Before You Watch load for TV title pages with the Journal on, cached as on phones.
+  Nothing animates, lists are lazy, nothing polls.
+- **Tests:** plain `./gradlew testDebugUnitTest` passes, 668 tests (63 new: TvJournalTest, TvJournalPagesTest,
+  TvJournalMoreTest). Not tried on a TV.
+
 ## 2.13.11 (versionCode 68; owner said "Build"): Cinema Journal phase 2 (Rabbit Hole, Home additions, stamps, Somewhere on Earth, anniversaries)
 Owner: "Start phase 2", relayed by the key window. Android phones with the Journal on; TV, tablets and the classic look are
 unchanged (the Passport's new stamps show in both looks). Screenshots, Ink left and Paper right: `docs/journal/phase2_*.jpg`.
