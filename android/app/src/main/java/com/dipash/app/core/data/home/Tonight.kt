@@ -26,7 +26,7 @@ enum class TonightWhy(val line: String) {
     Watchlist("On your watchlist, and not watched yet."),
     Favourite("One of your favourites, and not watched here yet."),
     /** Nothing in the lists fits (a new user): a highly rated film from Home's own top-rated row. */
-    TopRated("Highly rated on IMDb, and not in your watch history."),
+    TopRated("Highly rated on IMDb, and not watched yet."),
 }
 
 data class TonightCandidate(val title: Title, val why: TonightWhy)
@@ -69,10 +69,16 @@ object Tonight {
      * taken off its list), the next kept one takes its place. A new evening, or nothing kept, chooses afresh from
      * [cands]: one film and up to [ANOTHER] others, in an order fixed by the evening.
      */
-    fun choose(saved: TonightSaved?, cands: List<TonightCandidate>, evening: Long, ok: (TonightCandidate) -> Boolean): TonightSaved? {
+    fun choose(
+        saved: TonightSaved?, cands: List<TonightCandidate>, evening: Long, ok: (TonightCandidate) -> Boolean,
+        okNext: (TonightCandidate) -> Boolean = { true },
+    ): TonightSaved? {
         if (saved != null && saved.evening == evening) {
-            val left = (listOf(saved.current) + saved.next).filter(ok)
-            if (left.isNotEmpty()) return TonightSaved(evening, left.first(), left.drop(1))
+            // The film shown stays while it's true (even once started); the others must also not have been started
+            // since (okNext), so "Another" never offers a part-watched film and its count stays true.
+            val others = saved.next.filter { ok(it) && okNext(it) }
+            if (ok(saved.current)) return TonightSaved(evening, saved.current, others)
+            if (others.isNotEmpty()) return TonightSaved(evening, others.first(), others.drop(1))
         }
         val fresh = cands.filter(ok).shuffled(kotlin.random.Random(evening)).take(1 + ANOTHER)
         return fresh.firstOrNull()?.let { TonightSaved(evening, it, fresh.drop(1)) }

@@ -102,7 +102,7 @@ class TonightTest {
     @Test fun withNothingInTheListsItFallsBackOnTopRatedFilmsHonestly() {
         val c = Tonight.candidates(emptyList(), emptyList(), setOf(film(8).id), listOf(film(7), film(8), film(9, TitleType.Series)))
         assertEquals(listOf(film(7).id), c.map { it.title.id })
-        assertEquals("Highly rated on IMDb, and not in your watch history.", c.single().why.line)
+        assertEquals("Highly rated on IMDb, and not watched yet.", c.single().why.line)
         // Nothing at all (offline first run): no film, so no card.
         assertNull(Tonight.choose(null, Tonight.candidates(emptyList(), emptyList(), emptySet(), emptyList()), evening, ok))
     }
@@ -133,7 +133,7 @@ class TonightTest {
         val cands = (1..10).map { TonightCandidate(film(it), TonightWhy.Watchlist) }
         val s = Tonight.choose(null, cands, evening, ok)!!
         val gone = s.current.title.id
-        val after = Tonight.choose(s, cands, evening) { Tonight.stillTrue(it, cands.map { c -> c.title.id }.toSet(), emptySet(), setOf(gone)) }!!
+        val after = Tonight.choose(s, cands, evening, { Tonight.stillTrue(it, cands.map { c -> c.title.id }.toSet(), emptySet(), setOf(gone)) })!!
         assertEquals(s.next.first().title.id, after.current.title.id)
         assertEquals(s.next.size - 1, Tonight.film(after).anotherLeft)
     }
@@ -437,5 +437,30 @@ class TonightTest {
         }
         // Even larger text: they wrap onto another line rather than run past the edge.
         assertTrue(compose.onNodeWithTag("tonightButtons").fetchSemanticsNode().boundsInRoot.right <= width + 0.5f)
+    }
+
+    @Test fun anotherSkipsFilmsStartedThisEveningAndTheShownFilmStays() = runBlocking {
+        val lib = LibraryRepository(db.library())
+        (1..8).forEach { lib.toggleWatchlist(film(it)) }
+        val store = TonightStore(tmp.root.resolve("t2.json"))
+        val vm = vm(store)
+        waitUntil("tonight") { vm.state.value.tonight?.anotherLeft == Tonight.ANOTHER }
+        val shown = vm.state.value.tonight!!.title.id
+        val firstOther = store.read()!!.next.first().title.id
+        val play = PlaybackRepository(db.playback(), db.finishes())
+        // The shown film is started: it stays (its reason still true). One of the others is started: it's skipped.
+        play.save(shown, "u", "x", "Link", 300_000, 6_000_000, false)
+        play.save(firstOther, "u", "y", "Link", 300_000, 6_000_000, false)
+        waitUntil("count drops") { vm.state.value.tonight?.anotherLeft == Tonight.ANOTHER - 1 }
+        assertEquals(shown, vm.state.value.tonight!!.title.id)
+        vm.anotherTonight()
+        waitUntil("another") { vm.state.value.tonight?.title?.id != shown }
+        assertTrue(vm.state.value.tonight!!.title.id != firstOther)
+        assertEquals(Tonight.ANOTHER - 2, vm.state.value.tonight!!.anotherLeft)
+    }
+
+    @Test fun theFallbackReasonStaysTrueOnceStarted() {
+        assertFalse(TonightWhy.TopRated.line.contains("history"))
+        assertEquals("Highly rated on IMDb, and not watched yet.", TonightWhy.TopRated.line)
     }
 }

@@ -281,7 +281,7 @@ class HomeViewModel(
         // once the user starts watching it.
         val cands = T.candidates(facts.watchlist, facts.favourites, facts.finished + facts.inProgress, facts.topRated)
             .filter { it.title.id !in facts.banner }
-        var next = T.choose(tonightSaved, cands, T.evening(clock()), ok)
+        var next = T.choose(tonightSaved, cands, T.evening(clock()), ok) { it.title.id !in facts.inProgress }
         if (change != null && next != null) next = change(next)?.let { T.choose(it, emptyList(), it.evening, ok) } ?: next
         if (next != tonightSaved) { tonightSaved = next; next?.let { tonightStore.write(it) } }
         tonight.value = next?.let { T.film(it) }
@@ -289,15 +289,15 @@ class HomeViewModel(
     }
 
     /**
-     * Films a newly built banner leaves out: tonight's film (so it isn't twice at the top). Only a banner still to be
-     * drawn leaves it out; the slide already on screen is never pulled away (no jump).
-     */
-    /**
      * A banner built from fresh rows (after the network answered) first lets tonight's film be chosen, from the lists
      * on this device: a local read, bounded, so the two never pick the same film at once. The saved Home never waits.
      */
     private suspend fun tonightKnown() { kotlinx.coroutines.withTimeoutOrNull(TONIGHT_WAIT_MS) { tonightFirst.await() } }
 
+    /**
+     * Films a newly built banner leaves out: tonight's film (so it isn't twice at the top). Only a banner still to be
+     * drawn leaves it out; the slide already on screen is never pulled away (no jump).
+     */
     private fun notInBanner(): Set<String> = if (layout.value.isHidden(HomeLayout.PICK)) emptySet() else setOfNotNull(tonight.value?.title?.id)
 
     /** Home is back in front (or refreshed): a new evening may have begun while the app stayed open. */
