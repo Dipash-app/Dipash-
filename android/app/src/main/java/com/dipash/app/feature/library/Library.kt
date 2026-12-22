@@ -83,6 +83,8 @@ fun LibraryContent(
     onPassport: (() -> Unit)? = null,
     /** Your Year in Film (always offered here, all year). */
     onYearInFilm: (() -> Unit)? = null,
+    /** Opens a moment's card (preview, then Share). */
+    onMomentCard: ((com.dipash.app.core.data.moments.Moment) -> Unit)? = null,
     /** Batch F: the Museum shelf (galleries per year from local history). */
     museum: com.dipash.app.feature.capsules.MuseumUi = com.dipash.app.feature.capsules.MuseumUi(),
     onExhibit: (String, TitleType) -> Unit = { _, _ -> },
@@ -119,7 +121,7 @@ fun LibraryContent(
                 EmptyState(Icons.Filled.Favorite, "No moments yet", "While watching, tap Moment under the timeline in the player to save a moment: a line you love, a beautiful shot, something to show someone.")
             }
             items(moments, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { m ->
-                MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) })
+                MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) }, onMomentCard?.let { { it(m) } })
             }
             return@LazyVerticalGrid
         }

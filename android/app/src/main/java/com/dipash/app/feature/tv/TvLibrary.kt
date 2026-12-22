@@ -72,6 +72,7 @@ fun TvLibrary(
     onMomentDelete: (String) -> Unit = {},
     onPassport: (() -> Unit)? = null,
     onYearInFilm: (() -> Unit)? = null,
+    onMomentCard: ((com.dipash.app.core.data.moments.Moment) -> Unit)? = null,
     museum: MuseumUi = MuseumUi(),
     onExhibit: (String, TitleType) -> Unit = { _, _ -> },
     onYear: (com.dipash.app.core.data.capsules.Museum.Gallery) -> Unit = {},
@@ -138,7 +139,7 @@ fun TvLibrary(
                     }
                     val momentKeys = com.dipash.app.core.design.components.uniqueKeys(moments) { it.id }
                     itemsIndexed(moments, key = { i, _ -> momentKeys[i] }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { _, m ->
-                        Box(Modifier.fillMaxWidth(0.72f)) { MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) }) }
+                        Box(Modifier.fillMaxWidth(0.72f)) { MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) }, onMomentCard?.let { { it(m) } }) }
                     }
                 }
                 Shelf.Watchlist, Shelf.Favourites -> {

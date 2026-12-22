@@ -425,6 +425,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val moments by container.moments.moments.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.moments.load() }
                 var yearInFilm by remember { mutableStateOf<com.dipash.app.core.data.capsules.Museum.YearInFilm?>(null) }
+                var cardFor by remember { mutableStateOf<com.dipash.app.core.data.moments.Moment?>(null) }
                 val scope = rememberCoroutineScope()
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                 if (tv) com.dipash.app.feature.tv.TvLibrary(
@@ -436,6 +437,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
                     onPassport = { nav.navigate("passport") },
                     onYearInFilm = { nav.navigate("year/" + com.dipash.app.feature.memories.YearOffer.latest(java.time.LocalDate.now())) },
+                    onMomentCard = { cardFor = it },
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
@@ -449,11 +451,13 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     // Journal: the passport is its own Collection tab, so no card for it here.
                     onPassport = if (journal) null else ({ nav.navigate("passport") }),
                     onYearInFilm = { nav.navigate("year/" + com.dipash.app.feature.memories.YearOffer.latest(java.time.LocalDate.now())) },
+                    onMomentCard = { cardFor = it },
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
                 ) }
                 yearInFilm?.let { y -> com.dipash.app.feature.capsules.YearInFilmDialog(y) { yearInFilm = null } }
+                cardFor?.let { m -> com.dipash.app.feature.memories.MomentCardSheet(m, container.moments.picture(m.id), onDismiss = { cardFor = null }) }
                 }
             }
             screen("year/{year}") { e ->

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -47,7 +48,7 @@ import java.io.File
 
 /** One saved moment: the frame (or the title's artwork), where it is, and your note. Tap to play from there. */
 @Composable
-fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -> Unit, onDelete: () -> Unit) {
+fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -> Unit, onDelete: () -> Unit, onCard: (() -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -70,6 +71,10 @@ fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -
             Text(m.displayName, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             m.episodeLine?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (m.note.isNotBlank()) Text("“${m.note}”", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        // A card of this moment: previewed first, shared only from there (on TV, shown without sharing).
+        if (onCard != null) IconButton(onClick = onCard, modifier = Modifier.testTag("momentCardButton")) {
+            Icon(Icons.Filled.Share, if (com.dipash.app.core.design.components.LocalTv.current) "Show as a card" else "Make a card to share", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, if (m.note.isBlank()) "Add a note" else "Edit note", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
         IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, "Delete moment", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp)) }

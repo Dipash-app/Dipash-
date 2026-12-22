@@ -31,6 +31,15 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built yet: Moment cards (Memories 2)
+- **Where**: Collection → Moments. A share icon on each moment opens its card, on the phone and on TV.
+- **Preview first**: the card is shown before anything happens. Tall (9:16, for stories) or Square, with a switch "Include the line and your note". The picture is the moment's saved frame, else the title's poster. With neither (or offline), the time becomes the picture, so a card is never an empty frame.
+- **Shared only when the user taps Share.** The card is drawn again from the preview at 1080 px wide and saved as a plain PNG under a fixed name (`moment-card.png`, in the app's cache). It goes out through a FileProvider with a temporary read grant, to the app the user picks. The share carries no text. Old cards are removed when the next one is made, when the sheet opens, and at startup (after an hour).
+- **Never on a card or in the share**: the stream link, the file or release name, the add-on, or any account. A test checks the card, the file (no text chunks) and the share.
+- **Safe Story Mode**: an episode's card names only "S1 E10", and the words start switched off (they can be switched on).
+- **TV** shows the card with Close only. A phone with no app that takes a picture shows no Share button either.
+- Tests: `MomentCardShareTest` (14, with previews).
+
 ## Not built yet: Your Year in Film (Memories 3)
 - **What it is**: a page for each year, worked out on the device from its own watch history. Opened from Collection (always: "Your Year in Film") and from a Home card in December (this year) and January (the year just ended). On TV, the card is a Home row (Open, Not now), and the entry is in Collection's side list.
 - **What counts**: each time a film or episode was played to the end on this device. These are kept in their own small record of finishes (database table `finishes`, version 4). Watch history keeps only one row per title, and starting a title again or marking it rewrites that row. A title counts once a year: finished in December and started again in January, it stays in December's year; finished again in January, it is in both years. Marking watched by hand or a Trakt import never adds a finish. Removing a title from history, or clearing history, removes its finishes. Not counted: unfinished titles and local files.

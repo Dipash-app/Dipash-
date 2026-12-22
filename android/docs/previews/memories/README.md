@@ -31,3 +31,13 @@ The picture fills the cover again. On a phone the cover is taller (560 dp), and 
 - `memories_cover_tv_bright`, `_tv_busy`, and `memories_year3_tv`: TV (bright, busy, dark).
 
 The round 1 files `memories_year3_journal.png` and `memories_year60_light.png` are gone.
+
+## Moment cards, built
+
+`memories_sheet_*` are the sheet that opens from a moment in Collection → Moments (the share icon). `MomentCardShareTest` renders it; the frame is a generated plain picture.
+
+- `memories_sheet_phone_tall`: a film with its frame, the line and the note.
+- `memories_sheet_phone_nopicture_journal`: an episode with no frame or poster, so the time is the picture (Journal Paper).
+- `memories_sheet_phone_safestory`: Safe Story Mode on. The episode's name is left out and the words start switched off.
+- `memories_sheet_tv`: on TV, the card with no Share button (Close only).
+- `memories_card_shared_square`: the file a Share actually produces (1080 × 1080 PNG), here with the words switched off.

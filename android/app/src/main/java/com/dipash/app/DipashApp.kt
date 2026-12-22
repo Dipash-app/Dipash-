@@ -161,6 +161,8 @@ class DipashApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         com.dipash.app.core.diagnostics.CrashLog.install(this)
         container = AppContainer(this)
+        // Moment cards shared earlier: the app that took one has long finished reading it.
+        container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.dipash.app.feature.memories.MomentCards.cleanUp(this@DipashApp) } }
         // Check the encrypted DNS again when the phone moves to another network (the launch network is skipped).
         com.dipash.app.core.network.DnsNetworkWatcher(container.dns).start(this)
         // Open the user's servers off the main thread (it reads Keystore secrets), so the first artwork request
