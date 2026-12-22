@@ -58,6 +58,7 @@ func runBatch3HomeTests() {
     check(ImageUrls.sized("https://image.tmdb.org/t/p/w185/a.jpg", 400) == "https://image.tmdb.org/t/p/w185/a.jpg", "tmdb smaller kept")
     check(ImageUrls.sized("https://m.media-amazon.com/images/M/MV5Babc@._V1_.jpg", 400) == "https://m.media-amazon.com/images/M/MV5Babc@._V1_SX400.jpg", "amazon sized")
     check(ImageUrls.backoffMs(0) == 1500 && ImageUrls.backoffMs(3) == 12_000 && ImageUrls.backoffMs(9) == 15_000, "backoff")
+    check(ImageUrls.maxRetries == 4, "a cover is retried 4 times while on screen, then waits until it next appears")
     check(ImageUrls.metahub("https://images.metahub.space/poster/medium/tt123/img")! == ("tt123", "poster"), "metahub parse")
     check(ImageUrls.initials("Robert de Niro") == "RD", "initials")
 

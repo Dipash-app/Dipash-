@@ -120,7 +120,7 @@ final class ImageMemory {
 }
 
 /// Loads artwork like Android's Coil setup: sized for the screen, decoded small, and retried with backoff
-/// (1.5 s, 3 s, 6 s, 12 s, then every 15 s) for as long as it is on screen. A load belongs to the picture's place on
+/// (1.5 s, 3 s, 6 s, 12 s) up to `ImageUrls.maxRetries` times while it is on screen. A load belongs to the picture's place on
 /// screen, not to redraws of the page, so a busy page can't cancel it.
 enum ImageLoader {
     /// With a TMDB key: TMDB's poster or backdrop when Cinemeta's image server has none.
@@ -203,6 +203,8 @@ enum ImageLoader {
                 missingRounds += 1
                 if missingRounds >= 2 { return nil }
             }
+            // A few tries, then stop until the picture next appears (the placeholder with the name stays).
+            if attempt >= ImageUrls.maxRetries { return nil }
             try? await Task.sleep(nanoseconds: UInt64(ImageUrls.backoffMs(attempt)) * 1_000_000)
             attempt += 1
         }
@@ -238,8 +240,12 @@ struct RemoteImage<Placeholder: View>: View {
             if let s = url.flatMap({ ImageUrls.sized($0, requestWidth) ?? $0 }), let hit = ImageMemory.shared.get(s) {
                 image = hit; loadedFor = key; return
             }
+            // A picture already saved on the phone appears at once; only a real download fades in.
+            let saved = url.flatMap { ImageUrls.sized($0, requestWidth) ?? $0 }.flatMap(URL.init(string:))
+                .map { HTTP.config.urlCache?.cachedResponse(for: URLRequest(url: $0)) != nil } ?? false
             guard let img = await ImageLoader.load(url, alt: alt, requestWidth: requestWidth, maxPixels: maxPixels) else { return }
-            withAnimation(.easeOut(duration: 0.28)) { image = img; loadedFor = key }
+            if saved { image = img; loadedFor = key }
+            else { withAnimation(.easeOut(duration: 0.28)) { image = img; loadedFor = key } }
         }
     }
 

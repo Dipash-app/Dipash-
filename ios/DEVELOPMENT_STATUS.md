@@ -42,6 +42,8 @@ mirroring Android's ThemesTest, JournalFollowsThemeTest and GlowAndRatingInkTest
 
 ## After 0.12.0 (not built yet): Moment button, swipe in the Journal, regex check, Home from the last launch
 
+- **Covers (added after the merge):** a cover already saved on the phone (the HTTP disk cache) appears at once without the fade; a cover that keeps failing is tried 4 times while on screen, then waits until it next appears (it used to retry every 15 s for as long as it stayed on screen). Android does the same since 2.13.12.
+
 From Dipash for Android 2.13.12 and 2.13.13. Not built, not tried on an iPhone, and the SwiftUI parts were written
 without a compiler (there is no Xcode here). The pure parts are tested on Linux (Core tests 1315, all passing; 64 new).
 - **Moment on the playing screen (owner: "save the moment should be on playing screen").** A labelled Moment action
@@ -73,11 +75,6 @@ without a compiler (there is no Xcode here). The pure parts are tested on Linux 
   rows), then replaces them as the catalogues arrive (HomeFeedCache: catalogue data only, 50 per row, in this device's
   Caches folder, so not backed up; at most 14 days old; Settings → Privacy → Clear image and page cache deletes it).
   Pull to refresh works as before. Also on Apple TV, which shares HomeModel.
-- **Covers: not ported yet.** Android shows covers already on the phone without a fade, and stops retrying a cover after
-  4 tries (404/410 already stopped on iPhone). On iPhone, pictures already in memory appear at once; ones read from the
-  disk cache still fade in, and a failing cover is retried every 15 s while on screen. The loader lives in
-  UI/Theme.swift, which another change (themes) is editing at the same time, so this waits for that to land: check
-  the URL cache before fetching to skip the fade, and stop after 4 failed rounds.
 - Not ported: rows appearing one by one as each catalogue arrives, and the 1.5 s limit on TMDB trending for the
   banner (the saved Home covers the wait at launch).
 

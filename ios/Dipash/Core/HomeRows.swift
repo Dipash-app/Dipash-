@@ -192,6 +192,10 @@ enum ImageUrls {
     /// Wait before retry `attempt` (0-based): 1.5 s, 3 s, 6 s, 12 s, then every 15 s (Android `ArtworkFallback.backoffMs`).
     static func backoffMs(_ attempt: Int) -> Int { min(15_000, 1500 << min(4, max(0, attempt))) }
 
+    /// Retries of one picture while it stays on screen; it is tried again the next time it appears (Android
+    /// `ArtworkFallback.MAX_RETRIES`). Endless retries spent battery and data on pictures that weren't coming.
+    static let maxRetries = 4
+
     /// (IMDb id, "poster"/"background") for Cinemeta's artwork addresses.
     static func metahub(_ url: String?) -> (String, String)? {
         guard let u = url, u.hasPrefix("https://images.metahub.space/") else { return nil }
