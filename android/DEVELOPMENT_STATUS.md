@@ -49,12 +49,21 @@ update".
 - **The file name** is sent to the add-ons (`/subtitles/movie/tt…/filename=….json`) for release matching. The size isn't
   known in the player yet.
 - **Downloads:** the subtitle is fetched by Dipash, unzipped when gzipped, decoded (UTF-8, UTF-16, Windows-1252), its
-  format told from the content (links often have no extension), and saved as a UTF-8 file in the cache. A failed download
-  only shows a note and doesn't touch the video. Adding a subtitle still reloads the item at the same position (how the
-  player adds a side-loaded subtitle), a short rebuffer.
+  format told from the content (links often have no extension). A failed download only shows a note and doesn't touch
+  the video.
+- **No reload when a subtitle is picked:** an added subtitle (online or a picked SRT/VTT/ASS file) is read once and drawn
+  by Dipash over the picture (SideSubtitles), with the subtitle style, timing shift, auto-sync, Repeat last line, Find a
+  line and the TV presentation. The video keeps its buffer; the player's own subtitles are turned off while it shows,
+  and choosing one of them (or Off) ends it. The Subtitles button hides and shows it. Only TTML still goes to the player
+  (a reload). Formatting inside the file (italics, positions) isn't kept.
+- **OpenSubtitles v3's answer:** each row shows the release it was made for (movieReleaseName, else the file name or
+  group), ranked: same release first, and subtitles timed for another frame rate (fpsMilli vs the video's) after the
+  rest in that language. 30 more language codes (Czech, Greek, Serbian, Romanian, Hebrew, Ukrainian…).
 - Tests: SubtitleAddonTest (subtitles-only manifests with string and object resources, movie and episode paths with the
   file name, HTTP 500, empty, unreadable, timeout, nothing installed, preferred languages in the panel, extensionless,
-  gzipped, Windows-1252 and UTF-16 files, TMDB-only ids). Not tried against the real OpenSubtitles v3 add-on (host blocked here).
+  gzipped, Windows-1252 and UTF-16 files, TMDB-only ids, the real OpenSubtitles v3 answer shape, release and frame-rate
+  ranking, SideSubtitles timing) and PlayerSideSubtitleTest (a picked subtitle shows and follows the position with no
+  reload of the video). The real add-on was checked by the key window: manifest, answers and files as expected.
 
 ## After 2.13.13 (not built yet): the wrong film from a collection or a sequel a year apart
 

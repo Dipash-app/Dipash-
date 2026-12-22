@@ -302,6 +302,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var onlineLoading: com.dipash.app.core.data.subtitles.SubtitleResult? = null
     private var onlineAdded: com.dipash.app.core.data.subtitles.SubtitleResult? = null
     private var onlineAutoTried = false
+    /** An added subtitle Dipash draws itself (no reload of the video), the lines on screen, and whether it's hidden. */
+    private var side: SideSubtitles? = null
+    private var sideShown: List<DialogueIndex.Cue> = emptyList()
+    private var sideOff = false
+    /** Times the video was reloaded to add a subtitle (only the fallback for files Dipash can't read itself). */
+    @androidx.annotation.VisibleForTesting internal var subtitleReloads = 0
     private val panelBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { panel.back() }
     }
@@ -1063,6 +1069,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             exo.trackSelectionParameters = b.build()
         }
         player = exo
+        // A rebuilt player (another source, a colour-pipeline restart) keeps an added subtitle drawn by Dipash.
+        if (side != null) exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         playerView.player = exo
         if (screen.playingThere) presentation?.let { exo.setVideoSurfaceView(it.surface) }
         sessionPlayer = SessionPlayer(exo) { onScreen() }.also { PlaybackService.attach(this, it) }
@@ -1073,6 +1081,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         exo.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) { effects.attach(audioSessionId, audioPrefs) }
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                // An added subtitle Dipash draws: the player's (empty) cues must not clear it.
+                if (side != null) { handler.post { if (side != null) renderSide(sideShown) }; return }
                 presentation?.subtitles?.setCues(cueGroup.cues)
                 if (autoSyncTrack != null) autoSync.cues(cueGroup.cues.isNotEmpty(), exo.currentPosition)
                 seenCue(cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString(" "), exo.currentPosition)
@@ -1270,8 +1280,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             if (c.moveToFirst()) c.getString(0) else null
         } ?: uri.lastPathSegment.orEmpty()
         val mime = PlayerMath.subtitleMime(name) ?: run { toast("Unsupported subtitle file. Use .srt, .vtt, .ass or .ttml"); return }
-        addSubtitle(uri, name.substringBeforeLast('.'), mime)
-        toast("Subtitles: $name")
+        lifecycleScope.launch {
+            val cues = loadCues(uri)
+            // SRT, VTT and ASS are drawn by Dipash, with no reload of the video; others (TTML) go to the player.
+            if (cues.isNotEmpty() && !mime.contains("ttml")) showSideSubtitle(cues, name.substringBeforeLast('.'), null)
+            else addSubtitle(uri, name.substringBeforeLast('.'), mime)
+            toast("Subtitles: $name")
+        }
     }
 
     /** Adds a subtitle (a file or an address) and switches to it, keeping the current position. */
@@ -1291,6 +1306,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
         speechMeter.anchorAt(position)
+        subtitleReloads++
         exo.setMediaItem(buildItem(), position)
         exo.prepare()
         exo.playWhenReady = wasPlaying
@@ -2211,10 +2227,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private fun subtitlesPage() = CinemaPanel.Page("Subtitles") {
         val exo = player
         val tracks = textTracks()
-        val off = exo == null || exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || tracks.none { (g, t) -> g.isTrackSelected(t) }
+        val sideOn = side != null && !sideOff
+        val off = !sideOn && (exo == null || exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || tracks.none { (g, t) -> g.isTrackSelected(t) })
         row("Repeat last line", null, R.drawable.ic_repeat_line, chevron = false) { panel.close(); repeatLine() }
         section("Track")
         choice("Off", null, off) {
+            clearSide()
             val p = player ?: return@choice
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             rememberTracks(textOn = false)
@@ -2225,10 +2243,11 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val (shown, hidden) = tracks.withIndex().partition { (_, gt) ->
             val (g, t) = gt
             val f = g.getTrackFormat(t)
-            showAllSubtitleLanguages || (!off && g.isTrackSelected(t)) || SubtitleLanguages.preferred(f.language, f.id, audioLanguages)
+            showAllSubtitleLanguages || (!off && !sideOn && g.isTrackSelected(t)) || SubtitleLanguages.preferred(f.language, f.id, audioLanguages)
         }
         shown.forEach { (i, gt) -> val (g, t) = gt
-            choice(subtitleLabel(g.getTrackFormat(t), i), null, !off && g.isTrackSelected(t)) {
+            choice(subtitleLabel(g.getTrackFormat(t), i), null, !off && !sideOn && g.isTrackSelected(t)) {
+                clearSide()
                 val p = player ?: return@choice
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -2276,10 +2295,68 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private val syncByEar = SyncByEar()
 
+    // ---------- Added subtitles drawn by Dipash (no reload) ----------
+
+    /**
+     * Shows [cues] over the picture, with the subtitle style, timing shift and auto-sync, without touching the video:
+     * the player's own subtitles are turned off while it shows, and picking one of those (or Off) ends it.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun showSideSubtitle(cues: List<DialogueIndex.Cue>, label: String, lang: String?) {
+        side = SideSubtitles(cues, label, lang)
+        sideOff = false
+        sideShown = emptyList()
+        // (A player built later turns its own subtitles off too, where it is set up.)
+        player?.let { p -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
+        autoSyncTrack = SIDE_SUB
+        autoSyncMoved = null
+        autoSync.newTrack(player?.currentPosition ?: 0L)
+        autoSyncState = if (prefs.autoSyncSubtitles) "Listening to the dialogue…" else null
+        lifecycleScope.launch { setDialogue(cues, shifted = true) } // Find a line and Ask the Movie read these lines
+        handler.removeCallbacks(sideTick)
+        sideTick.run() // the line due now shows at once; the tick carries on from here
+    }
+
+    private fun clearSide() {
+        if (side == null) return
+        side = null
+        sideShown = emptyList()
+        handler.removeCallbacks(sideTick)
+        renderSide(emptyList())
+        if (autoSyncTrack == SIDE_SUB) { autoSyncTrack = null; autoSyncState = null; autoSyncMoved = null }
+    }
+
+    /** Ten times a second while playing (three while paused): the lines due now, drawn only when they change. */
+    private val sideTick = object : Runnable {
+        override fun run() {
+            val s = side ?: return
+            val p = player
+            val pos = testPosition ?: p?.currentPosition ?: run { handler.postDelayed(this, 300L); return }
+            handler.postDelayed(this, if (p?.isPlaying == true) 100L else 300L)
+            val now = if (sideOff) emptyList() else s.at(pos - subtitleDelay.us / 1000)
+            if (now == sideShown) return
+            sideShown = now
+            renderSide(now)
+            if (autoSyncTrack == SIDE_SUB) autoSync.cues(now.isNotEmpty(), pos)
+            if (now.isNotEmpty()) seenCue(now.joinToString(" ") { it.text }, pos)
+        }
+    }
+
+    private fun renderSide(now: List<DialogueIndex.Cue>) {
+        val cues = now.map { androidx.media3.common.text.Cue.Builder().setText(it.text).build() }
+        playerView.subtitleView?.setCues(subtitleLook.apply(cues))
+        presentation?.subtitles?.setCues(cues)
+    }
+
+    /** Tests only: the position the added subtitle follows (Robolectric can't play a video). */
+    @androidx.annotation.VisibleForTesting internal var testPosition: Long? = null
+    @androidx.annotation.VisibleForTesting internal fun sideLines(): List<String> = sideShown.map { it.text }
+
     // ---------- Subtitle auto-sync ----------
 
     /** The chosen subtitle changed: an added one is listened to afresh; the file's own are left alone (already in step). */
     private fun autoSyncTrackChanged(tracks: Tracks) {
+        if (side != null) return // the added subtitle Dipash draws is listened to by its own tick
         val p = player ?: return
         val on = !p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val f = if (!on) null else tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
@@ -2440,7 +2517,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val match = com.dipash.app.core.data.subtitles.SubtitleFinder.releaseMatch(r.label, playable.release ?: playable.note)
         val title = "$lang · ${r.source}" + if (match >= 3) " · same release" else ""
         val detail = if (onlineLoading == r) "Loading…" else r.label.takeIf { it != lang }
-        choice(title, detail, onlineAdded == r) { if (onlineLoading == null) { loadOnline(r); panel.refresh() } }
+        choice(title, detail, onlineAdded == r && side != null && !sideOff) { if (onlineLoading == null) { loadOnline(r); panel.refresh() } }
     }
 
     private fun onlinePage() = CinemaPanel.Page("Subtitles online") {
@@ -2470,7 +2547,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             val search = when {
                 !finder.available() -> com.dipash.app.core.data.subtitles.SubtitleSearch(emptyList(), com.dipash.app.core.data.subtitles.SubtitleFinder.NO_SOURCES)
                 q == null -> com.dipash.app.core.data.subtitles.SubtitleSearch(emptyList(), com.dipash.app.core.data.subtitles.SubtitleFinder.NO_IMDB)
-                else -> finder.search(q, langs, playable.release ?: playable.note, subtitleExtras())
+                else -> finder.search(q, langs, playable.release ?: playable.note, subtitleExtras(),
+                    fps = player?.videoFormat?.frameRate?.takeIf { it > 0 }?.toDouble())
             }
             onlineResults = search.results.take(60)
             onlineProblem = search.problem
@@ -2521,11 +2599,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                         val dir = java.io.File(cacheDir, "subtitles").apply { mkdirs() }
                         val file = java.io.File(dir, "online-${url.hashCode().toUInt()}.${ready.extension}")
                         file.writeText(ready.text, Charsets.UTF_8)
-                        file to ready.mime
+                        Triple(file, ready.mime, DialogueIndex.parse(ready.text))
                     }
                 }
                 val name = com.dipash.app.core.data.subtitles.SubLang.name(r.lang)
-                addSubtitle(Uri.fromFile(ready.first), "$name · ${r.source}", ready.second, r.lang)
+                // Drawn by Dipash (no reload, the buffer stays); only a format it can't read goes to the player.
+                if (ready.third.isNotEmpty()) showSideSubtitle(ready.third, "$name · ${r.source}", r.lang)
+                else addSubtitle(Uri.fromFile(ready.first), "$name · ${r.source}", ready.second, r.lang)
                 onlineAdded = r
                 flashNote("Subtitles: $name" + if (quiet) " (from ${r.source})" else "")
                 rememberTracks(textOn = true, text = r.lang)
@@ -3032,6 +3112,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     override fun onThreeFingerTap() {
         val exo = player ?: return
+        side?.let {
+            sideOff = !sideOff
+            sideShown = emptyList(); renderSide(emptyList()); handler.removeCallbacks(sideTick); handler.post(sideTick)
+            showIndicator(if (sideOff) "Subtitles off" else "Subtitles on")
+            rememberTracks(textOn = !sideOff, text = it.lang)
+            return
+        }
         val texts = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         if (texts.isEmpty()) { showIndicator("No subtitles in this video"); return }
         val on = texts.any { it.isSelected } && !exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
@@ -3757,6 +3844,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val TOOLS_TITLE = "Cinema Tools"
         private const val FIND_DEBOUNCE_MS = 200L
         /** How long after the first picture the subtitle add-ons are asked. */
+        /** The auto-sync id of an added subtitle Dipash draws itself. */
+        private const val SIDE_SUB = "dipash-side-subtitle"
         private const val ONLINE_SUBTITLE_DELAY_MS = 1_500L
         private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
         private const val PIP_ACTION = "com.dipash.app.PIP"

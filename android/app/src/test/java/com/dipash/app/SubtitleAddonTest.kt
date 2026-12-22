@@ -57,14 +57,21 @@ class SubtitleAddonTest {
         start()
     }
 
-    private val answer = """{"subtitles":[
-        {"id":"1","url":"https://subs.example/dl/1","lang":"eng"},
-        {"id":"2","url":"https://subs.example/dl/2","lang":"hin"},
-        {"id":"3","url":"https://subs.example/dl/3","lang":"spa"},
-        {"id":"4","url":"https://subs.example/dl/4","lang":"eng"},
-        {"id":"5","url":"https://subs.example/dl/5","lang":"eng"},
-        {"id":"6","url":"https://subs.example/dl/6","lang":"eng"},
-        {"id":"7","url":"not-a-link","lang":"eng"}]}"""
+    /** The real OpenSubtitles v3 answer shape (key window, 2026-12-22): 3-letter codes, links with no extension. */
+    private fun item(id: Int, lang: String, release: String, fpsMilli: Int = 23976) =
+        """{"id":"$id","url":"https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/$id","SubEncoding":"UTF-8",""" +
+            """"lang":"$lang","m":"i","g":"2","fpsMilli":$fpsMilli,"movieReleaseName":"$release","releaseFormat":"BluRay",""" +
+            """"releaseGroup":"${release.substringAfterLast('-')}","subtitleFileName":"$release.srt","season":0,"episode":0}"""
+
+    private val answer = """{"subtitles":[""" + listOf(
+        item(1, "eng", "Harry.Potter.and.the.Chamber.of.Secrets.2002.1080p.BluRay.x264-SPARKS"),
+        item(2, "hin", "Harry.Potter.2.2002.Hindi.720p-HDHub"),
+        item(3, "spa", "Harry.Potter.y.la.camara.secreta.2002.DVDRip-ESP"),
+        item(4, "eng", "Harry.Potter.And.The.Chamber.of.Secrets.2002.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT"),
+        item(5, "eng", "Harry.Potter.and.the.Chamber.of.Secrets.2002.DVDRip.XviD-PAL", fpsMilli = 25000),
+        item(6, "eng", "Harry.Potter.2.2002.WEB-DL-NOGRP"),
+        item(8, "ces", "Harry.Potter.a.Tajemna.komnata.2002-CZ"),
+    ).joinToString(",") + ""","""+"""{"id":"7","url":"not-a-link","lang":"eng"}]}"""
 
     private fun finder(addons: AddonRepository) = SubtitleFinder(addons, OpenSubtitles(OkHttpClient(), MemorySecretStore()))
 
@@ -80,8 +87,9 @@ class SubtitleAddonTest {
                 assertTrue(f.available())
                 val movie = f.search(SubtitleQuery.fromKey("tt0295297")!!, listOf("en", "hi"), extras = SubtitleExtras("Harry Potter 2002 1080p.mkv", 12_345))
                 assertNull(movie.problem)
-                assertEquals(6, movie.results.size) // the one without a link is skipped
-                assertEquals(listOf("en", "en", "en", "en", "hi", "es"), movie.results.map { it.lang })
+                assertEquals(7, movie.results.size) // the one without a link is skipped
+                assertEquals(listOf("en", "en", "en", "en", "hi", "es", "cs"), movie.results.map { it.lang })
+                assertEquals("Czech", com.dipash.app.core.data.subtitles.SubLang.name(movie.results.last().lang))
                 f.search(SubtitleQuery.fromKey("tt0944947:1:2")!!, listOf("en"))
                 assertEquals("/subtitles/movie/tt0295297/filename=Harry%20Potter%202002%201080p.mkv&videoSize=12345.json", paths[0])
                 assertEquals("/subtitles/series/tt0944947:1:2.json", paths[1])
@@ -142,5 +150,33 @@ class SubtitleAddonTest {
         assertNotNull(SubtitleQuery.resolve("tt0133093") { _, _ -> error("not asked") })
         assertEquals(null, SubtitleExtras().path())
         assertEquals("videoSize=10", SubtitleExtras(videoSize = 10).path())
+    }
+
+    @Test fun realAnswerShapeShowsReleasesAndRanksTheOneInStep() {
+        val list = AddonRepository(Dao(), OkHttpClient()).parseSubtitles("OpenSubtitles v3", answer)
+        // The release each subtitle was made for, not just "English" over and over.
+        assertEquals("Harry.Potter.and.the.Chamber.of.Secrets.2002.1080p.BluRay.x264-SPARKS", list.first().label)
+        assertEquals(23.976, list.first().fps!!, 0.0001)
+        assertTrue(list.first().url!!.endsWith("/file/1"))
+        val playing = "Harry.Potter.And.The.Chamber.of.Secrets.2002.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv"
+        val ranked = SubtitleFinder.rank(list, listOf("en"), playing, fps = 23.976)
+        assertEquals("4", ranked.first().url!!.substringAfterLast('/')) // made for the playing FGT release
+        assertEquals("5", ranked.filter { it.lang == "en" }.last().url!!.substringAfterLast('/')) // timed for 25 fps: last English
+    }
+
+    @Test fun sideSubtitlesShowTheLinesDue() {
+        val side = com.dipash.app.core.player.SideSubtitles(listOf(
+            com.dipash.app.core.player.DialogueIndex.Cue(5_000, 7_000, "Second"),
+            com.dipash.app.core.player.DialogueIndex.Cue(1_000, 3_000, "First"),
+            com.dipash.app.core.player.DialogueIndex.Cue(2_500, 9_000, "Long overlap"),
+            com.dipash.app.core.player.DialogueIndex.Cue(10_000, 10_000, "Empty time"),
+        ), "English", "en")
+        assertEquals(emptyList<String>(), side.at(500).map { it.text })
+        assertEquals(listOf("First"), side.at(1_000).map { it.text })
+        assertEquals(listOf("First", "Long overlap"), side.at(2_700).map { it.text })
+        assertEquals(listOf("Long overlap", "Second"), side.at(6_000).map { it.text })
+        assertEquals(listOf("Long overlap"), side.at(8_000).map { it.text })
+        assertEquals(emptyList<String>(), side.at(9_000).map { it.text })
+        assertEquals(3, side.cues.size) // zero-length lines dropped
     }
 }

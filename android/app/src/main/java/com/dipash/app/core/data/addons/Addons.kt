@@ -272,8 +272,13 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
             val o = e as? JsonObject ?: return@mapNotNull null
             val url = o.str("url")?.takeIf { it.startsWith("http", true) } ?: return@mapNotNull null
             val lang = com.dipash.app.core.data.subtitles.SubLang.norm(o.str("lang") ?: o.str("language"))
+            // OpenSubtitles v3 names the release each subtitle was made for: shown, and used to rank the one in step.
+            val release = o.str("movieReleaseName")?.takeIf { it.isNotBlank() }
+                ?: o.str("subtitleFileName")?.takeIf { it.isNotBlank() }?.substringBeforeLast('.')
+                ?: o.str("releaseGroup")?.takeIf { it.isNotBlank() }
+            val fps = (o["fpsMilli"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it > 1000 }?.div(1000)
             com.dipash.app.core.data.subtitles.SubtitleResult(
-                label = com.dipash.app.core.data.subtitles.SubLang.name(lang), lang = lang, source = addonName, url = url,
+                label = release ?: com.dipash.app.core.data.subtitles.SubLang.name(lang), lang = lang, source = addonName, url = url, fps = fps,
             )
         }
 

@@ -37,6 +37,8 @@ data class SubtitleResult(
     val url: String? = null,
     val fileId: Long? = null,
     val downloads: Int = 0,
+    /** Frames per second the subtitle was timed for (OpenSubtitles' fpsMilli), when known. */
+    val fps: Double? = null,
 )
 
 /** The playing file's details that Stremio subtitle add-ons use to match subtitles to the release. */
@@ -64,12 +66,23 @@ object SubLang {
         "guj" to "gu", "pan" to "pa", "urd" to "ur", "spa" to "es", "fre" to "fr", "fra" to "fr", "ger" to "de", "deu" to "de",
         "ita" to "it", "por" to "pt", "pob" to "pt", "rus" to "ru", "jpn" to "ja", "kor" to "ko", "chi" to "zh", "zho" to "zh",
         "ara" to "ar", "tur" to "tr", "dut" to "nl", "nld" to "nl", "pol" to "pl", "swe" to "sv", "ind" to "id", "tha" to "th", "vie" to "vi",
+        "spn" to "es", "ces" to "cs", "cze" to "cs", "slk" to "sk", "slo" to "sk", "slv" to "sl", "ell" to "el", "gre" to "el",
+        "srp" to "sr", "scc" to "sr", "ron" to "ro", "rum" to "ro", "hun" to "hu", "dan" to "da", "fin" to "fi", "nor" to "no",
+        "nob" to "no", "heb" to "he", "bul" to "bg", "hrv" to "hr", "scr" to "hr", "ukr" to "uk", "est" to "et", "lav" to "lv",
+        "lit" to "lt", "per" to "fa", "fas" to "fa", "msa" to "ms", "may" to "ms", "cat" to "ca", "bos" to "bs", "mac" to "mk",
+        "mkd" to "mk", "alb" to "sq", "sqi" to "sq", "ice" to "is", "isl" to "is", "sin" to "si", "nep" to "ne", "tgl" to "tl",
+        "fil" to "tl", "chi_hans" to "zh", "zht" to "zh", "zhe" to "zh", "por_br" to "pt",
     )
     private val names = mapOf(
         "en" to "English", "hi" to "Hindi", "ta" to "Tamil", "te" to "Telugu", "ml" to "Malayalam", "kn" to "Kannada", "bn" to "Bengali",
         "mr" to "Marathi", "gu" to "Gujarati", "pa" to "Punjabi", "ur" to "Urdu", "es" to "Spanish", "fr" to "French", "de" to "German",
         "it" to "Italian", "pt" to "Portuguese", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese", "ar" to "Arabic",
         "tr" to "Turkish", "nl" to "Dutch", "pl" to "Polish", "sv" to "Swedish", "id" to "Indonesian", "th" to "Thai", "vi" to "Vietnamese",
+        "cs" to "Czech", "sk" to "Slovak", "sl" to "Slovenian", "el" to "Greek", "sr" to "Serbian", "ro" to "Romanian",
+        "hu" to "Hungarian", "da" to "Danish", "fi" to "Finnish", "no" to "Norwegian", "he" to "Hebrew", "bg" to "Bulgarian",
+        "hr" to "Croatian", "uk" to "Ukrainian", "et" to "Estonian", "lv" to "Latvian", "lt" to "Lithuanian", "fa" to "Persian",
+        "ms" to "Malay", "ca" to "Catalan", "bs" to "Bosnian", "mk" to "Macedonian", "sq" to "Albanian", "is" to "Icelandic",
+        "si" to "Sinhala", "ne" to "Nepali", "tl" to "Filipino",
     )
 
     /** "eng", "en", "en-US", "pt-BR" → "en", "pt". */
@@ -203,7 +216,7 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
         search(q, languages, release).results
 
     /** Every source asked in parallel; when nothing comes back, [SubtitleSearch.problem] says why. */
-    suspend fun search(q: SubtitleQuery, languages: List<String>, release: String? = null, extras: SubtitleExtras? = null): SubtitleSearch = coroutineScope {
+    suspend fun search(q: SubtitleQuery, languages: List<String>, release: String? = null, extras: SubtitleExtras? = null, fps: Double? = null): SubtitleSearch = coroutineScope {
         val fromAddons = async { addons.subtitleAnswers(q.type, q.videoId, extras) }
         val fromOs = async {
             if (!os.isConnected) null
@@ -212,7 +225,7 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
             catch (e: Exception) { SubtitleAnswer("OpenSubtitles", emptyList(), e.message ?: "couldn't be reached") }
         }
         val answers = fromAddons.await() + listOfNotNull(fromOs.await())
-        val results = rank(answers.flatMap { it.results }, languages, release)
+        val results = rank(answers.flatMap { it.results }, languages, release, fps)
         SubtitleSearch(results, if (results.isEmpty()) explain(answers) else null)
     }
 
@@ -247,10 +260,12 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
          * Preferred languages first; within a language, subtitles made for the same release as the playing file
          * (same group, source and resolution: these are usually in sync), then the most downloaded.
          */
-        fun rank(list: List<SubtitleResult>, languages: List<String>, release: String? = null): List<SubtitleResult> {
+        fun rank(list: List<SubtitleResult>, languages: List<String>, release: String? = null, fps: Double? = null): List<SubtitleResult> {
             val pref = languages.map { SubLang.norm(it) }
             return list.sortedWith(compareBy<SubtitleResult>(
                 { pref.indexOf(it.lang).let { i -> if (i < 0) pref.size else i } },
+                // Timed for another frame rate (25 vs 23.976): those drift out of step, so they come after.
+                { if (fps != null && fps > 0 && it.fps != null && kotlin.math.abs(it.fps - fps) > 0.05) 1 else 0 },
                 { -releaseMatch(it.label, release) },
                 { -it.downloads },
             ))
