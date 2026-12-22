@@ -438,6 +438,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onPassport = { nav.navigate("passport") },
                     onYearInFilm = { nav.navigate("year/" + com.dipash.app.feature.memories.YearOffer.latest(java.time.LocalDate.now())) },
                     onMomentCard = { cardFor = it },
+                    openCard = cardFor?.id,
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
@@ -452,12 +453,14 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onPassport = if (journal) null else ({ nav.navigate("passport") }),
                     onYearInFilm = { nav.navigate("year/" + com.dipash.app.feature.memories.YearOffer.latest(java.time.LocalDate.now())) },
                     onMomentCard = { cardFor = it },
+                    openCard = cardFor?.id,
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
                 ) }
                 yearInFilm?.let { y -> com.dipash.app.feature.capsules.YearInFilmDialog(y) { yearInFilm = null } }
-                cardFor?.let { m -> com.dipash.app.feature.memories.MomentCardSheet(m, container.moments.picture(m.id), onDismiss = { cardFor = null }) }
+                cardFor?.let { m -> com.dipash.app.feature.memories.MomentCardSheet(m, container.moments.picture(m.id), onDismiss = { cardFor = null },
+                    yearOf = { id -> container.library.get(id)?.year }) }
                 }
             }
             screen("year/{year}") { e ->

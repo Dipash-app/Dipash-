@@ -56,7 +56,7 @@ import com.dipash.app.core.design.components.JournalKicker
 import com.dipash.app.core.design.components.LocalSafeStory
 import com.dipash.app.core.design.components.LocalTv
 import com.dipash.app.core.design.components.focusRing
-import com.dipash.app.core.design.components.initialFocus
+import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,12 +71,36 @@ object MomentCards {
     /** Safe Story Mode on: an episode's card names only "S1 E10", and its words start switched off. */
     fun wordsByDefault(m: Moment, safeStory: Boolean) = !(safeStory && m.episode != null)
 
-    fun data(m: Moment, safeStory: Boolean, withWords: Boolean): MomentCardData {
+    private val VIDEO_EXT = Regex("\\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$", RegexOption.IGNORE_CASE)
+    private val YEAR = Regex("^\\(?((19|20)\\d{2})\\)?$")
+    private val TAG = Regex("^(\\d{3,4}p|4k|uhd|hdr\\d*|dv|web|web-?dl|webrip|blu-?ray|bdrip|brrip|hdtv|dvdrip|remux|x26[45]|h26[45]|hevc|avc|aac\\d*|ddp?\\d*|dts.*|atmos|10bit|8bit|proper|repack|extended|unrated|imax|s\\d{1,2}e\\d{1,3}|s\\d{1,2}|e\\d{1,3})$", RegexOption.IGNORE_CASE)
+
+    /**
+     * A readable name from a file or link name: no folders, extension, dots, brackets or release tags, and the year
+     * taken out ("Some.Film.2023.2160p.WEB-DL.mkv" → "Some Film", "2023"). Used for the user's own files and links.
+     */
+    fun readable(raw: String): Pair<String, String?> {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\').replace(VIDEO_EXT, "").replace(Regex("\\[[^]]*]"), " ")
+        val words = base.split(Regex("[._\\s]+")).filter { it.isNotBlank() }
+        val out = ArrayList<String>(); var year: String? = null
+        for ((i, w) in words.withIndex()) {
+            val y = YEAR.find(w)?.groupValues?.get(1)
+            if (y != null && i > 0) { year = y; break }
+            if (TAG.matches(w) && i > 0) break
+            out += w.trim('(', ')', '-')
+        }
+        val name = out.joinToString(" ").trim().ifEmpty { "A moment" }
+        return name.take(120) to year
+    }
+
+    fun data(m: Moment, safeStory: Boolean, withWords: Boolean, knownYear: String? = null): MomentCardData {
         val ep = m.episode?.let { (s, e) -> "S$s E$e" }
         val epName = m.episodeLine?.substringAfter(" · ", "")?.takeIf { it.isNotBlank() }
+        // The user's own files and links: their title is a file name, so the card gets a readable one.
+        val (title, fileYear) = if (m.imdbId == null) readable(m.displayName) else m.displayName.take(120) to null
         return MomentCardData(
-            title = m.displayName.take(120),
-            year = null,
+            title = title,
+            year = m.year.takeIf { it.isNotBlank() } ?: knownYear?.takeIf { it.isNotBlank() } ?: fileYear,
             episode = ep?.let { if (!safeStory && epName != null) "$it · ${epName.take(80)}" else it },
             time = momentTime(m.positionMs),
             line = m.line.takeIf { withWords && it.isNotBlank() }?.take(140),
@@ -123,11 +147,14 @@ object MomentCards {
 }
 
 /** Draws the part of [view] inside [r] (the card) into a bitmap 1080 px wide. */
-private fun drawCard(view: android.view.View, r: androidx.compose.ui.geometry.Rect): Bitmap {
-    val k = 1080f / r.width
-    val out = Bitmap.createBitmap(1080, (r.height * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+private fun drawCard(view: android.view.View, bounds: androidx.compose.ui.geometry.Rect, shape: CardShape): Bitmap {
+    // Whole pixels inside the card, so no sliver of the sheet around it is drawn along an edge; then exactly
+    // 1080 × 1920 (tall) or 1080 × 1080 (square).
+    val r = androidx.compose.ui.geometry.Rect(kotlin.math.ceil(bounds.left) + 1, kotlin.math.ceil(bounds.top) + 1, kotlin.math.floor(bounds.right) - 1, kotlin.math.floor(bounds.bottom) - 1)
+    val h = if (shape == CardShape.Tall) 1920 else 1080
+    val out = Bitmap.createBitmap(1080, h, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(out)
-    canvas.scale(k, k); canvas.translate(-r.left, -r.top)
+    canvas.scale(1080f / r.width, h / r.height); canvas.translate(-r.left, -r.top)
     view.draw(canvas)
     return out
 }
@@ -158,9 +185,11 @@ fun MomentCardSheet(
     poster: String? = m.imdbId?.let { "https://images.metahub.space/poster/medium/$it/img" },
     canShare: Boolean? = null,
     onShare: ((File) -> Unit)? = null,
+    /** The title's year when already known on the phone (the library), never a new lookup. */
+    yearOf: (suspend (String) -> String?)? = null,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        MomentCardSheetContent(m, frame, onDismiss, poster, canShare, onShare)
+        MomentCardSheetContent(m, frame, onDismiss, poster, canShare, onShare, yearOf)
     }
 }
 
@@ -173,8 +202,12 @@ fun MomentCardSheetContent(
     poster: String? = m.imdbId?.let { "https://images.metahub.space/poster/medium/$it/img" },
     canShare: Boolean? = null,
     onShare: ((File) -> Unit)? = null,
+    yearOf: (suspend (String) -> String?)? = null,
 ) {
     val context = LocalContext.current
+    var knownYear by remember(m.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(m.id) { m.imdbId?.let { id -> knownYear = yearOf?.let { f -> runCatching { f(id) }.getOrNull() }?.take(4) } }
+    var failed by remember { mutableStateOf(false) }
     val tv = LocalTv.current
     val safeStory = LocalSafeStory.current
     var shape by remember { mutableStateOf(CardShape.Tall) }
@@ -185,8 +218,11 @@ fun MomentCardSheetContent(
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    // On TV the remote starts on "Tall" once the sheet is on screen (requested after a frame, when it can take focus).
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (tv) LaunchedEffect(Unit) { repeat(3) { androidx.compose.runtime.withFrameNanos { } }; runCatching { first.requestFocus() } }
     DisposableEffect(Unit) { MomentCards.cleanUp(context); onDispose { } }
-    val data = MomentCards.data(m, safeStory, words)
+    val data = MomentCards.data(m, safeStory, words, knownYear)
     val hasWords = m.line.isNotBlank() || m.note.isNotBlank()
     run {
         val c = MaterialTheme.colorScheme
@@ -206,7 +242,7 @@ fun MomentCardSheetContent(
                 CardShape.entries.forEach { s ->
                     JournalButton(if (s == CardShape.Tall) "Tall" else "Square", filled = shape == s,
                         modifier = Modifier.testTag("shape:${s.name}").then(if (tv) Modifier.focusRing(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier)
-                            .then(if (s == CardShape.Tall) Modifier.initialFocus() else Modifier),
+                            .then(if (s == CardShape.Tall) Modifier.focusRequester(first) else Modifier),
                         onClick = { shape = s })
                 }
             }
@@ -217,20 +253,24 @@ fun MomentCardSheetContent(
                 }
                 Switch(words, { words = it }, Modifier.testTag("cardWords").then(if (tv) Modifier.focusRing() else Modifier))
             }
+            if (failed) Text("Couldn't make the card. Try again.", style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.padding(top = 10.dp).testTag("cardFailed"))
             Row(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 JournalButton(if (shareable) "Cancel" else "Close", filled = false, modifier = Modifier.testTag("cardClose"), onClick = onDismiss)
                 // No Share where nothing can take a picture (often a TV): never a button that does nothing.
                 if (shareable) JournalButton(if (busy) "Preparing…" else "Share", filled = true, modifier = Modifier.testTag("cardShare"), onClick = {
                     if (busy || !loaded) return@JournalButton
-                    busy = true
+                    busy = true; failed = false
                     scope.launch {
                         val file = runCatching {
                             // The preview on screen is what's shared, drawn again at 1080 px wide (text stays sharp).
-                            val img = drawCard(view, bounds ?: error("not laid out"))
+                            val img = drawCard(view, bounds ?: error("not laid out"), shape)
                             withContext(Dispatchers.IO) { MomentCards.save(context, img) }
                         }.getOrNull()
                         busy = false
-                        if (file != null) (onShare ?: { f -> context.startActivity(MomentCards.shareIntent(context, f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }).invoke(file)
+                        // Never a tap that silently does nothing: a failed card or a missing app says so.
+                        failed = file == null || runCatching {
+                            (onShare ?: { f -> context.startActivity(MomentCards.shareIntent(context, f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }).invoke(file)
+                        }.isFailure
                     }
                 })
             }

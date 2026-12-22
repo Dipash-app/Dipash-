@@ -37,8 +37,13 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Shared only when the user taps Share.** The card is drawn again from the preview at 1080 px wide and saved as a plain PNG under a fixed name (`moment-card.png`, in the app's cache). It goes out through a FileProvider with a temporary read grant, to the app the user picks. The share carries no text. Old cards are removed when the next one is made, when the sheet opens, and at startup (after an hour).
 - **Never on a card or in the share**: the stream link, the file or release name, the add-on, or any account. A test checks the card, the file (no text chunks) and the share.
 - **Safe Story Mode**: an episode's card names only "S1 E10", and the words start switched off (they can be switched on).
-- **TV** shows the card with Close only. A phone with no app that takes a picture shows no Share button either.
-- Tests: `MomentCardShareTest` (14, with previews).
+- **Titles**: for the user's own files and links (no IMDb id) the title is a file name, so the card shows a readable one: no folders, extension, dots or release tags ("Some.Film.2023.2160p.WEB-DL.mkv" → "Some Film", 2023).
+- **Year**: from the moment itself, else the library entry already on the phone, else the file name. No new lookup.
+- **Failures say so**: if the card can't be drawn or saved, or no app opens, the sheet shows "Couldn't make the card. Try again."
+- **The file is exactly 1080 × 1920 or 1080 × 1080**, cropped inside the card's whole pixels so no edge of the sheet shows (tested on all four edges).
+- **TV** shows the card with Close only; the remote starts on Tall and reaches Square, the switch and Close, and Back returns to the same moment. A phone with no app that takes a picture shows no Share button either.
+- **To check on a real phone**: the card is drawn for sharing with `View.draw` onto a software canvas. That is tested only under Robolectric; check once on a device that the shared picture matches the preview (frame, fonts, gradient).
+- Tests: `MomentCardShareTest` (19, with previews) and `MomentCardTvTest` (2).
 
 ## Not built yet: Your Year in Film (Memories 3)
 - **What it is**: a page for each year, worked out on the device from its own watch history. Opened from Collection (always: "Your Year in Film") and from a Home card in December (this year) and January (the year just ended). On TV, the card is a Home row (Open, Not now), and the entry is in Collection's side list.

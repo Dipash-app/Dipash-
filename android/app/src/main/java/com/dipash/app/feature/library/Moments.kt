@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -48,7 +49,14 @@ import java.io.File
 
 /** One saved moment: the frame (or the title's artwork), where it is, and your note. Tap to play from there. */
 @Composable
-fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -> Unit, onDelete: () -> Unit, onCard: (() -> Unit)? = null) {
+fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -> Unit, onDelete: () -> Unit, onCard: (() -> Unit)? = null, cardOpen: Boolean = false) {
+    // When this moment's card closes (Back on TV), the remote returns to the button that opened it.
+    val cardButton = remember { androidx.compose.ui.focus.FocusRequester() }
+    var wasOpen by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(cardOpen) {
+        if (cardOpen) wasOpen = true
+        else if (wasOpen) { wasOpen = false; androidx.compose.runtime.withFrameNanos { }; runCatching { cardButton.requestFocus() } }
+    }
     val c = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -73,7 +81,7 @@ fun MomentCard(m: Moment, picture: File?, onPlay: () -> Unit, onNote: (String) -
             if (m.note.isNotBlank()) Text("“${m.note}”", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // A card of this moment: previewed first, shared only from there (on TV, shown without sharing).
-        if (onCard != null) IconButton(onClick = onCard, modifier = Modifier.testTag("momentCardButton")) {
+        if (onCard != null) IconButton(onClick = onCard, modifier = Modifier.focusRequester(cardButton).testTag("momentCardButton")) {
             Icon(Icons.Filled.Share, if (com.dipash.app.core.design.components.LocalTv.current) "Show as a card" else "Make a card to share", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, if (m.note.isBlank()) "Add a note" else "Edit note", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp)) }

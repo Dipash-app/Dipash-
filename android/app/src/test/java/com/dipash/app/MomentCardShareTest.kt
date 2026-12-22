@@ -5,12 +5,18 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.moments.Moment
@@ -172,4 +178,63 @@ class MomentCardShareTest {
     @org.robolectric.annotation.Config(qualifiers = "w411dp-h860dp-xhdpi") @Test fun sheetPhoneNoPicture() = sheetShot("phone_nopicture_journal", episode, null, journal = true)
     @org.robolectric.annotation.Config(qualifiers = "w411dp-h860dp-xhdpi") @Test fun sheetPhoneSafeStory() = sheetShot("phone_safestory", episode, frame(), safe = true)
     @org.robolectric.annotation.Config(qualifiers = "w960dp-h540dp-mdpi") @Test fun sheetTv() = sheetShot("tv", film, frame(), tv = true)
+
+    // ---------- review round 2 ----------
+
+    @Test fun fileNamesBecomeReadableTitles() {
+        assertEquals("Some Film" to "2023", MomentCards.readable("Some.Film.2023.2160p.WEB-DL.mkv"))
+        assertEquals("My Holiday Video" to null, MomentCards.readable("/storage/emulated/0/Movies/My_Holiday_Video.mp4"))
+        assertEquals("Film Name" to "2019", MomentCards.readable("[YTS] Film Name (2019) [1080p].mkv"))
+        assertEquals("Show" to null, MomentCards.readable("Show.S01E02.1080p.x265.mkv"))
+        assertEquals("1917" to null, MomentCards.readable("1917.mkv"))
+        assertEquals("A moment" to null, MomentCards.readable(".mkv"))
+        val own = Moment(id = "f1", key = "file:///storage/emulated/0/Download/Some.Film.2023.2160p.WEB-DL.mkv", title = "Some.Film.2023.2160p.WEB-DL.mkv",
+            uri = "file:///storage/emulated/0/Download/Some.Film.2023.2160p.WEB-DL.mkv", origin = "Local file", positionMs = 61_000)
+        val d = MomentCards.data(own, safeStory = false, withWords = true)
+        assertEquals("Some Film", d.title); assertEquals("2023", d.year)
+        listOf("mkv", "2160p", "WEB", "Download", "storage", ".").forEach { assertFalse("no $it in ${d.title}", d.title.contains(it)) }
+    }
+
+    @Test fun theYearComesFromWhatThePhoneAlreadyKnows() {
+        assertEquals("2023", MomentCards.data(film.copy(year = "2023"), false, true).year)
+        assertEquals("2021", MomentCards.data(film, false, true, knownYear = "2021").year)
+        assertNull(MomentCards.data(film, false, true).year)
+    }
+
+    @Test fun aFailedShareSaysSo() {
+        compose.setContent { DipashTheme { MomentCardSheetContent(film, null, {}, poster = null, canShare = true, onShare = { throw android.content.ActivityNotFoundException("none") }) } }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("momentCard").assertExists() }.isSuccess }
+        compose.onNodeWithTag("cardFailed").assertDoesNotExist()
+        compose.onNodeWithTag("cardShare").performClick()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("cardFailed").assertExists() }.isSuccess }
+        compose.onNodeWithText("Couldn't make the card. Try again.").assertExists()
+    }
+
+    private fun exported(square: Boolean): Bitmap {
+        val shared = mutableListOf<File>()
+        compose.setContent { DipashTheme { MomentCardSheetContent(film, frame(), {}, poster = null, canShare = true, onShare = { shared += it }) } }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("momentCard").assertExists() }.isSuccess }
+        if (square) compose.onNodeWithTag("shape:Square").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("cardShare").performClick()
+        compose.waitUntil(5_000) { shared.isNotEmpty() }
+        return android.graphics.BitmapFactory.decodeFile(shared.single().path)
+    }
+
+    private fun close(a: Int, b: Int) = listOf(16, 8, 0).all { sh -> kotlin.math.abs((a shr sh and 0xFF) - (b shr sh and 0xFF)) <= 12 }
+
+    private fun assertCleanEdges(b: Bitmap) {
+        // The outermost pixels match the card just inside them: no sliver of the sheet along any edge.
+        for (x in listOf(40, b.width / 2, b.width - 40)) {
+            assertTrue("top edge at $x", close(b.getPixel(x, 0), b.getPixel(x, 4)))
+            assertTrue("bottom edge at $x", close(b.getPixel(x, b.height - 1), b.getPixel(x, b.height - 5)))
+        }
+        for (y in listOf(40, b.height / 2, b.height - 40)) {
+            assertTrue("left edge at $y", close(b.getPixel(0, y), b.getPixel(4, y)))
+            assertTrue("right edge at $y", close(b.getPixel(b.width - 1, y), b.getPixel(b.width - 5, y)))
+        }
+    }
+
+    @Test fun theTallFileHasCleanEdges() = assertCleanEdges(exported(square = false).also { assertEquals(1920, it.height) })
+    @Test fun theSquareFileHasCleanEdges() = assertCleanEdges(exported(square = true).also { assertEquals(1080, it.height) })
 }
