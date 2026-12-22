@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -96,7 +97,7 @@ fun YearScreen(
         )
         // A soft disc behind the arrow: the cover's top is the clear picture, which can be bright.
         if (!tv) IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp)
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f), androidx.compose.foundation.shape.CircleShape)) {
+            .background(MaterialTheme.colorScheme.background.let { bg -> bg.copy(alpha = if (bg.luminance() > 0.5f) 0.8f else 0.55f) }, androidx.compose.foundation.shape.CircleShape)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onBackground)
         }
     }
