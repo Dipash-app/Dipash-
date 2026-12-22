@@ -29,10 +29,11 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 
 /** What a restore changed. */
-data class RestoreResult(val library: Int, val history: Int, val addons: Int, val addonsFailed: Int, val playlists: Int, val settings: Boolean, val capsules: Int = 0) {
+data class RestoreResult(val library: Int, val history: Int, val addons: Int, val addonsFailed: Int, val playlists: Int, val settings: Boolean, val capsules: Int = 0, val moments: Int = 0) {
     fun summary(): String = buildList {
         add("$library library titles")
         add("$history watch-history entries")
+        if (moments > 0) add("$moments saved moment" + if (moments == 1) "" else "s")
         if (capsules > 0) add("$capsules memory capsule" + if (capsules == 1) "" else "s")
         if (addons + addonsFailed > 0) add("$addons add-ons" + if (addonsFailed > 0) " ($addonsFailed couldn't be reached)" else "")
         if (playlists > 0) add("$playlists playlists")
@@ -55,19 +56,27 @@ class Backup(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Batch F: memory capsules travel in every kind of file (backup, setup transfer, sync file) as "capsules". */
     private val capsules: com.dipash.app.core.data.capsules.CapsuleRepository? = null,
+    /** Saved moments travel in backups and Send my setup (not the sync file), as "moments". */
+    private val moments: com.dipash.app.core.data.moments.MomentsRepository? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Library and watch history only (no settings, no addresses): what Continuity sync exchanges. */
     suspend fun exportSync(): String = export(includeAddresses = false, includeSettings = false)
 
-    suspend fun export(includeAddresses: Boolean, includeSettings: Boolean = true): String {
+    /**
+     * [includeMoments]: saved moments (film, place, note, line, scene words) of titles with an IMDb id; never their
+     * stream link, add-on name, or moments of local files and playlists (whose addresses can carry keys).
+     * [pictureBudget]: how many bytes of their frame pictures to add (newest moments first); 0 for none.
+     */
+    suspend fun export(includeAddresses: Boolean, includeSettings: Boolean = true, includeMoments: Boolean = includeSettings, pictureBudget: Long = 0): String {
         val libraryRows = library.all()
         val historyRows = playback.portable()
         val prefs = if (includeSettings) settings?.settings?.first() else null
         val addonRows = if (includeAddresses) addons?.addons?.first() else null
         val playlistRows = if (includeAddresses) playlists?.playlists?.value else null
         val capsuleRows = capsules?.all()
+        val momentRows = if (includeMoments) portableMoments(pictureBudget) else null
         return buildJsonObject {
         put("app", "Dipash"); put("format", FORMAT); put("exportedAt", clock())
         putJsonArray("library") {
@@ -87,6 +96,7 @@ class Backup(
             }
         }
         capsuleRows?.let { put("capsules", com.dipash.app.core.data.capsules.CapsuleJson.encode(it)) }
+        momentRows?.takeIf { it.isNotEmpty() }?.let { rows -> put("moments", JsonArray(rows)) }
         prefs?.let { s ->
             putJsonObject("settings") {
                 // "theme" stays the older four (Obsidian, Midnight, Lumiere, System: the nearest one), read by older
@@ -195,8 +205,39 @@ class Backup(
         }
         // Memory capsules: merged by key, the newer updatedAt wins; files without "capsules" change nothing.
         val caps = root["capsules"]?.let { e -> capsules?.import(com.dipash.app.core.data.capsules.CapsuleJson.decode(e)) } ?: 0
-        return RestoreResult(lib, hist, ok, failed, pls, restoredSettings, caps)
+        // Saved moments: added, never replacing or removing one already here; a bad entry or picture is skipped alone.
+        val moms = moments?.let { repo -> repo.import(root.arr("moments").mapNotNull(::readMoment)) } ?: 0
+        return RestoreResult(lib, hist, ok, failed, pls, restoredSettings, caps, moms)
     }
+
+    /** How many bytes the pictures of the moments a backup carries would add (before base64, which adds a third). */
+    suspend fun momentPictureBytes(): Long = moments?.let { repo -> repo.pictureBytes(repo.load().filter { it.imdbId != null }.map { it.id }) } ?: 0L
+
+    /** The moments a file may carry, newest first, with pictures while [budget] lasts. */
+    private suspend fun portableMoments(budget: Long): List<JsonObject> {
+        val repo = moments ?: return emptyList()
+        var left = budget
+        return repo.load().filter { it.imdbId != null }.map { m ->
+            val o = m.toJson().apply { remove("uri"); remove("origin") }
+            val pic = if (left > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                repo.picture(m.id).takeIf { it.isFile && it.length() <= left }?.let { f -> runCatching { f.readBytes() }.getOrNull() }
+            } else null
+            if (pic != null && com.dipash.app.core.data.moments.MomentsRepository.isJpeg(pic)) {
+                left -= pic.size
+                o.put("picture", java.util.Base64.getEncoder().encodeToString(pic))
+            }
+            json.parseToJsonElement(o.toString()).jsonObject
+        }
+    }
+
+    private fun readMoment(e: kotlinx.serialization.json.JsonElement): Pair<com.dipash.app.core.data.moments.Moment, ByteArray?>? = runCatching {
+        val o = e as? JsonObject ?: return null
+        val m = com.dipash.app.core.data.moments.Moment.fromJson(org.json.JSONObject(JsonObject(o - "picture").toString())) ?: return null
+        if (m.imdbId == null) return null
+        val pic = o.s("picture")?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+        // Nothing from the file is trusted as a link: the moment is played again from its title, like a fresh search.
+        m.copy(uri = "", origin = "Backup") to pic
+    }.getOrNull()
 
     /** Makes the installed add-ons match [wanted] (address, enabled); with [removeOthers], others are removed. */
     suspend fun setAddons(wanted: List<Pair<String, Boolean>>, removeOthers: Boolean) {

@@ -31,6 +31,16 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built yet: saved moments in backups and Send my setup (Memories 1)
+- Before this, saved moments were in no backup: a lost or reset phone lost them all.
+- **Backup file and Send my setup** now carry them as "moments": the film or episode, the place, length, note, the line on screen, the scene's words, the release name and year, and the frame picture.
+- Never in the file: the stream link, the add-on's name, or moments of local files and playlists (their addresses can carry keys). A restored moment is played again from its title, like a fresh search.
+- **Pictures are optional** in Settings → Back up to a file, with the size shown ("adds about 1.2 MB"). A picture is about 30 KB (480 px wide JPEG), so 40 KB in the file after base64: 50 moments add about 2 MB. Send my setup includes pictures up to 4 MB, newest first (one Connect message is at most 8 MB); moments past that come without theirs.
+- **Restore merges**: a moment already here (same id, or the same title within two seconds of the same place) is kept as it is and only gains a picture it lacked. Nothing on the device is removed, and restoring twice adds nothing. Older backups without "moments" restore as before. A damaged or non-JPEG picture (over 1 MB, wrong format) is skipped, and a broken entry is skipped alone. The summary says "N saved moments".
+- **Not in the sync file** or the key vault: pictures would make every sync heavy.
+- The iPhone app ignores the new key, so its backups and Android's still read each other.
+- Tests: MomentsBackupTest (5: what travels and what never does; merge without duplicates or removals; old backups and damaged entries; optional pictures and their size, not in the sync file; Send my setup).
+
 ## 2.13.14 (versionCode 71; owner said "Build together"): subtitle fixes, Organise Home rows, Stream filters and Smaller file
 Built by the key window from 1d2f1fa: 790 tests, 0 failures, 0 skipped. Both APKs are signed with the permanent certificate. The full APK is 13,240,310 bytes; the -noai APK is 12,978,115 bytes and has no ML Kit. Contents are in the four sections below: Stream filters and Smaller file, Organise Home rows, subtitle add-ons in the Subtitles panel, and the wrong film from a collection or sequel (with the subtitle sync fixes).
 

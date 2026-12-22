@@ -129,5 +129,41 @@ class MomentsRepository(private val dir: File) {
     /** Where a moment's frame picture is kept (may not exist: DRM, no picture yet, or capture failed). */
     fun picture(id: String) = File(dir, "$id.jpg")
 
-    companion object { const val NOTE_MAX = 120 }
+    /** The bytes of the moments' pictures that exist, for showing how much they add to a backup. */
+    suspend fun pictureBytes(ids: Collection<String>? = null): Long = withContext(Dispatchers.IO) {
+        (ids ?: load().map { it.id }).sumOf { picture(it).takeIf(File::isFile)?.length() ?: 0L }
+    }
+
+    /**
+     * Adds moments from a backup or another device. Never removes or changes one already here: the same moment (same
+     * id, or the same title within two seconds of the same place) is kept as it is, and only gains a picture it didn't
+     * have. A picture that isn't a small JPEG is left out; the moment still comes. Returns how many were added.
+     */
+    suspend fun import(incoming: List<Pair<Moment, ByteArray?>>): Int = lock.withLock {
+        ensureLoaded()
+        val have = _moments.value.toMutableList()
+        var added = 0
+        val pictures = ArrayList<Pair<String, ByteArray>>()
+        incoming.forEach { (m, pic) ->
+            val same = have.firstOrNull { it.id == m.id || (it.key == m.key && kotlin.math.abs(it.positionMs - m.positionMs) < 2_000) }
+            val id = same?.id ?: m.id
+            if (same == null) { have += m.copy(note = m.note.take(NOTE_MAX)); added++ }
+            if (pic != null && isJpeg(pic)) pictures += id to pic
+        }
+        if (added > 0) write(have)
+        withContext(Dispatchers.IO) {
+            pictures.forEach { (id, bytes) ->
+                val f = picture(id)
+                if (!f.exists()) runCatching { dir.mkdirs(); File(dir, "$id.jpg.tmp").apply { writeBytes(bytes) }.renameTo(f) }
+            }
+        }
+        added
+    }
+
+    companion object {
+        const val NOTE_MAX = 120
+        /** A moment's picture is about 30 KB (480 px wide); anything over this isn't one of ours. */
+        const val PICTURE_MAX = 1_000_000
+        fun isJpeg(b: ByteArray) = b.size in 4..PICTURE_MAX && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
+    }
 }

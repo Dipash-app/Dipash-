@@ -50,8 +50,10 @@ private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNu
  * while that device's "Set up from another device" screen is open.
  */
 class SetupBundle(private val secrets: SecretStore, private val backup: () -> Backup) {
+    companion object { const val SETUP_PICTURES = 4L * 1024 * 1024 }
     suspend fun export(): String {
-        val base = json.parseToJsonElement(backup().export(includeAddresses = true, includeSettings = true)).jsonObject
+        // Moments come along with their pictures while they fit easily in one Connect message (8 MB, base64 adds a third).
+        val base = json.parseToJsonElement(backup().export(includeAddresses = true, includeSettings = true, pictureBudget = SETUP_PICTURES)).jsonObject
         return JsonObject(base + ("secrets" to secretsObject(PortableSecrets.read(secrets, PortableSecrets.vault + PortableSecrets.setupOnly)))).toString()
     }
 
@@ -81,7 +83,7 @@ class Vault(private val secrets: SecretStore, private val backup: () -> Backup, 
 
     /** This device's set: {secrets, addons, settings}. */
     suspend fun current(): JsonObject {
-        val full = json.parseToJsonElement(backup().export(includeAddresses = true, includeSettings = true)).jsonObject
+        val full = json.parseToJsonElement(backup().export(includeAddresses = true, includeSettings = true, includeMoments = false)).jsonObject
         return buildJsonObject {
             put("secrets", secretsObject(PortableSecrets.read(secrets, PortableSecrets.vault)))
             put("addons", full["addons"] ?: JsonArray(emptyList()))

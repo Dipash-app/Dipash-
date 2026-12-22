@@ -90,11 +90,14 @@ class SettingsViewModel(
     /** The last backup or restore result, shown once. */
     val backupMessage = MutableStateFlow<String?>(null)
 
-    fun backupTo(resolver: android.content.ContentResolver, uri: android.net.Uri, includeAddresses: Boolean) {
+    /** What the moments' pictures would add to a backup file, in bytes (0 when there are none). */
+    suspend fun momentPictureBytes(): Long = backup?.momentPictureBytes() ?: 0L
+
+    fun backupTo(resolver: android.content.ContentResolver, uri: android.net.Uri, includeAddresses: Boolean, pictures: Boolean = true) {
         val b = backup ?: return
         viewModelScope.launch {
             backupMessage.value = try {
-                val text = b.export(includeAddresses)
+                val text = b.export(includeAddresses, pictureBudget = if (pictures) Long.MAX_VALUE else 0L)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     resolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Couldn't open the file")
                 }
@@ -212,7 +215,9 @@ fun SettingsContent(
     onAutoSubtitles: (Boolean) -> Unit = {},
     traktUser: String? = null,
     onTrakt: () -> Unit = {},
-    onBackup: (android.net.Uri, Boolean) -> Unit = { _, _ -> },
+    onBackup: (android.net.Uri, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    /** Bytes the saved moments' pictures would add to a backup, so the choice can show it. */
+    momentPictureBytes: suspend () -> Long = { 0L },
     onRestore: (android.net.Uri) -> Unit = {},
     backupMessage: String? = null,
     onDismissBackupMessage: () -> Unit = {},
@@ -265,9 +270,12 @@ fun SettingsContent(
     var confirmHistory by remember { mutableStateOf(false) }
     var askBackup by remember { mutableStateOf(false) }
     var includeAddresses by remember { mutableStateOf(false) }
+    var includePictures by remember { mutableStateOf(true) }
+    var pictureBytes by remember { mutableStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(askBackup) { if (askBackup) pictureBytes = momentPictureBytes() }
     val backupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri -> if (uri != null) onBackup(uri, includeAddresses) }
+    ) { uri -> if (uri != null) onBackup(uri, includeAddresses, includePictures && pictureBytes > 0) }
     val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onRestore(uri) }
@@ -668,7 +676,11 @@ fun SettingsContent(
             title = { Text("Back up to a file") },
             text = {
                 Column {
-                    Text("Saves your library, watch history and settings. API keys, logins and stream addresses are never included.")
+                    Text("Saves your library, watch history, saved moments and settings. API keys, logins and stream addresses are never included.")
+                    if (pictureBytes > 0) Row(Modifier.padding(top = 12.dp).clickable { includePictures = !includePictures }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(includePictures, { includePictures = it })
+                        Text("Include the moments' pictures (adds about ${backupSize(pictureBytes * 4 / 3)}). Without them, moments show the film's artwork.", style = MaterialTheme.typography.bodySmall)
+                    }
                     Row(Modifier.padding(top = 12.dp).clickable { includeAddresses = !includeAddresses }, verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(includeAddresses, { includeAddresses = it })
                         Text("Also include add-on and playlist addresses. These can contain your own keys (for example a configured debrid add-on), so keep the file private.", style = MaterialTheme.typography.bodySmall)
@@ -1232,4 +1244,10 @@ private fun LanguageRow(title: String, subtitle: String, selected: String?, allo
             }
         }
     }
+}
+
+/** "40 KB", "1.2 MB": the size a backup choice adds. */
+internal fun backupSize(bytes: Long): String = when {
+    bytes < 1_000_000 -> "${maxOf(1, (bytes + 999) / 1000)} KB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)
 }

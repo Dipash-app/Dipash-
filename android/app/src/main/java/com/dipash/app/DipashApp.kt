@@ -97,7 +97,7 @@ class AppContainer(context: Context) {
     val openSubtitles by lazy { com.dipash.app.core.data.subtitles.OpenSubtitles(http, secrets, version) }
     val trakt by lazy { com.dipash.app.core.data.sync.Trakt(http, secrets) }
     val traktSync by lazy { com.dipash.app.core.data.sync.TraktSync(trakt, library, playback) }
-    val backup by lazy { com.dipash.app.core.data.sync.Backup(library, playback, settings, addons, playlists, capsules = capsules) }
+    val backup by lazy { com.dipash.app.core.data.sync.Backup(library, playback, settings, addons, playlists, capsules = capsules, moments = moments) }
     val subtitleFinder by lazy { com.dipash.app.core.data.subtitles.SubtitleFinder(addons, openSubtitles) }
     /** For work that must finish even if the screen that started it closes (e.g. saving playback position). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
