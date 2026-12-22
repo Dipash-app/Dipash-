@@ -41,6 +41,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Home stays fast**: the card's check is one database query on a background thread, run when Home opens. The page is worked out on a background thread only when opened. Nothing animates while idle.
 - **Home card**: "Not now" hides it for that year, and that choice survives restarts. The next December asks again. It's a row in Organise Home rows ("Your Year in Film"), so it can be moved or hidden. On a phone it sits under Your scenes by default. If you had already arranged your rows, it is added at the end of your list. The Journal Home always shows it near the top.
 - **TV**: every block takes the remote's focus with a visible ring, so a long page scrolls to its end (tested with a 40-film year). Back returns to where you came from.
+- **Cover**: the picture fills it. On a phone its upper 55% stays clear; on TV the right side does. A scrim of the page colour sits behind the type only. Its strength comes from the picture's brightness behind the type (read from a 48 px copy), and it is the lightest that keeps 4.5:1 contrast. Until the brightness is known, it uses the strong one.
 - **Large text**: poster names and people's roles grow with the phone's text size and aren't cut off. At large sizes, people show three to a row.
 - **Nothing leaves the device** except the title lookups (Cinemeta, and TMDB with a key) that other pages already make.
 - Tests: `YearInFilmTest` (17). Previews: `docs/previews/memories/memories_real_*`.

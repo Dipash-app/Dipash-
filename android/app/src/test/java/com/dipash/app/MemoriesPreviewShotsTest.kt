@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -129,10 +133,28 @@ class MemoriesPreviewShotsTest {
 
     private fun shot(name: String, mode: ThemeMode = ThemeMode.Obsidian, journal: Boolean = false, palette: JournalPalette = JournalPalette.Ink, tv: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent { DipashTheme(mode, Accent.Signature, tv = tv, journal = journal, journalPalette = palette) { content() } }
+        // The cover's scrim follows the picture: read the drawn picture's tone exactly as the app reads a real one.
+        if (compose.onAllNodes(androidx.compose.ui.test.hasTestTag("toneProbe")).fetchSemanticsNodes().isNotEmpty()) {
+            val probe = java.io.File("build/tmp/tone_probe.png").also { it.parentFile?.mkdirs() }
+            compose.onNodeWithTag("toneProbe").captureRoboImage(probe.path)
+            val full = android.graphics.BitmapFactory.decodeFile(probe.path)
+            val small = android.graphics.Bitmap.createScaledBitmap(full, 48, 48, true)
+            tone.value = com.dipash.app.feature.memories.CoverScrim.tone(small, tv) ?: com.dipash.app.feature.memories.CoverTone(0f, 0f)
+            compose.waitForIdle()
+        }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/memories_$name.png")
     }
 
-    private fun year(r: YearReview, tv: Boolean = false) = @Composable { YearInFilmPage(r, {}, {}, tv = tv, art = sampleArt) }
+    private val tone = androidx.compose.runtime.mutableStateOf<com.dipash.app.feature.memories.CoverTone?>(null)
+
+    /** First the cover picture alone (to read its tone), then the page with it. */
+    @Composable private fun Toned(cover: String?, tv: Boolean, page: @Composable (com.dipash.app.feature.memories.CoverTone?) -> Unit) {
+        val t = tone.value
+        if (cover != null && t == null) Box(Modifier.fillMaxWidth().height(if (tv) 440.dp else 560.dp).testTag("toneProbe")) { sampleArt(cover, "", Modifier.fillMaxSize()) }
+        else page(t)
+    }
+
+    private fun year(r: YearReview, tv: Boolean = false) = @Composable { Toned(r.cover, tv) { t -> YearInFilmPage(r.copy(coverTone = t), {}, {}, tv = tv, art = sampleArt) } }
 
     @Test fun timesUnderAnHourHaveNoHours() {
         assertEquals("41:33", momentTime(2_493_000)); assertEquals("0:05", momentTime(5_000)); assertEquals("1:30:04", momentTime(5_404_000))
@@ -147,10 +169,13 @@ class MemoriesPreviewShotsTest {
     @Config(qualifiers = "w960dp-h1500dp-mdpi") @Test fun year3Tv() = shot("year3_tv", tv = true, content = year(three, tv = true))
 
     /** Key window: the cover type must read over a very bright and a very busy picture, in every look. */
-    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBrightPaper() = shot("cover_bright_paper", journal = true, palette = JournalPalette.Paper, content = year(three.copy(cover = "bright")))
-    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBusyDark() = shot("cover_busy_dark", content = year(three.copy(cover = "busy")))
-    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBusyLight() = shot("cover_busy_light", ThemeMode.Lumiere, content = year(three.copy(cover = "busy")))
-    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBrightDark() = shot("cover_bright_dark", content = year(three.copy(cover = "bright")))
+    @Config(qualifiers = "w411dp-h600dp-xhdpi") @Test fun coverBrightPaper() = shot("cover_bright_paper", journal = true, palette = JournalPalette.Paper, content = year(three.copy(cover = "bright")))
+    @Config(qualifiers = "w411dp-h600dp-xhdpi") @Test fun coverBusyDark() = shot("cover_busy_dark", content = year(three.copy(cover = "busy")))
+    @Config(qualifiers = "w411dp-h600dp-xhdpi") @Test fun coverBusyLight() = shot("cover_busy_light", ThemeMode.Lumiere, content = year(three.copy(cover = "busy")))
+    @Config(qualifiers = "w411dp-h600dp-xhdpi") @Test fun coverBrightDark() = shot("cover_bright_dark", content = year(three.copy(cover = "bright")))
+    @Config(qualifiers = "w411dp-h600dp-xhdpi") @Test fun coverDarkPicture() = shot("cover_dark_picture", content = year(three))
+    @Config(qualifiers = "w960dp-h480dp-mdpi") @Test fun coverTvBright() = shot("cover_tv_bright", tv = true, content = year(three.copy(cover = "bright"), tv = true))
+    @Config(qualifiers = "w960dp-h480dp-mdpi") @Test fun coverTvBusy() = shot("cover_tv_busy", tv = true, content = year(three.copy(cover = "busy"), tv = true))
 
     private val frame: @Composable (Modifier) -> Unit = { m -> Scene(1, m) }
     private val harbour = MomentCardData("A Quiet Harbour", "2023", null, momentTime(5_464_000), "I keep thinking about that summer.", "The pier at dusk")
@@ -204,7 +229,9 @@ class MemoriesPreviewShotsTest {
         com.dipash.app.feature.memories.YearUi(com.dipash.app.feature.memories.YearCalc.review(year, z, com.dipash.app.feature.memories.YearCalc.finished(entries), lib, savedMoments,
             if (withFacts) facts else emptyMap(), entries.minOfOrNull { it.updatedAt }, tmdb, momentPicture = { if (it == "m1") "art:30" else null }), listOf(2026, 2025))
     private fun screen(ui: com.dipash.app.feature.memories.YearUi, tv: Boolean = false) = @Composable {
-        com.dipash.app.feature.memories.YearScreen(ui, androidx.compose.foundation.layout.PaddingValues(), tv, {}, {}, {}, {}, art = sampleArt)
+        Toned(ui.review?.cover, tv) { t ->
+            com.dipash.app.feature.memories.YearScreen(ui.copy(review = ui.review?.copy(coverTone = t)), androidx.compose.foundation.layout.PaddingValues(), tv, {}, {}, {}, {}, art = sampleArt)
+        }
     }
 
     @Config(qualifiers = "w411dp-h4200dp-xhdpi") @Test fun realYearDark() = shot("real_year_dark", content = screen(real()))

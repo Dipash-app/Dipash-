@@ -1,5 +1,6 @@
 package com.dipash.app.feature.memories
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,12 +88,15 @@ fun YearScreen(
 ) {
     val r = ui.review ?: return Box(Modifier.fillMaxSize())
     val glow = rememberArtworkGlow(r.all.lastOrNull()?.poster)
+    val tone = rememberCoverTone(r.cover, tv)
     Box(Modifier.fillMaxSize()) {
         YearInFilmPage(
-            r.copy(glow = glow?.top), onTitle, { p -> p.tmdbId?.let(onPerson) }, tv = tv, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            r.copy(glow = glow?.top, coverTone = tone ?: r.coverTone), onTitle, { p -> p.tmdbId?.let(onPerson) }, tv = tv, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
             years = ui.years, onYear = onYear, art = art,
         )
-        if (!tv) IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp)) {
+        // A soft disc behind the arrow: the cover's top is the clear picture, which can be bright.
+        if (!tv) IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp)
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f), androidx.compose.foundation.shape.CircleShape)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onBackground)
         }
     }

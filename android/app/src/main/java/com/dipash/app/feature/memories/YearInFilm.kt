@@ -96,6 +96,8 @@ data class YearReview(
     val cover: String? = null,
     /** The cover colour of the year's posters (worked out once, from the posters already on the phone). */
     val glow: Color? = null,
+    /** How bright the cover is behind the type (sets the scrim's strength); null until read: the strong scrim. */
+    val coverTone: CoverTone? = null,
 ) {
     val titles get() = films + shows
     val busiest: Int? get() = months.withIndex().maxByOrNull { it.value }?.takeIf { it.value >= 2 && films + episodes >= 6 }?.index
@@ -217,20 +219,30 @@ private fun genreLine(r: YearReview): String {
     return if (n * 2 >= r.titles) "$g, more than anything else" else "Mostly $g, with room for others"
 }
 
-/** A picture from the year fading into the page, with the posters' colour glowing behind the type. */
+/**
+ * A picture from the year, clear across its upper part, fading into the page only behind the type (a phone: the
+ * lower part; TV: from the left). The scrim is as light as the picture allows: strong only for bright or busy ones,
+ * so the kicker and type keep 4.5:1.
+ */
 @Composable private fun Cover(r: YearReview, edge: Dp, tv: Boolean, art: YearArt) {
     val c = MaterialTheme.colorScheme
     val glow = r.glow ?: c.primary
-    val h = if (tv) 420.dp else 440.dp
-    Box(Modifier.fillMaxWidth().height(h)) {
+    val bg = c.background
+    val a = if (r.cover == null) 1f else CoverScrim.alpha(r.coverTone, bg, c.primary, c.onBackground)
+    val h = if (tv) 440.dp else 560.dp
+    Box(Modifier.fillMaxWidth().height(h).testTag("yearCover")) {
         if (r.cover != null) art(r.cover, "", Modifier.fillMaxSize())
-        // The posters' colour, glowing up from behind the type; then one fade into the page, so there's no edge.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to glow.copy(alpha = 0.18f), 0.8f to glow.copy(alpha = 0.28f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.background.copy(alpha = 0.1f), 0.5f to c.background.copy(alpha = 0.35f), 0.78f to c.background.copy(alpha = 0.82f), 1f to c.background)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 0.85f to glow.copy(alpha = 0.16f), 1f to Color.Transparent)))
-        // A scrim of the page's own colour behind the type, so it reads on any picture (bright skies, busy scenes).
-        if (r.cover != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.28f to Color.Transparent, 0.46f to c.background.copy(alpha = 0.86f), 0.6f to c.background.copy(alpha = 0.95f), 1f to c.background)))
-        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = edge).padding(bottom = 22.dp)) {
+        if (tv) {
+            // Behind the type on the left; the right of the picture stays clear. Then a soft edge into the page.
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg.copy(alpha = a), 0.42f to bg.copy(alpha = a), 0.7f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.72f to Color.Transparent, 1f to bg)))
+        } else {
+            // The upper 55% stays clear; the scrim starts just above the kicker and ends in the page's colour.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 0.62f to bg.copy(alpha = a), 0.88f to bg.copy(alpha = maxOf(a, 0.9f)), 1f to bg)))
+        }
+        // The posters' colour, a faint glow low behind the type.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 0.9f to glow.copy(alpha = 0.14f), 1f to Color.Transparent)))
+        Column(Modifier.align(Alignment.BottomStart).then(if (tv) Modifier.fillMaxWidth(0.46f) else Modifier).padding(horizontal = edge).padding(bottom = 22.dp)) {
             Text("YOUR YEAR IN FILM", style = JournalKicker, color = c.primary)
             Text(r.year.toString(), fontFamily = SerifDisplay, fontSize = if (tv) 120.sp else 96.sp, lineHeight = if (tv) 120.sp else 96.sp, color = c.onBackground, modifier = Modifier.padding(top = 4.dp))
             Text(headline(r), fontFamily = SerifDisplay, fontStyle = FontStyle.Italic, fontSize = if (tv) 34.sp else 26.sp, lineHeight = if (tv) 40.sp else 31.sp, color = c.onBackground)

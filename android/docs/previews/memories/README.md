@@ -22,3 +22,12 @@ Round 2b: the cover type sits on a scrim in every look; three films on a phone e
 - `memories_real_year_empty`: nothing finished yet.
 - `memories_real_year_large_text`: the phone's text at 160%.
 - `memories_home_card_*`: the Home card (December and January) and the Collection entry (all year), dark and Journal Paper.
+
+## Cover, round 3
+
+The picture fills the cover again. On a phone the cover is taller (560 dp), and its upper 55% is the clear picture; the scrim starts just above the kicker. On TV the scrim fades in from the left behind the type, and the right of the picture stays clear. The scrim's strength comes from how bright the picture is behind the type (its brightest tenth, so busy pictures count as bright). It is the lightest that keeps the kicker and type at 4.5:1. A dark picture gets a light scrim; a bright or busy one, a strong one. In these previews the tone is read from the drawn picture, as the app reads a real cover.
+
+- `memories_cover_dark_picture`, `_busy_dark`, `_bright_dark`, `_bright_paper`, `_busy_light`: phone.
+- `memories_cover_tv_bright`, `_tv_busy`, and `memories_year3_tv`: TV (bright, busy, dark).
+
+The round 1 files `memories_year3_journal.png` and `memories_year60_light.png` are gone.

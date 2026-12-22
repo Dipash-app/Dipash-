@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.home.HomeLayout
@@ -256,6 +257,7 @@ class YearInFilmTest {
 
     @Test fun emptyYearSaysSoHonestly() {
         compose.setContent { DipashTheme { YearInFilmPage(review(2026, emptyList()), {}, {}, art = plainArt) } }
+        compose.onNodeWithTag("yearPage").performScrollToNode(hasText("Nothing finished on this device in 2026 yet"))
         compose.onNodeWithText("Nothing finished on this device in 2026 yet").assertExists()
     }
 
@@ -278,5 +280,26 @@ class YearInFilmTest {
             }
         }
         assertTrue("the remote reached Earlier years at the end of the page", reached)
+    }
+
+    // ---------- cover scrim ----------
+
+    @Test fun theScrimIsLightOverADarkPictureAndStrongOverABrightOne() {
+        val page = androidx.compose.ui.graphics.Color(0xFF0B0B10); val gold = androidx.compose.ui.graphics.Color(0xFFE6C27A); val white = androidx.compose.ui.graphics.Color(0xFFF5F1EA)
+        val dark = com.dipash.app.feature.memories.CoverScrim.alpha(com.dipash.app.feature.memories.CoverTone(0.03f, 0.08f), page, gold, white)
+        val bright = com.dipash.app.feature.memories.CoverScrim.alpha(com.dipash.app.feature.memories.CoverTone(0.7f, 0.98f), page, gold, white)
+        assertTrue("dark picture: light scrim ($dark)", dark <= 0.45f)
+        assertTrue("bright or busy picture: strong scrim ($bright)", bright >= 0.85f)
+        assertEquals("unknown picture: the strong scrim", 0.92f, com.dipash.app.feature.memories.CoverScrim.alpha(null, page, gold, white), 0.001f)
+        // Whatever it picks, the kicker keeps 4.5:1 over the brightest tenth of the picture.
+        listOf(0.05f, 0.3f, 0.6f, 1f).forEach { b ->
+            val a = com.dipash.app.feature.memories.CoverScrim.alpha(com.dipash.app.feature.memories.CoverTone(b / 2, b), page, gold, white)
+            val behind = b * (1 - a) + page.luminance() * a
+            assertTrue("kicker over $b", com.dipash.app.feature.memories.CoverScrim.contrast(gold.luminance(), behind) >= 4.5f)
+        }
+        // A light page (Lumière, Paper): the scrim lightens a dark picture instead.
+        val paper = androidx.compose.ui.graphics.Color(0xFFF3EEE4); val ink = androidx.compose.ui.graphics.Color(0xFF1C1A17); val brass = androidx.compose.ui.graphics.Color(0xFF7A5A1E)
+        val a = com.dipash.app.feature.memories.CoverScrim.alpha(com.dipash.app.feature.memories.CoverTone(0.02f, 0.05f), paper, brass, ink)
+        assertTrue(com.dipash.app.feature.memories.CoverScrim.contrast(brass.luminance(), 0.05f * (1 - a) + paper.luminance() * a) >= 4.5f)
     }
 }
