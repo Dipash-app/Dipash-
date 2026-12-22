@@ -534,6 +534,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onReceiveSetup = { nav.navigate("setup/receive") }, onSendSetup = { nav.navigate("setup/send") },
                     onBackup = { uri, include, pictures -> vm.backupTo(resolver, uri, include, pictures) },
                     momentPictureBytes = vm::momentPictureBytes,
+                    momentsLeftOut = vm::momentsLeftOut,
                     onRestore = { uri -> vm.restoreFrom(resolver, uri) },
                     backupMessage = backupMessage,
                     onDismissBackupMessage = vm::dismissBackupMessage,

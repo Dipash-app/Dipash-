@@ -213,6 +213,9 @@ class Backup(
     /** How many bytes the pictures of the moments a backup carries would add (before base64, which adds a third). */
     suspend fun momentPictureBytes(): Long = moments?.let { repo -> repo.pictureBytes(repo.load().filter { it.imdbId != null }.map { it.id }) } ?: 0L
 
+    /** Saved moments of local files and playlists, which a backup leaves out (their addresses can carry keys). */
+    suspend fun momentsLeftOut(): Int = moments?.load()?.count { it.imdbId == null } ?: 0
+
     /** The moments a file may carry, newest first, with pictures while [budget] lasts. */
     private suspend fun portableMoments(budget: Long): List<JsonObject> {
         val repo = moments ?: return emptyList()
@@ -260,6 +263,15 @@ class Backup(
 
     companion object {
         const val FORMAT = 1L
+        /** Far above any real backup (200 moments with pictures are about 8 MB), so a wrong file can't fill memory. */
+        const val MAX_FILE = 64L * 1024 * 1024
+
+        /** Reads a backup file, refusing one over [MAX_FILE] with a clear message. */
+        fun read(input: java.io.InputStream): String {
+            val bytes = input.readNBytes((MAX_FILE + 1).toInt())
+            if (bytes.size > MAX_FILE) throw IOException("That file is over ${MAX_FILE / 1024 / 1024} MB, too large to be a Dipash backup.")
+            return bytes.toString(Charsets.UTF_8)
+        }
         val ACCEPTED_APPS = setOf("Dipash", "Cinemora")
     }
 }

@@ -108,6 +108,52 @@ class MomentsBackupTest {
         assertEquals("40 KB", com.dipash.app.feature.settings.backupSize(40_000)); assertEquals("1.2 MB", com.dipash.app.feature.settings.backupSize(1_234_567))
     }
 
+    /** Key window: an id from a file is used in a file name; "../" or "/" must never write or delete outside the folder. */
+    @Test fun idsFromAFileCanNotReachOutsideTheMomentsFolder() = runBlocking {
+        val there = repo()
+        val dir = there.picture("x").parentFile!!.canonicalFile
+        val outside = File(dir.parentFile, "victim.jpg").apply { writeBytes(jpeg) }
+        val pic = java.util.Base64.getEncoder().encodeToString(jpeg)
+        val evil = listOf("../victim", "../../etc/x", "/tmp/abs", "a/b", "ok-id-1").mapIndexed { i, id ->
+            JSONObject(heat.copy(id = id, positionMs = 1_000_000L * (i + 1)).toJson().toString()).put("picture", pic)
+        }
+        assertEquals(5, backup(there).restore("""{"app":"Dipash","format":1,"moments":$evil}""").moments)
+        val all = there.load()
+        assertTrue(all.any { it.id == "ok-id-1" })
+        all.filter { it.id != "ok-id-1" }.forEach { m ->
+            assertFalse(m.id.contains('/') || m.id.contains(".."))
+            assertEquals(dir, there.picture(m.id).canonicalFile.parentFile)
+            assertTrue(there.picture(m.id).exists())
+        }
+        // Even asked directly, picture() stays inside, so delete() can't remove a file elsewhere.
+        listOf("../victim", "/tmp/abs", "..").forEach { assertEquals(dir, there.picture(it).canonicalFile.parentFile) }
+        there.delete("../victim")
+        assertTrue(outside.readBytes().contentEquals(jpeg))
+        outside.delete(); Unit
+    }
+
+    /** Key window: 200 moments with pictures (about 8 MB) restore fully; a file over the cap gets a clear message. */
+    @Test fun aLargeBackupRestoresAndAnOversizedFileIsRefusedClearly() = runBlocking {
+        val here = repo()
+        repeat(200) { i -> val m = here.add(heat.copy(id = "m-$i", key = "tt${1000000 + i}", positionMs = i * 10_000L)); here.picture(m.id).writeBytes(jpeg) }
+        val text = backup(here).export(includeAddresses = false, pictureBudget = Long.MAX_VALUE)
+        assertTrue(text.length > 7_500_000)
+        val read = Backup.read(java.io.ByteArrayInputStream(text.toByteArray()))
+        val there = repo()
+        assertEquals(200, backup(there).restore(read).moments)
+        assertEquals(200, (0 until 200).count { there.picture("m-$it").exists() })
+        val huge = object : java.io.InputStream() { var n = 0L; override fun read() = if (n++ <= Backup.MAX_FILE) 'a'.code else -1 }
+        val e = runCatching { Backup.read(huge) }.exceptionOrNull()
+        assertTrue(e?.message.orEmpty().contains("too large to be a Dipash backup"))
+    }
+
+    @Test fun theBackupDialogSaysWhatIsLeftOut() = runBlocking {
+        val here = repo(); here.add(heat); here.add(local); here.add(local.copy(id = "l2", key = "http://playlist/x", positionMs = 9_000))
+        assertEquals(2, backup(here).momentsLeftOut())
+        assertEquals("2 moments from your own files or playlists can't be included: their addresses can contain your keys.", com.dipash.app.feature.settings.momentsLeftOutText(2))
+        assertTrue(com.dipash.app.feature.settings.momentsLeftOutText(1).startsWith("1 moment from"))
+    }
+
     @Test fun sendMySetupCarriesMomentsAndPicturesWithinABudget() = runBlocking {
         val here = repo(); here.add(heat); here.picture(heat.id).writeBytes(jpeg)
         val setup = com.dipash.app.core.data.sync.SetupBundle(MemorySecretStore()) { backup(here) }

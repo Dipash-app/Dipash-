@@ -38,8 +38,12 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Pictures are optional** in Settings → Back up to a file, with the size shown ("adds about 1.2 MB"). A picture is about 30 KB (480 px wide JPEG), so 40 KB in the file after base64: 50 moments add about 2 MB. Send my setup includes pictures up to 4 MB, newest first (one Connect message is at most 8 MB); moments past that come without theirs.
 - **Restore merges**: a moment already here (same id, or the same title within two seconds of the same place) is kept as it is and only gains a picture it lacked. Nothing on the device is removed, and restoring twice adds nothing. Older backups without "moments" restore as before. A damaged or non-JPEG picture (over 1 MB, wrong format) is skipped, and a broken entry is skipped alone. The summary says "N saved moments".
 - **Not in the sync file** or the key vault: pictures would make every sync heavy.
+- After the key window's review:
+  - A moment id from a file is used in a file name, so only letters, digits and "-" (up to 64) are kept; any other id gets a fresh one. picture() always stays inside the moments folder, whatever the id ("../x", "/x"), so a crafted backup or setup can't write or delete files elsewhere.
+  - The Back up dialog says when moments are left out: "2 moments from your own files or playlists can't be included: their addresses can contain your keys."
+  - Restore had no size limit. 200 moments with pictures (about 8 MB) restore fully (tested). A file over 64 MB is refused with "That file is over 64 MB, too large to be a Dipash backup.", so a wrong file can't fill memory.
 - The iPhone app ignores the new key, so its backups and Android's still read each other.
-- Tests: MomentsBackupTest (5: what travels and what never does; merge without duplicates or removals; old backups and damaged entries; optional pictures and their size, not in the sync file; Send my setup).
+- Tests: MomentsBackupTest (8: safe ids; 200 moments, about 8 MB, and the size cap; the left-out count; what travels and what never does; merge without duplicates or removals; old backups and damaged entries; optional pictures and their size, not in the sync file; Send my setup).
 
 ## 2.13.14 (versionCode 71; owner said "Build together"): subtitle fixes, Organise Home rows, Stream filters and Smaller file
 Built by the key window from 1d2f1fa: 790 tests, 0 failures, 0 skipped. Both APKs are signed with the permanent certificate. The full APK is 13,240,310 bytes; the -noai APK is 12,978,115 bytes and has no ML Kit. Contents are in the four sections below: Stream filters and Smaller file, Organise Home rows, subtitle add-ons in the Subtitles panel, and the wrong film from a collection or sequel (with the subtitle sync fixes).

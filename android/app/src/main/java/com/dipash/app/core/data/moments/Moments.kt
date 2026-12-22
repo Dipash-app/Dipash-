@@ -127,7 +127,7 @@ class MomentsRepository(private val dir: File) {
     }
 
     /** Where a moment's frame picture is kept (may not exist: DRM, no picture yet, or capture failed). */
-    fun picture(id: String) = File(dir, "$id.jpg")
+    fun picture(id: String) = File(dir, "${fileName(id)}.jpg")
 
     /** The bytes of the moments' pictures that exist, for showing how much they add to a backup. */
     suspend fun pictureBytes(ids: Collection<String>? = null): Long = withContext(Dispatchers.IO) {
@@ -144,7 +144,9 @@ class MomentsRepository(private val dir: File) {
         val have = _moments.value.toMutableList()
         var added = 0
         val pictures = ArrayList<Pair<String, ByteArray>>()
-        incoming.forEach { (m, pic) ->
+        incoming.forEach { (raw, pic) ->
+            // An id from a file is used in a file name: anything but letters, digits and "-" gets a fresh one.
+            val m = if (SAFE_ID.matches(raw.id)) raw else raw.copy(id = UUID.randomUUID().toString())
             val same = have.firstOrNull { it.id == m.id || (it.key == m.key && kotlin.math.abs(it.positionMs - m.positionMs) < 2_000) }
             val id = same?.id ?: m.id
             if (same == null) { have += m.copy(note = m.note.take(NOTE_MAX)); added++ }
@@ -154,7 +156,7 @@ class MomentsRepository(private val dir: File) {
         withContext(Dispatchers.IO) {
             pictures.forEach { (id, bytes) ->
                 val f = picture(id)
-                if (!f.exists()) runCatching { dir.mkdirs(); File(dir, "$id.jpg.tmp").apply { writeBytes(bytes) }.renameTo(f) }
+                if (!f.exists()) runCatching { dir.mkdirs(); File(dir, "${fileName(id)}.jpg.tmp").apply { writeBytes(bytes) }.renameTo(f) }
             }
         }
         added
@@ -162,6 +164,10 @@ class MomentsRepository(private val dir: File) {
 
     companion object {
         const val NOTE_MAX = 120
+        private val SAFE_ID = Regex("[A-Za-z0-9-]{1,64}")
+        /** A file name that always stays in the moments folder, whatever the id holds ("../x", "/x"). */
+        internal fun fileName(id: String) = if (SAFE_ID.matches(id)) id else "id-" + java.security.MessageDigest.getInstance("SHA-256")
+            .digest(id.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
         /** A moment's picture is about 30 KB (480 px wide); anything over this isn't one of ours. */
         const val PICTURE_MAX = 1_000_000
         fun isJpeg(b: ByteArray) = b.size in 4..PICTURE_MAX && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()

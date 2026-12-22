@@ -92,6 +92,7 @@ class SettingsViewModel(
 
     /** What the moments' pictures would add to a backup file, in bytes (0 when there are none). */
     suspend fun momentPictureBytes(): Long = backup?.momentPictureBytes() ?: 0L
+    suspend fun momentsLeftOut(): Int = backup?.momentsLeftOut() ?: 0
 
     fun backupTo(resolver: android.content.ContentResolver, uri: android.net.Uri, includeAddresses: Boolean, pictures: Boolean = true) {
         val b = backup ?: return
@@ -112,7 +113,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             backupMessage.value = try {
                 val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    resolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Couldn't open the file")
+                    resolver.openInputStream(uri)?.use { com.dipash.app.core.data.sync.Backup.read(it) } ?: error("Couldn't open the file")
                 }
                 b.restore(text).summary()
             } catch (e: Exception) { e.message ?: "Couldn't restore that file" }
@@ -218,6 +219,8 @@ fun SettingsContent(
     onBackup: (android.net.Uri, Boolean, Boolean) -> Unit = { _, _, _ -> },
     /** Bytes the saved moments' pictures would add to a backup, so the choice can show it. */
     momentPictureBytes: suspend () -> Long = { 0L },
+    /** Saved moments of the user's own files and playlists, which a backup can't include. */
+    momentsLeftOut: suspend () -> Int = { 0 },
     onRestore: (android.net.Uri) -> Unit = {},
     backupMessage: String? = null,
     onDismissBackupMessage: () -> Unit = {},
@@ -272,7 +275,8 @@ fun SettingsContent(
     var includeAddresses by remember { mutableStateOf(false) }
     var includePictures by remember { mutableStateOf(true) }
     var pictureBytes by remember { mutableStateOf(0L) }
-    androidx.compose.runtime.LaunchedEffect(askBackup) { if (askBackup) pictureBytes = momentPictureBytes() }
+    var leftOut by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(askBackup) { if (askBackup) { pictureBytes = momentPictureBytes(); leftOut = momentsLeftOut() } }
     val backupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> if (uri != null) onBackup(uri, includeAddresses, includePictures && pictureBytes > 0) }
@@ -681,6 +685,7 @@ fun SettingsContent(
                         androidx.compose.material3.Checkbox(includePictures, { includePictures = it })
                         Text("Include the moments' pictures (adds about ${backupSize(pictureBytes * 4 / 3)}). Without them, moments show the film's artwork.", style = MaterialTheme.typography.bodySmall)
                     }
+                    if (leftOut > 0) Text(momentsLeftOutText(leftOut), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
                     Row(Modifier.padding(top = 12.dp).clickable { includeAddresses = !includeAddresses }, verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(includeAddresses, { includeAddresses = it })
                         Text("Also include add-on and playlist addresses. These can contain your own keys (for example a configured debrid add-on), so keep the file private.", style = MaterialTheme.typography.bodySmall)
@@ -1251,3 +1256,8 @@ internal fun backupSize(bytes: Long): String = when {
     bytes < 1_000_000 -> "${maxOf(1, (bytes + 999) / 1000)} KB"
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)
 }
+
+/** Said in the Back up dialog, so nothing is left out silently. */
+internal fun momentsLeftOutText(n: Int) =
+    (if (n == 1) "1 moment from your own files or playlists can't be included" else "$n moments from your own files or playlists can't be included") +
+        ": their addresses can contain your keys."
