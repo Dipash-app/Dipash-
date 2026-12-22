@@ -10,3 +10,15 @@ Round 2 (after the key window's review): a real picture opens the page, fading i
 - `memories_cards_*`: Moment cards, tall and square (dark; light without a picture, one with the line left out; Journal Paper).
 
 Round 2b: the cover type sits on a scrim in every look; three films on a phone end in one line (the big poster is as tall as the two beside it); on TV, three films fill the row as wide pictures.
+
+## Your Year in Film, built (real screens)
+
+`memories_real_*` are the screen the app opens (`YearScreen`), fed by the real calculator (`YearCalc`) from a sample year of watch history: 23 films, 16 episodes of 2 shows, two saved moments and three favourites. A half-watched film and a film marked watched by hand are in that history and aren't counted. The art is still generated sample art.
+
+- `memories_real_year_dark`, `_light`, `_journal_paper`: the whole page.
+- `memories_real_year_tv`: on TV (Journal).
+- `memories_real_year_nokey_offline`: no TMDB key and no genres looked up yet. There are no genre or people chapters, and the page says what a key would add.
+- `memories_real_year_episodes_only`: a year of episodes only.
+- `memories_real_year_empty`: nothing finished yet.
+- `memories_real_year_large_text`: the phone's text at 160%.
+- `memories_home_card_*`: the Home card (December and January) and the Collection entry (all year), dark and Journal Paper.
