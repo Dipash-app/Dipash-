@@ -94,7 +94,7 @@ enum StreamList {
     }
 
     /// Why one-tap Play found nothing to start, for the line at the top of the list (Android `autoPlay` `why`).
-    static func whyNothing(_ groups: [AddonStreams], debridConnected: Bool, hasStreamAddons: Bool = true, match: StreamMatch.Expected? = nil) -> String? {
+    static func whyNothing(_ groups: [AddonStreams], debridConnected: Bool, hasStreamAddons: Bool = true, match: StreamMatch.Expected? = nil, prefs: StreamPicker.Prefs? = nil) -> String? {
         guard hasStreamAddons else { return nil }
         if groups.allSatisfy({ $0.streams.filter { !$0.isAction }.isEmpty }) { return "No streams were found for this title." }
         if let match, StreamMatch.onlyOtherTitles(groups, match) {
@@ -102,6 +102,20 @@ enum StreamList {
         }
         if !debridConnected && groups.contains(where: { g in g.streams.contains { $0.infoHash != nil } }) {
             return "These streams need a debrid account. Connect one in Settings → Streaming."
+        }
+        // The right title's files are all over 10 GB, 4K or REMUX (one-tap's limits): say so rather than play a doubtful
+        // file (Android: Chamber of Secrets had only 4K REMUX files, and a smaller Sorcerer's Stone file played).
+        if let match, let prefs {
+            func playable(_ s: AddonStream) -> Bool {
+                if s.isAction || s.ytId != nil || s.externalUrl != nil { return false }
+                let source = s.info.source
+                return source != "CAM" && source != "TS"
+            }
+            let files: [AddonStream] = StreamMatch.screen(groups, match).flatMap { $0.streams }.filter(playable)
+            if !files.isEmpty, !files.contains(where: { StreamPicker.rank($0.info, service: $0.info.debrid, maxGb: prefs.maxGb, prefs: prefs) != nil }),
+               files.contains(where: { StreamPicker.rank($0.info, service: $0.info.debrid, prefs: prefs, ignoreLimits: true) != nil }) {
+                return "Only large files found for this \(match.movie ? "film" : "episode") (over 10 GB, 4K or REMUX), so nothing played. Pick one below."
+            }
         }
         return "No TorBox or Real-Debrid stream in 1080p or 720p under 10 GB. Pick one from the list."
     }

@@ -459,7 +459,7 @@ final class PlayCoordinator: ObservableObject {
         }
         guard let c = chosen else {
             finding = nil
-            listNotice = StreamList.whyNothing(groups, debridConnected: debrid, match: match)
+            listNotice = StreamList.whyNothing(groups, debridConnected: debrid, match: match, prefs: prefs)
             sourcesFor = target
             return
         }

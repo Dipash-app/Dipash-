@@ -199,4 +199,26 @@ func runWrongFilmTests() {
     check(DebridFiles.pick(pack, fileIdx: 1, filename: nil, episode: nil, want: chamber, idForIndex: { $0 })?.id == 1, "pack: the add-on's file index")
     check(DebridFiles.pick(pack.filter { $0.id == 0 || $0.id == 3 }, fileIdx: nil, filename: nil, episode: nil, want: chamber, idForIndex: { $0 }) == nil, "pack without the film: nothing, not another film")
     check(DebridFiles.pick(pack, fileIdx: nil, filename: nil, episode: nil, idForIndex: { $0 })?.id == 3, "no film given: the largest, as before")
+
+    // The key window's real names.
+    let loki = "8. Harry Potter and the Deathly Hallows Part 2 2011 720p BluRay Hindi English - LOKI - M2Tv.mkv"
+    let french = "Harry.Potter.Et.Les.Reliques.De.la.Mort.2eme.Partie.2011.MULTI.1080p.BluRay.HDLight.AC3.x264-gismo65.mkv"
+    let fgt = "Harry.Potter.And.The.Chamber.of.Secrets.2002.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv"
+    let tasted = "Harry Potter And The Chamber of Secrets 2002 2160p BluRay REMUX HEVC DTS-X 7 1-TASTED mkv"
+    check(StreamMatch.mismatch(s(loki), potter[7].0) == nil && StreamMatch.mismatch(s(loki), potter[6].0) != nil, "LOKI: Part 2, not Part 1")
+    check(StreamMatch.mismatch(s(french), potter[7].0) == nil && StreamMatch.mismatch(s(french), chamber) != nil, "the French Part 2")
+    check(StreamMatch.mismatch(s(fgt), chamber) == nil && StreamMatch.mismatch(s(tasted), chamber) == nil, "FGT and TASTED are Chamber of Secrets")
+    check(StreamMatch.mismatch(s(fgt), sorcerer) != nil && StreamMatch.mismatch(s(tasted), sorcerer) != nil, "and not Sorcerer's Stone")
+    check(StreamInfo.parse(name: "Comet | TB", description: "\(french)\n🇩🇪 💾 9 GB").languageLabel == "Multi audio", "a MULTI file with one flag reads Multi audio")
+
+    // Only large right files: nothing plays, and the list says why.
+    func big(_ file: String, _ gb: String) -> AddonStream { AddonStream(addonName: "Comet", name: "Comet | TB ⚡", description: "📄 \(file)\n💾 \(gb) GB", url: "https://tb/\(gb)", filename: file) }
+    let largeOnly = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [
+        big(fgt, "73.5"), big("Harry Potter and the Chamber of Secrets 2002 2160p UHD BluRay REMUX.mkv", "84.5"),
+        big("Harry Potter and the Chamber of Secrets (2002) 2160p WEB-DL x265.mkv", "11.6"),
+        big("Harry.Potter.and.the.Sorcerers.Stone.2001.1080p.BluRay.x264.mkv", "8.2"),
+    ])]
+    let prefs = StreamPicker.Prefs()
+    check(StreamPicker.best(StreamMatch.screen(largeOnly, chamber), cached: nil, debridConnected: true, torrentService: "TB", prefs: prefs, like: nil) == nil, "only large right files: nothing plays")
+    check(StreamList.whyNothing(largeOnly, debridConnected: true, match: chamber, prefs: prefs) == "Only large files found for this film (over 10 GB, 4K or REMUX), so nothing played. Pick one below.", "and the list says why")
 }

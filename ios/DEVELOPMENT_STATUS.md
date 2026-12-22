@@ -13,6 +13,10 @@ listed and played for Chamber of Secrets, 2002).
 - **Collection torrents:** without a file index or file name, TorBox, Real-Debrid, AllDebrid and Premiumize choose this
   film's file instead of the largest; if the pack lacks it, nothing plays.
 - **Prepared links** are keyed per title and episode too (before, only by torrent and file index).
+- **Only large right files:** one-tap Play starts nothing and says "Only large files found for this film (over 10 GB, 4K
+  or REMUX), so nothing played. Pick one below." (StreamList.whyNothing).
+- **Language chip:** a MULTI release with no language named reads "Multi audio" instead of one language guessed from a
+  single flag.
 - Core tests: runWrongFilmTests (the screenshot names, all Harry Potter and Lord of the Rings films against each other,
   false alarms, a collection pack).
 

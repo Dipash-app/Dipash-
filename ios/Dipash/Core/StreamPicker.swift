@@ -45,14 +45,14 @@ enum StreamPicker {
 
     /// Lower is better; nil means one-tap must not pick it.
     /// The first step that matches gives the rank; anything else that passes the rules comes after every step.
-    static func rank(_ info: StreamInfo, service: String?, maxGb: Double = StreamPicker.maxGb, prefs: Prefs = Prefs()) -> Int? {
-        if info.source == "REMUX" && !prefs.allowRemux { return nil }
-        if let gb = info.sizeGb, gb > min(maxGb, StreamPicker.maxGb) { return nil }
+    static func rank(_ info: StreamInfo, service: String?, maxGb: Double = StreamPicker.maxGb, prefs: Prefs = Prefs(), ignoreLimits: Bool = false) -> Int? {
+        if info.source == "REMUX" && !prefs.allowRemux && !ignoreLimits { return nil }
+        if let gb = info.sizeGb, gb > min(maxGb, StreamPicker.maxGb), !ignoreLimits { return nil }
         let res: Int
         switch info.resolution {
         case "1080p": res = 0
         case "720p": res = 1
-        case "2160p" where prefs.allow4K: res = 2
+        case "2160p" where prefs.allow4K || ignoreLimits: res = 2
         default: return nil
         }
         // Real-Debrid refuses many WEB releases: skipped there unless the owner allows them.

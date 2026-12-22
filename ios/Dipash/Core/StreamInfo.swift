@@ -156,13 +156,19 @@ struct StreamInfo: Hashable {
         }
     }
 
-    static func detectLanguages(_ t: String) -> [String] {
-        languageTokens.filter { (_, re) in
+    /// `multi`: a MULTI release. With no language named, one flag is a guess at one of several (Android: a French
+    /// MULTI file showed "German"), so it is left out and the release reads "Multi audio".
+    static func detectLanguages(_ t: String, multi: Bool = false) -> [String] {
+        var byWord = Set<String>(), byFlag = Set<String>()
+        for (code, re) in languageTokens {
             let parts = re.split(separator: "|").map(String.init)
             let flags = parts.filter { $0.unicodeScalars.contains { $0.value > 0x2000 } }
             let words = parts.filter { w in !w.unicodeScalars.contains { $0.value > 0x2000 } }
-            return (!words.isEmpty && has(t, "\(B)(\(words.joined(separator: "|")))\(E)")) || flags.contains { t.contains($0) }
-        }.map { $0.0 }.sorted { (languageOrder.firstIndex(of: $0) ?? 99) < (languageOrder.firstIndex(of: $1) ?? 99) }
+            if !words.isEmpty && has(t, "\(B)(\(words.joined(separator: "|")))\(E)") { byWord.insert(code) }
+            if flags.contains(where: { t.contains($0) }) { byFlag.insert(code) }
+        }
+        let onlyGuess = multi && byWord.isEmpty && byFlag.count < 2
+        return languageTokens.map { $0.0 }.filter { byWord.contains($0) || (!onlyGuess && byFlag.contains($0)) }.sorted { (languageOrder.firstIndex(of: $0) ?? 99) < (languageOrder.firstIndex(of: $1) ?? 99) }
     }
 
     static func parse(name: String?, description: String?, filename: String? = nil, addonName: String? = nil, videoSize: Int64? = nil) -> StreamInfo {
@@ -238,7 +244,7 @@ struct StreamInfo: Hashable {
         else if has("\(n) \(addonName ?? "")", "real[ ._-]?debrid") { i.debrid = "RD" }
         i.cached = i.debrid != nil && ((tag.map { $0.count > 2 && !$0[2].isEmpty } ?? false) || has(n, "(⚡|instant|cached)"))
 
-        i.languages = detectLanguages(t)
+        i.languages = detectLanguages(t, multi: has(t, "\(B)(multi|dual[ ._-]?audio|multi[ ._-]?audio)\(E)"))
         i.multiAudio = has(t, "\(B)(multi|dual[ ._-]?audio|multi[ ._-]?audio)\(E)")
         return i
     }
