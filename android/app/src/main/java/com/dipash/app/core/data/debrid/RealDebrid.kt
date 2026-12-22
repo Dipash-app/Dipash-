@@ -159,13 +159,14 @@ class RealDebrid(
         fileIdx: Int?,
         filename: String?,
         episode: Pair<Int, Int>?,
+        want: com.dipash.app.feature.streams.StreamMatch.Expected?,
         onProgress: (ResolveProgress) -> Unit,
     ): String {
         onProgress(ResolveProgress.Adding)
         val magnet = "magnet:?xt=urn:btih:$infoHash"
         val id = postForm("$api/torrents/addMagnet", mapOf("magnet" to magnet)).str("id") ?: throw DebridException("Real-Debrid didn't accept the torrent")
         try {
-            return fetchFile(id, fileIdx, filename, episode, onProgress)
+            return fetchFile(id, fileIdx, filename, episode, want, onProgress)
         } catch (e: DebridException) {
             // Don't leave a failed torrent behind in the user's account. (A cancelled one keeps downloading there.)
             runCatching { deleteTorrent(id) }
@@ -173,13 +174,13 @@ class RealDebrid(
         }
     }
 
-    private suspend fun fetchFile(id: String, fileIdx: Int?, filename: String?, episode: Pair<Int, Int>?, onProgress: (ResolveProgress) -> Unit): String {
+    private suspend fun fetchFile(id: String, fileIdx: Int?, filename: String?, episode: Pair<Int, Int>?, want: com.dipash.app.feature.streams.StreamMatch.Expected?, onProgress: (ResolveProgress) -> Unit): String {
         var info = torrentInfo(id)
         var waited = 0
         while (info.status == "magnet_conversion" && waited < 60) { delay(pollMs); waited += 2; info = torrentInfo(id) }
         if (info.status in FAILED) throw DebridException("Real-Debrid couldn't fetch this torrent (${info.status})")
 
-        val wanted = pickFile(info.files, fileIdx, filename, episode) ?: throw DebridException("No video file found in this torrent")
+        val wanted = pickFile(info.files, fileIdx, filename, episode, want) ?: throw DebridException("No video file found in this torrent")
         if (info.status == "waiting_files_selection" || info.files.none { it.selected }) {
             postForm("$api/torrents/selectFiles/$id", mapOf("files" to wanted.id.toString()), expectEmpty = true)
             info = torrentInfo(id)
@@ -291,8 +292,8 @@ class RealDebrid(
         private const val K_EXPIRES = "rd_expires"
 
         /** Picks the file to stream. Real-Debrid file ids are 1-based in torrent order. */
-        fun pickFile(files: List<RdFile>, fileIdx: Int?, filename: String?, episode: Pair<Int, Int>?): RdFile? {
-            val picked = DebridFiles.pick(files.map { DebridFile(it.id, it.path, it.bytes) }, fileIdx, filename, episode) { it + 1 }
+        fun pickFile(files: List<RdFile>, fileIdx: Int?, filename: String?, episode: Pair<Int, Int>?, want: com.dipash.app.feature.streams.StreamMatch.Expected? = null): RdFile? {
+            val picked = DebridFiles.pick(files.map { DebridFile(it.id, it.path, it.bytes) }, fileIdx, filename, episode, want) { it + 1 }
             return picked?.let { p -> files.first { it.id == p.id } }
         }
     }

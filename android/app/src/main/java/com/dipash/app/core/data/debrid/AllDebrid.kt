@@ -81,6 +81,7 @@ class AllDebrid(
         fileIdx: Int?,
         filename: String?,
         episode: Pair<Int, Int>?,
+        want: com.dipash.app.feature.streams.StreamMatch.Expected?,
         onProgress: (ResolveProgress) -> Unit,
     ): String {
         onProgress(ResolveProgress.Adding)
@@ -105,7 +106,7 @@ class AllDebrid(
             val flat = flatten((entry?.get("files") as? JsonArray).orEmpty(), "")
             if (flat.isEmpty()) throw DebridException("No video file found in this torrent")
             val files = flat.mapIndexed { i, (path, size, _) -> DebridFile(i, path, size) }
-            val pick = DebridFiles.pick(files, fileIdx, filename, episode) { it } ?: throw DebridException("No video file found in this torrent")
+            val pick = DebridFiles.pick(files, fileIdx, filename, episode, want) { it } ?: throw DebridException("No video file found in this torrent")
             val link = flat[pick.id].third
             val un = call(Request.Builder().url("$host/v4/link/unlock?agent=$AGENT&link=${URLEncoder.encode(link, "UTF-8")}")) as? JsonObject
             return un?.str("link")?.takeIf { it.startsWith("http") } ?: throw DebridException("AllDebrid didn't return a link")

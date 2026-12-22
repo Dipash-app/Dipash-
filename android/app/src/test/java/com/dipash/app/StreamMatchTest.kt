@@ -37,7 +37,11 @@ class StreamMatchTest {
         val good = s("The.Incredible.Hulk.2008.1080p.mkv")
         val bad = s("Werewolf.by.Night.2022.mkv")
         assertEquals(listOf(good), StreamMatch.screen(listOf(AddonStreams("A", false, listOf(bad, good))), hulk).flatMap { it.streams })
-        // Everything looks off (e.g. files under another name): nothing is dropped.
-        assertEquals(listOf(bad), StreamMatch.screen(listOf(AddonStreams("A", false, listOf(bad))), hulk).flatMap { it.streams })
+        // Everything lacks the title's words (files under another name): those are kept for one-tap Play...
+        val renamed = s("Werewolf.by.Night.mkv")
+        assertEquals(listOf(renamed), StreamMatch.screen(listOf(AddonStreams("A", false, listOf(renamed))), hulk).flatMap { it.streams })
+        // ...but a file that is clearly another title (here a year off) never is: the list opens instead.
+        assertEquals(emptyList<AddonStream>(), StreamMatch.screen(listOf(AddonStreams("A", false, listOf(bad))), hulk).flatMap { it.streams })
+        assertEquals(true, StreamMatch.onlyOtherTitles(listOf(AddonStreams("A", false, listOf(bad))), hulk))
     }
 }

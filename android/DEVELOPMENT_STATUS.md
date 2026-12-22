@@ -31,6 +31,27 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.13 (not built yet): the wrong film from a collection or a sequel a year apart
+
+Owner on 2.13.13: "Wrong results, infact it played wrong file only". Sorcerer's Stone (2001) was listed, unmarked, for
+Chamber of Secrets (2002): a year off was allowed, and "harry" or "potter" alone passed the title check.
+- **StreamMatch (films):** a different part or sequel number in the file's own title (Part 1 for Part 2, Vol. 2 for
+  Vol. 1) is another title even a year apart. When the year isn't written exactly, a file whose own title (before the
+  year or quality tags) lacks 2 or more (or half) of the title's distinguishing words and has other title words instead
+  is "Probably another film". Collections (a year range, "1-8", "Complete Collection") aren't judged this way. The
+  British title (Philosopher's Stone), "Harry.Potter.2.2002", "Harry Potter 2 Chamber of Secrets", a year off, and
+  titles with their own numbers (2001: A Space Odyssey, Apollo 13, Toy Story 3, Malcolm X) still pass.
+- **One-tap Play, Prepare links, downloads:** a stream that is clearly another title is never chosen any more, even when
+  it is all there is. The source list opens with "Every file found looks like another title…". Files that only lack the
+  title's words (a foreign or alternate name) can still be chosen when nothing else is, as before.
+- **Collection torrents:** when the add-on names no file, the debrid services (TorBox, Real-Debrid, AllDebrid,
+  Premiumize) now choose this film's file inside the pack instead of the largest file. If the pack doesn't have the film,
+  nothing plays rather than another film.
+- **Prepared links** are kept per title as well, so a link made for one film in a collection never plays for another.
+- Tests: WrongFilmTest (the screenshot's file names, all eight Harry Potter films and the three Lord of the Rings films
+  against each other with and without years, false alarms, a collection with and without a file index, prepared links).
+- iPhone has the same old rule (StreamMatch.swift, Debrid.swift's largest-video pick); not changed yet.
+
 ## 2.13.13 (versionCode 70; owner said "Build"): the "Save this moment" crash, Moment on the playing screen, themes in the Journal, readable scores
 - **Crash fixed (owner, 2.13.12 phone):** "Save this moment" closed the app. Three subtitle-cleaning patterns had an unescaped closing brace, `\{[^}]*}`. The desktop JVM accepts it, but Android's regex engine (ICU) rejects it, so unit tests passed and phones crashed. Fixed in SceneText (moment words) and twice in DialogueIndex. The patterns are now compiled once.
   - DialogueIndex is behind a `runCatching` that returns no lines on failure. So on real phones, Find a line and the capsule's "Find the line" very likely found nothing, silently, for any subtitle. They should work after this fix. Not yet confirmed on a phone.

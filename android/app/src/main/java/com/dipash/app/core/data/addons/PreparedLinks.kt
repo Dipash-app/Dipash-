@@ -22,18 +22,18 @@ class PreparedLinks(private val clock: () -> Long = System::currentTimeMillis) {
     fun now(): Long = clock()
 
     /** A fresh prepared link for this torrent file, or null. */
-    fun get(infoHash: String, fileIdx: Int?, episode: Pair<Int, Int>? = null): String? = synchronized(links) {
-        links[key(infoHash, fileIdx, episode)]?.takeIf { clock() - it.at < LIFE_MS }?.url
+    fun get(infoHash: String, fileIdx: Int?, episode: Pair<Int, Int>? = null, video: String? = null): String? = synchronized(links) {
+        links[key(infoHash, fileIdx, episode, video)]?.takeIf { clock() - it.at < LIFE_MS }?.url
     }
 
-    fun put(infoHash: String, fileIdx: Int?, url: String, episode: Pair<Int, Int>? = null): Unit = synchronized(links) {
+    fun put(infoHash: String, fileIdx: Int?, url: String, episode: Pair<Int, Int>? = null, video: String? = null): Unit = synchronized(links) {
         val now = clock()
         links.entries.removeAll { now - it.value.at >= LIFE_MS }
-        links[key(infoHash, fileIdx, episode)] = Link(url, now)
+        links[key(infoHash, fileIdx, episode, video)] = Link(url, now)
     }
 
     /** Drops a prepared link (it was refused, so the relink must ask the service again). */
-    fun forget(infoHash: String, fileIdx: Int?, episode: Pair<Int, Int>? = null) { synchronized(links) { links.remove(key(infoHash, fileIdx, episode)) } }
+    fun forget(infoHash: String, fileIdx: Int?, episode: Pair<Int, Int>? = null, video: String? = null) { synchronized(links) { links.remove(key(infoHash, fileIdx, episode, video)) } }
 
     /** True once per video per 20 minutes: whether a preparing run may start now for [videoKey]. */
     fun claimRun(videoKey: String): Boolean = synchronized(runs) {
@@ -57,9 +57,12 @@ class PreparedLinks(private val clock: () -> Long = System::currentTimeMillis) {
 
         /**
          * "hash|fileIdx", hash lowercased; no file index is -1. For an episode, "|S2E5" is added: a season pack listed
-         * without a file index holds every episode, so a link made for one episode must never play for another.
+         * without a file index holds every episode, so a link made for one episode must never play for another. The
+         * title ([video]) is added too: a film collection listed without a file index holds several films, and the
+         * link made for one must never play for another.
          */
-        fun key(infoHash: String, fileIdx: Int?, episode: Pair<Int, Int>? = null): String =
-            "${infoHash.lowercase()}|${fileIdx ?: -1}" + (episode?.let { (s, e) -> "|S${s}E$e" } ?: "")
+        fun key(infoHash: String, fileIdx: Int?, episode: Pair<Int, Int>? = null, video: String? = null): String =
+            "${infoHash.lowercase()}|${fileIdx ?: -1}" + (episode?.let { (s, e) -> "|S${s}E$e" } ?: "") +
+                (video?.let { "|${it.substringBefore(':')}" } ?: "")
     }
 }

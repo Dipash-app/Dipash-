@@ -189,7 +189,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val svc = m.serviceFor(item.source.debrid) ?: throw Refused("Connect a debrid service in Settings to download torrents.")
         val n = svc.name
         m.setPreparing(item.id, "$n: getting the file…")
-        return svc.resolveTorrent(hash, item.source.fileIdx, item.source.filename, item.target.season?.let { s -> item.target.episode?.let { s to it } }) { p ->
+        return svc.resolveTorrent(hash, item.source.fileIdx, item.source.filename, item.target.season?.let { s -> item.target.episode?.let { s to it } }, item.target.expected().takeIf { it.movie }) { p ->
             m.setPreparing(item.id, when (p) {
                 ResolveProgress.Adding -> "$n: adding…"
                 is ResolveProgress.Downloading -> "$n: ${p.status.replace('_', ' ')} ${p.percent}%"

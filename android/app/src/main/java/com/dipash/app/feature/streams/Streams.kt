@@ -249,15 +249,15 @@ class StreamsViewModel(
                 // Only a torrent the service reported cached (instant), with no direct link of its own.
                 if (!c.instant || c.stream.url != null) continue
                 if (links.lastPlayStart >= began) return@launch
-                if (links.get(hash, c.stream.fileIdx, target.episode) != null) continue
+                if (links.get(hash, c.stream.fileIdx, target.episode, target.videoId) != null) continue
                 val url = try {
-                    svc.resolveTorrent(hash, c.stream.fileIdx, c.stream.filename, target.episode) {}
+                    svc.resolveTorrent(hash, c.stream.fileIdx, c.stream.filename, target.episode, match.takeIf { it.movie }) {}
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     null // Play will simply ask again when tapped.
                 } ?: continue
-                links.put(hash, c.stream.fileIdx, url, target.episode)
+                links.put(hash, c.stream.fileIdx, url, target.episode, target.videoId)
             }
         }
     }
@@ -320,6 +320,8 @@ class StreamsViewModel(
                 val why = when {
                     !r.hasStreamAddons -> null
                     r.groups.all { it.streams.isEmpty() } -> "No streams were found for this title."
+                    StreamMatch.onlyOtherTitles(r.groups, match) ->
+                        "Every file found looks like another title (marked “Probably another title”), so nothing played. Pick one only if you're sure."
                     !r.debridConnected && r.groups.any { g -> g.streams.any { it.infoHash != null } } -> "These streams need a debrid account. Connect one in Settings → Streaming."
                     else -> "No TorBox or Real-Debrid stream in 1080p or 720p under 10 GB. Pick one from the list."
                 }
@@ -440,7 +442,7 @@ class StreamsViewModel(
     private fun resolveTorrent(target: StreamTarget, stream: AddonStream, quiet: Boolean = false, note: String? = null, timing: StartTiming? = null, watchdog: Boolean = false) {
         resolveJob?.cancel()
         // Made ready while the title page was open (Prepare links): play at once, no time spent on the link.
-        prefetch.prepared.get(stream.infoHash!!, stream.fileIdx, target.episode)?.let { url ->
+        prefetch.prepared.get(stream.infoHash!!, stream.fileIdx, target.episode, target.videoId)?.let { url ->
             _state.value = _state.value.copy(resolve = null)
             play(target, stream, url, note, timing?.copy(link = 0.0), watchdog)
             return
@@ -451,7 +453,7 @@ class StreamsViewModel(
             fun withLink() = timing?.copy(link = StartTiming.seconds(nowMs() - linkStart))
             if (quiet) {
                 try {
-                    val url = svc?.resolveTorrent(stream.infoHash!!, stream.fileIdx, stream.filename, target.episode) {} ?: error("No debrid account connected")
+                    val url = svc?.resolveTorrent(stream.infoHash!!, stream.fileIdx, stream.filename, target.episode, StreamMatch.expected(target).takeIf { it.movie }) {} ?: error("No debrid account connected")
                     play(target, stream, url, note, withLink(), watchdog)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -468,7 +470,7 @@ class StreamsViewModel(
             val n = svc.name
             _state.value = _state.value.copy(resolve = ResolveState.Working("Sending to $n…"))
             try {
-                val url = svc.resolveTorrent(stream.infoHash!!, stream.fileIdx, stream.filename, target.episode) { p ->
+                val url = svc.resolveTorrent(stream.infoHash!!, stream.fileIdx, stream.filename, target.episode, StreamMatch.expected(target).takeIf { it.movie }) { p ->
                     _state.value = _state.value.copy(
                         resolve = when (p) {
                             ResolveProgress.Adding -> ResolveState.Working("Sending to $n…")
@@ -525,7 +527,7 @@ class StreamsViewModel(
             if (last != null && !secondTry) {
                 if (last.url == null) {
                     // A refused prepared link must not be handed out again: ask the service for a fresh one.
-                    last.infoHash?.let { prefetch.prepared.forget(it, last.fileIdx, target.episode) }
+                    last.infoHash?.let { prefetch.prepared.forget(it, last.fileIdx, target.episode, target.videoId) }
                     pick(last, quiet = true, note = null); return@launch
                 }
                 val fresh = freshResult(target)

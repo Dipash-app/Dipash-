@@ -74,11 +74,12 @@ class Premiumize(
         fileIdx: Int?,
         filename: String?,
         episode: Pair<Int, Int>?,
+        want: com.dipash.app.feature.streams.StreamMatch.Expected?,
         onProgress: (ResolveProgress) -> Unit,
     ): String {
         val magnet = "magnet:?xt=urn:btih:$infoHash"
         onProgress(ResolveProgress.Adding)
-        directLink(magnet, fileIdx, filename, episode)?.let { return it }
+        directLink(magnet, fileIdx, filename, episode, want)?.let { return it }
         // Not cached: have Premiumize fetch it, then ask again.
         val created = post("transfer/create", listOf("src" to magnet))
         val transferId = created.str("id") ?: throw DebridException("Premiumize didn't accept the torrent")
@@ -94,7 +95,7 @@ class Premiumize(
                 onProgress(ResolveProgress.Downloading(if (t.str("status") == "running") "downloading" else t.str("status") ?: "queued", pct))
                 delay(pollMs)
             }
-            return directLink(magnet, fileIdx, filename, episode) ?: throw DebridException("Premiumize finished but gave no link")
+            return directLink(magnet, fileIdx, filename, episode, want) ?: throw DebridException("Premiumize finished but gave no link")
         } catch (e: DebridException) {
             runCatching { post("transfer/delete", listOf("id" to transferId)) }
             throw e
@@ -102,14 +103,14 @@ class Premiumize(
     }
 
     /** The file's link if Premiumize has the torrent cached, else null. */
-    private suspend fun directLink(magnet: String, fileIdx: Int?, filename: String?, episode: Pair<Int, Int>?): String? {
+    private suspend fun directLink(magnet: String, fileIdx: Int?, filename: String?, episode: Pair<Int, Int>?, want: com.dipash.app.feature.streams.StreamMatch.Expected?): String? {
         val r = runCatching { post("transfer/directdl", listOf("src" to magnet)) }.getOrElse { e ->
             if (e is DebridException && e.code == 401) throw e else return null
         }
         val content = (r["content"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         if (content.isEmpty()) return null
         val files = content.mapIndexed { i, o -> DebridFile(i, o.str("path").orEmpty(), (o["size"] as? JsonPrimitive)?.longOrNull ?: 0) }
-        val pick = DebridFiles.pick(files, fileIdx, filename, episode) { it } ?: return null
+        val pick = DebridFiles.pick(files, fileIdx, filename, episode, want) { it } ?: return null
         return content[pick.id].str("link")?.takeIf { it.startsWith("http") }
     }
 

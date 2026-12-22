@@ -79,6 +79,7 @@ class TorBox(
         fileIdx: Int?,
         filename: String?,
         episode: Pair<Int, Int>?,
+        want: com.dipash.app.feature.streams.StreamMatch.Expected?,
         onProgress: (ResolveProgress) -> Unit,
     ): String {
         onProgress(ResolveProgress.Adding)
@@ -97,7 +98,7 @@ class TorBox(
                 delay(pollMs)
                 t = info(torrentId)
             }
-            val file = DebridFiles.pick(t.files, fileIdx, filename, episode) { it } // TorBox file ids follow torrent order from 0
+            val file = DebridFiles.pick(t.files, fileIdx, filename, episode, want) { it } // TorBox file ids follow torrent order from 0
                 ?: throw DebridException("No video file found in this torrent")
             val key = secrets.get(K_KEY) ?: throw DebridException("Not signed in to TorBox", 401)
             val link = call(Request.Builder().url("$api/torrents/requestdl?token=$key&torrent_id=$torrentId&file_id=${file.id}&redirect=false"))

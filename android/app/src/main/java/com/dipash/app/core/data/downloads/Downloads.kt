@@ -265,3 +265,8 @@ class DownloadStore(private val file: File) {
     }
 }
 
+
+/** What [com.dipash.app.feature.streams.StreamMatch] checks a download's files against. */
+fun DownloadTarget.expected() = com.dipash.app.feature.streams.StreamMatch.Expected(
+    name, year?.take(4)?.toIntOrNull(), titleId.takeIf { it.startsWith("tt") }, movie = season == null,
+)
