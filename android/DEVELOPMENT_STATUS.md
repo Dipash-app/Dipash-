@@ -31,6 +31,31 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.13 (not built yet): subtitle add-ons in the Subtitles panel
+
+Owner: "It only supports stream add ons, open subtitles addon doesnt work". Subtitle add-ons did work, but only behind
+Subtitles → Find online, failures read as "Nothing found", and Settings → Add-ons still said subtitles "come in a later
+update".
+- **Add-ons page:** the line now says add-ons give streams, catalogs, title details and subtitles (Subtitles → Online).
+- **Subtitles panel → Online:** the user's subtitle add-ons (and OpenSubtitles with their key) are asked in the background
+  1.5 s after the picture is up (or when the panel opens first), never before the start. Up to 3 per preferred language
+  are listed, the rest behind "More". A file is downloaded only when picked. Same panel on Google TV.
+- **Subtitles on by preference** (this title's last choice, else Settings) with no track in a preferred language: the best
+  online one in that language is added once, quietly.
+- **Plain reasons:** no subtitle add-on installed; "<add-on> didn't answer within 15 s" / "answered with an error (500)" /
+  "sent an answer Dipash couldn't read"; "<add-on> has no subtitles for this title"; or the title has no IMDb id. "Ask
+  again" retries.
+- **Titles only TMDB knows** (tmdb:… ids) use their IMDb id from TMDB's external ids (Find online used to vanish).
+- **The file name** is sent to the add-ons (`/subtitles/movie/tt…/filename=….json`) for release matching. The size isn't
+  known in the player yet.
+- **Downloads:** the subtitle is fetched by Dipash, unzipped when gzipped, decoded (UTF-8, UTF-16, Windows-1252), its
+  format told from the content (links often have no extension), and saved as a UTF-8 file in the cache. A failed download
+  only shows a note and doesn't touch the video. Adding a subtitle still reloads the item at the same position (how the
+  player adds a side-loaded subtitle), a short rebuffer.
+- Tests: SubtitleAddonTest (subtitles-only manifests with string and object resources, movie and episode paths with the
+  file name, HTTP 500, empty, unreadable, timeout, nothing installed, preferred languages in the panel, extensionless,
+  gzipped, Windows-1252 and UTF-16 files, TMDB-only ids). Not tried against the real OpenSubtitles v3 add-on (host blocked here).
+
 ## After 2.13.13 (not built yet): the wrong film from a collection or a sequel a year apart
 
 Owner on 2.13.13: "Wrong results, infact it played wrong file only". Sorcerer's Stone (2001) was listed, unmarked, for

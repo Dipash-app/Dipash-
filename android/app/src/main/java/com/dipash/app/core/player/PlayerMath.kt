@@ -10,6 +10,10 @@ object PlayerMath {
         return if (duration > 0) target.coerceAtMost(duration - 500).coerceAtLeast(0) else target
     }
 
+    /** Whether [name] looks like a video file's name ("Film.2020.1080p.mkv"). */
+    fun isVideoFileName(name: String): Boolean =
+        Regex("\\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv)$", RegexOption.IGNORE_CASE).containsMatchIn(name.substringBefore('?'))
+
     /** Subtitle MIME type from a file name or URL path, or null if the player can't read it. */
     fun subtitleMime(name: String): String? {
         val n = name.substringBefore('?').lowercase()

@@ -229,22 +229,49 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
     suspend fun hasSubtitleAddons(): Boolean = addons.first().any { it.entry.enabled && "subtitles" in it.manifest.resourceNames }
 
     /** Subtitles from enabled add-ons that offer them (e.g. OpenSubtitles v3), each asked in parallel. */
-    suspend fun subtitles(type: TitleType, videoId: String): List<com.dipash.app.core.data.subtitles.SubtitleResult> = coroutineScope {
+    suspend fun subtitles(type: TitleType, videoId: String): List<com.dipash.app.core.data.subtitles.SubtitleResult> =
+        subtitleAnswers(type, videoId).flatMap { it.results }
+
+    /**
+     * Each subtitle add-on's answer, or why it gave none (so the player can say "OpenSubtitles v3 didn't answer"
+     * instead of "nothing found"). [extras]: the playing file's name and size, which Stremio add-ons use to match
+     * subtitles to the release (`/subtitles/movie/tt1/filename=…&videoSize=….json`).
+     */
+    suspend fun subtitleAnswers(
+        type: TitleType, videoId: String,
+        extras: com.dipash.app.core.data.subtitles.SubtitleExtras? = null,
+        timeoutMs: Long = SUBTITLE_TIMEOUT_MS,
+    ): List<com.dipash.app.core.data.subtitles.SubtitleAnswer> = coroutineScope {
         addons.first().filter { it.entry.enabled && it.manifest.serves("subtitles", type.key, videoId) }.map { addon ->
             async {
-                runCatching {
-                    val text = withTimeout(15_000) { http.getText("${addon.base}/subtitles/${type.key}/${enc(videoId)}.json") }
-                    withContext(Dispatchers.Default) { parseSubtitles(addon.manifest.name, text) }
-                }.getOrDefault(emptyList())
+                val name = addon.manifest.name
+                val path = "${addon.base}/subtitles/${type.key}/${enc(videoId)}" + (extras?.path()?.let { "/$it" } ?: "") + ".json"
+                try {
+                    val text = withTimeout(timeoutMs) { http.getText(path) }
+                    val list = withContext(Dispatchers.Default) { parseSubtitles(name, text) }
+                    com.dipash.app.core.data.subtitles.SubtitleAnswer(name, list, null)
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    com.dipash.app.core.data.subtitles.SubtitleAnswer(name, emptyList(), "didn't answer within ${timeoutMs / 1000} s")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: kotlinx.serialization.SerializationException) {
+                    com.dipash.app.core.data.subtitles.SubtitleAnswer(name, emptyList(), "sent an answer Dipash couldn't read")
+                } catch (e: IllegalArgumentException) {
+                    com.dipash.app.core.data.subtitles.SubtitleAnswer(name, emptyList(), "sent an answer Dipash couldn't read")
+                } catch (e: java.io.IOException) {
+                    val m = e.message.orEmpty()
+                    val why = if (m.startsWith("HTTP ")) "answered with an error (${m.removePrefix("HTTP ")})" else "couldn't be reached"
+                    com.dipash.app.core.data.subtitles.SubtitleAnswer(name, emptyList(), why)
+                }
             }
-        }.awaitAll().flatten()
+        }.awaitAll()
     }
 
     fun parseSubtitles(addonName: String, text: String): List<com.dipash.app.core.data.subtitles.SubtitleResult> =
         (json.parseToJsonElement(text).jsonObject["subtitles"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val url = o.str("url")?.takeIf { it.startsWith("http", true) } ?: return@mapNotNull null
-            val lang = com.dipash.app.core.data.subtitles.SubLang.norm(o.str("lang"))
+            val lang = com.dipash.app.core.data.subtitles.SubLang.norm(o.str("lang") ?: o.str("language"))
             com.dipash.app.core.data.subtitles.SubtitleResult(
                 label = com.dipash.app.core.data.subtitles.SubLang.name(lang), lang = lang, source = addonName, url = url,
             )
@@ -312,6 +339,7 @@ class AddonRepository(private val dao: AddonDao, private val http: OkHttpClient)
     fun parseStreams(addonName: String, text: String): List<AddonStream> = parseStreamsForTest(addonName, text)
 
     companion object {
+        const val SUBTITLE_TIMEOUT_MS = 15_000L
         private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
 
         /** Parses an add-on's stream response (also used directly by tests). */

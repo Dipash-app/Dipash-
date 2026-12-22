@@ -295,7 +295,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var repeatDepth = 0
     private var samplePreview = false
     private var onlineResults: List<com.dipash.app.core.data.subtitles.SubtitleResult>? = null
+    /** Why the online search found nothing (no add-on, an add-on failed and why, none for this title, no IMDb id). */
+    private var onlineProblem: String? = null
     private var onlineJob: kotlinx.coroutines.Job? = null
+    /** The online subtitle being downloaded, and the one added last (shown as chosen in the panel). */
+    private var onlineLoading: com.dipash.app.core.data.subtitles.SubtitleResult? = null
+    private var onlineAdded: com.dipash.app.core.data.subtitles.SubtitleResult? = null
+    private var onlineAutoTried = false
     private val panelBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { panel.back() }
     }
@@ -1111,6 +1117,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 }
                 refreshAge()
                 refreshStart()
+                // Subtitle add-ons are asked once the picture is up, so the start never waits for them.
+                if (onlineResults == null && onlineJob == null) handler.postDelayed({ searchOnline(auto = true) }, ONLINE_SUBTITLE_DELAY_MS)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updatePipActions()
@@ -2230,10 +2238,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             }
         }
         if (hidden.isNotEmpty()) row("Other languages", "${hidden.size} more", R.drawable.ic_subtitles, chevron = false) { showAllSubtitleLanguages = true; panel.refresh() }
+        onlineSection()
         section("Add")
-        if (com.dipash.app.core.data.subtitles.SubtitleQuery.fromKey(playable.key) != null) {
-            row("Find online", null, R.drawable.ic_search) { panel.push(onlinePage()); searchOnline() }
-        }
         row("Load a file", null, R.drawable.ic_file, chevron = false) { panel.close(); pickSubtitle.launch(arrayOf("*/*")) }
         section("Adjust")
         val ms = subtitleDelay.us / 1000
@@ -2403,45 +2409,135 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
     }
 
+    /**
+     * Subtitles from the user's subtitle add-ons (and OpenSubtitles with their key), right in the Subtitles panel: a few
+     * per preferred language, the rest behind "More". Nothing is downloaded until one is picked.
+     */
+    private fun CinemaPanel.Builder.onlineSection() {
+        section("Online")
+        val results = onlineResults
+        if (results == null) {
+            if (onlineJob == null) searchOnline()
+            spinner("Asking your subtitle add-ons…")
+            return
+        }
+        val langs = audioLanguages.ifEmpty { listOf("en") }
+        val (shown, more) = com.dipash.app.core.data.subtitles.SubtitleFinder.forPanel(results, langs)
+        if (results.isEmpty()) {
+            note(onlineProblem ?: com.dipash.app.core.data.subtitles.SubtitleFinder.NO_SOURCES)
+            if (onlineProblem != com.dipash.app.core.data.subtitles.SubtitleFinder.NO_SOURCES && onlineProblem != com.dipash.app.core.data.subtitles.SubtitleFinder.NO_IMDB) {
+                row("Ask again", null, R.drawable.ic_replay, chevron = false) { searchOnline(); panel.refresh() }
+            }
+            return
+        }
+        if (shown.isEmpty()) note("None in your languages (${langs.joinToString(", ") { com.dipash.app.core.data.subtitles.SubLang.name(it) }}).")
+        shown.forEach { r -> onlineChoice(r) }
+        if (more > 0) row("More", "$more more", R.drawable.ic_subtitles) { panel.push(onlinePage()) }
+    }
+
+    private fun CinemaPanel.Builder.onlineChoice(r: com.dipash.app.core.data.subtitles.SubtitleResult) {
+        val lang = com.dipash.app.core.data.subtitles.SubLang.name(r.lang)
+        val match = com.dipash.app.core.data.subtitles.SubtitleFinder.releaseMatch(r.label, playable.release ?: playable.note)
+        val title = "$lang · ${r.source}" + if (match >= 3) " · same release" else ""
+        val detail = if (onlineLoading == r) "Loading…" else r.label.takeIf { it != lang }
+        choice(title, detail, onlineAdded == r) { if (onlineLoading == null) { loadOnline(r); panel.refresh() } }
+    }
+
     private fun onlinePage() = CinemaPanel.Page("Subtitles online") {
         val results = onlineResults
         when {
-            results == null -> spinner("Searching your subtitle sources…")
-            results.isEmpty() -> note("Nothing found for this title. Install a subtitles add-on (Settings → Add-ons), or add your own OpenSubtitles key in Settings → Subtitles.")
+            results == null -> spinner("Asking your subtitle add-ons…")
+            results.isEmpty() -> note(onlineProblem ?: com.dipash.app.core.data.subtitles.SubtitleFinder.NO_SOURCES)
             else -> {
                 note("Made for the same release as this file comes first: those are usually in sync.")
-                results.forEach { r ->
-                    val lang = com.dipash.app.core.data.subtitles.SubLang.name(r.lang)
-                    val match = com.dipash.app.core.data.subtitles.SubtitleFinder.releaseMatch(r.label, playable.release ?: playable.note)
-                    choice("$lang · ${r.source}" + if (match >= 3) " · same release" else "", r.label, false) { panel.close(); loadOnline(r) }
-                }
+                results.forEach { r -> onlineChoice(r) }
             }
         }
     }
 
-    private fun searchOnline() {
-        val q = com.dipash.app.core.data.subtitles.SubtitleQuery.fromKey(playable.key) ?: return
+    /**
+     * Asks the subtitle sources once per video (in the background; [auto]: after the picture is up). With subtitles on
+     * by preference and no track in a preferred language, the best one in that language is added on its own.
+     */
+    private fun searchOnline(auto: Boolean = false) {
         val finder = container.subtitleFinder
         onlineResults = null
+        onlineProblem = null
         onlineJob?.cancel()
         onlineJob = lifecycleScope.launch {
-            onlineResults = if (!finder.available()) emptyList()
-            else finder.find(q, audioLanguages.ifEmpty { listOf("en") }, playable.release ?: playable.note).take(60)
+            val langs = audioLanguages.ifEmpty { listOf("en") }
+            val q = com.dipash.app.core.data.subtitles.SubtitleQuery.resolve(playable.key) { t, id -> container.tmdb.imdbId(t, id) }
+            val search = when {
+                !finder.available() -> com.dipash.app.core.data.subtitles.SubtitleSearch(emptyList(), com.dipash.app.core.data.subtitles.SubtitleFinder.NO_SOURCES)
+                q == null -> com.dipash.app.core.data.subtitles.SubtitleSearch(emptyList(), com.dipash.app.core.data.subtitles.SubtitleFinder.NO_IMDB)
+                else -> finder.search(q, langs, playable.release ?: playable.note, subtitleExtras())
+            }
+            onlineResults = search.results.take(60)
+            onlineProblem = search.problem
             panel.refresh()
+            if (auto) autoAddOnline()
         }
     }
 
-    private fun loadOnline(r: com.dipash.app.core.data.subtitles.SubtitleResult) {
+    /** The playing file's name (and size, when known) for the add-ons' release matching. */
+    private fun subtitleExtras(): com.dipash.app.core.data.subtitles.SubtitleExtras? {
+        val name = playable.release?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+            ?: Uri.parse(playable.uri).lastPathSegment?.takeIf { PlayerMath.isVideoFileName(it) }
+        return name?.let { com.dipash.app.core.data.subtitles.SubtitleExtras(filename = it) }
+    }
+
+    /** Subtitles are on by preference (this title's last choice, else Settings) but no track is in a preferred language. */
+    private fun autoAddOnline() {
+        if (onlineAutoTried) return
+        onlineAutoTried = true
+        val wants = savedTracks?.textOn ?: (autoSubtitles && audioLanguages.isNotEmpty())
+        if (!wants) return
+        val pref = (listOfNotNull(savedTracks?.text) + audioLanguages).mapNotNull { com.dipash.app.core.data.subtitles.SubLang.norm(it) }.distinct()
+        val have = textTracks().any { (g, t) -> com.dipash.app.core.data.subtitles.SubLang.norm(g.getTrackFormat(t).language) in pref } ||
+            playable.subtitles.any { (_, l) -> com.dipash.app.core.data.subtitles.SubLang.norm(l) in pref }
+        if (have) return
+        val best = pref.firstNotNullOfOrNull { l -> onlineResults?.firstOrNull { it.lang == l } } ?: return
+        loadOnline(best, quiet = true)
+    }
+
+    /**
+     * Downloads the chosen subtitle (only now), reads it (gzipped, UTF-8, UTF-16 or Windows-1252; its format from the
+     * content, since links often have no extension) and adds it. A failed download leaves the video alone.
+     */
+    private fun loadOnline(r: com.dipash.app.core.data.subtitles.SubtitleResult, quiet: Boolean = false) {
         val finder = container.subtitleFinder
+        onlineLoading = r
         lifecycleScope.launch {
             try {
                 val url = finder.resolve(r)
-                val mime = PlayerMath.subtitleMime(Uri.parse(url).path.orEmpty()) ?: PlayerMath.subtitleMime(r.label) ?: MimeTypes.APPLICATION_SUBRIP
-                addSubtitle(Uri.parse(url), "${com.dipash.app.core.data.subtitles.SubLang.name(r.lang)} · ${r.source}", mime, r.lang)
-                flashNote("Subtitles: ${com.dipash.app.core.data.subtitles.SubLang.name(r.lang)}")
+                val ready = kotlinx.coroutines.withTimeout(20_000) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val bytes = container.playerHttp.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { res ->
+                            if (!res.isSuccessful) throw java.io.IOException("${r.source} answered with an error (${res.code})")
+                            res.body?.byteStream()?.use { it.readUpTo(MAX_SUBTITLE_BYTES) } ?: throw java.io.IOException("${r.source} sent an empty file")
+                        }
+                        val ready = com.dipash.app.core.data.subtitles.SubtitleFile.prepare(bytes, Uri.parse(url).path ?: r.label)
+                            ?: throw java.io.IOException("That subtitle file isn't one Dipash can read")
+                        val dir = java.io.File(cacheDir, "subtitles").apply { mkdirs() }
+                        val file = java.io.File(dir, "online-${url.hashCode().toUInt()}.${ready.extension}")
+                        file.writeText(ready.text, Charsets.UTF_8)
+                        file to ready.mime
+                    }
+                }
+                val name = com.dipash.app.core.data.subtitles.SubLang.name(r.lang)
+                addSubtitle(Uri.fromFile(ready.first), "$name · ${r.source}", ready.second, r.lang)
+                onlineAdded = r
+                flashNote("Subtitles: $name" + if (quiet) " (from ${r.source})" else "")
                 rememberTracks(textOn = true, text = r.lang)
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                if (!quiet) flashNote("${r.source} took too long to send the subtitle. Try another.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                flashNote(e.message ?: "Couldn't load that subtitle")
+                if (!quiet) flashNote(e.message ?: "Couldn't load that subtitle")
+            } finally {
+                onlineLoading = null
+                panel.refresh()
             }
         }
     }
@@ -2548,13 +2644,13 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
      * preferred language; the best match is read for searching only and never turned on.
      */
     private fun fetchSubtitlesToSearch() {
-        val q = com.dipash.app.core.data.subtitles.SubtitleQuery.fromKey(playable.key)
         val finder = container.subtitleFinder
         dialogueState = DialogueState.Fetching
         panel.refresh()
         dialogueJob?.cancel()
         dialogueJob = lifecycleScope.launch {
             val cues = runCatching {
+                val q = com.dipash.app.core.data.subtitles.SubtitleQuery.resolve(playable.key) { t, id -> container.tmdb.imdbId(t, id) }
                 if (q == null || !finder.available()) return@runCatching emptyList()
                 val langs = audioLanguages.ifEmpty { listOf("en") }
                 val pref = langs.mapNotNull { com.dipash.app.core.data.subtitles.SubLang.norm(it) }
@@ -3660,6 +3756,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         private const val INFO_TITLE = "Playback info"
         private const val TOOLS_TITLE = "Cinema Tools"
         private const val FIND_DEBOUNCE_MS = 200L
+        /** How long after the first picture the subtitle add-ons are asked. */
+        private const val ONLINE_SUBTITLE_DELAY_MS = 1_500L
         private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
         private const val PIP_ACTION = "com.dipash.app.PIP"
         private const val PIP_CMD = "cmd"

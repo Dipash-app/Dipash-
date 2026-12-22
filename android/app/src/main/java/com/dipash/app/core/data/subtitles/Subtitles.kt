@@ -39,6 +39,25 @@ data class SubtitleResult(
     val downloads: Int = 0,
 )
 
+/** The playing file's details that Stremio subtitle add-ons use to match subtitles to the release. */
+data class SubtitleExtras(val filename: String? = null, val videoSize: Long? = null) {
+    /** "filename=…&videoSize=…" for the add-on path, or null with nothing to send. */
+    fun path(): String? {
+        fun e(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val parts = listOfNotNull(
+            filename?.trim()?.takeIf { it.isNotEmpty() && '\n' !in it }?.let { "filename=${e(it)}" },
+            videoSize?.takeIf { it > 0 }?.let { "videoSize=$it" },
+        )
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("&")
+    }
+}
+
+/** One subtitle add-on's answer: its subtitles, or why there are none ([error]: "didn't answer within 15 s"). */
+data class SubtitleAnswer(val addon: String, val results: List<SubtitleResult>, val error: String?)
+
+/** A search across every subtitle source, with a plain reason when it found nothing. */
+data class SubtitleSearch(val results: List<SubtitleResult>, val problem: String?)
+
 object SubLang {
     private val three = mapOf(
         "eng" to "en", "hin" to "hi", "tam" to "ta", "tel" to "te", "mal" to "ml", "kan" to "kn", "ben" to "bn", "mar" to "mr",
@@ -70,6 +89,20 @@ object SubLang {
 /** What a playback key ("tt0133093" or "tt0944947:1:2") means for subtitle searches. */
 data class SubtitleQuery(val type: TitleType, val videoId: String, val imdbId: String, val season: Int?, val episode: Int?) {
     companion object {
+        /**
+         * Like [fromKey], also for titles only TMDB knows ("tmdb:movie:603", "tmdb:series:1399:1:2"): their IMDb id is
+         * looked up with [imdbFor] (TMDB's external ids). Null when the title has no IMDb id.
+         */
+        suspend fun resolve(key: String, imdbFor: suspend (TitleType, Int) -> String?): SubtitleQuery? {
+            fromKey(key)?.let { return it }
+            val p = key.split(':')
+            if (p.size < 3 || p[0] != "tmdb") return null
+            val type = TitleType.from(p[1])
+            val id = p[2].toIntOrNull() ?: return null
+            val imdb = runCatching { imdbFor(type, id) }.getOrNull()?.takeIf { it.startsWith("tt") } ?: return null
+            return fromKey(if (p.size == 5) "$imdb:${p[3]}:${p[4]}" else imdb)
+        }
+
         fun fromKey(key: String): SubtitleQuery? {
             val parts = key.split(':')
             val imdb = parts[0].takeIf { Regex("tt\\d{5,10}").matches(it) } ?: return null
@@ -166,15 +199,50 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
     suspend fun available(): Boolean = os.isConnected || addons.hasSubtitleAddons()
 
     /** Results in the preferred languages first (in that order), then the rest; most downloaded first within a language. */
-    suspend fun find(q: SubtitleQuery, languages: List<String>, release: String? = null): List<SubtitleResult> = coroutineScope {
-        val fromAddons = async { runCatching { addons.subtitles(q.type, q.videoId) }.getOrDefault(emptyList()) }
-        val fromOs = async { if (os.isConnected) runCatching { os.search(q, languages) }.getOrDefault(emptyList()) else emptyList() }
-        rank(fromAddons.await() + fromOs.await(), languages, release)
+    suspend fun find(q: SubtitleQuery, languages: List<String>, release: String? = null): List<SubtitleResult> =
+        search(q, languages, release).results
+
+    /** Every source asked in parallel; when nothing comes back, [SubtitleSearch.problem] says why. */
+    suspend fun search(q: SubtitleQuery, languages: List<String>, release: String? = null, extras: SubtitleExtras? = null): SubtitleSearch = coroutineScope {
+        val fromAddons = async { addons.subtitleAnswers(q.type, q.videoId, extras) }
+        val fromOs = async {
+            if (!os.isConnected) null
+            else try { SubtitleAnswer("OpenSubtitles", os.search(q, languages), null) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { SubtitleAnswer("OpenSubtitles", emptyList(), e.message ?: "couldn't be reached") }
+        }
+        val answers = fromAddons.await() + listOfNotNull(fromOs.await())
+        val results = rank(answers.flatMap { it.results }, languages, release)
+        SubtitleSearch(results, if (results.isEmpty()) explain(answers) else null)
     }
 
     suspend fun resolve(r: SubtitleResult): String = r.url ?: r.fileId?.let { os.link(it) } ?: throw SubtitleException("No download for this subtitle")
 
     companion object {
+        const val NO_SOURCES = "No subtitle add-on is installed. Add one (such as OpenSubtitles v3) in Settings → Add-ons, or your own OpenSubtitles key in Settings → Subtitles."
+        const val NO_IMDB = "This title has no IMDb id, which subtitle add-ons need to find its subtitles."
+
+        /** Why a search found nothing: no source, which sources failed and why, or none had subtitles for this title. */
+        fun explain(answers: List<SubtitleAnswer>): String {
+            if (answers.isEmpty()) return NO_SOURCES
+            val failed = answers.filter { it.error != null }
+            val empty = answers.filter { it.error == null }
+            val parts = mutableListOf<String>()
+            if (failed.isNotEmpty()) parts += failed.joinToString(". ") { "${it.addon} ${it.error}" } + "."
+            if (empty.isNotEmpty()) parts += "${empty.joinToString(", ") { it.addon }} ${if (empty.size == 1) "has" else "have"} no subtitles for this title."
+            return parts.joinToString(" ")
+        }
+
+        /**
+         * What the Subtitles panel lists: up to [perLanguage] per preferred language, in that order (the list is already
+         * ranked); everything else is behind "More". Returns the shown ones and how many more there are.
+         */
+        fun forPanel(ranked: List<SubtitleResult>, languages: List<String>, perLanguage: Int = 3): Pair<List<SubtitleResult>, Int> {
+            val pref = languages.mapNotNull { SubLang.norm(it) }.distinct()
+            val shown = pref.flatMap { l -> ranked.filter { it.lang == l }.take(perLanguage) }
+            return shown to (ranked.size - shown.size)
+        }
+
         /**
          * Preferred languages first; within a language, subtitles made for the same release as the playing file
          * (same group, source and resolution: these are usually in sync), then the most downloaded.
@@ -202,5 +270,49 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
             RES.firstOrNull { it in b }?.let { if (it in a) score += 1 }
             return score
         }
+    }
+}
+
+/**
+ * Turns a downloaded subtitle into text the player can read: unzipped when gzipped, decoded from UTF-8, UTF-16 or
+ * older Windows-1252 files, and its format told from the content (subtitle links often have no file extension).
+ */
+object SubtitleFile {
+    data class Ready(val text: String, val mime: String, val extension: String)
+
+    fun prepare(bytes: ByteArray, nameHint: String? = null): Ready? {
+        val raw = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            runCatching { java.util.zip.GZIPInputStream(bytes.inputStream()).use { it.readBytes() } }.getOrNull() ?: return null
+        } else bytes
+        val text = decode(raw).removePrefix("\uFEFF")
+        if (text.isBlank()) return null
+        val head = text.trimStart().take(200).lowercase()
+        val (mime, ext) = when {
+            head.startsWith("webvtt") -> "text/vtt" to "vtt"
+            head.startsWith("[script info]") || "[v4+ styles]" in head || "[v4 styles]" in head -> "text/x-ssa" to "ass"
+            head.startsWith("<?xml") || head.startsWith("<tt") -> "application/ttml+xml" to "ttml"
+            Regex("\\d+\\s*\\r?\\n\\s*\\d{1,2}:\\d{2}:\\d{2}[,.]\\d{1,3}\\s*-->").containsMatchIn(text.take(2000)) -> "application/x-subrip" to "srt"
+            else -> byName(nameHint) ?: return null
+        }
+        return Ready(text, mime, ext)
+    }
+
+    private fun byName(name: String?): Pair<String, String>? {
+        val n = name?.lowercase()?.substringBefore('?') ?: return null
+        return when {
+            n.endsWith(".vtt") -> "text/vtt" to "vtt"
+            n.endsWith(".ass") || n.endsWith(".ssa") -> "text/x-ssa" to "ass"
+            n.endsWith(".ttml") || n.endsWith(".xml") || n.endsWith(".dfxp") -> "application/ttml+xml" to "ttml"
+            n.endsWith(".srt") -> "application/x-subrip" to "srt"
+            else -> null
+        }
+    }
+
+    /** UTF-8 (or UTF-16 with a byte-order mark); older files in Windows-1252. */
+    fun decode(b: ByteArray): String {
+        if (b.size >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) return String(b, 2, b.size - 2, Charsets.UTF_16LE)
+        if (b.size >= 2 && b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()) return String(b, 2, b.size - 2, Charsets.UTF_16BE)
+        val utf = String(b, Charsets.UTF_8)
+        return if (utf.count { it == '\uFFFD' } > 3) String(b, charset("windows-1252")) else utf
     }
 }

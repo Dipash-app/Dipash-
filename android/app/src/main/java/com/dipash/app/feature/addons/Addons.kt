@@ -151,7 +151,7 @@ fun AddonsContent(
         }
         item {
             Text(
-                "Dipash uses add-ons for streams today. Add-on catalogs and subtitles come in a later update.",
+                "Dipash uses add-ons for streams, catalogs, title details and subtitles. Subtitle add-ons (such as OpenSubtitles v3) show their subtitles in the player: Subtitles → Online.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = s.screen + 4.dp),
             )
