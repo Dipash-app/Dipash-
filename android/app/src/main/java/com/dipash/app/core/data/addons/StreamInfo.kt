@@ -106,7 +106,7 @@ data class StreamInfo(
          * line (🌎/🇬🇧/🇮🇳) that can stand for the subtitles or just "an Indian language", so flags count only when
          * no language is named. Subtitle mentions ("ESub", "Eng Subs") are never audio.
          */
-        fun detectLanguages(t: String): Set<String> {
+        fun detectLanguages(t: String, multi: Boolean = false): Set<String> {
             val audio = SUBTITLE_MENTION.replace(t, " ")
             val words = LinkedHashSet<String>()
             val flags = LinkedHashSet<String>()
@@ -116,7 +116,9 @@ data class StreamInfo(
                 if (w.isNotEmpty() && has(audio, "${B}(${w.joinToString("|")})$E")) words += code
                 if (f.any { it in audio }) flags += code
             }
-            return words.ifEmpty { flags }
+            // A MULTI release with no language named: one flag is a guess at one of several (owner: a French MULTI
+            // file showed "German"), so it is just "Multi audio".
+            return words.ifEmpty { if (multi && flags.size < 2) emptySet() else flags }
         }
 
         private val SUBTITLE_MENTION = Regex(
@@ -217,7 +219,7 @@ data class StreamInfo(
                 resolution, dv, p7, p5,
                 hdr = when { hdr10plus -> "HDR10+"; hlg -> "HLG"; hdr10 -> "HDR10"; else -> null },
                 codec, audio, channels, source, service, size, debrid, cached,
-                languages = detectLanguages(t),
+                languages = detectLanguages(t, multi = has(t, "${B}(multi|dual[ ._-]?audio|multi[ ._-]?audio)$E")),
                 multiAudio = has(t, "${B}(multi|dual[ ._-]?audio|multi[ ._-]?audio)$E"),
             )
         }

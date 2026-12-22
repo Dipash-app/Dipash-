@@ -440,6 +440,7 @@ fun DetailsContent(
     val art = d?.title?.let { it.background ?: it.poster }
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = !LocalTv.current)
         val wash = rememberArtworkGlow(art)
         val tv = LocalTv.current
         // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.

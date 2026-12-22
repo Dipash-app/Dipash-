@@ -106,6 +106,8 @@ internal fun JournalHome(
     // The day feature's colours drifting slowly behind the whole page, quieter than the classic look's
     // (AmbientGlow's battery rules: still while scrolling, after two minutes, in the background or with animations off).
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // No header picture: the masthead is on the page, so a light Journal page gets dark status-bar icons.
+    com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = false)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     com.dipash.app.core.design.components.AmbientGlow(glow, moving = !list.isScrollInProgress, editorial = true)
     LazyColumn(

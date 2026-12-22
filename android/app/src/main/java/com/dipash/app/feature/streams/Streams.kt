@@ -317,14 +317,7 @@ class StreamsViewModel(
             }
             if (choice == null) {
                 val r = flow.value
-                val why = when {
-                    !r.hasStreamAddons -> null
-                    r.groups.all { it.streams.isEmpty() } -> "No streams were found for this title."
-                    StreamMatch.onlyOtherTitles(r.groups, match) ->
-                        "Every file found looks like another title (marked “Probably another title”), so nothing played. Pick one only if you're sure."
-                    !r.debridConnected && r.groups.any { g -> g.streams.any { it.infoHash != null } } -> "These streams need a debrid account. Connect one in Settings → Streaming."
-                    else -> "No TorBox or Real-Debrid stream in 1080p or 720p under 10 GB. Pick one from the list."
-                }
+                val why = StreamPicker.whyNothing(r.groups, match, r.hasStreamAddons, r.debridConnected, rules)
                 _state.value = _state.value.copy(starting = null, notice = why)
                 _events.send(StreamEvent.ShowList)
                 return@launch
@@ -668,8 +661,10 @@ fun StreamsContent(
     // TV: the remote starts on the first source, and the list keeps clear of the screen's edges.
     val firstStream = groups.firstNotNullOfOrNull { ordered(it).firstOrNull() }
     val tvInset = if (com.dipash.app.core.design.components.LocalTv.current) 32.dp else 0.dp
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.dipash.app.core.design.components.ReportStatusBarArt(list)
     LazyColumn(
-        Modifier.fillMaxSize().background(c.background),
+        Modifier.fillMaxSize().background(c.background), state = list,
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
     ) {
         item("header") { Header(target, onBack) }

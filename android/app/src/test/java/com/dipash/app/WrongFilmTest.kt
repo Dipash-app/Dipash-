@@ -6,6 +6,8 @@ import com.dipash.app.core.data.addons.PreparedLinks
 import com.dipash.app.core.data.debrid.DebridFile
 import com.dipash.app.core.data.debrid.DebridFiles
 import com.dipash.app.feature.streams.StreamMatch
+import com.dipash.app.feature.streams.StreamPicker
+import com.dipash.app.core.data.addons.StreamInfo
 import com.dipash.app.feature.streams.StreamMatch.Expected
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -132,5 +134,48 @@ class WrongFilmTest {
         assertEquals("https://link/chamber", links.get("abc", null, video = "tt0295297"))
         assertNull(links.get("abc", null, video = "tt0241527")) // the same collection torrent, another film
         assertNotEquals(PreparedLinks.key("abc", null, video = "tt1"), PreparedLinks.key("abc", null, video = "tt2"))
+    }
+
+    @Test fun keyWindowNames() {
+        val part2 = potter[7].e
+        val part1 = potter[6].e
+        val loki = "8. Harry Potter and the Deathly Hallows Part 2 2011 720p BluRay Hindi English - LOKI - M2Tv.mkv"
+        val french = "Harry.Potter.Et.Les.Reliques.De.la.Mort.2eme.Partie.2011.MULTI.1080p.BluRay.HDLight.AC3.x264-gismo65.mkv"
+        val fgt = "Harry.Potter.And.The.Chamber.of.Secrets.2002.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv"
+        val tasted = "Harry Potter And The Chamber of Secrets 2002 2160p BluRay REMUX HEVC DTS-X 7 1-TASTED mkv"
+        assertNull(StreamMatch.mismatch(s(loki), part2))
+        assertNotNull(StreamMatch.mismatch(s(loki), part1))
+        assertNotNull(StreamMatch.mismatch(s(loki), chamber))
+        assertNull(StreamMatch.mismatch(s(french), part2)) // the French title, same year
+        assertNotNull(StreamMatch.mismatch(s(french), chamber))
+        assertNull(StreamMatch.mismatch(s(fgt), chamber))
+        assertNotNull(StreamMatch.mismatch(s(fgt), potter[0].e))
+        assertNull(StreamMatch.mismatch(s(tasted), chamber))
+        assertNull(StreamMatch.mismatch(s(null, tasted), chamber)) // no ".mkv": not judged from the description alone
+        assertNotNull(StreamMatch.mismatch(s(tasted), potter[0].e))
+        // The French MULTI file is "Multi audio", not one guessed language (it showed GERMAN, likely from a flag).
+        assertEquals("Multi audio", StreamInfo.parse("Comet | TB", "$french\n🇩🇪 💾 9 GB").languageLabel())
+        assertEquals("Multi audio", StreamInfo.parse("Comet | TB", french).languageLabel())
+        assertEquals("Eng + Hin", StreamInfo.parse("x", "Movie 2020 1080p Dual Audio [English DDP 5.1 + Hindi DDP 2.0].mkv").languageLabel())
+    }
+
+    @Test fun onlyLargeRightFilesSayWhyAndPlayNothing() {
+        fun st(file: String, gb: String) = AddonStream("Comet", "Comet | TB ⚡", "📄 $file\n💾 $gb GB", "https://tb/$gb", null, null, file, null, null, emptyMap(), emptyList())
+        val groups = listOf(AddonStreams("Comet", false, listOf(
+            st("Harry.Potter.And.The.Chamber.of.Secrets.2002.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv", "73.5"),
+            st("Harry Potter and the Chamber of Secrets 2002 2160p UHD BluRay REMUX.mkv", "84.5"),
+            st("Harry Potter and the Chamber of Secrets (2002) 2160p WEB-DL x265.mkv", "11.6"),
+            st("Harry.Potter.and.the.Sorcerers.Stone.2001.1080p.BluRay.x264.mkv", "8.2"),
+        )))
+        val rules = StreamPicker.Rules()
+        val screened = StreamMatch.screen(groups, chamber)
+        assertEquals(3, screened.flatMap { it.streams }.size) // Sorcerer's Stone is gone
+        assertNull(StreamPicker.best(screened, null, true, dv = false, rules = rules)) // nothing plays
+        assertEquals(
+            "Only large files found for this film (over 10 GB, 4K or REMUX), so nothing played. Pick one below.",
+            StreamPicker.whyNothing(groups, chamber, hasStreamAddons = true, debridConnected = true, rules = rules),
+        )
+        // Before the fix the small wrong film was what one-tap Play could choose.
+        assertNotNull(StreamPicker.best(groups, null, true, dv = false, rules = rules))
     }
 }

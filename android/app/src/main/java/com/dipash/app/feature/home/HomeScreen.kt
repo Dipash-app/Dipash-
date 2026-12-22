@@ -137,6 +137,7 @@ fun HomeContent(
     val f = state.feeds
     val c = MaterialTheme.colorScheme
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.dipash.app.core.design.components.ReportStatusBarArt(list)
     // Covers a row shows without scrolling: the screen's width over a card's width (plus its gap), rounded up.
     val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val perRow = (((screenDp - s.screen.value) / (s.poster.value + s.md.value)).toInt() + 1).coerceAtLeast(1)

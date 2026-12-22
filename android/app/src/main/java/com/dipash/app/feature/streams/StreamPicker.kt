@@ -81,20 +81,45 @@ object StreamPicker {
      * gives the rank; anything else that passes the rules comes after every step (1080p before 720p before 4K).
      * With the default rules: TorBox 1080p 0, TorBox 720p 1, Real-Debrid 1080p 2, Real-Debrid 720p 3, others 4 and 5.
      */
-    fun rank(info: StreamInfo, service: String?, rules: Rules = Rules()): Int? {
-        if (info.source == "REMUX" && !rules.allowRemux) return null
+    fun rank(info: StreamInfo, service: String?, rules: Rules = Rules(), ignoreLimits: Boolean = false): Int? {
+        if (info.source == "REMUX" && !rules.allowRemux && !ignoreLimits) return null
         val gb = sizeGb(info.size)
-        if (gb != null && gb > MAX_GB) return null
+        if (gb != null && gb > MAX_GB && !ignoreLimits) return null
         val res = when (info.resolution) {
             "1080p" -> 0
             "720p" -> 1
-            "2160p" -> if (rules.allow4K) 2 else return null
+            "2160p" -> if (rules.allow4K || ignoreLimits) 2 else return null
             else -> return null
         }
         // Real-Debrid refuses many WEB releases: skipped there unless the user allows them.
         if (service == "RD" && blockedOnRealDebrid(info) && !rules.webOnRealDebrid) return null
         val i = rules.order.indexOfFirst { it.quality == info.resolution && (it.service == "ANY" || it.service == service) }
         return if (i >= 0) i else rules.order.size + res
+    }
+
+    /**
+     * Why one-tap Play found nothing to play, for the line above the source list (null: say nothing). Clearly wrong
+     * films ([StreamMatch]) are left out first; if the right title's files are all over 10 GB, 4K or REMUX (one-tap's
+     * limits), it says so instead of starting a doubtful file (owner: Chamber of Secrets had only 4K REMUX files, and
+     * a smaller Sorcerer's Stone file played).
+     */
+    fun whyNothing(groups: List<AddonStreams>, match: StreamMatch.Expected, hasStreamAddons: Boolean, debridConnected: Boolean, rules: Rules): String? {
+        val what = if (match.movie) "film" else "episode"
+        val right = StreamMatch.screen(groups, match)
+        fun playable(s: com.dipash.app.core.data.addons.AddonStream) =
+            !s.isAction && s.ytId == null && s.externalUrl == null && s.info().source != "CAM" && s.info().source != "TS"
+        val files = right.flatMap { it.streams }.filter(::playable)
+        return when {
+            !hasStreamAddons -> null
+            groups.all { it.streams.isEmpty() } -> "No streams were found for this title."
+            StreamMatch.onlyOtherTitles(groups, match) ->
+                "Every file found looks like another title (marked “Probably another title”), so nothing played. Pick one only if you're sure."
+            !debridConnected && groups.any { g -> g.streams.any { it.infoHash != null } } -> "These streams need a debrid account. Connect one in Settings → Streaming."
+            files.isNotEmpty() && files.none { rank(it.info(), it.info().debrid, rules) != null } &&
+                files.any { rank(it.info(), it.info().debrid, rules, ignoreLimits = true) != null } ->
+                "Only large files found for this $what (over 10 GB, 4K or REMUX), so nothing played. Pick one below."
+            else -> "No TorBox or Real-Debrid stream in 1080p or 720p under 10 GB. Pick one from the list."
+        }
     }
 
     private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean)

@@ -50,7 +50,15 @@ Chamber of Secrets (2002): a year off was allowed, and "harry" or "potter" alone
 - **Prepared links** are kept per title as well, so a link made for one film in a collection never plays for another.
 - Tests: WrongFilmTest (the screenshot's file names, all eight Harry Potter films and the three Lord of the Rings films
   against each other with and without years, false alarms, a collection with and without a file index, prepared links).
-- iPhone has the same old rule (StreamMatch.swift, Debrid.swift's largest-video pick); not changed yet.
+- **Only large right files:** when the right title's files are all over 10 GB, 4K or REMUX (one-tap's limits), one-tap
+  Play starts nothing and the list opens with "Only large files found for this film (over 10 GB, 4K or REMUX), so nothing
+  played. Pick one below." (StreamPicker.whyNothing; the Chamber of Secrets page had only 4K REMUX files.)
+- **Language chip:** a MULTI release with no language named shows "Multi audio" instead of one language guessed from a
+  single flag (a French MULTI Deathly Hallows file showed "German").
+- **Status bar on light pages:** on Home, the title page and Sources, the clock and icons stay light over the header
+  picture and turn dark once it has scrolled away (StatusBarArt); the Journal Home, which has no header picture, gets
+  dark icons on a light page.
+- iPhone: the same wrong-film fix is in the pending iPhone update (iOS 667f1d6).
 
 ## 2.13.13 (versionCode 70; owner said "Build"): the "Save this moment" crash, Moment on the playing screen, themes in the Journal, readable scores
 - **Crash fixed (owner, 2.13.12 phone):** "Save this moment" closed the app. Three subtitle-cleaning patterns had an unescaped closing brace, `\{[^}]*}`. The desktop JVM accepts it, but Android's regex engine (ICU) rejects it, so unit tests passed and phones crashed. Fixed in SceneText (moment words) and twice in DialogueIndex. The patterns are now compiled once.
