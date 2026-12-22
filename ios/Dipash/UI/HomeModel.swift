@@ -40,10 +40,31 @@ final class HomeModel: ObservableObject {
     private var upNextKey: String?
     private var addonKey: String?
     private var asked = Set<String>()
+    /// The rows on screen are the last launch's (HomeFeedCache), shown while fresh ones load.
+    @Published private(set) var showingSaved = false
+    private var readSaved = false
+
+    /// Whether Home should load: nothing shown yet, or only the last launch's rows.
+    var needsLoad: Bool { featured.isEmpty || showingSaved }
 
     func load(_ app: AppModel) async {
         ImageLoader.tmdb = app.tmdb
         error = nil
+        // First load of this launch: the last Home that loaded (a small file on this device, at most 14 days old)
+        // shows at once; the catalogues below replace it as they arrive (Android 2.13.12).
+        if !readSaved {
+            readSaved = true
+            let file = app.homeFeeds.file
+            if let saved = await Task.detached(priority: .userInitiated, operation: { HomeFeedCache(file: file).read() }).value, featured.isEmpty {
+                featured = saved.featured
+                pick = saved.pick
+                movies = saved.movies
+                series = saved.series
+                newThisYear = saved.newThisYear
+                topRated = saved.topRated
+                showingSaved = true
+            }
+        }
         if featured.isEmpty { loading = true }
         let year = Calendar(identifier: .gregorian).component(.year, from: Date())
         async let pm = try? Cinemeta.catalog(.movie)
@@ -67,6 +88,11 @@ final class HomeModel: ObservableObject {
         newThisYear = n ?? []
         topRated = t ?? []
         loading = false
+        showingSaved = false
+        // Kept for the next launch: catalogue data only, on this device (Caches, not backed up).
+        let keep = HomeFeedCache.Feeds(featured: featured, pick: pick, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated)
+        let file = app.homeFeeds.file
+        Task.detached(priority: .utility) { HomeFeedCache(file: file).write(keep) }
         await fillRatings(app)
     }
 

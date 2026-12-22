@@ -52,21 +52,33 @@ struct RootView: View {
 }
 
 /// The Cinema Journal's sections (iPhone). The pages stay alive underneath, so switching back keeps their place.
+/// A sideways swipe on a section moves to the next one, and through Collection's tabs (JournalSwipeView.swift).
 struct JournalRoot: View {
     @Binding var section: Int
+    @State private var collection: CollectionTab = .library
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 page(0) { HomeView() }
                 page(1) { DiscoverView() }
-                page(2) { CollectionView() }
+                page(2) { CollectionView(tab: $collection) }
                 page(3) { SettingsView() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             JournalSectionBar(selected: $section)
         }
+        .background(JournalSwipeCatcher(stop: { JournalStop.at(section: section, collection: collection) }, onGo: go))
         .background(Theme.background.ignoresSafeArea())
+    }
+
+    /// A finished swipe: the section (and Collection's tab) it lands on, with a short cross-fade.
+    private func go(_ to: JournalStop) {
+        Haptics.tap()
+        withAnimation(.easeOut(duration: 0.2)) {
+            if let c = to.collection { collection = c }
+            section = to.section
+        }
     }
 
     private func page<V: View>(_ i: Int, @ViewBuilder _ v: () -> V) -> some View {

@@ -48,7 +48,6 @@ struct PlayerControlsView: View {
             if model.hasCast {
                 roundButton("person.2", "Who's in this") { model.open(.people) }
             }
-            roundButton("bookmark", "Save this moment") { model.saveMoment() }
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
         }
         .padding(.horizontal, 12).padding(.top, 6)
@@ -156,6 +155,9 @@ struct PlayerControlsView: View {
                 }
             }
             action("lock", "Lock") { model.lock() }
+            // Save this moment: one tap, playback carries on (Android `cin_moment`). The only button for it on this
+            // screen; Tools → Time Machine → Save this moment does the same.
+            action("bookmark", "Moment", accessibility: "Save this moment") { model.saveMoment() }
             if m.showsPower {
                 if !model.markers.chapters.isEmpty { action("list.bullet", "Chapters") { model.open(.chapters) } }
                 action(model.sleep.choice == nil ? "moon.zzz" : "moon.zzz.fill", sleepLabel) { model.open(.sleep) }
@@ -179,7 +181,8 @@ struct PlayerControlsView: View {
     private var abLabel: String { model.ab.active ? "A-B on" : model.ab.a != nil ? "Set B" : "A-B" }
 
     /// One action: icon over a short label, the whole width shared equally. A long press does the second thing.
-    private func action(_ icon: String, _ label: String, long: (() -> Void)? = nil, _ tap: @escaping () -> Void) -> some View {
+    /// With every action shown (12, Expert level) each still gets 54 pt on a 667 pt-wide iPhone SE held sideways.
+    private func action(_ icon: String, _ label: String, accessibility: String? = nil, long: (() -> Void)? = nil, _ tap: @escaping () -> Void) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon).font(.system(size: 19, weight: .medium)).frame(height: 22)
             Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Self.ink.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.8)
@@ -189,7 +192,7 @@ struct PlayerControlsView: View {
         .onTapGesture { tap(); model.scheduleHide() }
         .onLongPressGesture(minimumDuration: 0.5) { if let long { long() } else { tap() } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        .accessibilityLabel(accessibility ?? label)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { tap() }
     }

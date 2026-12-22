@@ -1,17 +1,13 @@
 import SwiftUI
 
-/// The Cinema Journal's four parts of Collection (Android `CollectionTab`): Library · Watching · Passport · Sources.
-enum CollectionTab: String, CaseIterable, Identifiable {
-    case library = "Library", watching = "Watching", passport = "Passport", sources = "Sources"
-    var id: String { rawValue }
-}
-
 /// The Journal's Collection section (iPhone): the Library and the Watch page as one place, with four small-capital
 /// tabs on top. Library: the shelves without the passport card; Watching: Continue Watching and Recently Played;
 /// Passport: the cinema passport itself (no back arrow); Sources: Open a video, Play a link, your servers and Playlists.
 /// Android: navigation/DipashNav.kt `CollectionFrame`, navigation/JournalNav.kt `JournalCollectionTabs`.
+/// The tab shown is kept by JournalRoot, so a sideways swipe can walk through Collection's tabs (Core/JournalSwipe.swift;
+/// `CollectionTab` lives there too).
 struct CollectionView: View {
-    @State private var tab: CollectionTab = .library
+    @Binding var tab: CollectionTab
 
     var body: some View {
         NavigationStack {

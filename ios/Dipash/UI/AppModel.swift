@@ -19,6 +19,8 @@ final class AppModel: ObservableObject, PortableHost {
     let downloads: DownloadManager
     /// Batch E: people's TMDB credits for Connections (Caches, 14 days).
     let personWorks: PersonWorksStore
+    /// The last Home that loaded, shown at once on the next launch (catalogue data only, this device's cache folder).
+    let homeFeeds: HomeFeedCache
     /// Batch E: keywords of finished titles for Déjà vu (kept for good).
     let keywords: KeywordStore
     /// Batch E: Behind the film and photo fallback (Caches; 7 and 30 days).
@@ -88,6 +90,7 @@ final class AppModel: ObservableObject, PortableHost {
         mdbList = MdbList(secrets: store, dir: caches.appendingPathComponent("ratings", isDirectory: true))
         trakt = Trakt(secrets: store)
         personWorks = PersonWorksStore(dir: caches.appendingPathComponent("connections", isDirectory: true))
+        homeFeeds = HomeFeedCache(file: caches.appendingPathComponent("home", isDirectory: true).appendingPathComponent("feeds.json"))
         keywords = KeywordStore(file: base.appendingPathComponent("keywords.json"))
         wikidata = Wikidata(dir: caches.appendingPathComponent("wikidata", isDirectory: true),
                             version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")
@@ -533,7 +536,7 @@ final class AppModel: ObservableObject, PortableHost {
         settings.showSubtitle = [:]
     }
 
-    func clearCache() { HTTP.config.urlCache?.removeAllCachedResponses() }
+    func clearCache() { HTTP.config.urlCache?.removeAllCachedResponses(); homeFeeds.drop() }
 
     var cacheBytes: Int { HTTP.config.urlCache?.currentDiskUsage ?? 0 }
 

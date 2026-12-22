@@ -156,7 +156,7 @@ enum CapsuleMath {
     }
 
     static let sealFootnote = "Sealing just hides it from you until the date; it isn't encrypted."
-    static let noMoments = "Save a moment while watching (Tools → Time Machine → Save this moment) and it will appear here."
+    static let noMoments = "Save a moment while watching (Moment, under the timeline in the player, or Time Machine → Save this moment) and it will appear here."
 
     /// "1:02:03" or "4:05".
     static func clock(_ ms: Int64) -> String {

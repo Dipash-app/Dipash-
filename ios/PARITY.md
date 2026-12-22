@@ -391,7 +391,7 @@ Status key: **Done** = the same behaviour; **Partly** = it exists but differs (t
 
 | Feature | Android | iOS status | Notes |
 |---|---|---|---|
-| Save a moment (top-bar bookmark; frame picture; Library → Moments) | PlayerActivity.kt:1396, core/data/moments/Moments.kt | Done | PlayerScreen.swift:502-510, `saveVideoSnapshot`; same JSON format (Moments.swift:44). |
+| Save a moment (Moment under the timeline, one tap, playback carries on; frame picture; Library → Moments) | PlayerActivity.kt `saveMoment`, dipash_controls.xml `cin_moment`, core/data/moments/Moments.kt | Done | PlayerControls.swift `actions` (Moment), PlayerModel.swift `saveMoment`; same JSON format (Moments.swift). After 0.12.0, not built yet. |
 | Moments: note, delete, play from the exact spot (fresh link) | DipashNav.kt:241-261, feature/library/Moments.kt | Done | LibraryView.swift:53+, `PlayCoordinator.play(_:startMs:)`. |
 | Time Machine (30 s / 1 / 5 / 15 min of watching ago, bookmarks, last time, before your jumps) | ExpertTools.kt `WatchTrail`/`Bookmarks`, PlayerLogic.kt `SeekHistory`, PlayerActivity.kt:1370 | Missing | |
 | A-B repeat | NavTools.kt `AbRepeat`, PlayerActivity.kt:1253 | Missing | |

@@ -1036,9 +1036,11 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     // ---------- Time Machine and moments ----------
 
     /// Saves this place as a moment (Library → Moments) with a small picture, and as a Time Machine bookmark.
+    /// One tap on Moment under the timeline (or Time Machine → Save this moment): playback carries on, no panel opens.
     func saveMoment() {
         let pos = vlc.timeMs
-        guard pos > 0, let app else { return }
+        guard let app else { return }
+        guard pos > 0 else { flash("Start the video to save a moment"); return }
         bookmarks = Bookmarks.add(bookmarks, pos)
         let k = fileKey, list = bookmarks
         updateSettings { $0.bookmarks[k] = list }
@@ -1046,17 +1048,13 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         var fresh = Moment(key: item.target.key, title: title, uri: item.stream == nil ? item.url.absoluteString : "",
                          origin: item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), positionMs: pos, durationMs: vlc.lengthMs)
         // Batch G: the line on screen and the lines around it, from the subtitle file already read (no download).
-        // Cue times are the file's; with Subtitle timing moved, the screen shows them at time + shift.
-        let cues = lines.cues
-        if !cues.isEmpty {
-            let shift = Int64(subDelayMs)
-            let cap = SceneText.capture(cues, atMs: pos - shift)
-            fresh.line = cap.line
-            fresh.scene = cap.scene.map { SceneLine(ms: max(0, $0.ms + shift), text: $0.text) }
-        }
+        // The words are a bonus: without subtitle lines the moment is still saved, without them (SceneText.momentWords).
+        let words = SceneText.momentWords(lines.cues, positionMs: pos, shiftMs: Int64(subDelayMs))
+        fresh.line = words.line
+        fresh.scene = words.scene
         let m = app.addMoment(fresh)
         vlc.snapshot(to: app.moments.picture(m.id))
-        flash("Moment saved at \(PlayerMath.clock(pos))")
+        flash(Moment.savedNote(pos))
     }
 
     func clearBookmarks() {
