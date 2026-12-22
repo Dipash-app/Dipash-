@@ -280,6 +280,7 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
 
         private val SOURCES = listOf("remux", "bluray|blu-ray|bdrip|brrip", "web-dl|webdl", "webrip|web-rip", "hdtv", "dvdrip")
         private val RES = listOf("2160p", "1080p", "720p", "480p")
+        private val NOT_GROUPS = setOf("dl", "rip", "ray", "web", "hd", "sd", "dvd", "tv", "cam", "ts", "hdr", "uhd", "x264", "x265", "h264", "h265", "hevc", "avc", "aac", "ac3", "dts", "dd", "ddp", "atmos", "remux", "proper", "repack")
         private val SERVICES = listOf("amzn", "ma", "nf", "dsnp", "hmax|max", "atvp", "pcok", "hulu", "pmtp", "itunes|it")
 
         /** How closely a subtitle's name matches the playing release: group 3, source 2, resolution 1. */
@@ -287,7 +288,9 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
         fun sameGroup(label: String, release: String?): Boolean {
             if (release.isNullOrBlank()) return false
             val group = Regex("-([a-z0-9]{2,12})(?:\\.[a-z0-9]{2,4})?$").find(release.lowercase().substringBefore('\n').trim())?.groupValues?.get(1)
-            return group != null && Regex("(?<![a-z0-9])$group(?![a-z0-9])").containsMatchIn(label.lowercase())
+            // "WEB-DL" or "Blu-ray" at the end is a source, not a group: "dl" would match every WEB-DL subtitle.
+            if (group == null || group in NOT_GROUPS) return false
+            return Regex("(?<![a-z0-9])$group(?![a-z0-9])").containsMatchIn(label.lowercase())
         }
 
         fun releaseMatch(label: String, release: String?): Int {

@@ -199,5 +199,8 @@ class SubtitleAddonTest {
         val ranked = SubtitleFinder.rank(list, listOf("en"), "Obsession.2025.1080p.MA.WEB-DL.DDP5.1.H.264-NTb.mkv")
         assertEquals("2", ranked.first().url!!.substringAfterLast('/'))
         assertEquals("3", SubtitleFinder.rank(list, listOf("en"), "Obsession.2025.2160p.UHD.BluRay.REMUX.HDR-FGT.mkv").first().url!!.substringAfterLast('/'))
+        // A name ending in "WEB-DL" has no group: "dl" must not pull every WEB-DL subtitle first; the service decides.
+        assertEquals(false, SubtitleFinder.sameGroup("Obsession.2025.1080p.AMZN.WEB-DL", "Obsession.2025.1080p.MA.WEB-DL.mkv"))
+        assertEquals("2", SubtitleFinder.rank(list, listOf("en"), "Obsession.2025.1080p.MA.WEB-DL.mkv").first().url!!.substringAfterLast('/'))
     }
 }
