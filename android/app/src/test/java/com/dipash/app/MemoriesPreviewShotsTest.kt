@@ -53,6 +53,11 @@ class MemoriesPreviewShotsTest {
         when {
             url == null -> DesignedPanel(name, m)
             url.startsWith("face:") -> Face(url.removePrefix("face:").toInt(), m)
+            url == "bright" -> Canvas(m) { drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF3D6), Color(0xFFF5E6B8)))); drawCircle(Color.White, size.minDimension * 0.3f, Offset(size.width * 0.3f, size.height * 0.62f)) }
+            url == "busy" -> Canvas(m) {
+                val colors = listOf(Color(0xFFE53935), Color(0xFFFFEB3B), Color(0xFF1E88E5), Color.White, Color(0xFF111111), Color(0xFF43A047))
+                val w = size.width / 14; for (i in 0 until 14) for (j in 0 until 30) drawRect(colors[(i * 7 + j * 3) % colors.size], Offset(i * w, j * size.height / 30), Size(w, size.height / 30))
+            }
             else -> Scene(url.removePrefix("art:").toInt(), m)
         }
     }
@@ -137,6 +142,12 @@ class MemoriesPreviewShotsTest {
     @Config(qualifiers = "w411dp-h3300dp-xhdpi") @Test fun year60JournalPaper() = shot("year60_journal_paper", journal = true, palette = JournalPalette.Paper, content = year(sixty))
     @Config(qualifiers = "w960dp-h2600dp-mdpi") @Test fun year60Tv() = shot("year60_tv", journal = true, tv = true, content = year(sixty, tv = true))
     @Config(qualifiers = "w960dp-h1500dp-mdpi") @Test fun year3Tv() = shot("year3_tv", tv = true, content = year(three, tv = true))
+
+    /** Key window: the cover type must read over a very bright and a very busy picture, in every look. */
+    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBrightPaper() = shot("cover_bright_paper", journal = true, palette = JournalPalette.Paper, content = year(three.copy(cover = "bright")))
+    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBusyDark() = shot("cover_busy_dark", content = year(three.copy(cover = "busy")))
+    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBusyLight() = shot("cover_busy_light", ThemeMode.Lumiere, content = year(three.copy(cover = "busy")))
+    @Config(qualifiers = "w411dp-h460dp-xhdpi") @Test fun coverBrightDark() = shot("cover_bright_dark", content = year(three.copy(cover = "bright")))
 
     private val frame: @Composable (Modifier) -> Unit = { m -> Scene(1, m) }
     private val harbour = MomentCardData("A Quiet Harbour", "2023", null, momentTime(5_464_000), "I keep thinking about that summer.", "The pier at dusk")

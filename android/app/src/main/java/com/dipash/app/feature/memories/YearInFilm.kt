@@ -184,6 +184,8 @@ private fun genreLine(r: YearReview): String {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to glow.copy(alpha = 0.18f), 0.8f to glow.copy(alpha = 0.28f), 1f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.background.copy(alpha = 0.1f), 0.5f to c.background.copy(alpha = 0.35f), 0.78f to c.background.copy(alpha = 0.82f), 1f to c.background)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 0.85f to glow.copy(alpha = 0.16f), 1f to Color.Transparent)))
+        // A scrim of the page's own colour behind the type, so it reads on any picture (bright skies, busy scenes).
+        if (r.cover != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.28f to Color.Transparent, 0.46f to c.background.copy(alpha = 0.86f), 0.6f to c.background.copy(alpha = 0.95f), 1f to c.background)))
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = edge).padding(bottom = 22.dp)) {
             Text("YOUR YEAR IN FILM", style = JournalKicker, color = c.primary)
             Text(r.year.toString(), fontFamily = SerifDisplay, fontSize = if (tv) 120.sp else 96.sp, lineHeight = if (tv) 120.sp else 96.sp, color = c.onBackground, modifier = Modifier.padding(top = 4.dp))
@@ -240,21 +242,31 @@ private fun genreLine(r: YearReview): String {
     val c = MaterialTheme.colorScheme
     Column(Modifier.width(width).clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
         art(t.poster, if (t.poster == null) t.name else "", Modifier.width(width).height(width * 1.5f))
-        if (caption && t.poster != null) Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        if (caption) Box(Modifier.height(CAPTION)) {
+            if (t.poster != null) Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        }
     }
 }
+
+private val CAPTION = 28.dp
 
 /** A short year's titles, large: one big poster beside two (or one) smaller, like a magazine spread. */
 @Composable private fun Spread(items: List<YearTitle>, onTitle: (YearTitle) -> Unit, art: YearArt, tv: Boolean) {
     BoxWithConstraints {
         val gap = 12.dp
         when {
-            tv || items.size > 3 -> Shelf(items, onTitle, art, if (tv) 5 else 3)
+            tv -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                // On TV the row fills the width with wide pictures, so three titles aren't lost in a corner.
+                items.forEach { Box(Modifier.weight(1f)) { Wide(it, it.year.orEmpty(), onTitle, art, tv = false) } }
+                repeat((3 - items.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+            }
+            items.size > 3 -> Shelf(items, onTitle, art, 3)
             items.size == 1 -> Poster(items[0], maxWidth * 0.62f, onTitle, art)
             items.size == 2 -> { val half = (maxWidth - gap) / 2; Row(horizontalArrangement = Arrangement.spacedBy(gap)) { items.forEach { Poster(it, half, onTitle, art) } } }
             else -> {
-                val big = (maxWidth - gap) * 0.6f
-                val small = maxWidth - gap - big
+                // Both columns end together: big poster + caption = two small posters + captions + the gap between.
+                val small = (maxWidth - gap - (CAPTION + gap) / 1.5f) / 3
+                val big = maxWidth - gap - small
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Poster(items[0], big, onTitle, art)
                     Column(verticalArrangement = Arrangement.spacedBy(gap)) { items.drop(1).forEach { Poster(it, small, onTitle, art) } }

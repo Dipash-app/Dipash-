@@ -6,4 +6,7 @@ Round 2 (after the key window's review): a real picture opens the page, fading i
 
 - `memories_year3_*`: 3 films (dark, light, Journal Paper, TV).
 - `memories_year60_*`: 41 films and 74 episodes (dark, Journal Paper, TV).
+- `memories_cover_*`: the cover over a very bright and a very busy picture (Paper, dark, light): a scrim of the page's colour keeps the type readable.
 - `memories_cards_*`: Moment cards, tall and square (dark; light without a picture, one with the line left out; Journal Paper).
+
+Round 2b: the cover type sits on a scrim in every look; three films on a phone end in one line (the big poster is as tall as the two beside it); on TV, three films fill the row as wide pictures.
