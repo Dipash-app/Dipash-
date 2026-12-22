@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.testTag
@@ -60,13 +61,33 @@ class MemoriesPreviewShotsTest {
         when {
             url == null -> DesignedPanel(name, m)
             url.startsWith("face:") -> Face(url.removePrefix("face:").toInt(), m)
-            url == "bright" -> Canvas(m) { drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF3D6), Color(0xFFF5E6B8)))); drawCircle(Color.White, size.minDimension * 0.3f, Offset(size.width * 0.3f, size.height * 0.62f)) }
-            url == "busy" -> Canvas(m) {
+            else -> Canvas(m) { paint(url) }
+        }
+    }
+
+    /** The sample pictures (scenery, a very bright one, a very busy one), drawn the same on screen and for their tone. */
+    private fun androidx.compose.ui.graphics.drawscope.DrawScope.paint(url: String) {
+        when (url) {
+            "bright" -> { drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF3D6), Color(0xFFF5E6B8)))); drawCircle(Color.White, size.minDimension * 0.3f, Offset(size.width * 0.3f, size.height * 0.62f)) }
+            "busy" -> {
                 val colors = listOf(Color(0xFFE53935), Color(0xFFFFEB3B), Color(0xFF1E88E5), Color.White, Color(0xFF111111), Color(0xFF43A047))
                 val w = size.width / 14; for (i in 0 until 14) for (j in 0 until 30) drawRect(colors[(i * 7 + j * 3) % colors.size], Offset(i * w, j * size.height / 30), Size(w, size.height / 30))
             }
-            else -> Scene(url.removePrefix("art:").toIntOrNull() ?: (url.hashCode() and 0xffff), m)
+            else -> scene(url.removePrefix("art:").toIntOrNull() ?: (url.hashCode() and 0xffff))
         }
+    }
+
+    /**
+     * The cover's tone, read by the app's own [com.dipash.app.feature.memories.CoverScrim.tone] from the sample picture
+     * drawn straight into a small bitmap at the cover's proportions (no screenshot file involved).
+     */
+    private fun toneOf(url: String?, tv: Boolean): com.dipash.app.feature.memories.CoverTone? {
+        if (url == null || url.startsWith("face:")) return null
+        val w = if (tv) 96 else 41; val h = if (tv) 44 else 56
+        val img = androidx.compose.ui.graphics.ImageBitmap(w, h)
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+            androidx.compose.ui.graphics.Canvas(img), Size(w.toFloat(), h.toFloat())) { paint(url) }
+        return com.dipash.app.feature.memories.CoverScrim.tone(img.asAndroidBitmap(), tv)
     }
 
     private val skies = listOf(
@@ -75,9 +96,11 @@ class MemoriesPreviewShotsTest {
         listOf(Color(0xFF1C140C), Color(0xFF7A4A22), Color(0xFFF0D19A)), listOf(Color(0xFF0B1220), Color(0xFF203A63), Color(0xFF9CC3E6)),
     )
 
-    @Composable private fun Scene(seed: Int, m: Modifier) {
+    @Composable private fun Scene(seed: Int, m: Modifier) = Canvas(m) { scene(seed) }
+
+    private fun androidx.compose.ui.graphics.drawscope.DrawScope.scene(seed: Int) {
         val sky = skies[seed % skies.size]
-        Canvas(m) {
+        run {
             drawRect(Brush.verticalGradient(sky))
             drawCircle(sky[2].copy(alpha = 0.95f), size.minDimension * 0.13f, Offset(size.width * (0.25f + 0.1f * (seed % 5)), size.height * 0.52f))
             fun hill(top: Float, color: Color, shift: Float) {
@@ -133,28 +156,10 @@ class MemoriesPreviewShotsTest {
 
     private fun shot(name: String, mode: ThemeMode = ThemeMode.Obsidian, journal: Boolean = false, palette: JournalPalette = JournalPalette.Ink, tv: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent { DipashTheme(mode, Accent.Signature, tv = tv, journal = journal, journalPalette = palette) { content() } }
-        // The cover's scrim follows the picture: read the drawn picture's tone exactly as the app reads a real one.
-        if (compose.onAllNodes(androidx.compose.ui.test.hasTestTag("toneProbe")).fetchSemanticsNodes().isNotEmpty()) {
-            val probe = java.io.File("build/tmp/tone_probe.png").also { it.parentFile?.mkdirs() }
-            compose.onNodeWithTag("toneProbe").captureRoboImage(probe.path)
-            val full = android.graphics.BitmapFactory.decodeFile(probe.path)
-            val small = android.graphics.Bitmap.createScaledBitmap(full, 48, 48, true)
-            tone.value = com.dipash.app.feature.memories.CoverScrim.tone(small, tv) ?: com.dipash.app.feature.memories.CoverTone(0f, 0f)
-            compose.waitForIdle()
-        }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/memories_$name.png")
     }
 
-    private val tone = androidx.compose.runtime.mutableStateOf<com.dipash.app.feature.memories.CoverTone?>(null)
-
-    /** First the cover picture alone (to read its tone), then the page with it. */
-    @Composable private fun Toned(cover: String?, tv: Boolean, page: @Composable (com.dipash.app.feature.memories.CoverTone?) -> Unit) {
-        val t = tone.value
-        if (cover != null && t == null) Box(Modifier.fillMaxWidth().height(if (tv) 440.dp else 560.dp).testTag("toneProbe")) { sampleArt(cover, "", Modifier.fillMaxSize()) }
-        else page(t)
-    }
-
-    private fun year(r: YearReview, tv: Boolean = false) = @Composable { Toned(r.cover, tv) { t -> YearInFilmPage(r.copy(coverTone = t), {}, {}, tv = tv, art = sampleArt) } }
+    private fun year(r: YearReview, tv: Boolean = false) = @Composable { YearInFilmPage(r.copy(coverTone = toneOf(r.cover, tv)), {}, {}, tv = tv, art = sampleArt) }
 
     @Test fun timesUnderAnHourHaveNoHours() {
         assertEquals("41:33", momentTime(2_493_000)); assertEquals("0:05", momentTime(5_000)); assertEquals("1:30:04", momentTime(5_404_000))
@@ -232,9 +237,7 @@ class MemoriesPreviewShotsTest {
             if (withFacts) facts else emptyMap(), entries.minOfOrNull { it.updatedAt }, tmdb, momentPicture = { if (it == "m1") "art:30" else null }),
             com.dipash.app.feature.memories.YearCalc.years(com.dipash.app.feature.memories.YearCalc.finished(entries), z).let { if (year in it) it else (it + year).sortedDescending() })
     private fun screen(ui: com.dipash.app.feature.memories.YearUi, tv: Boolean = false) = @Composable {
-        Toned(ui.review?.cover, tv) { t ->
-            com.dipash.app.feature.memories.YearScreen(ui.copy(review = ui.review?.copy(coverTone = t)), androidx.compose.foundation.layout.PaddingValues(), tv, {}, {}, {}, {}, art = sampleArt)
-        }
+        com.dipash.app.feature.memories.YearScreen(ui.copy(review = ui.review?.copy(coverTone = toneOf(ui.review?.cover, tv))), androidx.compose.foundation.layout.PaddingValues(), tv, {}, {}, {}, {}, art = sampleArt)
     }
 
     @Config(qualifiers = "w411dp-h4200dp-xhdpi") @Test fun realYearDark() = shot("real_year_dark", content = screen(real()))
