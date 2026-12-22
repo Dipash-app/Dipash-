@@ -13,7 +13,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Design system**: Obsidian Cinema tokens (three themes plus Auto, six accents), typography scale, spacing, shapes, adaptive phone/tablet spacing, components (Artwork with graceful fallback, PosterCard, BackdropCard, PosterRow, Pill, Segmented, EmptyState, ErrorState, Shimmer, SettingsCard)
 - **Edge-to-edge** done properly: artwork goes under the status bar; text and controls respect system bar insets; status-bar icon colour follows the theme and screen
 - **Bottom navigation**: Home, Discover, Watch, Library, Settings, with state kept per tab
-- **Home**: auto-advancing cinematic hero (logo artwork, meta, Details, Watchlist), Tonight's Pick (rotates daily from top-rated titles; to be replaced by One film tonight, Discovery b, below, not built yet), Your Watchlist, Trending Movies, Trending Series, New This Year, All-Time Greats; loading skeletons and an offline error state with retry
+- **Home**: auto-advancing cinematic hero (logo artwork, meta, Details, Watchlist), One film tonight (from 2.13.16, in Tonight's Pick's place: one unwatched film from the watchlist or favourites, kept for the evening), Your Watchlist, Trending Movies, Trending Series, New This Year, All-Time Greats; loading skeletons and an offline error state with retry
 - **Discover**: debounced search (movies and series), Movies/Series switch, Mood Cinema (6 moods mapped to genre blends), Popular / Top Rated / New, genres, decades. Every entry opens a paginated grid.
 - **Details**: backdrop, logo, meta, overview, genres (tap to browse), director, writers and cast, trailer (opens YouTube), watchlist and favourite toggles, seasons and episodes with thumbnails and air dates
 - **Library**: Watchlist and Favourites with All/Movies/Series filters, stored in Room
@@ -31,7 +31,16 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## Not built yet: Ready-made Home rows (Discovery a)
+## 2.13.16 (versionCode 73; owner said "Build"): Discovery
+Built by the key window from bf7e8cc: 948 tests, 0 failures, 0 errors, 0 skipped. Both APKs (full and -noai) are signed with the permanent certificate, and the -noai APK has no ML Kit. Contents are in the three sections below: ready-made Home rows, One film tonight, and Popular films from your country.
+
+Not yet tried on a real device:
+- the nine Cinemeta ready-made rows with real data (that each list returns what its name says);
+- TV focus with a real remote (rows changing under focus, One film tonight's Another, the country list);
+- the country row with a real TMDB key;
+- One film tonight across a real evening (kept after a restart, a new film after 5 am, Another's count).
+
+## 2.13.16: Ready-made Home rows (Discovery a)
 - **16 rows, all off by default** (the 16th is Popular films from your country, below), added and removed in Organise Home rows. Each has a one-line description and names its source. Once added, a row can be moved, renamed or hidden like any other, and is kept in backups and Send my setup (it's part of the Home layout). A new row goes at the end of Home.
 - **No key needed (Cinemeta)**: Top-rated comedies, Popular thrillers, Top-rated animation, Top-rated science fiction, Top-rated documentaries, Popular horror, Popular family films, Popular crime series, Top-rated series. "Top-rated" is Cinemeta's IMDb-rating catalogue and "Popular" its popular list; a test holds each name to its catalogue. Neither this container nor the key window can reach Cinemeta, so **the nine Cinemeta rows need one check on a real device** (that each genre list returns what its name says).
 - **With the user's TMDB key**: Under 90 minutes, Well loved, little seen, Best of the 1990s, Best of the 1980s, Based on a true story (TMDB keyword), Limited series. Without a key, the Add button reads "Add, needs key", and an added row says it needs a key on Home (with a way to Settings) instead of showing empty. Adding a key asks those rows again.
@@ -42,7 +51,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Every look**: classic and Journal on the phone. On TV, the standard TV rows; a row that needs a key or couldn't load is a card the remote can reach (OK on the key card opens Settings). Nothing animates.
 - Tests: `ReadyRowsTest` (37, shared with the country row) and `ReadyRowsShotsTest` (previews).
 
-## Not built yet: One film tonight (Discovery b; owner said "Replace")
+## 2.13.16: One film tonight (Discovery b; owner said "Replace")
 - **It replaces Tonight's pick** in its row and place (same row id), so a user who moved, hid or renamed Tonight's pick keeps that. Organise Home rows names it "One film tonight". The old card, its top-rated series request, its saved copy and its code are gone. It's on TV too now (both TV Homes), as a row; on a TV with a saved layout it starts at the end of Home, where Organise can move it.
 - **One film, films only, from the user's own lists**: the watchlist first, then favourites. Left out: films finished, marked watched by hand or imported from Trakt (the play history), films ever played to the end here even if started again since (the finishes record), and films part-watched in Continue watching. Films from TMDB ("tmdb:movie:…") count the same way; episodes never do. Marking a film not watched by hand makes it a candidate again (and takes its finishes out of Your Year in Film, as removing it from history already did). Known limit: a film saved from TMDB and watched under its IMDb id (or the other way round) isn't matched, because the app keeps no lasting link between the two ids. The reason shown is a fact the app holds: "On your watchlist, and not watched yet." or "One of your favourites, and not watched here yet." The app doesn't store when a film was added to the watchlist, so no date is claimed, and no director or other link is guessed.
 - **A new user with nothing in the lists**: a highly rated film from Home's own All-Time Greats catalogue, said plainly: "Highly rated on IMDb, and not watched yet." With nothing at all (offline first run, or every candidate watched) there's no card, never an empty one.
@@ -55,7 +64,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - TV fix found while testing: entering a row whose cards had just changed could aim the remote at a card that was already gone (a crash on Compose's side). The row now only aims at cards that are really on the page.
 - Previews: `docs/previews/discovery/discovery_tonight_*` (phone dark, Paper, no Another, both TV looks). Tests: `TonightTest` (25), `TonightShotsTest` (previews).
 
-## Not built yet: Popular films from your country (Discovery c)
+## 2.13.16: Popular films from your country (Discovery c)
 - **One more ready-made row, off by default**, added in Organise Home rows like the others; it needs the user's TMDB key.
 - **Its country** comes from the phone's region setting (Settings → Languages & region). The app never reads the location and asks for no location permission (a test checks the manifest). In Organise, an added row shows "Country: India (this phone's region)" ("this TV's region" on TV) with Change, which opens a list: the device's own region first, then every country by name. With no region set it says "Country: United States (no region set on this phone)". On TV the remote opens it on the country in use and OK picks. A made-up code falls back to the phone's region; no region at all falls back to the United States. The pick is part of the Home layout, so it travels in backups and Send my setup.
 - **The name says what TMDB gives**: "Popular films from India", with the line "Made in India, most popular on TMDB first." (on Home without the usual "From TMDB.", which would say it twice). It asks TMDB discover for films whose origin country is that country (at least 50 votes), sorted by TMDB popularity. Organise says plainly: "TMDB popularity is worldwide interest in a film, not what people in India are watching." TMDB has no "what people in a country watch" list, so the row doesn't claim to be one.
