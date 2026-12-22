@@ -31,7 +31,16 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## Not built, not pushed yet: Stream filters and Smaller file (phone and TV)
+## 2.13.14 (versionCode 71; owner said "Build together"): subtitle fixes, Organise Home rows, Stream filters and Smaller file
+Built by the key window from 1d2f1fa: 790 tests, 0 failures, 0 skipped. Both APKs are signed with the permanent certificate. The full APK is 13,240,310 bytes; the -noai APK is 12,978,115 bytes and has no ML Kit. Contents are in the four sections below: Stream filters and Smaller file, Organise Home rows, subtitle add-ons in the Subtitles panel, and the wrong film from a collection or sequel (with the subtitle sync fixes).
+
+Not yet tried on a real device:
+- how drawn (image) subtitles look;
+- auto-sync with real film sound;
+- Smaller file switching;
+- Organise Home rows on TV.
+
+## 2.13.14: Stream filters and Smaller file (phone and TV)
 
 **Stream filters** (Settings → Streaming → Stream filters):
 - Three settings: words to hide (CAM, HDTS), words to put first (Hindi, AMZN), and a largest file size (Any, 2, 4, 8 or 15 GB).
@@ -69,7 +78,7 @@ After the key window's code review:
 
 Tests: StreamFilterTest (7), LighterFileTest (7: the choice of files, filters, the stall rule, a failed switch keeping the film playing, the subtitle check after a switch), StreamFilterShotsTest (renders: Settings dark, light and Journal; the source list hidden and shown; the player prompt and page).
 
-## Not built, not pushed yet: Organise Home rows (phone and TV)
+## 2.13.14: Organise Home rows (phone and TV)
 
 - One screen, **Organise Home rows**, opened from Settings → Appearance and from the end of Home (phone classic and Journal: a link under the last row; TV: a last card, "Your Home", reached with the remote). It lists every row Home can show: the built-in rows, Picked for you, the "Because you watched" group, and each add-on catalogue (with "From <add-on>").
 - Each row has Move up, Move down, Rename (inline, under the row; empty goes back to the row's own name, 40 characters at most) and Hide/Show. **Reset to default** clears it all. Only buttons, no dragging, so the remote does everything. The "Because you watched" rows are named after each film, so that group can be moved and hidden but not renamed.
@@ -79,7 +88,7 @@ Tests: StreamFilterTest (7), LighterFileTest (7: the choice of files, filters, t
 - One order per device, shared by its phone and TV rows (rows that only one form shows are ignored on the other). It travels in **backups and Send my setup** (as "homeRows", outside "settings"), but **not in the sync file**, which copies "settings" to every device automatically: a phone and a TV are used differently, so each keeps its own once set up. Older backups without it leave the device's order alone.
 - Tests: HomeLayoutTest (4), HomeRowsTest (hidden rows not fetched and fetched when shown again; the add-on limit; backup, setup and not the sync file; TV rows follow the layout), OrganiseRowsShotsTest (the buttons, plus renders in dark, light, Journal and TV). TvAppTest now expects the Organise card last.
 
-## After 2.13.13 (not built yet): subtitle add-ons in the Subtitles panel
+## 2.13.14: subtitle add-ons in the Subtitles panel
 
 Owner: "It only supports stream add ons, open subtitles addon doesnt work". Subtitle add-ons did work, but only behind
 Subtitles → Find online, failures read as "Nothing found", and Settings → Add-ons still said subtitles "come in a later
@@ -150,7 +159,7 @@ update".
   - Tests: TimelineSyncTest, PlayerSideSubtitleTest (speed and shift move the drawn lines; Undo; the fix stays with its
     subtitle). Not tried on a phone. Subtitles added as TTML (the player draws those) keep the old shift-only auto-sync.
 
-## After 2.13.13 (not built yet): the wrong film from a collection or a sequel a year apart
+## 2.13.14: the wrong film from a collection or a sequel a year apart
 
 Owner on 2.13.13: "Wrong results, infact it played wrong file only". Sorcerer's Stone (2001) was listed, unmarked, for
 Chamber of Secrets (2002): a year off was allowed, and "harry" or "potter" alone passed the title check.
