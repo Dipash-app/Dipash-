@@ -134,9 +134,9 @@ class DownloadManager(
             val flow = prefetch().get(type, target.key)
             val r = withTimeoutOrNull(LONGEST_WAIT_MS) { flow.first { it.done } } ?: flow.value
             if (!r.hasStreamAddons) return Request.Message("No add-on has streams for this. Add one in Settings → Add-ons.")
-            val rules = StreamPicker.rules(settings.settings.first())
             // Never a stream for another title (see StreamMatch).
             val match = target.expected()
+            val rules = StreamPicker.rules(settings.settings.first(), match.name)
             val c = DownloadRules.pick(com.dipash.app.feature.streams.StreamMatch.screen(r.groups, match), r.cached, r.debridConnected, dv, StreamPicker.serviceTag(r.debridName), rules)
                 ?: return Request.ChooseSource("No debrid source fits the download rules. Long-press a TorBox, Real-Debrid, AllDebrid or Premiumize source and choose Download.")
             add(c.stream, target)?.let { return Request.Message(it) }

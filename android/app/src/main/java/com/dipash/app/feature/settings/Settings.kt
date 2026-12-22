@@ -162,6 +162,7 @@ class SettingsViewModel(
     fun setOneTapRemux(on: Boolean) { viewModelScope.launch { settings.setOneTapRemux(on) } }
     fun setOneTap4K(on: Boolean) { viewModelScope.launch { settings.setOneTap4K(on) } }
     fun setOneTapWebOnRd(on: Boolean) { viewModelScope.launch { settings.setOneTapWebOnRd(on) } }
+    fun setStreamFilter(f: com.dipash.app.feature.streams.StreamFilter) { viewModelScope.launch { settings.setStreamFilter(f) } }
     fun setSubtitles(st: SubtitleStyle) { viewModelScope.launch { settings.setSubtitleStyle(st) } }
     fun clearLibrary() { viewModelScope.launch { library.clear() } }
     fun setPlayer(pp: com.dipash.app.core.data.settings.PlayerPrefs) { viewModelScope.launch { settings.setPlayer(pp) } }
@@ -196,6 +197,7 @@ fun SettingsContent(
     onOneTapRemux: (Boolean) -> Unit = {},
     onOneTap4K: (Boolean) -> Unit = {},
     onOneTapWebOnRd: (Boolean) -> Unit = {},
+    onStreamFilter: (com.dipash.app.feature.streams.StreamFilter) -> Unit = {},
     addonCount: Int = 0,
     onDebrid: () -> Unit = {},
     onAddons: () -> Unit = {},
@@ -360,6 +362,8 @@ fun SettingsContent(
                     )
                 }
                 if (orderOpen) OneTapOrder(state, steps, onOneTapOrder, onOneTapRemux, onOneTap4K, onOneTapWebOnRd)
+                Divider()
+                StreamFilters(state.streamFilter, onStreamFilter)
                 Divider()
                 NavRow("Add-ons", if (addonCount == 0) "Stremio & Nuvio compatible · none installed" else "$addonCount installed", onAddons)
             }
@@ -861,6 +865,72 @@ private fun OneTapOrder(
         TextButton(onClick = { onOrder(emptyList()) }, enabled = state.oneTapOrder.isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) {
             Text("Back to the default order")
         }
+    }
+}
+
+/**
+ * Stream filters: words to hide, words to put first and a largest file size. Kept on this device only (not in
+ * backups, the sync file or Send my setup), because what plays well differs between a phone and a TV.
+ */
+@Composable
+private fun StreamFilters(f: com.dipash.app.feature.streams.StreamFilter, onChange: (com.dipash.app.feature.streams.StreamFilter) -> Unit) {
+    val sf = com.dipash.app.feature.streams.StreamFilter
+    val c = MaterialTheme.colorScheme
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("streamFiltersRow"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Stream filters", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+            Text(
+                if (f.isEmpty) "Off · hide words like CAM, put words like Hindi first, or cap the file size"
+                else listOfNotNull(
+                    f.hide.takeIf { it.isNotEmpty() }?.let { "Hide " + it.joinToString(", ") },
+                    f.prefer.takeIf { it.isNotEmpty() }?.let { "First " + it.joinToString(", ") },
+                    f.maxGb?.let { "Up to " + sf.gb(it) },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+            )
+        }
+        Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (open) "Close" else "Open", tint = c.onSurfaceVariant)
+    }
+    if (!open) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("streamFiltersEditor")) {
+        var hide by remember(f.hide) { mutableStateOf(f.hide.joinToString(", ")) }
+        var prefer by remember(f.prefer) { mutableStateOf(f.prefer.joinToString(", ")) }
+        androidx.compose.material3.OutlinedTextField(
+            hide, { hide = it }, label = { Text("Hide sources with") }, placeholder = { Text("CAM, HDTS, HDCAM") },
+            modifier = Modifier.fillMaxWidth().testTag("filterHide"), singleLine = true,
+        )
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(
+            prefer, { prefer = it }, label = { Text("Put first") }, placeholder = { Text("Hindi, AMZN") },
+            modifier = Modifier.fillMaxWidth().testTag("filterPrefer"), singleLine = true,
+        )
+        val changed = sf.parseWords(hide) != f.hide || sf.parseWords(prefer) != f.prefer
+        TextButton(onClick = { onChange(f.copy(hide = sf.parseWords(hide), prefer = sf.parseWords(prefer))) }, enabled = changed, modifier = Modifier.testTag("filterSave")) {
+            Text(if (changed) "Save words" else "Words saved")
+        }
+        Text(
+            "Separate words with commas. Whole words only, in the release name, never the film's own title: hiding “Hindi” keeps “Hindi Medium”. A word put first also matches the add-on's language flags.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+        )
+        Label("Largest file")
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sf.SIZES.forEach { gb ->
+                androidx.compose.material3.FilterChip(
+                    selected = f.maxGb == gb, onClick = { onChange(f.copy(maxGb = gb)) },
+                    label = { Text(gb?.let { sf.gb(it) } ?: "Any size") },
+                )
+            }
+        }
+        Text(
+            "Applies to one-tap Play, prepared links, downloads and the source list, which says how many it hides and can show them. Kept on this device only: backups, the sync file and Send my setup leave it alone. Files with no size shown are kept.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp),
+        )
+        if (!f.isEmpty) TextButton(onClick = { onChange(com.dipash.app.feature.streams.StreamFilter()) }) { Text("Turn filters off") }
     }
 }
 

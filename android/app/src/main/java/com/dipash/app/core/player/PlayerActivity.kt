@@ -242,6 +242,18 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var presentation: ScreenPresentation? = null
     private lateinit var screenPill: TextView
     private lateinit var creditsPill: TextView
+    /** "Smaller file?" after repeated re-buffering: a quiet offer, never a switch by itself. */
+    private lateinit var lighterPill: TextView
+    private val stalls = com.dipash.app.feature.streams.LighterFile.StallCounter()
+    private var playedReady = false
+    private var lastSeekAt = 0L
+    /** A switch to a lighter file in progress: the file to go back to if the new one doesn't start. */
+    private class PendingSwitch(val old: Playable, val option: com.dipash.app.feature.streams.LighterFile.Option, val offer: com.dipash.app.feature.streams.LighterFile.Offer)
+    private var pendingSwitch: PendingSwitch? = null
+    private var switchJob: kotlinx.coroutines.Job? = null
+    /** The added subtitle's own key (without the video), so its saved fix can be looked up again after a switch. */
+    private var sideSubKey: String? = null
+    private val hideLighterPill = Runnable { if (::lighterPill.isInitialized) lighterPill.visibility = View.GONE }
     private var creditScenes: com.dipash.app.core.data.metadata.CreditScenes? = null
     private var creditsShown = false
     private val creditsTick = object : Runnable {
@@ -422,7 +434,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     /** The added subtitle track being synced (its id), so a change of track starts again. */
     private var autoSyncTrack: String? = null
     /** "Listening…", "Moved −2.1 s", "In step", "Couldn't tell", shown in Subtitles → Adjust. */
-    private var autoSyncState: String? = null
+    @androidx.annotation.VisibleForTesting internal var autoSyncState: String? = null
     /** The last automatic move, for Undo. */
     private var autoSyncMoved: Long? = null
     /** Added subtitles Dipash draws: the whole file is known, so speed and shift are found together (TimelineSync). */
@@ -893,6 +905,18 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             contentDescription = "After-credits scene"
             setOnClickListener { visibility = View.GONE }
         }
+        lighterPill = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = uiFont?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = TvFocus.ring(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xCC101116.toInt()) }, dp(22).toFloat(), dp(3), color = Color.WHITE)
+            isFocusable = true
+            visibility = View.GONE
+            text = "Keeps stopping to load · Smaller file?  ›"
+            contentDescription = "Try a smaller file"
+            setOnClickListener { visibility = View.GONE; openPanel(smallerPage()) }
+        }
         agePlate = AgePlate.build(this, uiFont)
         startLabel = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -931,6 +955,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             })
             addView(skipButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = dp(32); bottomMargin = dp(96)
+            })
+            addView(lighterPill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                marginEnd = dp(24); topMargin = dp(84)
             })
             addView(indicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             addView(startLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = if (isTv) dp(72) else dp(64) })
@@ -1112,6 +1139,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { presentation?.setVideoSize(videoSize); handler.post { applyPicture() } }
             override fun onPlaybackStateChanged(state: Int) {
                 updateScreenOn()
+                if (state == Player.STATE_READY && pendingSwitch != null) switchDone()
+                if (state == Player.STATE_READY) playedReady = true
+                if (state == Player.STATE_BUFFERING && playedReady && pendingSwitch == null) noteStall()
                 if (state == Player.STATE_READY && retries > 0) { retries = 0; flashNote("Back on") }
                 if (state == Player.STATE_READY) { startOpened = true; refreshStart() }
                 if (state == Player.STATE_READY && !reportedStart) { reportedStart = true; report(com.dipash.app.core.data.sources.PlaybackEvent.Start) }
@@ -1159,7 +1189,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 if (isPlaying && controlsShowing) { handler.removeCallbacks(progressTick); handler.post(progressTick) }
                 if (reportedStart && !isPlaying && !ended) report(com.dipash.app.core.data.sources.PlaybackEvent.Pause)
             }
-            override fun onPlayerError(error: PlaybackException) { startFailed = true; refreshStart(); handleError(error) }
+            override fun onPlayerError(error: PlaybackException) {
+                if (pendingSwitch != null) { if (!holdSwitchErrors) switchBack(); return }
+                startFailed = true; refreshStart(); handleError(error)
+            }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 updateScreenOn()
                 when (reason) {
@@ -1169,6 +1202,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                    lastSeekAt = android.os.SystemClock.elapsedRealtime()
                     speechMeter.anchorAt(newPosition.positionMs)
                     autoSync.seeked(newPosition.positionMs)
                 }
@@ -1276,6 +1310,120 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         handler.postDelayed(hideIndicator, ms)
     }
 
+    // ---------- Smaller file ----------
+
+    @androidx.annotation.VisibleForTesting internal val playingUri: String get() = playable.uri
+    @androidx.annotation.VisibleForTesting internal val switching: Boolean get() = pendingSwitch != null
+    /** Tests: Robolectric can't open the new file, so a test decides when the switch succeeds or fails. */
+    @androidx.annotation.VisibleForTesting internal var holdSwitchErrors = false
+    @androidx.annotation.VisibleForTesting internal fun openSmallerFile() = openPanel(smallerPage())
+    @androidx.annotation.VisibleForTesting internal fun showLighterPill() { lighterPill.visibility = View.VISIBLE }
+
+    /** Lighter files of this title, ready to play (the app leaves them when the stream starts), or null. */
+    private fun lighterOffer(): com.dipash.app.feature.streams.LighterFile.Offer? =
+        if (!playable.canSwitch || pendingSwitch != null) null else com.dipash.app.feature.streams.LighterFile.offerFor(playable.key)
+
+    /** Re-buffering again and again (not after a seek): offer a smaller file quietly, once per file. */
+    private fun noteStall() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastSeekAt < 3_000) return
+        if (!stalls.stall(now) || lighterOffer() == null || isInPictureInPictureMode || (::panel.isInitialized && panel.isOpen)) return
+        lighterPill.visibility = View.VISIBLE
+        handler.removeCallbacks(hideLighterPill)
+        handler.postDelayed(hideLighterPill, 20_000)
+    }
+
+    private fun smallerPage() = CinemaPanel.Page("Smaller file") {
+        val o = lighterOffer()
+        val what = if (playable.key.count { it == ':' } >= 2) "episode" else "film"
+        if (o == null) { note("No lighter file of this $what is ready right now."); return@Page }
+        note("Playing now: ${o.currentLabel}. A lighter file of the same $what starts where you are; this one keeps playing until it's ready, and stays if the new one doesn't start.")
+        o.options.forEach { opt ->
+            // The language is named only when it isn't the one playing now.
+            val lang = if (opt.sameLanguage) null else opt.info.languages.joinToString(", ") { java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH) }.ifEmpty { "Language not stated" }
+            row(listOf(opt.label(), opt.detail()).filter { it.isNotEmpty() }.joinToString(" · "), lang, R.drawable.ic_sources) { switchToLighter(o, opt) }
+        }
+        if (playable.canSwitch) row("Choose another source", icon = R.drawable.ic_sources) { openSources() }
+    }
+
+    /** Gets the lighter file's link while this one plays, then switches at the same position. */
+    @androidx.annotation.VisibleForTesting internal fun switchToLighter(o: com.dipash.app.feature.streams.LighterFile.Offer, opt: com.dipash.app.feature.streams.LighterFile.Option) {
+        panel.open(CinemaPanel.Page("Smaller file") { spinner("Getting the ${opt.label()} file…") })
+        switchJob?.cancel()
+        switchJob = lifecycleScope.launch {
+            val link = try {
+                kotlinx.coroutines.withTimeout(45_000) { o.resolve(opt.stream) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (e is kotlinx.coroutines.TimeoutCancellationException) null else throw e
+            } catch (e: Exception) {
+                com.dipash.app.core.diagnostics.CrashLog.note("Smaller file: no link (${e.javaClass.simpleName})")
+                null
+            }
+            val exo = player
+            if (link == null || exo == null || isFinishing) {
+                panel.open(CinemaPanel.Page("Smaller file") { note("Couldn't get that file, so this one carries on.") })
+                return@launch
+            }
+            panel.close()
+            pendingSwitch = PendingSwitch(playable, opt, o)
+            playable = playable.copy(uri = link.uri, headers = link.headers, release = link.release, origin = link.origin, note = link.note, subtitles = link.subtitles, startMs = null)
+            val position = exo.currentPosition
+            val wasPlaying = exo.playWhenReady
+            speechMeter.anchorAt(position)
+            exo.setMediaItem(buildItem(), position)
+            exo.prepare()
+            exo.playWhenReady = wasPlaying
+            flashNote("Switching to ${opt.label()}…")
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting internal fun switchDone() {
+        val sw = pendingSwitch ?: return
+        pendingSwitch = null
+        stalls.reset()
+        com.dipash.app.feature.streams.LighterFile.offer = sw.offer.after(sw.option)
+        flashNote("Smaller file · ${sw.option.label()}")
+        recheckSubtitleAfterSwitch()
+    }
+
+    /** The lighter file didn't start: back to the one that was playing, where it had got to. */
+    @androidx.annotation.VisibleForTesting internal fun switchBack() {
+        val sw = pendingSwitch ?: return
+        pendingSwitch = null
+        val exo = player ?: return
+        val position = exo.currentPosition
+        playable = sw.old
+        exo.setMediaItem(buildItem(), position)
+        exo.prepare()
+        exo.playWhenReady = true
+        com.dipash.app.feature.streams.LighterFile.offer = sw.offer.let { com.dipash.app.feature.streams.LighterFile.Offer(it.videoId, it.current, it.currentGb, it.options - sw.option, it.resolve) }
+        flashNote("The smaller file didn't start, so this one carries on")
+    }
+
+    /**
+     * Another file can be timed differently (a UHD Blu-ray copy runs seconds apart from a web one): an added
+     * subtitle's fix saved for the new file is used, and either way the timing is checked again by listening.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun recheckSubtitleAfterSwitch() {
+        val s = side ?: return
+        sideKey = sideSubKey?.let { k -> videoIdentity()?.let { v -> "$k@$v" } }
+        val saved = sideKey?.let { syncStore.getString(syncKey(it), null) }?.split(';')?.takeIf { it.size == 2 }
+        if (saved != null) {
+            sideScale = saved[0].toDoubleOrNull() ?: 1.0
+            sideAutoMs = saved[1].toLongOrNull() ?: 0L
+        }
+        timelineUndo = null
+        timelinePlayedMs = 0
+        timelineSync = TimelineSync(s.cues.map { it.startMs to it.endMs }, startedAtMs = 0)
+        autoSyncState = when {
+            saved != null -> "Synced earlier for this file · " + describeSideFix()
+            prefs.autoSyncSubtitles -> "New file: checking the subtitle timing…"
+            else -> "New file: if the lines are off, use Sync now"
+        }
+        sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run()
+    }
+
     /** Keeps the position and goes back to this title's source list to pick another file. */
     private fun openSources() {
         save()
@@ -1333,6 +1481,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun openPanel(page: CinemaPanel.Page) {
         whoOverlay?.hide()
+        if (::lighterPill.isInitialized) lighterPill.visibility = View.GONE
         playerView.hideController()
         panelBack.isEnabled = true
         blockFocusBehindPanel(true)
@@ -1357,6 +1506,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         row("Colour", if (colorFailed) "Off for this video" else if (colorBlocked) "Off for HDR" else color.summary(), R.drawable.ic_palette) { panel.push(colorPage()) }
         row("Sound", soundSummary(), R.drawable.ic_equalizer) { panel.push(soundPage()) }
         row("Subtitle style", subtitleStyle.let { "${it.size.longLabel} · ${it.color.label}" }, R.drawable.ic_style) { panel.push(subtitleStylePage()) }
+        lighterOffer()?.let { o -> row("Smaller file", "${o.options.size} lighter · from " + "%.1f GB".format(o.options.minOf { it.gb }), R.drawable.ic_sources) { panel.push(smallerPage()) } }
         section("Find your place")
         if (castAvailable()) row("Who's in this", null, R.drawable.ic_people) { panel.push(peoplePage()) }
         row("Time Machine", if (bookmarks.isEmpty()) null else "${bookmarks.size} bookmark" + if (bookmarks.size == 1) "" else "s", R.drawable.ic_history) { panel.push(timeMachinePage()) }
@@ -2335,6 +2485,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         timelineUndo = null
         // The right fix depends on the video too (a UHD Blu-ray copy runs 24 s apart from a web one): saved under the
         // subtitle and the video's release, and not at all when the video file can't be told apart.
+        sideSubKey = key
         sideKey = key?.let { k -> videoIdentity()?.let { v -> "$k@$v" } }
         timelinePlayedMs = 0
         val saved = sideKey?.let { syncStore.getString(syncKey(it), null) }?.split(';')?.takeIf { it.size == 2 }
@@ -3078,6 +3229,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val prompt = when {
             ::skipButton.isInitialized && skipButton.visibility == View.VISIBLE -> skipButton
             ::nextRow.isInitialized && nextRow.visibility == View.VISIBLE && nextButton.visibility == View.VISIBLE -> nextButton
+            ::lighterPill.isInitialized && lighterPill.visibility == View.VISIBLE -> lighterPill
             else -> null
         }
         val a = TvKeys.action(event.keyCode, controlsShowing, isLocked, ::panel.isInitialized && panel.isOpen, promptShowing = prompt != null)
@@ -3862,7 +4014,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (isInPip && ::panel.isInitialized) panel.close()
         if (isInPip) whoOverlay?.hide()
         refreshStart()
-        if (isInPip) { creditsPill.visibility = View.GONE; topBar.visibility = View.GONE; unlockButton.visibility = View.GONE; indicator.visibility = View.GONE; nextRow.visibility = View.GONE; skipButton.visibility = View.GONE; screenPill.visibility = View.GONE; agePlate.visibility = View.GONE; abPill.visibility = View.GONE; hidePreview(); statsView.visibility = View.GONE }
+        if (isInPip) { creditsPill.visibility = View.GONE; topBar.visibility = View.GONE; unlockButton.visibility = View.GONE; indicator.visibility = View.GONE; nextRow.visibility = View.GONE; skipButton.visibility = View.GONE; lighterPill.visibility = View.GONE; screenPill.visibility = View.GONE; agePlate.visibility = View.GONE; abPill.visibility = View.GONE; hidePreview(); statsView.visibility = View.GONE }
         else if (::abPill.isInitialized) { updateAb(); handler.post(statsTick) }
         if (!isInPip) refreshAge()
     }

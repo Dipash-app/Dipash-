@@ -133,6 +133,8 @@ data class AppSettings(
     val oneTap4K: Boolean = false,
     /** One-tap Play may pick WEB releases on Real-Debrid (which often refuses them). */
     val oneTapWebOnRd: Boolean = false,
+    /** Stream filters (Settings → Streaming): on this device only, never in backups, sync or setup transfers. */
+    val streamFilter: com.dipash.app.feature.streams.StreamFilter = com.dipash.app.feature.streams.StreamFilter(),
     /** Organise Home rows: order, names and hidden rows (one layout for this device; travels in backups and setup). */
     val homeLayout: com.dipash.app.core.data.home.HomeLayout = com.dipash.app.core.data.home.HomeLayout(),
 )
@@ -228,6 +230,9 @@ class SettingsRepository(private val context: Context) {
     private val oneTapRemuxKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_remux")
     private val oneTap4KKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_4k")
     private val oneTapWebOnRdKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_web_on_rd")
+    private val filterHideKey = stringPreferencesKey("stream_filter_hide")
+    private val filterPreferKey = stringPreferencesKey("stream_filter_prefer")
+    private val filterMaxGbKey = androidx.datastore.preferences.core.doublePreferencesKey("stream_filter_max_gb")
     private val homeLayoutKey = stringPreferencesKey("home_layout")
     private fun bool(name: String) = androidx.datastore.preferences.core.booleanPreferencesKey(name)
     private val seekStepKey = androidx.datastore.preferences.core.intPreferencesKey("player_seek_step")
@@ -298,6 +303,11 @@ class SettingsRepository(private val context: Context) {
             oneTapRemux = p[oneTapRemuxKey] ?: false,
             oneTap4K = p[oneTap4KKey] ?: false,
             oneTapWebOnRd = p[oneTapWebOnRdKey] ?: false,
+            streamFilter = com.dipash.app.feature.streams.StreamFilter(
+                com.dipash.app.feature.streams.StreamFilter.parseWords(p[filterHideKey].orEmpty()),
+                com.dipash.app.feature.streams.StreamFilter.parseWords(p[filterPreferKey].orEmpty()),
+                p[filterMaxGbKey]?.takeIf { it > 0 },
+            ),
             homeLayout = com.dipash.app.core.data.home.HomeLayout.decode(p[homeLayoutKey]),
             player = PlayerPrefs(
                 seekStepSec = p[seekStepKey]?.takeIf { it in PlayerPrefs.SEEK_STEPS } ?: 10,
@@ -384,6 +394,14 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { if (l.isDefault) it.remove(homeLayoutKey) else it[homeLayoutKey] = l.encode() }
     }
     suspend fun setOneTapWebOnRd(on: Boolean) { context.dataStore.edit { it[oneTapWebOnRdKey] = on } }
+    suspend fun setStreamFilter(f: com.dipash.app.feature.streams.StreamFilter) {
+        context.dataStore.edit { p ->
+            if (f.hide.isEmpty()) p.remove(filterHideKey) else p[filterHideKey] = f.hide.joinToString(", ")
+            if (f.prefer.isEmpty()) p.remove(filterPreferKey) else p[filterPreferKey] = f.prefer.joinToString(", ")
+            val max = f.maxGb
+            if (max == null) p.remove(filterMaxGbKey) else p[filterMaxGbKey] = max
+        }
+    }
 
     /** Subtitle delay remembered per show (or film), in milliseconds. */
     suspend fun subtitleDelay(show: String): Long = context.dataStore.data.first()[delayKey(show)] ?: 0L

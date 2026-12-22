@@ -503,6 +503,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onOneTapRemux = vm::setOneTapRemux,
                     onOneTap4K = vm::setOneTap4K,
                     onOneTapWebOnRd = vm::setOneTapWebOnRd,
+                    onStreamFilter = vm::setStreamFilter,
                     dns = dnsChoice,
                     onDns = { vm.setDns(it); dnsChoice = it },
                     dnsStatus = dnsStatus,

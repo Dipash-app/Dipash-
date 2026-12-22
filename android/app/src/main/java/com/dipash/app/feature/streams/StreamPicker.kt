@@ -62,14 +62,17 @@ object StreamPicker {
         val allowRemux: Boolean = false,
         val allow4K: Boolean = false,
         val webOnRealDebrid: Boolean = false,
+        /** Stream filters (Settings → Streaming); words match the release text without [title]'s own words. */
+        val filter: StreamFilter = StreamFilter(),
+        val title: String? = null,
     )
 
     /** Reads a saved order, dropping unknown or repeated steps; an empty result means the default order. */
     fun parseOrder(codes: List<String>): List<Step> = codes.mapNotNull(Step::parse).distinct().ifEmpty { DEFAULT_ORDER }
 
     /** The rules saved in Settings. */
-    fun rules(s: com.dipash.app.core.data.settings.AppSettings) =
-        Rules(parseOrder(s.oneTapOrder.split(',')), s.oneTapRemux, s.oneTap4K, s.oneTapWebOnRd)
+    fun rules(s: com.dipash.app.core.data.settings.AppSettings, title: String? = null) =
+        Rules(parseOrder(s.oneTapOrder.split(',')), s.oneTapRemux, s.oneTap4K, s.oneTapWebOnRd, s.streamFilter, title)
 
     /** The service that resolves torrents ("TorBox", from DebridService.name) as a stream tag ("TB"). */
     fun serviceTag(debridName: String?): String? = when (debridName) {
@@ -115,6 +118,8 @@ object StreamPicker {
             StreamMatch.onlyOtherTitles(groups, match) ->
                 "Every file found looks like another title (marked “Probably another title”), so nothing played. Pick one only if you're sure."
             !debridConnected && groups.any { g -> g.streams.any { it.infoHash != null } } -> "These streams need a debrid account. Connect one in Settings → Streaming."
+            !rules.filter.isEmpty && files.isNotEmpty() && files.all { rules.filter.hides(it, rules.title) != null } ->
+                "Your stream filters hide every file for this $what, so nothing played. Show them below, or change them in Settings → Streaming."
             files.isNotEmpty() && files.none { rank(it.info(), it.info().debrid, rules) != null } &&
                 files.any { rank(it.info(), it.info().debrid, rules, ignoreLimits = true) != null } ->
                 "Only large files found for this $what (over 10 GB, 4K or REMUX), so nothing played. Pick one below."
@@ -122,7 +127,7 @@ object StreamPicker {
         }
     }
 
-    private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean)
+    private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean, val prefer: Int = 0)
 
     private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?, rules: Rules, like: BingeMatch.Like?): List<Candidate> =
         // An add-on that marks its ready links (⚡, +) leaves unmarked ones not ready: those would play the add-on's
@@ -134,6 +139,7 @@ object StreamPicker {
             val info = s.info()
             if (info.source == "CAM" || info.source == "TS") return@mapNotNull null
             if (info.dvOnly && !dv) return@mapNotNull null
+            if (rules.filter.hides(s, rules.title) != null) return@mapNotNull null
             val rank = rank(info, serviceOf(s, info, torrentService), rules) ?: return@mapNotNull null
             val instant = when {
                 s.url != null -> info.debrid == null || info.cached || (!hasUncachedHint(s) && !marksReady)
@@ -143,8 +149,11 @@ object StreamPicker {
             // A torrent the service can't report on (Real-Debrid, AllDebrid) is only used as a last resort.
             val unknown = s.url == null && cached == null && debridConnected
             if (!instant && !unknown) return@mapNotNull null
-            val englishOk = info.languages.isEmpty() || "en" in info.languages || info.multiAudio
-            Candidate(Choice(s, info, instant), englishOk, rank, info.size != null, index, BingeMatch.same(s, like))
+            val prefer = rules.filter.preferRank(s, rules.title)
+            // A stream with a word the user put first (Hindi) needn't be English as well.
+            val englishOk = info.languages.isEmpty() || "en" in info.languages || info.multiAudio ||
+                (rules.filter.prefer.isNotEmpty() && prefer < rules.filter.prefer.size)
+            Candidate(Choice(s, info, instant), englishOk, rank, info.size != null, index, BingeMatch.same(s, like), prefer)
         }
 
     /**
@@ -153,7 +162,7 @@ object StreamPicker {
      */
     fun ideal(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules(), like: BingeMatch.Like? = null): Choice? =
         candidates(groups, cached, debridConnected, dv, torrentService, rules, like)
-            .filter { it.choice.instant && it.rank == 0 && it.englishOk }
+            .filter { it.choice.instant && it.rank == 0 && it.englishOk && it.prefer == 0 }
             .minWithOrNull(compareBy({ if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index }))?.choice
 
     /**
@@ -169,7 +178,7 @@ object StreamPicker {
         if (n <= 0) emptyList()
         else candidates(groups, cached, debridConnected, dv, torrentService, rules, like).sortedWith(BEST_ORDER).take(n).map { it.choice }
 
-    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index })
+    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { it.prefer }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index })
 
     /** Debrid links from add-ons that say the file still has to be downloaded. */
     private fun hasUncachedHint(s: AddonStream): Boolean {

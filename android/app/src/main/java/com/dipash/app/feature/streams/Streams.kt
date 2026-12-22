@@ -164,6 +164,8 @@ data class StreamsState(
     val languages: List<String> = emptyList(),
     /** Video id one-tap Play is starting (a spinner shows on the Play button), or null. */
     val starting: String? = null,
+    /** Stream filters (Settings → Streaming), kept on this device. */
+    val streamFilter: StreamFilter = StreamFilter(),
 ) {
     val debridConnected: Boolean get() = debridName != null
 }
@@ -232,7 +234,7 @@ class StreamsViewModel(
             if (!links.claimRun("${target.type.key}:${target.videoId}")) return@launch
             val began = links.now()
             val dv = deviceSupportsDolbyVision
-            val rules = StreamPicker.rules(settings.settings.first())
+            val rules = StreamPicker.rules(settings.settings.first(), StreamMatch.expected(target).name)
             val match = StreamMatch.expected(target)
             val like = BingeMatch.likeFor(target.showId)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
@@ -289,7 +291,7 @@ class StreamsViewModel(
         autoJob = viewModelScope.launch {
             val flow = prefetch.get(target.type, target.videoId)
             val dv = deviceSupportsDolbyVision
-            val rules = StreamPicker.rules(settings.settings.first())
+            val rules = StreamPicker.rules(settings.settings.first(), StreamMatch.expected(target).name)
             val match = StreamMatch.expected(target)
             fun tag(r: com.dipash.app.core.data.addons.StreamPrefetch.Result) = StreamPicker.serviceTag(r.debridName)
             val like = BingeMatch.likeFor(target.showId)
@@ -355,13 +357,13 @@ class StreamsViewModel(
         loadJob?.cancel()
         val prev = _state.value
         _state.value = StreamsState(
-            target = target, notice = notice ?: prev.notice.takeIf { same }, languages = prev.languages,
+            target = target, notice = notice ?: prev.notice.takeIf { same }, languages = prev.languages, streamFilter = prev.streamFilter,
             filter = prev.filter.takeIf { same }, syncing = prev.syncing.takeIf { same },
         )
         val flow = prefetch.get(target.type, target.videoId, refresh)
         loadJob = viewModelScope.launch {
-            val langs = settings.settings.first().audioLanguages
-            _state.value = _state.value.copy(languages = langs)
+            val st = settings.settings.first()
+            _state.value = _state.value.copy(languages = st.audioLanguages, streamFilter = st.streamFilter)
             flow.collect { r ->
                 answerTimes = r.answerTimes
                 _state.value = _state.value.copy(
@@ -533,7 +535,7 @@ class StreamsViewModel(
             val r = if (secondTry || last == null) freshResult(target) else prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
             val tag = StreamPicker.serviceTag(r.debridName)
-            val rules = StreamPicker.rules(settings.settings.first())
+            val rules = StreamPicker.rules(settings.settings.first(), StreamMatch.expected(target).name)
             val like = BingeMatch.likeFor(target.showId)
             val next = withContext(Dispatchers.Default) { StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(target)), r.cached, r.debridConnected, deviceSupportsDolbyVision, tag, rules, like) }
             if (next != null) {
@@ -563,7 +565,7 @@ class StreamsViewModel(
         autoJob = viewModelScope.launch {
             val r = prefetch.get(target.type, target.videoId).value
             val left = r.groups.map { g -> g.copy(streams = g.streams.filterNot { sourceKey(it) in failed }) }
-            val rules = StreamPicker.rules(settings.settings.first())
+            val rules = StreamPicker.rules(settings.settings.first(), StreamMatch.expected(target).name)
             val like = BingeMatch.likeFor(target.showId)
             val next = withContext(Dispatchers.Default) {
                 StreamPicker.best(
@@ -589,6 +591,35 @@ class StreamsViewModel(
         return kotlinx.coroutines.withTimeoutOrNull(20_000) { flow.first { it.done } } ?: flow.value
     }
 
+    /**
+     * "Smaller file" in the player: the lighter ready files of this title, worked out after the video is sent (the
+     * start isn't held up), with a way to get the chosen one's link. Nothing switches until the user picks one.
+     */
+    private fun leaveLighterOffer(target: StreamTarget, stream: AddonStream) {
+        LighterFile.offer = null
+        viewModelScope.launch {
+            val r = prefetch.get(target.type, target.videoId).value
+            val match = StreamMatch.expected(target)
+            val rules = StreamPicker.rules(settings.settings.first(), match.name)
+            val options = withContext(Dispatchers.Default) {
+                LighterFile.options(stream, LighterFile.ready(r.groups, match, r.cached, r.debridConnected, deviceSupportsDolbyVision, StreamPicker.serviceTag(r.debridName), rules))
+            }
+            if (options.isEmpty()) return@launch
+            val svc = service()
+            LighterFile.offer = LighterFile.Offer(target.videoId, stream, StreamPicker.sizeGb(stream.info().size), options) { s ->
+                val uri = s.url
+                    ?: s.infoHash?.let { h -> prefetch.prepared.get(h, s.fileIdx, target.episode, target.videoId) }
+                    ?: s.infoHash?.let { h -> (svc ?: error("No debrid account connected")).resolveTorrent(h, s.fileIdx, s.filename, target.episode, match.takeIf { it.movie }) {} }
+                    ?: error("This source has no link")
+                lastPlayed = target.videoId to s
+                LighterFile.Link(
+                    uri, s.headers, s.filename ?: s.description?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim(), s.addonName,
+                    StreamPicker.describe(s.info(), s.addonName), s.subtitles.map { it.url to it.lang },
+                )
+            }
+        }
+    }
+
     private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null, timing: StartTiming? = null, watchdog: Boolean = false) {
         _state.value = _state.value.copy(starting = null)
         prefetch.prepared.notePlayStarted()
@@ -596,6 +627,7 @@ class StreamsViewModel(
         BingeMatch.played(target.showId, stream)
         val start = resumeAt?.takeIf { it.first == target.videoId }?.second
         resumeAt = null
+        leaveLighterOffer(target, stream)
         viewModelScope.launch {
             _events.send(
                 StreamEvent.Play(
@@ -644,7 +676,11 @@ fun StreamsContent(
     val c = MaterialTheme.colorScheme
     val target = state.target ?: return
     val match = remember(target) { StreamMatch.expected(target) }
-    val groups = state.groups.filter { state.filter == null || it.addonName == state.filter }
+    // Stream filters: hidden sources are counted, and "Show them" brings them back for this page.
+    val showFilteredState = androidx.compose.runtime.saveable.rememberSaveable(target.videoId) { androidx.compose.runtime.mutableStateOf(false) }
+    val showFiltered = showFilteredState.value
+    val (filteredGroups, hiddenCount) = remember(state.groups, state.streamFilter, match) { state.streamFilter.apply(state.groups, match.name) }
+    val groups = (if (showFiltered) state.groups else filteredGroups).filter { state.filter == null || it.addonName == state.filter }
     val blocked = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<AddonStream?>(null) }
     // Real-Debrid refuses WEB releases: say so before trying one.
     val pick: (AddonStream) -> Unit = { st -> if (st.info().blockedOnRealDebrid) blocked.value = st else onPick(st) }
@@ -685,6 +721,12 @@ fun StreamsContent(
         }
         if (state.notice != null) {
             item { Text(state.notice, style = MaterialTheme.typography.bodySmall, color = c.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+        }
+        if (hiddenCount > 0) {
+            item("filtered") {
+                val all = filteredGroups.none { g -> g.streams.any { !it.isAction } } && state.groups.none { it.loading }
+                FilteredLine(hiddenCount, all, showFiltered, tvInset) { showFilteredState.value = !showFiltered }
+            }
         }
         if (!state.hasStreamAddons) {
             item {
@@ -733,12 +775,32 @@ fun StreamsContent(
     ResolveDialogs(state, onCancelResolve, onConnectDebrid)
 }
 
+/** "3 sources hidden by your filters · Show them", or that the filters hide every source found. */
+@Composable
+private fun FilteredLine(hidden: Int, all: Boolean, showing: Boolean, inset: androidx.compose.ui.unit.Dp, onToggle: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.padding(horizontal = 16.dp + inset, vertical = 4.dp).fillMaxWidth().testTag("filteredLine"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            when {
+                showing -> "Showing $hidden ${if (hidden == 1) "source" else "sources"} your filters hide"
+                all -> "Your stream filters hide every source found ($hidden). Change them in Settings → Streaming, or show them here."
+                else -> "$hidden ${if (hidden == 1) "source" else "sources"} hidden by your filters"
+            },
+            style = MaterialTheme.typography.bodySmall, color = if (all && !showing) c.error else c.onSurfaceVariant, modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onToggle, modifier = Modifier.testTag("showFiltered")) { Text(if (showing) "Hide them" else "Show them") }
+    }
+}
+
 /** One add-on's sources in the order shown: preferred languages first, ones probably for another title last. */
 internal fun orderedStreams(g: AddonStreams, state: StreamsState, match: StreamMatch.Expected): List<AddonStream> =
     g.streams.filter { !it.isAction }.let { list ->
         if (state.languages.isEmpty()) list
         else list.sortedBy { it.info().languageRank(state.languages) }
-    }.sortedBy { StreamMatch.mismatch(it, match) != null }
+    }.sortedBy { state.streamFilter.preferRank(it, match.name) }.sortedBy { StreamMatch.mismatch(it, match) != null }
 
 @Composable
 private fun Header(target: StreamTarget, onBack: () -> Unit) {

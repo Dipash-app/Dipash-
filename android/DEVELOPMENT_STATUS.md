@@ -31,6 +31,36 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built, not pushed yet: Stream filters and Smaller file (phone and TV)
+
+**Stream filters** (Settings → Streaming → Stream filters):
+- Three settings: words to hide (CAM, HDTS), words to put first (Hindi, AMZN), and a largest file size (Any, 2, 4, 8 or 15 GB).
+- Words match whole words, or phrases of whole words, in the release text (the add-on's name, description and file name). The film's or show's own title is taken out first, so hiding "Hindi" keeps "Hindi Medium". A word put first also matches a language the add-on lists (a flag or a code).
+- Files with no size shown are kept.
+- Applies to:
+  - one-tap Play (hidden files are never picked; a put-first file beats the usual order, and a non-English file the user puts first isn't pushed down for it);
+  - prepared links;
+  - downloads;
+  - the source list, which says "N sources hidden by your filters" with Show them / Hide them, and says so plainly when the filters hide every source found.
+- One-tap's "why nothing played" line also names the filters when they removed everything.
+- Kept on this device only. It isn't in backups, the sync file or Send my setup, so another device's setup never overwrites it. Restoring one leaves it alone.
+
+**Smaller file** (player → Tools → Picture and sound, and a quiet prompt):
+- When a stream starts, the app works out lighter files of the same film or episode, after the video has already been sent so the start isn't held up. They must:
+  - be ready to play now;
+  - be at least a quarter smaller than the file playing, with a known size (no offer when the current file's size is unknown);
+  - name the title's own words and pass the title check (never another film; an unnamed file is never offered);
+  - not be 4K or REMUX, and not be hidden by the filters;
+  - use the same request headers.
+- The same audio language comes first, then the largest of the lighter files (the least loss of quality); up to 3 are offered.
+- Each row shows quality, size, source and service, plus the language when it differs from the file playing.
+- Choosing one gets its link while the current file keeps playing, then switches at the same position. If the new file doesn't start, the player goes back to the old one where it had got to and says so. A file that failed isn't offered again.
+- After several stalls (3 within 2 minutes, not counting seeks), a small "Keeps stopping to load · Smaller file?" prompt shows for 20 s, once per file. The remote can press it. It never switches by itself.
+- After a switch, an added subtitle is checked again: a fix saved for the new file is used; otherwise the current timing stays as a first guess and auto-sync listens again (or the player suggests Sync now when auto-sync is off).
+- The row appears only when there is something to offer (no empty button).
+
+Tests: StreamFilterTest (5), LighterFileTest (5: the choice of files, filters, the stall rule, a failed switch keeping the film playing, the subtitle check after a switch), StreamFilterShotsTest (renders: Settings dark, light and Journal; the source list hidden and shown; the player prompt and page).
+
 ## Not built, not pushed yet: Organise Home rows (phone and TV)
 
 - One screen, **Organise Home rows**, opened from Settings → Appearance and from the end of Home (phone classic and Journal: a link under the last row; TV: a last card, "Your Home", reached with the remote). It lists every row Home can show: the built-in rows, Picked for you, the "Because you watched" group, and each add-on catalogue (with "From <add-on>").
