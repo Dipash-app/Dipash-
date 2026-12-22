@@ -266,6 +266,9 @@ val LocalPalette = staticCompositionLocalOf { Palettes.Obsidian }
 /** True while the Cinema Journal design is on a phone. Never on TV: the TV has its own, [LocalTvJournal]. */
 val LocalJournal = staticCompositionLocalOf { false }
 
+/** True while the Journal shows its own colours (Ink, Paper, Noir); false for "Your theme" and outside the Journal. */
+val LocalJournalOwnColours = staticCompositionLocalOf { false }
+
 /**
  * True while the Cinema Journal design is on a TV. Kept apart from [LocalJournal] so phone screens that check that
  * one never switch to their phone layouts on a TV; the TV screens (feature/tv) read this one.
@@ -315,7 +318,7 @@ fun DipashTheme(
     val primary by animateColorAsState(target.primary, tween(350), label = "primary")
     val colors = target.copy(background = bg, surface = surface, primary = primary, secondary = primary)
     val spacing = if (tv) TvSpacing else if (wide) Spacing(screen = 32.dp, poster = 150.dp, section = 40.dp) else Spacing()
-    CompositionLocalProvider(LocalSpacing provides spacing, LocalPalette provides palette, LocalJournal provides journalOn, LocalTvJournal provides tvJournal) {
+    CompositionLocalProvider(LocalSpacing provides spacing, LocalPalette provides palette, LocalJournal provides journalOn, LocalTvJournal provides tvJournal, LocalJournalOwnColours provides (own != null)) {
         MaterialTheme(colorScheme = colors, typography = if (tvJournal) TvJournalTypography else if (tv) TvTypography else if (journalOn) JournalTypography else DipashTypography, shapes = DipashShapes) {
             // Every plain clickable shows a gold ring when the remote or a keyboard focuses it.
             val ring = target.primary

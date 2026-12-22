@@ -47,7 +47,12 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   - While Ink, Paper or Noir shows, no theme, palette or accent tile looks selected. The caption says a pick switches the Journal.
   - TV Settings shares the same screen, so it behaves the same.
   - Tests: JournalFollowsThemeTest covers the stored rules and the Settings screen. JournalDesignTest previews Journal Home with the bottom menu in Forest, Violet and Blossom, and the title page and Beyond the Frame in Forest (dark) and Blossom (light). Each check fails if Ink's page colours are left on screen.
-  - Seen in the previews: the IMDb score keeps IMDb's yellow, which is faint on light themes. Not changed.
+  - Seen in the previews: the IMDb score keeps IMDb's yellow, which is faint on light themes. Fixed below.
+- **Dark themes show through the cover's glow (owner: "Fix those two first").** In the Journal with "Your theme", the dark wash was 80% the cover's colour, so Forest and Violet looked alike under the same cover. The wash's colour is now half the cover's and half the theme's own colour, in the same brightness range, so text reads as before and nothing extra is drawn. Ink, Paper and Noir are unchanged. This covers Journal Home, the title page, Beyond the Frame and the TV Journal's still tint, since they all draw the same wash (`washTargets` in Ambient.kt).
+- **IMDb score readable on light themes.** The IMDb badge stays yellow. On light pages, the score beside it is darkened in the same hue until it reads at 4.5:1, measured against the page with the cover's tint at its strongest (45%). The same rule covers every other brand-coloured score (TMDB, Tomatoes, Audience, Metacritic, Letterboxd, Trakt, MAL), on the phone and TV title pages. Dark pages keep the brand colours. Cards and lists already show scores in the theme's text colour.
+- GlowAndRatingInkTest:
+  - With four different covers, Forest and Violet differ clearly (at least 3× more than before), the glow stays visible, text contrast holds, and Ink is unchanged.
+  - Every brand colour reaches 4.5:1 on every light palette and on Journal Paper, with or without the cover's tint, and dark pages are unchanged.
 
 ## 2.13.12 (versionCode 69; owner said "Now build"): swipe, faster first launch, more themes
 - **Swipe in the phone Journal (owner request).** Swiping left or right moves between Journal, Discover, Collection and Settings, and between Collection's tabs (`Modifier.journalSwipe`, navigation/JournalNav.kt). The classic look's bottom tabs do not swipe yet; that is waiting on the owner.

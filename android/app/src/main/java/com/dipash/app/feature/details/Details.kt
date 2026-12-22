@@ -1,5 +1,6 @@
 package com.dipash.app.feature.details
 
+import androidx.compose.ui.graphics.toArgb
 import com.dipash.app.core.design.components.menuKey
 import androidx.compose.ui.platform.testTag
 import com.dipash.app.core.design.components.initialFocus
@@ -593,7 +594,7 @@ fun DetailsContent(
                             }
                             if (scores.isNotEmpty()) {
                                 Spacer(Modifier.height(12.dp))
-                                RatingBadges(scores, false)
+                                RatingBadges(scores, false, RatingInk.behind(c.background, wash, com.dipash.app.core.design.Dipash.palette.dark))
                             }
                             state.why?.let { WhyLine(it) }
                             if (journal && !t.overview.isNullOrBlank()) JournalIntro(t.id, t.overview)
@@ -780,7 +781,11 @@ internal fun AgeBadge(r: com.dipash.app.core.data.metadata.ContentRating, centre
 }
 
 @Composable
-internal fun RatingBadges(scores: List<ExternalRating>, centre: Boolean = false) {
+internal fun RatingBadges(
+    scores: List<ExternalRating>, centre: Boolean = false,
+    /** What the numbers sit on (the page, with the cover's tint on light pages: see [RatingInk.behind]). */
+    behind: Color = MaterialTheme.colorScheme.background,
+) {
     // One line, centred when it fits; when a title has more scores than fit it scrolls sideways, and the edges fade so a
     // badge is never simply cut off.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -806,7 +811,8 @@ internal fun RatingBadges(scores: List<ExternalRating>, centre: Boolean = false)
     }
     Row(fade.horizontalScroll(scroll).widthIn(min = maxWidth), horizontalArrangement = Arrangement.spacedBy(12.dp * k, if (centre) Alignment.CenterHorizontally else Alignment.Start), verticalAlignment = Alignment.CenterVertically) {
         scores.forEach { r ->
-            val (label, labelBg, labelInk, valueInk) = ratingStyle(r)
+            val (label, labelBg, labelInk, brandInk) = ratingStyle(r)
+            val valueInk = RatingInk.readable(brandInk, behind)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     label, style = labelStyle.copy(fontSize = labelStyle.fontSize * k), color = labelInk, maxLines = 1, softWrap = false,
@@ -820,6 +826,39 @@ internal fun RatingBadges(scores: List<ExternalRating>, centre: Boolean = false)
     }
 }
 
+/**
+ * The colour of a rating's number. The badge keeps its brand colours; the number beside it is drawn on the page,
+ * where a brand colour like IMDb's yellow is faint on a light theme (owner). On light pages it is darkened, same
+ * hue, until it reads at 4.5:1 or better; dark pages keep the brand colours as they are.
+ */
+object RatingInk {
+    const val MIN_CONTRAST = 4.5
+
+    fun readable(brand: Color, behind: Color): Color {
+        val light = com.dipash.app.core.design.contrast(behind, Color.Black) > com.dipash.app.core.design.contrast(behind, Color.White)
+        if (!light || com.dipash.app.core.design.contrast(brand, behind) >= MIN_CONTRAST) return brand
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(brand.toArgb(), hsv)
+        var v = hsv[2]
+        while (v > 0f) {
+            v = (v - 0.02f).coerceAtLeast(0f)
+            val c = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], v)))
+            if (com.dipash.app.core.design.contrast(c, behind) >= MIN_CONTRAST) return c
+        }
+        return Color.Black
+    }
+
+    /**
+     * The darkest the page gets under the numbers: on light pages the cover's colour drifts over the page at up to
+     * about 45% (two pools overlapping), so that mix is what the number must read on. Dark pages: the page itself.
+     */
+    fun behind(page: Color, glow: com.dipash.app.core.design.components.ArtworkGlow?, dark: Boolean): Color =
+        if (dark || glow == null) page else androidx.compose.ui.graphics.lerp(page, glow.darkerOf(), 0.45f)
+
+    private fun com.dipash.app.core.design.components.ArtworkGlow.darkerOf(): Color =
+        if (com.dipash.app.core.design.contrast(top, Color.White) >= com.dipash.app.core.design.contrast(bottom, Color.White)) top else bottom
+}
+
 /** How much the rating badges shrink to fit one line: never below [MIN], never above 1. */
 object RatingFit {
     const val MIN = 0.72f
@@ -828,9 +867,9 @@ object RatingFit {
         if (natural <= 0f || natural * 1.03f <= available) 1f else (available / (natural * 1.03f)).coerceIn(MIN, 1f)
 }
 
-private data class RatingStyle(val label: String, val labelBg: Color, val labelInk: Color, val valueInk: Color)
+internal data class RatingStyle(val label: String, val labelBg: Color, val labelInk: Color, val valueInk: Color)
 
-private fun ratingStyle(r: ExternalRating): RatingStyle = when (r.source) {
+internal fun ratingStyle(r: ExternalRating): RatingStyle = when (r.source) {
     RatingSource.Imdb -> RatingStyle("IMDb", Color(0xFFF5C518), Color.Black, Color(0xFFF5C518))
     RatingSource.Tmdb -> RatingStyle("TMDB", Color(0xFF0D253F), Color(0xFF01B4E4), Color(0xFF01B4E4))
     RatingSource.Tomatoes -> {

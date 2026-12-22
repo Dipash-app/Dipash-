@@ -127,19 +127,13 @@ fun AmbientGlow(
     editorial: Boolean = false,
 ) {
     val bg = MaterialTheme.colorScheme.background
-    val dark = Dipash.palette.dark
-    // How far the dark wash leans from the page colour toward the artwork's: all the way normally, about half for the Journal.
-    val lean = if (editorial && dark) 0.8f else 1f
-    val topTarget = when {
-        glow == null -> bg
-        dark -> androidx.compose.ui.graphics.lerp(bg, glow.top.shade(0.5f, 0.85f, 0.3f, 0.46f), lean)
-        else -> glow.top
-    }
-    val bottomTarget = when {
-        glow == null -> bg
-        dark -> androidx.compose.ui.graphics.lerp(bg, glow.bottom.shade(0.5f, 0.85f, 0.24f, 0.38f), lean * 0.85f)
-        else -> glow.bottom
-    }
+    val palette = Dipash.palette
+    val dark = palette.dark
+    val (topTarget, bottomTarget) = washTargets(
+        bg, glow, dark, editorial,
+        // "Your theme" in the Journal: the wash carries the theme's own colour as well as the cover's.
+        themeColour = palette.accent.takeIf { editorial && !com.dipash.app.core.design.LocalJournalOwnColours.current },
+    )
     val lightTarget = glow?.top?.shade(0.4f, 0.75f, 0.5f, 0.65f) ?: bg
     // TV: the colours change at once. Easing them over 900 ms redrew the whole screen every frame, which weaker TV
     // boxes couldn't keep up with while the remote moved (owner: "it hangs too much").
@@ -187,6 +181,30 @@ fun AmbientGlow(
         paintGlow(bg, glow != null, dark, top, bottom, light, if (editorial && dark) strength * 0.85f else strength, clock.floatValue, still, editorial)
     }
 }
+
+/**
+ * The wash's upper and lower colours. Dark pages lean from the page colour toward a deep shade of the artwork's
+ * (all the way normally, 80% for the Journal); light pages take the artwork's colours as they are.
+ *
+ * [themeColour] (the Journal in "Your theme"): the shade is mixed half-and-half with the same deep shade of the
+ * theme's own colour, so two dark themes stay recognisably different under the same cover (owner: Forest and
+ * Violet looked alike). The shades keep the same brightness range, so text over them reads as well as before.
+ * Ink, Paper and Noir pass null and are unchanged.
+ */
+fun washTargets(bg: Color, glow: ArtworkGlow?, dark: Boolean, editorial: Boolean, themeColour: Color? = null): Pair<Color, Color> {
+    if (glow == null) return bg to bg
+    if (!dark) return glow.top to glow.bottom
+    val lean = if (editorial) 0.8f else 1f
+    fun deep(c: Color, briMin: Float, briMax: Float): Color {
+        val cover = c.shade(0.5f, 0.85f, briMin, briMax)
+        return themeColour?.let { androidx.compose.ui.graphics.lerp(cover, it.shade(0.5f, 0.85f, briMin, briMax), THEME_SHARE) } ?: cover
+    }
+    return androidx.compose.ui.graphics.lerp(bg, deep(glow.top, 0.3f, 0.46f), lean) to
+        androidx.compose.ui.graphics.lerp(bg, deep(glow.bottom, 0.24f, 0.38f), lean * 0.85f)
+}
+
+/** How much of the theme's own colour the Journal's wash takes in "Your theme" (the rest is the cover's). */
+const val THEME_SHARE = 0.5f
 
 /** Width in pixels of the TV glow's picture (stretched over the screen). */
 private const val GLOW_TV_PX = 192

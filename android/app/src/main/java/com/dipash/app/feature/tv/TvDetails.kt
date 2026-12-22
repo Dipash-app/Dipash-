@@ -219,6 +219,7 @@ fun TvDetails(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 300.dp)) {
                     item("head") {
                         TvDetailsHead(
+                            ratingsBehind = com.dipash.app.feature.details.RatingInk.behind(c.background, wash, com.dipash.app.core.design.Dipash.palette.dark),
                             state, playTarget, startingId == playTarget?.videoId,
                             onPlay = { playTarget?.let(onPlay) }, onSources = { playTarget?.let(onSources) },
                             onToggleWatchlist = onToggleWatchlist, onToggleFavourite = onToggleFavourite, onTrailer = onTrailer,
@@ -339,6 +340,8 @@ private data class TvPerson(val id: Int?, val name: String, val role: String, va
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TvDetailsHead(
+    /** What the rating numbers sit on (see RatingInk). */
+    ratingsBehind: androidx.compose.ui.graphics.Color,
     state: DetailsState,
     playTarget: StreamTarget?,
     starting: Boolean,
@@ -384,7 +387,7 @@ private fun TvDetailsHead(
                     tmdbJ?.let { ExternalRating(RatingSource.Tmdb, it, "${(it * 10).roundToInt()}%") },
                 )
             }
-            if (scoresJ.isNotEmpty()) { Spacer(Modifier.height(10.dp)); RatingBadges(scoresJ.take(5), false) }
+            if (scoresJ.isNotEmpty()) { Spacer(Modifier.height(10.dp)); RatingBadges(scoresJ.take(5), false, ratingsBehind) }
             state.why?.let { why ->
                 Text(
                     androidx.compose.ui.text.buildAnnotatedString {
@@ -413,7 +416,7 @@ private fun TvDetailsHead(
                     tmdbScore?.let { ExternalRating(RatingSource.Tmdb, it, "${(it * 10).roundToInt()}%") },
                 )
             }
-            if (scores.isNotEmpty()) { Spacer(Modifier.height(10.dp)); RatingBadges(scores.take(5), false) }
+            if (scores.isNotEmpty()) { Spacer(Modifier.height(10.dp)); RatingBadges(scores.take(5), false, ratingsBehind) }
             // Genres and the director share one line.
             val director = d.directors.take(2).takeIf { it.isNotEmpty() }?.let { (if (d.directors.size > 1) "Directors " else "Director ") + it.joinToString(", ") }
             val genres = listOfNotNull(t.genres.take(3).joinToString("  ·  ").ifBlank { null }, director).joinToString("   |   ")
