@@ -40,7 +40,16 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Every look**: classic and Journal on the phone. On TV, the standard TV rows; a row that needs a key or couldn't load is a card the remote can reach (OK on the key card opens Settings). Nothing animates.
 - Tests: `ReadyRowsTest` (14) and `ReadyRowsShotsTest` (previews).
 
-## Not built yet: Moment cards (Memories 2)
+## 2.13.15 (versionCode 72; owner said "Build and start Discovery"): Memories
+Built by the key window from d75f6cb: 873 tests, 0 failures, 0 errors, 0 skipped. Both APKs (full and -noai) are signed with the permanent certificate, and the -noai APK has no ML Kit. Contents are in the three sections below: Moment cards, Your Year in Film, and saved moments in backups and Send my setup.
+
+Not yet tried on a real device:
+- the shared Moment card picture (drawn with View.draw on a software canvas) compared with the preview;
+- sharing a card to real apps;
+- Your Year in Film's cover tone on real artwork;
+- the database update from version 3 to 4 on an installed app.
+
+## 2.13.15: Moment cards (Memories 2)
 - **Where**: Collection → Moments. A share icon on each moment opens its card, on the phone and on TV.
 - **Preview first**: the card is shown before anything happens. Tall (9:16, for stories) or Square, with a switch "Include the line and your note". The picture is the moment's saved frame, else the title's poster. With neither (or offline), the time becomes the picture, so a card is never an empty frame.
 - **Shared only when the user taps Share.** The card is drawn again from the preview at 1080 px wide and saved as a plain PNG under a fixed name (`moment-card.png`, in the app's cache). It goes out through a FileProvider with a temporary read grant, to the app the user picks. The share carries no text. Old cards are removed when the next one is made, when the sheet opens, and at startup (after an hour).
@@ -54,7 +63,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **To check on a real phone**: the card is drawn for sharing with `View.draw` onto a software canvas. That is tested only under Robolectric; check once on a device that the shared picture matches the preview (frame, fonts, gradient).
 - Tests: `MomentCardShareTest` (19, with previews) and `MomentCardTvTest` (2).
 
-## Not built yet: Your Year in Film (Memories 3)
+## 2.13.15: Your Year in Film (Memories 3)
 - **What it is**: a page for each year, worked out on the device from its own watch history. Opened from Collection (always: "Your Year in Film") and from a Home card in December (this year) and January (the year just ended). On TV, the card is a Home row (Open, Not now), and the entry is in Collection's side list.
 - **What counts**: each time a film or episode was played to the end on this device. These are kept in their own small record of finishes (database table `finishes`, version 4). Watch history keeps only one row per title, and starting a title again or marking it rewrites that row. A title counts once a year: finished in December and started again in January, it stays in December's year; finished again in January, it is in both years. Marking watched by hand or a Trakt import never adds a finish. Removing a title from history, or clearing history, removes its finishes. Not counted: unfinished titles and local files.
 - **Update**: the change to database version 4 keeps all history. It fills the record once from the finished history rows by the earlier rules (finished, dated, not "Marked watched"). One limit: a half-watched title that was marked watched by hand before this update looks played in old history, so it may be in that first fill.
@@ -71,7 +80,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Your history stays on this device.** Only the titles are looked up, for genres and people (Cinemeta, and TMDB with a key), as other pages already do. The page says so. While it looks them up, it says "Looking up genres…". Lookups are saved in groups of 8, so leaving the page part-way keeps what's done.
 - Tests: `YearInFilmTest` (26), including rewatch, hand-marking, remove, clear, restore twice, an older backup and the update from version 3. Previews: `docs/previews/memories/memories_real_*`.
 
-## Not built yet: saved moments in backups and Send my setup (Memories 1)
+## 2.13.15: saved moments in backups and Send my setup (Memories 1)
 - Before this, saved moments were in no backup: a lost or reset phone lost them all.
 - **Backup file and Send my setup** now carry them as "moments": the film or episode, the place, length, note, the line on screen, the scene's words, the release name and year, and the frame picture.
 - Never in the file: the stream link, the add-on's name, or moments of local files and playlists (their addresses can carry keys). A restored moment is played again from its title, like a fresh search.
