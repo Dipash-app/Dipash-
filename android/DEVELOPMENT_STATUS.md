@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.11 (not built yet): swipe, faster first launch, more themes
+## 2.13.12 (versionCode 69; owner said "Now build"): swipe, faster first launch, more themes
 - **Swipe in the phone Journal (owner request).** Swiping left or right moves between Journal, Discover, Collection and Settings, and between Collection's tabs (`Modifier.journalSwipe`, navigation/JournalNav.kt). The classic look's bottom tabs do not swipe yet; that is waiting on the owner.
 - **Faster first launch and covers.** Home shows the last loaded feeds at once (HomeFeedCache: catalogue data only, kept on this device, at most 14 days old). Rows appear as each catalogue arrives. TMDB trending loads in parallel and is skipped after 1.5 s. Parsing runs off the main thread. The prefetch no longer downloads covers the cards are already loading, and it starts after the first covers arrive. Covers already on the phone appear without a fade. The page glow reuses the banner's download. A cover that answers 404/410, or fails 4 times, is not retried until it next appears. The DNS check reuses its connection and looks up the main picture and catalogue hosts. The chosen theme is read at start (LookMirror), so the first frame has the right colours. StartupSpeedTest covers these.
   - Known limits: the very first launch after a sideloaded install stays slower until Android compiles the app's start-up code. WorkManager and ML Kit start-up were left as they are.
@@ -39,7 +39,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - TV Home and TV Journal Home now wait for two drawn frames, not a fixed 50 ms, before focusing the first card.
 - Unit and screen tests: 708, all passing (plain `./gradlew testDebugUnitTest`).
 
-## After 2.13.11 (not built yet): Cinema Journal on Google TV / Android TV
+## 2.13.12 (versionCode 69), also: Cinema Journal on Google TV / Android TV
 Owner: "can the new look with all features be built for TV too", then "start Google TV journal". The phone-only rule
 now covers phones and TVs; tablets are still excluded. The switch is Settings → Appearance → Cinema Journal design and
 Journal colours, now in TV Settings too, kept on this device only. Switch off: every TV screen is the classic one
