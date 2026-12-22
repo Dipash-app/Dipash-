@@ -85,6 +85,22 @@ class StreamFilterTest {
         assertEquals("Film.2024.720p.Hindi.mkv", kept.single().streams.first().description)
     }
 
+    /** Key window: a season pack's size in the text is the whole pack's, so a size limit must not hide its episodes for it. */
+    @Test fun aSeasonPacksSizeCountsAsUnknown() {
+        val f = StreamFilter(maxGb = 4.0)
+        fun ep(desc: String, videoSize: Long? = null) = AddonStream("A", "[TB⚡] 1080p", desc, "https://x/${desc.hashCode()}", null, null, null, null, null, emptyMap(), emptyList(), videoSize)
+        val pack = ep("Show.S01.1080p.WEB.x264-GRP\nShow.S01E04.1080p.mkv 💾 38 GB")
+        assertNull(StreamFilter.fileGb(pack)); assertNull(f.hides(pack, "Show"))
+        assertNull(StreamFilter.fileGb(ep("Show Complete Series 1080p 💾 120 GB")))
+        assertNull(StreamFilter.fileGb(ep("Show.Season.2.1080p 💾 40 GB")))
+        assertNull(StreamFilter.fileGb(ep("Show.S01-S03.1080p 💾 90 GB")))
+        // A single episode's size counts, and so does the add-on's exact file size even inside a pack.
+        assertEquals(6.2, StreamFilter.fileGb(ep("Show.S01E04.1080p.WEB 💾 6.2 GB"))!!, 0.01)
+        assertEquals("over 4 GB", f.hides(ep("Show.S01E04.1080p.WEB 💾 6.2 GB"), "Show"))
+        assertEquals("over 4 GB", f.hides(ep("Show.S01.1080p 💾 38 GB", videoSize = 5L * 1_073_741_824), "Show"))
+        assertNull(f.hides(ep("Show.S01.1080p 💾 38 GB", videoSize = 2L * 1_073_741_824), "Show"))
+    }
+
     @Test fun keptOnThisDeviceOnly() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(ctx, DipashDatabase::class.java).allowMainThreadQueries().build()

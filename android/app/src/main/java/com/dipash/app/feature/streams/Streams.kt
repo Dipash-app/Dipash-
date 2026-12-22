@@ -84,6 +84,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformWhile
 
 /** What the user wants to watch: a movie, or one episode of a series. */
 data class StreamTarget(
@@ -597,16 +599,12 @@ class StreamsViewModel(
      */
     private fun leaveLighterOffer(target: StreamTarget, stream: AddonStream) {
         LighterFile.offer = null
-        viewModelScope.launch {
-            val r = prefetch.get(target.type, target.videoId).value
+        lighterJob?.cancel()
+        lighterJob = viewModelScope.launch {
             val match = StreamMatch.expected(target)
             val rules = StreamPicker.rules(settings.settings.first(), match.name)
-            val options = withContext(Dispatchers.Default) {
-                LighterFile.options(stream, LighterFile.ready(r.groups, match, r.cached, r.debridConnected, deviceSupportsDolbyVision, StreamPicker.serviceTag(r.debridName), rules))
-            }
-            if (options.isEmpty()) return@launch
             val svc = service()
-            LighterFile.offer = LighterFile.Offer(target.videoId, stream, StreamPicker.sizeGb(stream.info().size), options) { s ->
+            val resolve: suspend (AddonStream) -> LighterFile.Link = { s ->
                 val uri = s.url
                     ?: s.infoHash?.let { h -> prefetch.prepared.get(h, s.fileIdx, target.episode, target.videoId) }
                     ?: s.infoHash?.let { h -> (svc ?: error("No debrid account connected")).resolveTorrent(h, s.fileIdx, s.filename, target.episode, match.takeIf { it.movie }) {} }
@@ -617,8 +615,15 @@ class StreamsViewModel(
                     StreamPicker.describe(s.info(), s.addonName), s.subtitles.map { it.url to it.lang },
                 )
             }
+            // Worked out again each time an add-on answers, until they all have: slower ones often answer after the
+            // video has started. The flow ends once the last answer is in.
+            val updates = prefetch.get(target.type, target.videoId)
+                .transformWhile { r -> emit(r); !r.done }
+                .map { r -> withContext(Dispatchers.Default) { LighterFile.ready(r.groups, match, r.cached, r.debridConnected, deviceSupportsDolbyVision, StreamPicker.serviceTag(r.debridName), rules) } }
+            LighterFile.follow(target.videoId, stream, updates, resolve)
         }
     }
+    private var lighterJob: kotlinx.coroutines.Job? = null
 
     private fun play(target: StreamTarget, stream: AddonStream, url: String, note: String? = null, timing: StartTiming? = null, watchdog: Boolean = false) {
         _state.value = _state.value.copy(starting = null)

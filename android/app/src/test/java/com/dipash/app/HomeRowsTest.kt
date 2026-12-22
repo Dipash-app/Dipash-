@@ -105,6 +105,53 @@ class HomeRowsTest {
         assertEquals(listOf(cats[14]) + cats.subList(2, 13), load) // the two hidden ones made room: 2…12 load, 13 is the 13th shown
     }
 
+    private class AddonDb : com.dipash.app.core.data.addons.AddonDao {
+        val rows = kotlinx.coroutines.flow.MutableStateFlow<List<com.dipash.app.core.data.addons.AddonEntry>>(emptyList())
+        override fun all() = rows
+        override suspend fun get(url: String) = rows.value.firstOrNull { it.manifestUrl == url }
+        override suspend fun maxPosition() = rows.value.maxOfOrNull { it.position } ?: -1
+        override suspend fun upsert(entry: com.dipash.app.core.data.addons.AddonEntry) { rows.value = rows.value.filter { it.manifestUrl != entry.manifestUrl } + entry }
+        override suspend fun upsertAll(entries: List<com.dipash.app.core.data.addons.AddonEntry>) = entries.forEach { upsert(it) }
+        override suspend fun delete(url: String) { rows.value = rows.value.filter { it.manifestUrl != url } }
+    }
+
+    /** Key window: changing the layout while a row loads, or one failed fetch, used to lose that row until a reload. */
+    @Test fun aRowLoadingDuringALayoutChangeOrAFailedOneComesBack() = runBlocking {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        val flakyCalls = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val p = request.path!!
+                fun json(b: String) = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(b)
+                fun metas(id: String) = json("""{"metas":[{"id":"tt$id","type":"movie","name":"Film $id","poster":"https://x/$id.jpg"}]}""")
+                return when {
+                    p.endsWith("manifest.json") -> json("""{"id":"rows","name":"Rows","version":"1","types":["movie"],"resources":["catalog"],
+                        "catalogs":[{"type":"movie","id":"slow","name":"Slow"},{"type":"movie","id":"flaky","name":"Flaky"}]}""")
+                    p.startsWith("/catalog/movie/slow") -> metas("101").setBodyDelay(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    p.startsWith("/catalog/movie/flaky") -> if (flakyCalls.incrementAndGet() == 1) okhttp3.mockwebserver.MockResponse().setResponseCode(500) else metas("202")
+                    else -> okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val repo = com.dipash.app.core.data.addons.AddonRepository(AddonDb(), okhttp3.OkHttpClient())
+            repo.install(server.url("/manifest.json").toString())
+            val cats = repo.catalogs.first()
+            val all = HomeLayout.builtIn(false) + cats.map { com.dipash.app.feature.home.rowInfoOf(it) }
+            val layout = MutableStateFlow(HomeLayout())
+            val vm = HomeViewModel(Meta(), LibraryRepository(db.library()), PlaybackRepository(db.playback()), repo, null, null, layoutFlow = layout)
+            jobs += CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
+            fun names() = vm.state.value.addonRows.map { it.catalog.id }.toSet()
+            // The flaky row fails at once; the slow one is still loading when the user moves a row.
+            waitUntil("flaky tried") { flakyCalls.get() >= 1 }
+            layout.value = layout.value.move(all, HomeLayout.addonId(cats.first { it.id == "flaky" }.key), -1)
+            // Both arrive: the slow one wasn't stored as empty, and the failed one was asked again.
+            waitUntil("both rows") { names() == setOf("slow", "flaky") }
+            assertTrue(flakyCalls.get() >= 2)
+        } finally { server.shutdown() }
+    }
+
     @Test fun travelsInBackupsAndSetupButNotTheSyncFile() = runBlocking {
         val settings = SettingsRepository(ctx)
         val all = HomeLayout.builtIn(false)

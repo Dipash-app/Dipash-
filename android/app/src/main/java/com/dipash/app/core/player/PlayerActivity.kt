@@ -248,7 +248,9 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var playedReady = false
     private var lastSeekAt = 0L
     /** A switch to a lighter file in progress: the file to go back to if the new one doesn't start. */
-    private class PendingSwitch(val old: Playable, val option: com.dipash.app.feature.streams.LighterFile.Option, val offer: com.dipash.app.feature.streams.LighterFile.Offer)
+    private class PendingSwitch(val old: Playable, val option: com.dipash.app.feature.streams.LighterFile.Option, val offer: com.dipash.app.feature.streams.LighterFile.Offer, val wasPlaying: Boolean)
+    /** A lighter file that connects but never gets going (keeps buffering) is given up after this long. */
+    private val switchTimeout = Runnable { if (pendingSwitch != null) switchBack() }
     private var pendingSwitch: PendingSwitch? = null
     private var switchJob: kotlinx.coroutines.Job? = null
     /** The added subtitle's own key (without the video), so its saved fix can be looked up again after a switch. */
@@ -1328,6 +1330,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastSeekAt < 3_000) return
         if (!stalls.stall(now) || lighterOffer() == null || isInPictureInPictureMode || (::panel.isInitialized && panel.isOpen)) return
+        stalls.shown() // only now: a stall with nothing to offer, or behind a panel, doesn't use it up
         lighterPill.visibility = View.VISIBLE
         handler.removeCallbacks(hideLighterPill)
         handler.postDelayed(hideLighterPill, 20_000)
@@ -1365,10 +1368,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 return@launch
             }
             panel.close()
-            pendingSwitch = PendingSwitch(playable, opt, o)
-            playable = playable.copy(uri = link.uri, headers = link.headers, release = link.release, origin = link.origin, note = link.note, subtitles = link.subtitles, startMs = null)
             val position = exo.currentPosition
             val wasPlaying = exo.playWhenReady
+            pendingSwitch = PendingSwitch(playable, opt, o, wasPlaying)
+            playable = playable.copy(uri = link.uri, headers = link.headers, release = link.release, origin = link.origin, note = link.note, subtitles = link.subtitles, startMs = null)
+            handler.removeCallbacks(switchTimeout)
+            handler.postDelayed(switchTimeout, SWITCH_LIMIT_MS)
             speechMeter.anchorAt(position)
             exo.setMediaItem(buildItem(), position)
             exo.prepare()
@@ -1380,8 +1385,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     @androidx.annotation.VisibleForTesting internal fun switchDone() {
         val sw = pendingSwitch ?: return
         pendingSwitch = null
+        handler.removeCallbacks(switchTimeout)
         stalls.reset()
-        com.dipash.app.feature.streams.LighterFile.offer = sw.offer.after(sw.option)
+        // The newest offer (more add-ons may have answered since the page was opened), measured from the new file.
+        com.dipash.app.feature.streams.LighterFile.offer = (com.dipash.app.feature.streams.LighterFile.offer?.takeIf { it.videoId == playable.key } ?: sw.offer).after(sw.option)
         flashNote("Smaller file · ${sw.option.label()}")
         recheckSubtitleAfterSwitch()
     }
@@ -1390,13 +1397,15 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     @androidx.annotation.VisibleForTesting internal fun switchBack() {
         val sw = pendingSwitch ?: return
         pendingSwitch = null
+        handler.removeCallbacks(switchTimeout)
+        com.dipash.app.feature.streams.LighterFile.refuse(playable.key, sw.option.stream)
+        playable = sw.old
         val exo = player ?: return
         val position = exo.currentPosition
-        playable = sw.old
         exo.setMediaItem(buildItem(), position)
         exo.prepare()
-        exo.playWhenReady = true
-        com.dipash.app.feature.streams.LighterFile.offer = sw.offer.let { com.dipash.app.feature.streams.LighterFile.Offer(it.videoId, it.current, it.currentGb, it.options - sw.option, it.resolve) }
+        exo.playWhenReady = sw.wasPlaying // a film paused before the switch stays paused
+        com.dipash.app.feature.streams.LighterFile.offer = (com.dipash.app.feature.streams.LighterFile.offer?.takeIf { it.videoId == playable.key } ?: sw.offer).let { com.dipash.app.feature.streams.LighterFile.Offer(it.videoId, it.current, it.currentGb, it.options - sw.option, it.resolve) }
         flashNote("The smaller file didn't start, so this one carries on")
     }
 
@@ -4086,6 +4095,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         if (reportedStart) report(com.dipash.app.core.data.sources.PlaybackEvent.Stop)
         PlaybackService.detach(sessionPlayer)
         sessionPlayer = null
+        handler.removeCallbacks(switchTimeout); switchJob?.cancel(); pendingSwitch = null
         player?.release()
         player = null
         super.onDestroy()
@@ -4125,6 +4135,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         const val RESULT_NEXT = 2
         const val RESULT_SOURCES = 3
         private const val INFO_TITLE = "Playback info"
+        @androidx.annotation.VisibleForTesting internal const val SWITCH_LIMIT_MS = 20_000L
         private const val TOOLS_TITLE = "Cinema Tools"
         private const val FIND_DEBOUNCE_MS = 200L
         /** How long after the first picture the subtitle add-ons are asked. */

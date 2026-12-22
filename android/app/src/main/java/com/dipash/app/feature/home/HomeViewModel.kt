@@ -265,19 +265,27 @@ class HomeViewModel(
         addons?.let { repo ->
             viewModelScope.launch {
                 // Rows already loaded are kept when only the order or names change (no fetching again).
-                val loadedRows = HashMap<String, AddonRow?>()
+                // Only successes are kept: a failed fetch is tried again next time, and a fetch cut short by a layout
+                // change (collectLatest) is cancelled, not stored as empty.
+                val loadedRows = java.util.concurrent.ConcurrentHashMap<String, AddonRow>()
                 repo.catalogs.distinctUntilChanged().onEach { catalogs.value = it }
                     .combine(layout) { all, l -> catalogsToLoad(all, l) }
                     .distinctUntilChanged()
                     .collectLatest { wanted ->
                         val loaded = coroutineScope {
-                            wanted.map { c -> async { if (c.key in loadedRows) loadedRows[c.key] else runCatching { AddonRow(c, repo.catalogPage(c, 0)) }.getOrNull().also { loadedRows[c.key] = it } } }.awaitAll()
+                            wanted.map { c -> async { loadedRows[c.key] ?: loadRow(repo, c)?.also { loadedRows[c.key] = it } } }.awaitAll()
                         }
                         addonRows.value = loaded.filterNotNull().filter { it.items.isNotEmpty() }
                     }
             }
         }
     }
+
+    /** One add-on row, or null if the add-on failed; cancellation is passed on, never swallowed. */
+    private suspend fun loadRow(repo: com.dipash.app.core.data.addons.AddonRepository, c: AddonCatalog): AddonRow? =
+        try { AddonRow(c, repo.catalogPage(c, 0)) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { null }
 
     init {
         // The layout first (a stored setting, read at once), then Home loads without the rows the user hid.

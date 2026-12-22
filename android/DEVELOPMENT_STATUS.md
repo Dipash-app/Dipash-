@@ -59,7 +59,15 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - After a switch, an added subtitle is checked again: a fix saved for the new file is used; otherwise the current timing stays as a first guess and auto-sync listens again (or the player suggests Sync now when auto-sync is off).
 - The row appears only when there is something to offer (no empty button).
 
-Tests: StreamFilterTest (5), LighterFileTest (5: the choice of files, filters, the stall rule, a failed switch keeping the film playing, the subtitle check after a switch), StreamFilterShotsTest (renders: Settings dark, light and Journal; the source list hidden and shown; the player prompt and page).
+After the key window's code review:
+- Home rows: a fetch cut short by a layout change, or one that failed, is no longer stored as empty (which had lost that row until a reload). Only successful fetches are kept; cancellation is passed on. Tested with a real add-on server.
+- Smaller file: the choice is worked out again each time an add-on answers, even after the video has started, against the file playing now. A file that failed after a switch is never offered again.
+- The buffering prompt counts as used only when it really shows.
+- A switch that connects but never gets going goes back to the old file after 20 s.
+- A film paused before a switch stays paused when it goes back.
+- Season packs: a size read from a pack's text ("S01", "Season 2", "Complete", "S01-S03") counts as unknown, so the size limit never hides an episode for it. The add-on's exact file size (videoSize) still counts. The older one-tap rule "nothing over 10 GB" still reads the text size as before; it is unchanged here.
+
+Tests: StreamFilterTest (6), LighterFileTest (7: the choice of files, filters, the stall rule, a failed switch keeping the film playing, the subtitle check after a switch), StreamFilterShotsTest (renders: Settings dark, light and Journal; the source list hidden and shown; the player prompt and page).
 
 ## Not built, not pushed yet: Organise Home rows (phone and TV)
 

@@ -37,7 +37,7 @@ data class StreamFilter(
 
     /** Why this filter hides [s] ("CAM", "over 4 GB"), or null to keep it. */
     fun hides(s: AddonStream, title: String?): String? {
-        maxGb?.let { max -> StreamPicker.sizeGb(s.info().size)?.let { if (it > max) return "over ${gb(max)}" } }
+        maxGb?.let { max -> fileGb(s)?.let { if (it > max) return "over ${gb(max)}" } }
         if (hidePhrases.isEmpty()) return null
         val w = releaseWords(s, title)
         val i = hidePhrases.indexOfFirst { contains(w, it) }
@@ -68,6 +68,21 @@ data class StreamFilter(
     }
 
     companion object {
+        private val PACK = Regex("(?i)(?<![a-z0-9])(?:s\\d{1,2}(?![ ._-]?e\\d)(?:[ ._-]?-[ ._-]?s?\\d{1,2})?|season[ ._-]?\\d{1,2}(?![ ._-]?(?:e|episode)[ ._-]?\\d)|complete|seasons?[ ._-]\\d+[ ._-]?-[ ._-]?\\d+)(?![a-z0-9])")
+        private val EPISODE_ONLY = Regex("(?i)s\\d{1,2}[ ._-]?e\\d{1,3}")
+
+        /**
+         * The size of the file itself in GB, or null when it isn't known. The add-on's exact file size (videoSize)
+         * counts; a size read from the text of a season pack ("Show S01 1080p", "Complete") is often the whole pack's,
+         * so it counts as unknown and a size limit never hides a good episode for it.
+         */
+        fun fileGb(s: AddonStream): Double? {
+            s.videoSize?.let { return it / 1_073_741_824.0 }
+            val text = listOfNotNull(s.name, s.description, s.filename).joinToString("\n")
+            if (text.lineSequence().any { line -> PACK.containsMatchIn(line) && !EPISODE_ONLY.containsMatchIn(line) }) return null
+            return StreamPicker.sizeGb(s.info().size)
+        }
+
         /** Largest-size choices offered in Settings (null: any size). */
         val SIZES: List<Double?> = listOf(null, 2.0, 4.0, 8.0, 15.0)
 
