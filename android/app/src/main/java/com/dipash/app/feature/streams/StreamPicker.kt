@@ -84,9 +84,8 @@ object StreamPicker {
      * gives the rank; anything else that passes the rules comes after every step (1080p before 720p before 4K).
      * With the default rules: TorBox 1080p 0, TorBox 720p 1, Real-Debrid 1080p 2, Real-Debrid 720p 3, others 4 and 5.
      */
-    fun rank(info: StreamInfo, service: String?, rules: Rules = Rules(), ignoreLimits: Boolean = false): Int? {
+    fun rank(info: StreamInfo, service: String?, rules: Rules = Rules(), ignoreLimits: Boolean = false, gb: Double? = sizeGb(info.size)): Int? {
         if (info.source == "REMUX" && !rules.allowRemux && !ignoreLimits) return null
-        val gb = sizeGb(info.size)
         if (gb != null && gb > MAX_GB && !ignoreLimits) return null
         val res = when (info.resolution) {
             "1080p" -> 0
@@ -127,7 +126,7 @@ object StreamPicker {
         }
     }
 
-    private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean, val prefer: Int = 0)
+    private class Candidate(val choice: Choice, val englishOk: Boolean, val rank: Int, val sizeKnown: Boolean, val index: Int, val same: Boolean, val prefer: Int = 0, val packSize: Boolean = false)
 
     private fun candidates(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String?, rules: Rules, like: BingeMatch.Like?): List<Candidate> =
         // An add-on that marks its ready links (⚡, +) leaves unmarked ones not ready: those would play the add-on's
@@ -140,7 +139,11 @@ object StreamPicker {
             if (info.source == "CAM" || info.source == "TS") return@mapNotNull null
             if (info.dvOnly && !dv) return@mapNotNull null
             if (rules.filter.hides(s, rules.title) != null) return@mapNotNull null
-            val rank = rank(info, serviceOf(s, info, torrentService), rules) ?: return@mapNotNull null
+            // The file's own size: a season pack's size in the text counts as unknown (StreamFilter.fileGb), so the 10 GB
+            // limit doesn't skip an episode for it; such a file still comes after ones known to be within the limit.
+            val gb = StreamFilter.fileGb(s)
+            val packSize = gb == null && info.size != null
+            val rank = rank(info, serviceOf(s, info, torrentService), rules, gb = gb) ?: return@mapNotNull null
             val instant = when {
                 s.url != null -> info.debrid == null || info.cached || (!hasUncachedHint(s) && !marksReady)
                 s.infoHash != null && debridConnected -> cached?.contains(s.infoHash.lowercase()) == true
@@ -153,7 +156,7 @@ object StreamPicker {
             // A stream with a word the user put first (Hindi) needn't be English as well.
             val englishOk = info.languages.isEmpty() || "en" in info.languages || info.multiAudio ||
                 (rules.filter.prefer.isNotEmpty() && prefer < rules.filter.prefer.size)
-            Candidate(Choice(s, info, instant), englishOk, rank, info.size != null, index, BingeMatch.same(s, like), prefer)
+            Candidate(Choice(s, info, instant), englishOk, rank, gb != null, index, BingeMatch.same(s, like), prefer, packSize)
         }
 
     /**
@@ -162,7 +165,7 @@ object StreamPicker {
      */
     fun ideal(groups: List<AddonStreams>, cached: Set<String>?, debridConnected: Boolean, dv: Boolean, torrentService: String? = null, rules: Rules = Rules(), like: BingeMatch.Like? = null): Choice? =
         candidates(groups, cached, debridConnected, dv, torrentService, rules, like)
-            .filter { it.choice.instant && it.rank == 0 && it.englishOk && it.prefer == 0 }
+            .filter { it.choice.instant && it.rank == 0 && it.englishOk && it.prefer == 0 && !it.packSize }
             .minWithOrNull(compareBy({ if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index }))?.choice
 
     /**
@@ -178,7 +181,7 @@ object StreamPicker {
         if (n <= 0) emptyList()
         else candidates(groups, cached, debridConnected, dv, torrentService, rules, like).sortedWith(BEST_ORDER).take(n).map { it.choice }
 
-    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { it.prefer }, { if (it.englishOk) 0 else 1 }, { it.rank }, { if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index })
+    private val BEST_ORDER = compareBy<Candidate>({ if (it.choice.instant) 0 else 1 }, { it.prefer }, { if (it.englishOk) 0 else 1 }, { if (it.packSize) 1 else 0 }, { it.rank }, { if (it.same) 0 else 1 }, { if (it.sizeKnown) 0 else 1 }, { it.index })
 
     /** Debrid links from add-ons that say the file still has to be downloaded. */
     private fun hasUncachedHint(s: AddonStream): Boolean {

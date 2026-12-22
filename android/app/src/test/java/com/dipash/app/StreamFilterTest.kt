@@ -101,6 +101,18 @@ class StreamFilterTest {
         assertNull(f.hides(ep("Show.S01.1080p 💾 38 GB", videoSize = 2L * 1_073_741_824), "Show"))
     }
 
+    /** Key window: one-tap's 10 GB rule read a season pack's size too, skipping a good episode; a known small file still wins. */
+    @Test fun oneTapNoLongerSkipsAPackListedEpisodeButPrefersAKnownSmallFile() {
+        val pack = s("[TB⚡] 1080p", "Show.S01.1080p.WEB.x264-GRP\nShow.S01E04.1080p.mkv 💾 38 GB")
+        val known = s("[TB⚡] 720p", "Show.S01E04.720p.WEB.x264 💾 3.0 GB")
+        val huge = s("[TB⚡] 1080p", "Show.S01E04.1080p.REMUX.x264 💾 31 GB")
+        // The only choice: played (it used to be skipped as "over 10 GB").
+        assertEquals(pack.description, StreamPicker.best(g(pack, huge), null, true, false)!!.stream.description)
+        // A file known to be within the limit comes first, even at a lower step (720p), and is the one taken at once.
+        assertEquals(known.description, StreamPicker.best(g(pack, known), null, true, false)!!.stream.description)
+        assertNull(StreamPicker.ideal(g(pack), null, true, false)) // never grabbed at once: its size is unknown
+    }
+
     @Test fun keptOnThisDeviceOnly() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(ctx, DipashDatabase::class.java).allowMainThreadQueries().build()

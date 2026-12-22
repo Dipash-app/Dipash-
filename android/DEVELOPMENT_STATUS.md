@@ -65,9 +65,9 @@ After the key window's code review:
 - The buffering prompt counts as used only when it really shows.
 - A switch that connects but never gets going goes back to the old file after 20 s.
 - A film paused before a switch stays paused when it goes back.
-- Season packs: a size read from a pack's text ("S01", "Season 2", "Complete", "S01-S03") counts as unknown, so the size limit never hides an episode for it. The add-on's exact file size (videoSize) still counts. The older one-tap rule "nothing over 10 GB" still reads the text size as before; it is unchanged here.
+- Season packs: a size read from a pack's text ("S01", "Season 2", "Complete", "S01-S03") counts as unknown, so the size limit never hides an episode for it. The add-on's exact file size (videoSize) still counts. One-tap's "nothing over 10 GB" rule now uses the same file size, so a pack-listed episode is no longer skipped. Such a file comes after files known to be within the limit (even a lower step), and is never the one taken at once.
 
-Tests: StreamFilterTest (6), LighterFileTest (7: the choice of files, filters, the stall rule, a failed switch keeping the film playing, the subtitle check after a switch), StreamFilterShotsTest (renders: Settings dark, light and Journal; the source list hidden and shown; the player prompt and page).
+Tests: StreamFilterTest (7), LighterFileTest (7: the choice of files, filters, the stall rule, a failed switch keeping the film playing, the subtitle check after a switch), StreamFilterShotsTest (renders: Settings dark, light and Journal; the source list hidden and shown; the player prompt and page).
 
 ## Not built, not pushed yet: Organise Home rows (phone and TV)
 
