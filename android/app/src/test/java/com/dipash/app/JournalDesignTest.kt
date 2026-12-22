@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.playback.PlaybackEntry
 import com.dipash.app.core.data.settings.ThemeMode
@@ -778,4 +779,70 @@ class JournalDesignTest {
         compose.onAllNodes(androidx.compose.ui.test.hasTestTag("sceneCover"), useUnmergedTree = true).onFirst().assertExists()
         compose.onNodeWithText("“You kept every one of them.”", useUnmergedTree = true).assertExists()
     }
+
+    // ---------- "Your theme": the Journal in the user's own theme (owner: "themes doesnt change anything") ----------
+
+    /** Ink's own page colours: under "Your theme" none of them may be left on screen. */
+    private val inkColours = com.dipash.app.core.design.Palettes.Journal.let { listOf(it.background, it.surface, it.elevated, it.floating) }.map { it.toArgb() }.toSet()
+
+    private fun assertNoInk(what: String) {
+        val root = (compose as androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>).activity.window.decorView
+        val px = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        compose.runOnIdle { root.draw(android.graphics.Canvas(px)) }
+        val all = IntArray(px.width * px.height).also { px.getPixels(it, 0, px.width, 0, 0, px.width, px.height) }
+        val ink = all.count { it in inkColours }
+        // Pictures are drawn on the spot and could share a colour by chance; the page and cards would be thousands.
+        assert(ink < all.size / 1000) { "$what: $ink pixels still in Ink's colours" }
+    }
+
+    private fun yours(look: com.dipash.app.core.design.Look, accent: Accent, content: @Composable () -> Unit) = compose.setContent {
+        DipashTheme(look.legacy(), accent, journal = true, journalPalette = com.dipash.app.core.data.settings.JournalPalette.Yours, look = look) { content() }
+    }
+
+    private fun settleShots() = repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+
+    private fun journalInYourTheme(look: com.dipash.app.core.design.Look, accent: Accent, shot: String) {
+        yours(look, accent) {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { HomeContent(state, PaddingValues(bottom = 8.dp), {}, {}, {}) }
+                JournalBar("home") {}
+            }
+        }
+        settleShots()
+        assertNoInk("$shot home")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/yours_${shot}_home.png")
+    }
+
+    private fun titleInYourTheme(look: com.dipash.app.core.design.Look, accent: Accent, shot: String) {
+        yours(look, accent) { filmPage() }
+        settleShots()
+        assertNoInk("$shot title page")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/yours_${shot}_film.png")
+    }
+
+    private fun frameInYourTheme(look: com.dipash.app.core.design.Look, accent: Accent, shot: String) {
+        yours(look, accent) { com.dipash.app.feature.frame.BeyondTheFrameContent(film, richUi, PaddingValues(bottom = 80.dp), {}, {}, {}) }
+        settleShots()
+        listOf("hero", "sound", "verdict").forEach { key ->
+            compose.onNodeWithTag("beyondTheFrame").performScrollToKey(key)
+            repeat(3) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+            assertNoInk("$shot Beyond the Frame ($key)")
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/yours_${shot}_frame.png")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi") fun yourThemeForestDark() =
+        journalInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Dark, com.dipash.app.core.design.AppPalette.Forest), Accent.Signature, "forest")
+
+    @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi") fun yourThemeVioletDark() =
+        journalInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Dark, com.dipash.app.core.design.AppPalette.Violet), Accent.Signature, "violet")
+
+    @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi") fun yourThemeBlossomLight() =
+        journalInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Light, com.dipash.app.core.design.AppPalette.Obsidian, com.dipash.app.core.design.AppPalette.Blossom), Accent.Signature, "blossom")
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun yourThemeTitleDark() = titleInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Dark, com.dipash.app.core.design.AppPalette.Forest), Accent.Signature, "forest")
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun yourThemeFrameDark() = frameInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Dark, com.dipash.app.core.design.AppPalette.Forest), Accent.Signature, "forest")
+
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun yourThemeTitleLight() = titleInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Light, com.dipash.app.core.design.AppPalette.Obsidian, com.dipash.app.core.design.AppPalette.Blossom), Accent.Signature, "blossom")
+    @Test @Config(qualifiers = "w411dp-h1300dp-xhdpi") fun yourThemeFrameLight() = frameInYourTheme(com.dipash.app.core.design.Look(com.dipash.app.core.design.LookMode.Light, com.dipash.app.core.design.AppPalette.Obsidian, com.dipash.app.core.design.AppPalette.Blossom), Accent.Signature, "blossom")
 }

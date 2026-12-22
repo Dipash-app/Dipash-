@@ -493,6 +493,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         .filter { it.first is DebridAccount.Connected }.map { it.second },
                     onPreferredDebrid = vm::setPreferredDebrid,
                     onLook = vm::setLook,
+                    onRestoreLook = vm::restoreLook,
                     onOneTapOrder = vm::setOneTapOrder,
                     onOneTapRemux = vm::setOneTapRemux,
                     onOneTap4K = vm::setOneTap4K,

@@ -39,6 +39,15 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
 - **Moment on the playing screen (owner: "save the moment should be on playing screen somewhere else of no use"):** a labelled Moment action (bookmark icon) in the row under the timeline, always shown, on phone and TV. One tap saves the moment without pausing, with "Moment saved · time · in Library". The unlabelled bookmark in the top bar is gone, so there is one place. Time Machine → Save this moment stays.
   - All twelve actions fit with full labels on a 640 dp-wide phone held sideways (PlayerControlsTest). On TV the remote moves along the row as before, with the gold outline.
   - The hints in Library and the memory capsule now point to Moment.
+- **Themes now change the Journal (owner: "Also themes doesnt chamge anything").** With the Journal on in Ink, Paper or Noir, its own colours replaced the theme, so every theme, accent, mode and dice roll was saved but nothing changed on screen. Now:
+  - Picking a theme, accent or mode, or rolling the dice, also switches the Journal to "Your theme", in the same save, so nothing flashes in between.
+  - Tapping Ink, Paper or Noir afterwards goes back to those colours, and the theme you picked is kept.
+  - The dice's Undo and long-press bring back the Journal colours from before the roll.
+  - Restoring a backup doesn't switch it. The choice is made in Settings' own actions (LookPick), not in the setters Backup uses.
+  - While Ink, Paper or Noir shows, no theme, palette or accent tile looks selected. The caption says a pick switches the Journal.
+  - TV Settings shares the same screen, so it behaves the same.
+  - Tests: JournalFollowsThemeTest covers the stored rules and the Settings screen. JournalDesignTest previews Journal Home with the bottom menu in Forest, Violet and Blossom, and the title page and Beyond the Frame in Forest (dark) and Blossom (light). Each check fails if Ink's page colours are left on screen.
+  - Seen in the previews: the IMDb score keeps IMDb's yellow, which is faint on light themes. Not changed.
 
 ## 2.13.12 (versionCode 69; owner said "Now build"): swipe, faster first launch, more themes
 - **Swipe in the phone Journal (owner request).** Swiping left or right moves between Journal, Discover, Collection and Settings, and between Collection's tabs (`Modifier.journalSwipe`, navigation/JournalNav.kt). The classic look's bottom tabs do not swipe yet; that is waiting on the owner.

@@ -142,10 +142,15 @@ class SettingsViewModel(
             diagnostic.value = report.toString().trim()
         }
     }
-    fun setTheme(m: ThemeMode) { viewModelScope.launch { settings.setThemeMode(m) } }
-    fun setLook(look: com.dipash.app.core.design.Look, accent: Accent?) { viewModelScope.launch { settings.setLook(look, accent) } }
+    // The user's own choices: with the Journal on, they also switch its colours to "Your theme" (see LookPick).
+    fun setTheme(m: ThemeMode) { viewModelScope.launch { settings.setThemeMode(m, SettingsRepository.LookPick.Chosen) } }
+    fun setLook(look: com.dipash.app.core.design.Look, accent: Accent?) { viewModelScope.launch { settings.setLook(look, accent, SettingsRepository.LookPick.Chosen) } }
+    /** The dice's Undo and long-press: the look, accent and Journal colours from before the roll. */
+    fun restoreLook(look: com.dipash.app.core.design.Look, accent: Accent, journal: com.dipash.app.core.data.settings.JournalPalette?) {
+        viewModelScope.launch { settings.setLook(look, accent, journal?.let { SettingsRepository.LookPick.Restore(it) } ?: SettingsRepository.LookPick.Keep) }
+    }
     fun setDns(choice: com.dipash.app.core.network.DnsChoice) { dns?.select(choice) }
-    fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a) } }
+    fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a, SettingsRepository.LookPick.Chosen) } }
     fun setAutoSubtitles(on: Boolean) { viewModelScope.launch { settings.setAutoSubtitles(on) } }
     fun setSafeStory(on: Boolean) { viewModelScope.launch { settings.setSafeStory(on) } }
     fun setFrameMeter(on: Boolean) { viewModelScope.launch { settings.setFrameMeter(on) } }
@@ -229,6 +234,8 @@ fun SettingsContent(
     onJournalPalette: (com.dipash.app.core.data.settings.JournalPalette) -> Unit = {},
     /** Appearance: a new look (mode and palettes), with the accent that comes with it when there is one. */
     onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit = { _, _ -> },
+    /** The dice's Undo: the look, accent and Journal colours from before the roll. */
+    onRestoreLook: (com.dipash.app.core.design.Look, Accent, com.dipash.app.core.data.settings.JournalPalette?) -> Unit = { l, a, _ -> onLook(l, a) },
     /** What the Invisible Assistant has learned, as plain lines; and forgetting it. */
     learned: List<String> = emptyList(),
     onForgetLearned: () -> Unit = {},
@@ -288,13 +295,16 @@ fun SettingsContent(
                         }
                         Text(
                             if (state.journalPalette == com.dipash.app.core.data.settings.JournalPalette.Yours) "The Journal uses the theme and accent below."
-                            else "${state.journalPalette.line}. The theme and accent below apply when the Journal palette is “Your theme” or the Journal is off.",
+                            else "${state.journalPalette.line}. Pick a theme, accent or mode below, or roll the dice, and the Journal takes it (“Your theme”).",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }
                     Divider()
                 }
-                AppearanceLooks(state, onLook)
+                // Under Ink, Paper or Noir no theme is in use, so none shows as chosen until one is picked.
+                val journalOwnColours = state.journal && state.journalPalette != com.dipash.app.core.data.settings.JournalPalette.Yours &&
+                    (tvPane || androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600)
+                AppearanceLooks(state, onLook, onRestoreLook, inUse = !journalOwnColours)
                 Divider()
                 ToggleRow("Safe Story Mode", "Hides the names, descriptions and pictures of episodes past where you are", state.safeStory, onSafeStory)
             }
@@ -910,7 +920,13 @@ private fun JournalPaletteTile(p: com.dipash.app.core.data.settings.JournalPalet
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AppearanceLooks(state: AppSettings, onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit) {
+private fun AppearanceLooks(
+    state: AppSettings,
+    onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit,
+    onRestoreLook: (com.dipash.app.core.design.Look, Accent, com.dipash.app.core.data.settings.JournalPalette?) -> Unit = { l, a, _ -> onLook(l, a) },
+    /** False while the Journal shows its own colours: then no mode, palette or accent is marked as chosen. */
+    inUse: Boolean = true,
+) {
     val c = MaterialTheme.colorScheme
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val look = state.look
@@ -919,7 +935,7 @@ private fun AppearanceLooks(state: AppSettings, onLook: (com.dipash.app.core.des
     Label("Theme")
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         com.dipash.app.core.design.LookMode.entries.forEach { m ->
-            ModeTile(m, look, m == look.mode, Modifier.weight(1f)) { onLook(look.copy(mode = m), null) }
+            ModeTile(m, look, inUse && m == look.mode, Modifier.weight(1f)) { onLook(look.copy(mode = m), null) }
         }
     }
     Text(
@@ -943,7 +959,7 @@ private fun AppearanceLooks(state: AppSettings, onLook: (com.dipash.app.core.des
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             list.forEach { p ->
-                val chosen = if (light) look.light == p else look.dark == p
+                val chosen = inUse && (if (light) look.light == p else look.dark == p)
                 PaletteSwatch(p, light, chosen, onScreen = chosen && light == lightNow, black = !light && look.mode == com.dipash.app.core.design.LookMode.Black) {
                     onLook(look.choose(p, light), p.ownAccent)
                 }
@@ -958,7 +974,7 @@ private fun AppearanceLooks(state: AppSettings, onLook: (com.dipash.app.core.des
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).testTag("accents"),
         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Accent.entries.forEach { a -> Swatch(a, shown, a == state.accent, a.offeredOn(shown)) { onLook(look, a) } }
+        Accent.entries.forEach { a -> Swatch(a, shown, inUse && a == state.accent, a.offeredOn(shown)) { onLook(look, a) } }
     }
     val note = when {
         ownOnly -> "${look.active(systemDark).label} keeps its own accent; your accent returns with the other palettes."
@@ -968,18 +984,22 @@ private fun AppearanceLooks(state: AppSettings, onLook: (com.dipash.app.core.des
     }
     note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
     Divider()
-    ThemeDiceRow(state, systemDark, onLook)
+    ThemeDiceRow(state, systemDark, onLook, onRestoreLook)
 }
 
 /** One tap: a random readable look, at once, named in a message with Undo. Long-press: back to the look before. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ThemeDiceRow(state: AppSettings, systemDark: Boolean, onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit) {
+private fun ThemeDiceRow(
+    state: AppSettings, systemDark: Boolean,
+    onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit,
+    onRestoreLook: (com.dipash.app.core.design.Look, Accent, com.dipash.app.core.data.settings.JournalPalette?) -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     var message by remember { mutableStateOf<String?>(null) }
     var undoable by remember { mutableStateOf(false) }
     val back = {
-        com.dipash.app.core.design.ThemeDice.previous?.let { onLook(it.look, it.accent); message = "Back to your previous look"; undoable = false }
+        com.dipash.app.core.design.ThemeDice.previous?.let { onRestoreLook(it.look, it.accent, it.journal); message = "Back to your previous look"; undoable = false }
     }
     androidx.compose.runtime.LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(6_000); message = null } }
     Row(
@@ -988,7 +1008,7 @@ private fun ThemeDiceRow(state: AppSettings, systemDark: Boolean, onLook: (com.d
                 onClickLabel = "Roll a random theme", onLongClickLabel = "Back to the previous theme",
                 onLongClick = { back() },
                 onClick = {
-                    val roll = com.dipash.app.core.design.ThemeDice.roll(state.look, state.accent, systemDark)
+                    val roll = com.dipash.app.core.design.ThemeDice.roll(state.look, state.accent, systemDark, journal = state.journalPalette.takeIf { state.journal })
                     onLook(roll.look, roll.accent); message = roll.name; undoable = true
                 },
             )

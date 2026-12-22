@@ -279,15 +279,16 @@ data class Look(val mode: LookMode = LookMode.Dark, val dark: AppPalette = AppPa
  * accent when it has one. Named like "Plum · Emerald". The look before the roll is kept for going back.
  */
 object ThemeDice {
-    data class Saved(val look: Look, val accent: Accent)
+    /** [journal]: the Journal's colours before the roll when the Journal is on (a roll switches it to "Your theme"). */
+    data class Saved(val look: Look, val accent: Accent, val journal: com.dipash.app.core.data.settings.JournalPalette? = null)
     data class Roll(val look: Look, val accent: Accent, val name: String)
 
     /** The look before the last roll (long-press the dice, or Undo), or null. */
     @Volatile var previous: Saved? = null
         private set
 
-    fun roll(look: Look, accent: Accent, systemDark: Boolean, random: Random = Random.Default): Roll {
-        previous = Saved(look, accent)
+    fun roll(look: Look, accent: Accent, systemDark: Boolean, random: Random = Random.Default, journal: com.dipash.app.core.data.settings.JournalPalette? = null): Roll {
+        previous = Saved(look, accent, journal)
         val light = random.nextBoolean()
         val current = look.active(systemDark)
         val pals = AppPalette.entries.filter { it.variant(light) != null && it != current && !it.keepsOwnAccent }

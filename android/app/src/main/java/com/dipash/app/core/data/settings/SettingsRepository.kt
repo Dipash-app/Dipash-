@@ -387,13 +387,33 @@ class SettingsRepository(private val context: Context) {
         com.dipash.app.core.design.Look.read(p[lookModeKey], p[paletteDarkKey], p[paletteLightKey], ThemeMode.parse(p[themeKey]))
 
     /** The older single choice (backups from older versions, the iPhone app): becomes the look, keeping the other side's palette. */
-    suspend fun setThemeMode(mode: ThemeMode) {
-        context.dataStore.edit { writeLook(it, com.dipash.app.core.design.Look.fromLegacy(mode, lookOf(it))) }
+    suspend fun setThemeMode(mode: ThemeMode, pick: LookPick = LookPick.Keep) {
+        context.dataStore.edit { writeLook(it, com.dipash.app.core.design.Look.fromLegacy(mode, lookOf(it))); pick.apply(it) }
     }
 
     /** The look, and the accent with it when given (a palette that brings its own accent, the dice, going back). */
-    suspend fun setLook(look: com.dipash.app.core.design.Look, accent: Accent? = null) {
-        context.dataStore.edit { writeLook(it, look); if (accent != null) it[accentKey] = accent.name }
+    suspend fun setLook(look: com.dipash.app.core.design.Look, accent: Accent? = null, pick: LookPick = LookPick.Keep) {
+        context.dataStore.edit { writeLook(it, look); if (accent != null) it[accentKey] = accent.name; pick.apply(it) }
+    }
+
+    /**
+     * What a theme choice does to the Journal's colours, in the same write (no frame in between). [Keep] for
+     * restores and sync; [Chosen] when the user picks a theme, accent or mode or rolls the dice, so with the Journal
+     * on it switches to "Your theme" (a theme picked under Ink used to change nothing visible); [Restore] for the
+     * dice's Undo, bringing back the Journal palette from before the roll.
+     */
+    sealed interface LookPick {
+        data object Keep : LookPick
+        data object Chosen : LookPick
+        data class Restore(val journal: JournalPalette) : LookPick
+    }
+
+    private fun LookPick.apply(p: androidx.datastore.preferences.core.MutablePreferences) {
+        when (this) {
+            LookPick.Keep -> Unit
+            LookPick.Chosen -> if (p[journalKey] == true) p[journalPaletteKey] = JournalPalette.Yours.name
+            is LookPick.Restore -> p[journalPaletteKey] = journal.name
+        }
     }
 
     private fun writeLook(p: androidx.datastore.preferences.core.MutablePreferences, look: com.dipash.app.core.design.Look) {
@@ -403,7 +423,7 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setAudioLanguages(codes: List<String>) { context.dataStore.edit { it[langKey] = codes.distinct().joinToString(",") } }
     suspend fun setWatchRegion(code: String) { context.dataStore.edit { it[regionKey] = code } }
-    suspend fun setAccent(accent: Accent) { context.dataStore.edit { it[accentKey] = accent.name } }
+    suspend fun setAccent(accent: Accent, pick: LookPick = LookPick.Keep) { context.dataStore.edit { it[accentKey] = accent.name; pick.apply(it) } }
     suspend fun setPreferredDebrid(id: String) { context.dataStore.edit { it[debridKey] = id } }
     suspend fun setSubtitleStyle(s: SubtitleStyle) {
         context.dataStore.edit {
