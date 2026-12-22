@@ -2333,18 +2333,19 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         autoSyncTrack = SIDE_SUB
         autoSyncMoved = null
         timelineUndo = null
-        sideKey = key
+        // The right fix depends on the video too (a UHD Blu-ray copy runs 24 s apart from a web one): saved under the
+        // subtitle and the video's release, and not at all when the video file can't be told apart.
+        sideKey = key?.let { k -> videoIdentity()?.let { v -> "$k@$v" } }
         timelinePlayedMs = 0
-        val saved = key?.let { syncStore.getString(syncKey(it), null) }?.split(';')?.takeIf { it.size == 2 }
-        if (saved != null) {
-            // Synced before: put that fix back (Sync now checks again).
-            sideScale = saved[0].toDoubleOrNull() ?: 1.0; sideAutoMs = saved[1].toLongOrNull() ?: 0L
-            timelineSync = null
-            autoSyncState = "Synced earlier · " + describeSideFix()
-        } else {
-            sideScale = 1.0; sideAutoMs = 0L
-            timelineSync = TimelineSync(side!!.cues.map { it.startMs to it.endMs }, startedAtMs = 0)
-            autoSyncState = if (prefs.autoSyncSubtitles) "Listening to the dialogue…" else null
+        val saved = sideKey?.let { syncStore.getString(syncKey(it), null) }?.split(';')?.takeIf { it.size == 2 }
+        sideScale = saved?.getOrNull(0)?.toDoubleOrNull() ?: 1.0
+        sideAutoMs = saved?.getOrNull(1)?.toLongOrNull() ?: 0L
+        // Listening goes on either way: a restored fix is checked quietly, and corrected if it turns out wrong.
+        timelineSync = TimelineSync(side!!.cues.map { it.startMs to it.endMs }, startedAtMs = 0)
+        autoSyncState = when {
+            saved != null -> "Synced earlier · " + describeSideFix()
+            prefs.autoSyncSubtitles -> "Listening to the dialogue…"
+            else -> null
         }
         lifecycleScope.launch { setDialogue(cues, shifted = true) } // Find a line and Ask the Movie read these lines
         handler.removeCallbacks(sideTick)
@@ -2482,6 +2483,18 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     private fun describeSideFix(): String =
         "%+.1f s".format(sideAutoMs / 1000.0) + (PlayerMath.subtitleSpeedLabel(sideScale)?.let { " · $it" } ?: "")
+
+    /** The video file's release name (stable, unlike a debrid link), or a local file's name; null when unknown. */
+    @androidx.annotation.VisibleForTesting
+    internal fun videoIdentity(): String? {
+        playable.release?.substringBefore('\n')?.trim()?.takeIf { it.length >= 8 }?.let { return it.lowercase() }
+        val u = Uri.parse(playable.uri)
+        if (u.scheme == "file" || u.scheme == "content") {
+            val name = u.lastPathSegment?.substringAfterLast('/')
+            if (name != null && PlayerMath.isVideoFileName(name)) return name.lowercase()
+        }
+        return null
+    }
 
     private fun syncKey(key: String) = "s" + key.hashCode().toUInt() + "-" + key.length
 

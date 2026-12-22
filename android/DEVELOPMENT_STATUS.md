@@ -75,9 +75,11 @@ update".
     accepted on (top − runner-up) × √frames ≥ 6, not a ratio (dense dialogue makes a high runner-up normal). Speeds
     0.1% apart can't be told apart in a few minutes: the usual one wins unless another is clearly better. An answer
     moves the subtitle only when a later check, with 20 s more heard, agrees ("Sync now" takes the first clear one).
-  - The fix belongs to the subtitle: kept apart from the user's own timing, saved with the subtitle's link or file and
-    put back when it is picked again ("Synced earlier · +1.2 s"); another subtitle, or the file's own, starts from the
-    user's timing. Undo puts the speed and shift back. "Moved −24.0 s · speed fixed (timed for 25 fps, film 23.976)".
+  - The fix belongs to the subtitle and the video together: kept apart from the user's own timing, saved under the
+    subtitle's link or file plus the video's release name (or a local file's name; never the debrid link, which
+    changes) and put back when the same pair comes again ("Synced earlier · +1.2 s"), still checked quietly while it
+    plays. Another subtitle, the file's own, or another copy of the film starts from the user's timing; a video that
+    can't be told apart saves nothing. Undo puts the speed and shift back. "Moved −24.0 s · speed fixed (timed for 25 fps, film 23.976)".
   - Always ends: moved, "Checked: in step", "Not enough dialogue heard to tell", "Couldn't match it to the dialogue (it
     may be for another release)", or "Can't listen to this sound format · use Sync by ear" at once (sound passed to a
     TV or receiver, or not 16-bit) instead of 8 minutes of "Listening…". Progress shows in Subtitles ("Listening… 1:10
@@ -92,7 +94,9 @@ update".
     talk, lines that join or split speech, 12% silent lines, 8% unsubtitled speech, music under 20% or 50% of it. The
     threshold was set on seeds 1000–1023 and checked on 2000–2023 (24 per row, best answer accepted at ≥ 6):
     light music 2/3/5/8 min right 4/8/13/18, wrong place 0, other film 0/0/1/0; heavy music right 2/1/6/8, wrong 0,
-    other film 0. Plus the two-check rule. Test realisticFilmsNeverWrong (seeds 3000+, 8 minutes, shifts −24 to
+    other film 0. Plus the two-check rule. The key window ran it on real subtitle timings ("Obsession" 5 files, Chamber
+    of Secrets 3, made-up loudness): 8 minutes 120/0/0 and 48/0/0 right/wrong/no answer, one file with other line
+    splits 13/0/11, largest error 334 ms (one 718 ms at 5 minutes), another film's subtitle 0 of 192. Test realisticFilmsNeverWrong (seeds 3000+, 8 minutes, shifts −24 to
     +38 s, three speeds): 14 right, 2 no answer, 0 wrong, 0 other film. Heavy music under dialogue is the weak spot:
     often no answer (Sync by ear stays).
   - Tests: TimelineSyncTest, PlayerSideSubtitleTest (speed and shift move the drawn lines; Undo; the fix stays with its

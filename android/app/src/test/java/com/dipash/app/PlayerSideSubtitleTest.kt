@@ -95,32 +95,48 @@ class PlayerSideSubtitleTest {
         }
     }
 
-    /** Key window: the automatic fix leaked to the next subtitle. Now it belongs to the subtitle, saved with its link. */
-    @Test fun autoFixStaysWithItsSubtitle() {
+    /**
+     * Key window: the automatic fix leaked to the next subtitle, and later came back for a different video file (an MA
+     * copy at 0 s, the UHD Blu-ray at −24 s). Now it belongs to the subtitle and the video's release together.
+     */
+    @Test fun autoFixStaysWithItsSubtitleAndVideo() {
         val app = ApplicationProvider.getApplicationContext<DipashApp>()
-        val intent = Intent(app, PlayerActivity::class.java).putExtra("uri", "file:///nonexistent.mp4").putExtra("title", "Test")
-        ActivityScenario.launch<PlayerActivity>(intent).use { sc ->
+        fun launch(release: String?) = ActivityScenario.launch<PlayerActivity>(
+            Intent(app, PlayerActivity::class.java).putExtra("uri", "file:///nonexistent-${release.hashCode()}").putExtra("title", "Obsession")
+                .apply { if (release != null) putExtra("release", release) })
+        val cues = listOf(DialogueIndex.Cue(10_000, 12_000, "Ten"))
+        val sub = "https://subs.example/bluray"
+        val bluray = "Obsession.2025.2160p.UHD.BluRay.REMUX.HDR-FGT.mkv"
+        launch(bluray).use { sc ->
             repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(50) }
-            fun idle() = repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
-            val cues = listOf(DialogueIndex.Cue(10_000, 12_000, "Ten"))
             sc.onActivity { a ->
                 a.testPosition = 10_500
-                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = "https://subs.example/bluray")
-                a.applyTimelineFix(1.0, -24_000) // that release is 24 s ahead of this video
+                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = sub)
+                a.applyTimelineFix(1.0, -24_000)
                 assertEquals(-24_000L, a.sideAutoMs)
                 a.showSideSubtitle(cues, "WEB-DL", "en", key = "https://subs.example/web")
                 assertEquals(0L, a.sideAutoMs) // the other subtitle starts from its own timing
                 assertEquals(1.0, a.sideScale, 0.0)
+                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = sub)
+                assertEquals(-24_000L, a.sideAutoMs) // same subtitle, same video: put back
             }
-            idle()
+        }
+        // The same subtitle on another copy of the film: not restored.
+        launch("Obsession.2025.1080p.MA.WEB-DL.mkv").use { sc ->
+            repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(50) }
+            sc.onActivity { a -> a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = sub); assertEquals(0L, a.sideAutoMs) }
+        }
+        // A video that can't be told apart (no release name, a changing link): nothing restored or saved.
+        launch(null).use { sc ->
+            repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(50) }
             sc.onActivity { a ->
-                assertEquals(listOf("Ten"), a.sideLines())
-                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = "https://subs.example/bluray")
-                assertEquals(-24_000L, a.sideAutoMs) // put back when the same subtitle is picked again
-                a.undoAutoSync() // nothing to undo in this visit; the saved fix stays
-                a.applyTimelineFix(1.0, 0); a.undoAutoSync()
-                assertEquals(-24_000L, a.sideAutoMs)
+                assertEquals(null, a.videoIdentity())
+                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = sub); assertEquals(0L, a.sideAutoMs)
             }
+        }
+        launch(bluray).use { sc ->
+            repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(50) }
+            sc.onActivity { a -> a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = sub); assertEquals(-24_000L, a.sideAutoMs) }
         }
     }
 }
