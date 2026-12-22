@@ -467,7 +467,7 @@ private fun CapsuleEditor(
         item { Text(listOfNotNull(base.title.takeIf { it != base.key }, base.year).joinToString(" · "), style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant) }
         item {
             Section("Favourite moment")
-            if (moments.isEmpty()) Hint("Save a moment while watching (the bookmark at the top of the player, or Time Machine → Save this moment) and it will appear here.")
+            if (moments.isEmpty()) Hint("Save a moment while watching (Moment, under the timeline in the player, or Time Machine → Save this moment) and it will appear here.")
             else LazyRow(Modifier.focusRow(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(moments, key = { it.id }) { m ->
                     val on = m.id == momentId

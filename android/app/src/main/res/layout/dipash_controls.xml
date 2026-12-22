@@ -50,6 +50,11 @@
             <ImageView android:id="@+id/cin_lock_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_lock" android:importantForAccessibility="no" />
             <TextView android:id="@+id/cin_lock_label" style="@style/PlayerActionLabel" android:text="Lock" />
         </LinearLayout>
+        <!-- Save this moment: one tap, playback carries on (owner: "save the moment should be on playing screen"). -->
+        <LinearLayout android:id="@+id/cin_moment" style="@style/PlayerAction" android:contentDescription="Save this moment">
+            <ImageView android:id="@+id/cin_moment_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_bookmark" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/cin_moment_label" style="@style/PlayerActionLabel" android:text="Moment" />
+        </LinearLayout>
         <LinearLayout android:id="@+id/cin_chapters" style="@style/PlayerAction" android:contentDescription="Chapters" android:visibility="gone">
             <ImageView android:id="@+id/cin_chapters_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_chapters" android:importantForAccessibility="no" />
             <TextView android:id="@+id/cin_chapters_label" style="@style/PlayerActionLabel" android:text="Chapters" />

@@ -113,7 +113,7 @@ fun LibraryContent(
         }
         if (state.shelf == Shelf.Moments) {
             if (moments.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(Icons.Filled.Favorite, "No moments yet", "While watching, tap the bookmark at the top of the player to save a moment: a line you love, a beautiful shot, something to show someone.")
+                EmptyState(Icons.Filled.Favorite, "No moments yet", "While watching, tap Moment under the timeline in the player to save a moment: a line you love, a beautiful shot, something to show someone.")
             }
             items(moments, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { m ->
                 MomentCard(m, momentPicture(m.id), { onMoment(m) }, { onMomentNote(m.id, it) }, { onMomentDelete(m.id) })

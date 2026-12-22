@@ -72,7 +72,7 @@ object DialogueIndex {
             val start = clock(parts[fields.indexOf("start").coerceAtLeast(0)].trim()) ?: continue
             val end = clock(parts[fields.indexOf("end").coerceAtLeast(0)].trim()) ?: continue
             val body = parts[fields.indexOf("text").takeIf { it >= 0 } ?: (fields.size - 1)]
-                .replace(Regex("\\{[^}]*}"), "")
+                .replace(ASS_OVERRIDE, "")
                 .replace("\\N", " ").replace("\\n", " ").replace("\\h", " ")
             out += Cue(start, end, stripTags(body))
         }
@@ -89,9 +89,13 @@ object DialogueIndex {
         return secs * 1000 + ms
     }
 
+    // Closing braces escaped: Android's regex engine (ICU) rejects a bare "}" that the desktop JVM accepts.
+    private val ASS_OVERRIDE = Regex("\\{[^}]*\\}")
+    private val TAG_OVERRIDE = Regex("\\{\\\\[^}]*\\}")
+
     /** Drops markup (<i>, <font …>, {\an8}, VTT voice tags) and squeezes spaces. */
     private fun stripTags(s: String): String =
-        s.replace(Regex("<[^>]*>"), "").replace(Regex("\\{\\\\[^}]*}"), "")
+        s.replace(Regex("<[^>]*>"), "").replace(TAG_OVERRIDE, "")
             .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
             .replace(Regex("\\s+"), " ").trim()
 

@@ -31,6 +31,15 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## After 2.13.12 (not built yet): the "Save this moment" crash, and Moment on the playing screen
+- **Crash fixed (owner, 2.13.12 phone):** "Save this moment" closed the app. Three subtitle-cleaning patterns had an unescaped closing brace, `\{[^}]*}`. The desktop JVM accepts it, but Android's regex engine (ICU) rejects it, so unit tests passed and phones crashed. Fixed in SceneText (moment words) and twice in DialogueIndex. The patterns are now compiled once.
+  - DialogueIndex is behind a `runCatching` that returns no lines on failure. So on real phones, Find a line and the capsule's "Find the line" very likely found nothing, silently, for any subtitle. They should work after this fix. Not yet confirmed on a phone.
+  - RegexBraceTest reads every Regex/Pattern/toRegex literal in the app's sources and fails on a brace ICU would reject. saveMoment now saves the moment without words if reading the subtitles fails.
+  - iOS checked: its one such pattern already escapes the brace.
+- **Moment on the playing screen (owner: "save the moment should be on playing screen somewhere else of no use"):** a labelled Moment action (bookmark icon) in the row under the timeline, always shown, on phone and TV. One tap saves the moment without pausing, with "Moment saved · time · in Library". The unlabelled bookmark in the top bar is gone, so there is one place. Time Machine → Save this moment stays.
+  - All twelve actions fit with full labels on a 640 dp-wide phone held sideways (PlayerControlsTest). On TV the remote moves along the row as before, with the gold outline.
+  - The hints in Library and the memory capsule now point to Moment.
+
 ## 2.13.12 (versionCode 69; owner said "Now build"): swipe, faster first launch, more themes
 - **Swipe in the phone Journal (owner request).** Swiping left or right moves between Journal, Discover, Collection and Settings, and between Collection's tabs (`Modifier.journalSwipe`, navigation/JournalNav.kt). The classic look's bottom tabs do not swipe yet; that is waiting on the owner.
 - **Faster first launch and covers.** Home shows the last loaded feeds at once (HomeFeedCache: catalogue data only, kept on this device, at most 14 days old). Rows appear as each catalogue arrives. TMDB trending loads in parallel and is skipped after 1.5 s. Parsing runs off the main thread. The prefetch no longer downloads covers the cards are already loading, and it starts after the first covers arrive. Covers already on the phone appear without a fade. The page glow reuses the banner's download. A cover that answers 404/410, or fails 4 times, is not retried until it next appears. The DNS check reuses its connection and looks up the main picture and catalogue hosts. The chosen theme is read at start (LookMirror), so the first frame has the right colours. StartupSpeedTest covers these.

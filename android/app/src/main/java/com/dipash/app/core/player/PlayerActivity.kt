@@ -713,9 +713,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 contentDescription = "Current time"
             }
             addView(clockView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8); marginEnd = dp(8) })
-            // Who's in this, and save this moment: one tap each, without opening a menu.
+            // Who's in this: one tap, without opening a menu. (Save this moment is the labelled Moment action below.)
             if (castAvailable()) addView(iconButton(R.drawable.ic_people, "Who's in this") { openPanel(peoplePage()) }, roundSlot(this))
-            addView(iconButton(R.drawable.ic_bookmark, "Save this moment") { saveMoment() }, roundSlot(this))
         }
         // Keep the top bar clear of the camera cutout and status bar area.
         ViewCompat.setOnApplyWindowInsetsListener(topBar) { v, insets ->
@@ -1609,7 +1608,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         val pos = p.currentPosition
         bookmarks = Bookmarks.add(bookmarks, pos)
         saveBookmarks()
-        val (line, scene) = momentWords(p, pos)
+        // The words are a bonus: if the subtitles can't be read, the moment is still saved, without them.
+        val (line, scene) = runCatching { momentWords(p, pos) }
+            .onFailure { android.util.Log.w("Player", "Moment words unavailable", it) }
+            .getOrDefault("" to emptyList())
         val moment = com.dipash.app.core.data.moments.Moment(
             key = playable.key, title = playable.title, uri = playable.uri, origin = playable.origin,
             positionMs = pos, durationMs = p.duration.coerceAtLeast(0), line = line, scene = scene,
@@ -3055,9 +3057,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         v.findViewById<View>(R.id.cin_ab).setOnLongClickListener { openPanel(abPage()); true }
         action(R.id.cin_pip) { runCatching { enterPictureInPictureMode(pipParams()) } }
         action(R.id.cin_lock) { lock() }
+        action(R.id.cin_moment) { saveMoment() }
         action(R.id.cin_tools) { openPanel(toolsPage()) }
         // On a TV the actions under the seek bar get a gold outline where the remote is.
-        if (isTv) listOf(R.id.cin_speed, R.id.cin_subs, R.id.cin_audio, R.id.cin_fit, R.id.cin_pip, R.id.cin_lock, R.id.cin_chapters, R.id.cin_timer, R.id.cin_ab, R.id.cin_stats, R.id.cin_tools)
+        if (isTv) listOf(R.id.cin_speed, R.id.cin_subs, R.id.cin_audio, R.id.cin_fit, R.id.cin_pip, R.id.cin_lock, R.id.cin_moment, R.id.cin_chapters, R.id.cin_timer, R.id.cin_ab, R.id.cin_stats, R.id.cin_tools)
             .forEach { id -> v.findViewById<View>(id)?.background = ContextCompat.getDrawable(this, R.drawable.player_action) }
         remaining.setOnClickListener {
             timeLabel = timeLabel.next

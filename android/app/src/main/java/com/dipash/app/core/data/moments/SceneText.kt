@@ -37,10 +37,13 @@ object SceneText {
      * Subtitle text as plain words: markup (<i>, <font …>), override blocks ({\an8}, {\i1}, any {…}) and ASS line
      * breaks (\N) removed, newlines as spaces, single spaces, at most 140 characters (cut with "…").
      */
+    // Closing braces escaped: Android's regex engine (ICU) rejects a bare "}" that the desktop JVM accepts.
+    private val OVERRIDE = Regex("\\{[^}]*\\}")
+
     fun clean(text: String): String {
         val plain = text
             .replace(Regex("<[^>]*>"), "")
-            .replace(Regex("\\{[^}]*}"), "")
+            .replace(OVERRIDE, "")
             .replace("\\N", " ").replace("\\n", " ").replace("\\h", " ")
             .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
             .replace(Regex("\\s+"), " ")
