@@ -40,6 +40,47 @@ mirroring Android's ThemesTest, JournalFollowsThemeTest and GlowAndRatingInkTest
   Appearance screen, so it gets no new controls; it draws whatever look a sync brings, as before. The palettes' muted
   accent, error and success tones aren't ported (the iPhone draws nothing with them).
 
+## After 0.12.0 (not built yet): Moment button, swipe in the Journal, regex check, Home from the last launch
+
+From Dipash for Android 2.13.12 and 2.13.13. Not built, not tried on an iPhone, and the SwiftUI parts were written
+without a compiler (there is no Xcode here). The pure parts are tested on Linux (Core tests 1315, all passing; 64 new).
+- **Moment on the playing screen (owner: "save the moment should be on playing screen").** A labelled Moment action
+  (bookmark icon) in the row under the timeline, at every control level, after Lock. One tap saves the moment (place,
+  frame picture, and the subtitle lines when there are any) without pausing or opening a panel, and shows
+  "Moment saved · 1:02:03 · in Library". The unlabelled bookmark in the top bar is gone, so there is one place.
+  Tools → Time Machine → Save this moment stays. With no subtitle lines the moment is still saved, without words
+  (`SceneText.momentWords`). With every action shown (12, Expert) each still gets about 54 pt on an iPhone SE held
+  sideways (667 pt); labels can shrink to 80%. The Library's Moments line, the empty Moments page and the capsule
+  editor's hint now point to Moment. Apple TV keeps Save this moment in its Tools (no new button); it shares the
+  player model, so its note now reads the same.
+- **Swipe in the Journal (iPhone).** A sideways swipe on a section page moves between Journal, Discover, Collection and
+  Settings, and through Collection's tabs (Library, Watching, Passport, Sources), so a swipe past Collection's first or
+  last tab carries on to Discover or Settings. Android's rules: 72 pt or a fling (700 pt/s the same way); only a
+  clearly sideways drag (at least twice as wide as tall); not from the 24 pt edge strips; a touch that starts on
+  anything that scrolls sideways (poster rows, the banner, chips) or on a control (slider, switch, text field) stays
+  theirs, so a row at its end stays a row; pages opened from a section, sheets and the player don't react. A UIKit pan
+  recogniser (UI/JournalSwipeView.swift) on the screen's own view; the rules are in Core/JournalSwipe.swift.
+  Differences: the sections cross-fade (0.2 s) instead of sliding, and Collection's tabs change without a slide. The
+  classic look's tabs are unchanged. Not yet tried with a finger: whether a vertical list moves slightly during a
+  sideways swipe (the page's own scrolling is allowed alongside), and whether any page has a wide hidden scroller
+  that would stop the swipe there.
+- **Regex braces.** Android crashed on `\{[^}]*}` because ICU rejects a bare "}". NSRegularExpression is ICU too (it
+  doesn't crash, the pattern silently matches nothing). A new Core test reads every pattern literal in the iPhone and
+  Apple TV sources (NSRegularExpression, `.regularExpression`, Regex, and the app's pattern helpers; about 100
+  patterns), checks the braces as ICU does, and compiles each one. None needed fixing: DialogueIndex already escapes
+  its brace.
+- **Home from the last launch.** Home shows the last loaded feeds at once (banner, Tonight's pick, the four Cinemeta
+  rows), then replaces them as the catalogues arrive (HomeFeedCache: catalogue data only, 50 per row, in this device's
+  Caches folder, so not backed up; at most 14 days old; Settings → Privacy → Clear image and page cache deletes it).
+  Pull to refresh works as before. Also on Apple TV, which shares HomeModel.
+- **Covers: not ported yet.** Android shows covers already on the phone without a fade, and stops retrying a cover after
+  4 tries (404/410 already stopped on iPhone). On iPhone, pictures already in memory appear at once; ones read from the
+  disk cache still fade in, and a failing cover is retried every 15 s while on screen. The loader lives in
+  UI/Theme.swift, which another change (themes) is editing at the same time, so this waits for that to land: check
+  the URL cache before fetching to skip the fade, and stop after 4 failed rounds.
+- Not ported: rows appearing one by one as each catalogue arrives, and the 1.5 s limit on TMDB trending for the
+  banner (the saved Home covers the wait at launch).
+
 ## 0.12.0 — Cinema Journal (iPhone; not built yet: owner: "Now these changes needs to go to iphone first", scope "Whole Journal", "iPhone only")
 
 The whole Cinema Journal from Dipash for Android 2.13.5–2.13.11, on iPhone only. Nothing here has been tried on an

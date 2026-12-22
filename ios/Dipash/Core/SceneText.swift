@@ -40,6 +40,15 @@ enum SceneText {
         return (line, scene)
     }
 
+    /// The words saved with a moment at `positionMs` (the time on screen). Cue times are the file's; with Subtitle
+    /// timing moved by `shiftMs`, the screen shows them at time + shift, and the saved lines keep the screen's times.
+    /// No subtitle lines (none chosen, or the file couldn't be read): empty, and the moment is saved without words.
+    static func momentWords(_ cues: [Cue], positionMs: Int64, shiftMs: Int64) -> (line: String, scene: [SceneLine]) {
+        guard !cues.isEmpty else { return ("", []) }
+        let cap = capture(cues, atMs: positionMs - shiftMs)
+        return (cap.line, cap.scene.map { SceneLine(ms: max(0, $0.ms + shiftMs), text: $0.text) })
+    }
+
     /// Tags (<i>, <font>), override blocks ({\an8}, {\i1}), ASS line breaks (\N, \n, \h) and newlines become plain
     /// text on one line; at most 140 characters (a cut line ends with "…").
     static func clean(_ raw: String) -> String {

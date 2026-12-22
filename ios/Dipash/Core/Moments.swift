@@ -46,6 +46,9 @@ struct Moment: Identifiable, Hashable {
         [Moment.clock(positionMs), episode.map { "S\($0.0) E\($0.1)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// The short note after Moment is tapped in the player (Android's wording): "Moment saved · 1:02:03 · in Library".
+    static func savedNote(_ ms: Int64) -> String { "Moment saved · \(clock(ms)) · in Library" }
+
     /// "1:42:10", or "4:05" under an hour.
     static func clock(_ ms: Int64) -> String {
         let s = Int(max(0, ms / 1000))

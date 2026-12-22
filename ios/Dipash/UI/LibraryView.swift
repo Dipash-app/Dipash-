@@ -75,7 +75,7 @@ struct LibraryContent: View {
     /// Saved moments: tap to play from that exact place.
     private func momentsRow(_ list: [Moment]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Moments", subtitle: "Saved with the bookmark button in the player")
+            SectionTitle(text: "Moments", subtitle: "Saved with Moment, under the timeline in the player")
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(list) { m in MomentCard(moment: m) }

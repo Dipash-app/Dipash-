@@ -68,7 +68,7 @@ struct HomeView: View {
             .noTopScrollEdgeEffect()
           }
             .titleDestinations()
-            .task { if model.featured.isEmpty { await model.load(app) } }
+            .task { if model.needsLoad { await model.load(app) } }
             .task(id: progressKey) { await model.refreshUpNext(app) }
             .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)") { await model.refreshBecause(app) }
             .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
@@ -403,7 +403,7 @@ struct ContinueRow: View {
     }
 }
 
-/// Batch G: "Your scenes" on Home — saved moments (Player → Time Machine → Save this moment), newest first, up to 20.
+/// Batch G: "Your scenes" on Home — saved moments (Player → Moment, under the timeline), newest first, up to 20.
 /// Tap plays from that place; long-press: Play from here, Show the scene, a note, Delete. "See all" opens every moment.
 struct ScenesRow: View {
     let moments: [Moment]
@@ -530,7 +530,7 @@ struct MomentsListView: View {
     var body: some View {
         ScrollView {
             if app.momentList.isEmpty {
-                Text("Save a moment while watching (Tools → Time Machine → Save this moment) and it will appear here.")
+                Text("While watching, tap Moment under the timeline in the player to save a moment, and it will appear here.")
                     .font(.subheadline).foregroundStyle(Theme.secondary).padding(20)
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {

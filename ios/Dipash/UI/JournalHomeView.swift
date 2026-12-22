@@ -36,7 +36,7 @@ struct JournalHomeView: View {
             }
         }
         // The same loading as the classic Home (HomeView): nothing new runs in the background.
-        .task { if model.featured.isEmpty { await model.load(app) } }
+        .task { if model.needsLoad { await model.load(app) } }
         .task(id: progressKey) { await model.refreshUpNext(app) }
         .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)") { await model.refreshBecause(app) }
         .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
