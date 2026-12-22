@@ -7,44 +7,51 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dipash.app.core.design.SerifDisplay
 import com.dipash.app.core.design.components.JournalKicker
 import com.dipash.app.core.model.TitleType
 
-/** A title the year page names: tappable, with its poster when there is one. */
-data class YearTitle(val id: String, val type: TitleType, val name: String, val year: String? = null, val poster: String? = null, val minutes: Int? = null)
+/** A title the year page names: tappable, with its poster and backdrop when there are any. */
+data class YearTitle(
+    val id: String, val type: TitleType, val name: String, val year: String? = null,
+    val poster: String? = null, val backdrop: String? = null, val minutes: Int? = null,
+)
 
 /** A person the year page names (director or actor), with how many of the year's titles they're in. */
-data class YearPerson(val name: String, val count: Int, val role: String)
+data class YearPerson(val name: String, val count: Int, val role: String, val photo: String? = null)
 
-/** A saved moment as the year page shows it. */
-data class YearMoment(val id: String, val title: String, val time: String, val words: String)
+/** A saved moment as the year page shows it; [picture] is its saved frame, if there is one. */
+data class YearMoment(val id: String, val title: String, val time: String, val words: String, val picture: String? = null)
 
 /**
  * One year of this device's history, as worked out by the year's calculator. Every field is a real count; a chapter
@@ -72,11 +79,15 @@ data class YearReview(
     val moments: List<YearMoment>,
     /** False without a TMDB key: genres and people need it. */
     val hasDetails: Boolean,
+    /** The opening picture: a favourite's or the last title's backdrop, or a saved moment's frame. */
+    val cover: String? = null,
+    /** The cover colour of the year's posters (worked out once, from the posters already on the phone). */
+    val glow: Color? = null,
 ) {
     val titles get() = films + shows
     val busiest: Int? get() = months.withIndex().maxByOrNull { it.value }?.takeIf { it.value >= 2 && films + episodes >= 6 }?.index
     /** Chapters with enough in them to be worth a page. */
-    val showGenres get() = hasDetails && genres.isNotEmpty() && films + shows >= 5
+    val showGenres get() = hasDetails && genres.isNotEmpty() && titles >= 5
     val showPeople get() = hasDetails && people.any { it.count >= 2 }
     val showMonths get() = busiest != null
     val showBookends get() = first != null && last != null && first.id != last.id && titles >= 4
@@ -86,6 +97,14 @@ data class YearReview(
 private val MONTHS = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 private fun count(n: Int, one: String, many: String = one + "s") = "$n " + if (n == 1) one else many
 private fun spelled(n: Int) = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten").getOrElse(n) { n.toString() }
+private fun hm(min: Int) = "${min / 60} h ${min % 60} min"
+
+/** "41:33" under an hour, "1:30:04" from an hour: how the page and the cards write a moment's place. */
+fun momentTime(ms: Long): String {
+    val s = ms / 1000
+    val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
 
 /** The opening line: short, warm and specific to what's there. */
 fun headline(r: YearReview): String = when {
@@ -95,9 +114,17 @@ fun headline(r: YearReview): String = when {
     else -> "Your ${r.year} at the pictures"
 }
 
+/** Draws a picture by its address, or [fallback]'s designed stand-in when there is none. The app passes Artwork. */
+typealias YearArt = @Composable (url: String?, name: String, modifier: Modifier) -> Unit
+
+private val defaultArt: YearArt = { url, name, m ->
+    if (url == null) DesignedPanel(name, m) else com.dipash.app.core.design.components.Artwork(url, name, m, showFallbackText = false)
+}
+
 /**
  * Your Year in Film: a magazine-style look back. Works in the classic look and the Journal (it reads the theme's
- * colours and the serif face), and on TV with the remote ([tv]: wider pages, two columns, focusable titles).
+ * colours and the serif face), and on TV with the remote ([tv]: wider pages and rows). Nothing moves: the cover
+ * glow is a still gradient, so the page costs no battery while it's open.
  */
 @Composable
 fun YearInFilmPage(
@@ -107,54 +134,65 @@ fun YearInFilmPage(
     modifier: Modifier = Modifier,
     tv: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
-    poster: @Composable (YearTitle, Modifier) -> Unit = { t, m -> PosterFallback(t, m) },
-    smallPoster: @Composable (YearTitle, Modifier) -> Unit = { t, m -> PosterFallback(t, m, compact = true) },
+    art: YearArt = defaultArt,
 ) {
     val c = MaterialTheme.colorScheme
     val edge = if (tv) 64.dp else 22.dp
     LazyColumn(
         modifier.fillMaxSize().background(c.background).testTag("yearPage"),
-        contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + if (tv) 40.dp else 12.dp, bottom = contentPadding.calculateBottomPadding() + 48.dp),
+        contentPadding = PaddingValues(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding() + 48.dp),
     ) {
-        item { Cover(r, edge, tv) }
+        item { Cover(r, edge, tv, art) }
         item { Numbers(r, edge, tv) }
-        if (r.small) item { Chapter("THE SHORT LIST", if (r.titles == 1) "The one you watched" else "Every one of them", edge) { Shelf(r.all, onTitle, poster, tv, big = true) } }
+        if (r.small && r.all.isNotEmpty()) item { Chapter("THE SHORT LIST", if (r.titles == 1) "The one you watched" else "Every one of them", edge) { Spread(r.all, onTitle, art, tv) } }
         if (r.showBookends) item {
             Chapter("BOOKENDS", "How the year opened and closed", edge) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Bookend("FIRST", r.first!!, onTitle, smallPoster, Modifier.weight(1f))
-                    Bookend("LAST", r.last!!, onTitle, smallPoster, Modifier.weight(1f))
+                    PosterTile(r.first!!, "FIRST", onTitle, art, Modifier.weight(1f))
+                    PosterTile(r.last!!, "LAST", onTitle, art, Modifier.weight(1f))
+                    if (tv) { Spacer(Modifier.weight(1f)); Spacer(Modifier.weight(1f)) }
                 }
             }
         }
         if (r.showMonths) item { Chapter("THE CALENDAR", "${MONTHS[r.busiest!!]} was your busiest month", edge) { MonthStrip(r.months, r.busiest!!) } }
-        if (r.showGenres) item { Chapter("WHAT YOU REACHED FOR", genreLine(r), edge) { Genres(r.genres.take(5), tv) } }
-        if (r.showPeople) item { Chapter("FAMILIAR FACES", "The people you kept coming back to", edge) { People(r.people.filter { it.count >= 2 }.take(if (tv) 6 else 4), onPerson, tv) } }
+        if (r.showGenres) item { Chapter("WHAT YOU REACHED FOR", genreLine(r), edge) { Genres(r.genres.take(5)) } }
+        if (r.showPeople) item { Chapter("FAMILIAR FACES", "The people you kept coming back to", edge) { People(r.people.filter { it.count >= 2 }.take(if (tv) 6 else 4), onPerson, art, tv) } }
         if (!r.small && r.longest != null && (r.longest.minutes ?: 0) >= 150) item {
-            Chapter("THE LONG HAUL", "The longest sitting of your year", edge) { Bookend(hm(r.longest.minutes!!).uppercase(), r.longest, onTitle, smallPoster, Modifier) }
+            Chapter("THE LONG HAUL", "The longest sitting of your year", edge) { Wide(r.longest, hm(r.longest.minutes!!), onTitle, art, tv) }
         }
-        if (!r.small && r.favourites.isNotEmpty()) item { Chapter("KEPT CLOSE", "Favourited this year", edge) { Shelf(r.favourites.take(if (tv) 8 else 6), onTitle, poster, tv, big = false) } }
-        if (r.moments.isNotEmpty()) item { Chapter("MOMENTS", if (r.moments.size == 1) "The one moment you saved" else "${spelled(r.moments.size).replaceFirstChar { it.uppercase() }} moments you saved", edge) { Moments(r.moments.take(3)) } }
+        if (!r.small && r.favourites.isNotEmpty()) item { Chapter("KEPT CLOSE", "Favourited this year", edge) { Shelf(r.favourites.take(if (tv) 6 else 6), onTitle, art, if (tv) 6 else 3) } }
+        if (r.moments.isNotEmpty()) item {
+            Chapter("MOMENTS", if (r.moments.size == 1) "The one moment you saved" else "${spelled(r.moments.size).replaceFirstChar { it.uppercase() }} moments you saved", edge) { Moments(r.moments.take(3), art, tv) }
+        }
         item { Colophon(r, edge) }
     }
 }
 
-private fun hm(min: Int) = "${min / 60} h ${min % 60} min"
 private fun genreLine(r: YearReview): String {
     val (g, n) = r.genres.first()
     return if (n * 2 >= r.titles) "$g, more than anything else" else "Mostly $g, with room for others"
 }
 
-@Composable private fun Cover(r: YearReview, edge: androidx.compose.ui.unit.Dp, tv: Boolean) {
+/** A picture from the year fading into the page, with the posters' colour glowing behind the type. */
+@Composable private fun Cover(r: YearReview, edge: Dp, tv: Boolean, art: YearArt) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(horizontal = edge).padding(bottom = 28.dp)) {
-        Text("YOUR YEAR IN FILM", style = JournalKicker, color = c.primary)
-        Text(r.year.toString(), fontFamily = SerifDisplay, fontSize = if (tv) 120.sp else 96.sp, lineHeight = if (tv) 120.sp else 96.sp, color = c.onBackground, modifier = Modifier.padding(top = 4.dp))
-        Text(headline(r), fontFamily = SerifDisplay, fontStyle = FontStyle.Italic, fontSize = if (tv) 34.sp else 26.sp, lineHeight = if (tv) 40.sp else 31.sp, color = c.onBackground)
+    val glow = r.glow ?: c.primary
+    val h = if (tv) 420.dp else 440.dp
+    Box(Modifier.fillMaxWidth().height(h)) {
+        if (r.cover != null) art(r.cover, "", Modifier.fillMaxSize())
+        // The posters' colour, glowing up from behind the type; then one fade into the page, so there's no edge.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to glow.copy(alpha = 0.18f), 0.8f to glow.copy(alpha = 0.28f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.background.copy(alpha = 0.1f), 0.5f to c.background.copy(alpha = 0.35f), 0.78f to c.background.copy(alpha = 0.82f), 1f to c.background)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 0.85f to glow.copy(alpha = 0.16f), 1f to Color.Transparent)))
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = edge).padding(bottom = 22.dp)) {
+            Text("YOUR YEAR IN FILM", style = JournalKicker, color = c.primary)
+            Text(r.year.toString(), fontFamily = SerifDisplay, fontSize = if (tv) 120.sp else 96.sp, lineHeight = if (tv) 120.sp else 96.sp, color = c.onBackground, modifier = Modifier.padding(top = 4.dp))
+            Text(headline(r), fontFamily = SerifDisplay, fontStyle = FontStyle.Italic, fontSize = if (tv) 34.sp else 26.sp, lineHeight = if (tv) 40.sp else 31.sp, color = c.onBackground)
+        }
     }
 }
 
-@Composable private fun Numbers(r: YearReview, edge: androidx.compose.ui.unit.Dp, tv: Boolean) {
+@Composable private fun Numbers(r: YearReview, edge: Dp, tv: Boolean) {
     val c = MaterialTheme.colorScheme
     val cells = buildList {
         if (r.films > 0) add(r.films.toString() to if (r.films == 1) "film" else "films")
@@ -164,9 +202,9 @@ private fun genreLine(r: YearReview): String {
     if (cells.isEmpty()) return
     Column(Modifier.padding(horizontal = edge).padding(bottom = 8.dp)) {
         HorizontalDivider(color = c.outline, thickness = 0.5.dp)
-        Row(Modifier.fillMaxWidth().padding(vertical = 18.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 18.dp)) {
             cells.forEachIndexed { i, (n, label) ->
-                if (i > 0) Box(Modifier.padding(horizontal = 12.dp).width(0.5.dp).height(if (tv) 72.dp else 56.dp).background(c.outline))
+                if (i > 0) Box(Modifier.padding(horizontal = 12.dp).width(0.5.dp).fillMaxHeight().background(c.outline))
                 Column(Modifier.weight(1f)) {
                     Text(n, fontFamily = SerifDisplay, fontSize = if (tv) 52.sp else 40.sp, lineHeight = if (tv) 56.sp else 44.sp, color = c.onBackground)
                     Text(label, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2)
@@ -177,81 +215,111 @@ private fun genreLine(r: YearReview): String {
     }
 }
 
-@Composable private fun Chapter(kicker: String, title: String, edge: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+@Composable private fun Chapter(kicker: String, title: String, edge: Dp, content: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(horizontal = edge).padding(top = 28.dp)) {
+    Column(Modifier.padding(horizontal = edge).padding(top = 32.dp)) {
         Text(kicker, style = JournalKicker, color = c.primary)
         Text(title, fontFamily = SerifDisplay, fontSize = 24.sp, lineHeight = 29.sp, color = c.onBackground, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
         content()
     }
 }
 
-/** A designed stand-in when there's no poster: the title set in the serif face on a quiet panel. Never an empty frame. */
-@Composable fun PosterFallback(t: YearTitle, modifier: Modifier = Modifier, compact: Boolean = false) {
+/** No picture: the title set in the serif face on a quiet panel with a brass rule. Never an empty frame. */
+@Composable fun DesignedPanel(name: String, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
-    if (compact) {
-        Box(modifier.background(c.surfaceVariant).border(0.5.dp, c.outline), contentAlignment = Alignment.Center) {
-            Text(t.name.trimStart('T', 'h', 'e', ' ').take(1).ifEmpty { t.name.take(1) }, fontFamily = SerifDisplay, fontSize = 26.sp, color = c.primary)
-        }
-        return
-    }
-    Box(modifier.background(c.surfaceVariant).border(0.5.dp, c.outline).padding(10.dp), contentAlignment = Alignment.BottomStart) {
-        Column {
+    Box(modifier.background(Brush.verticalGradient(listOf(c.surfaceVariant, c.surface))).border(0.5.dp, c.outline).padding(10.dp), contentAlignment = Alignment.BottomStart) {
+        if (name.isNotBlank()) Column {
             Box(Modifier.width(18.dp).height(2.dp).background(c.primary))
-            Text(t.name, fontFamily = SerifDisplay, fontSize = 15.sp, lineHeight = 18.sp, color = c.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            t.year?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant) }
+            Text(name, fontFamily = SerifDisplay, fontSize = 15.sp, lineHeight = 18.sp, color = c.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
 
-@Composable private fun Shelf(items: List<YearTitle>, onTitle: (YearTitle) -> Unit, poster: @Composable (YearTitle, Modifier) -> Unit, tv: Boolean, big: Boolean) {
+/** A poster at an exact 2:3 (same height for every poster in a row), with its name once: under it only if there's art. */
+@Composable private fun Poster(t: YearTitle, width: Dp, onTitle: (YearTitle) -> Unit, art: YearArt, caption: Boolean = true) {
     val c = MaterialTheme.colorScheme
+    Column(Modifier.width(width).clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
+        art(t.poster, if (t.poster == null) t.name else "", Modifier.width(width).height(width * 1.5f))
+        if (caption && t.poster != null) Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** A short year's titles, large: one big poster beside two (or one) smaller, like a magazine spread. */
+@Composable private fun Spread(items: List<YearTitle>, onTitle: (YearTitle) -> Unit, art: YearArt, tv: Boolean) {
     BoxWithConstraints {
-        val per = when { big && items.size <= 3 -> items.size.coerceAtLeast(2); tv -> 6; else -> 3 }
         val gap = 12.dp
-        val w = (maxWidth - gap * (per - 1)) / per
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items.chunked(per).forEach { row ->
+        when {
+            tv || items.size > 3 -> Shelf(items, onTitle, art, if (tv) 5 else 3)
+            items.size == 1 -> Poster(items[0], maxWidth * 0.62f, onTitle, art)
+            items.size == 2 -> { val half = (maxWidth - gap) / 2; Row(horizontalArrangement = Arrangement.spacedBy(gap)) { items.forEach { Poster(it, half, onTitle, art) } } }
+            else -> {
+                val big = (maxWidth - gap) * 0.6f
+                val small = maxWidth - gap - big
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { t ->
-                        Column(Modifier.width(w).clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
-                            poster(t, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                            Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                        }
-                    }
+                    Poster(items[0], big, onTitle, art)
+                    Column(verticalArrangement = Arrangement.spacedBy(gap)) { items.drop(1).forEach { Poster(it, small, onTitle, art) } }
                 }
             }
         }
     }
 }
 
-@Composable private fun Bookend(label: String, t: YearTitle, onTitle: (YearTitle) -> Unit, poster: @Composable (YearTitle, Modifier) -> Unit, modifier: Modifier) {
-    val c = MaterialTheme.colorScheme
-    Row(modifier.clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }, verticalAlignment = Alignment.CenterVertically) {
-        poster(t, Modifier.width(56.dp).aspectRatio(2f / 3f))
-        Column(Modifier.padding(start = 10.dp)) {
-            Text(label, style = JournalKicker, color = c.onSurfaceVariant)
-            Text(t.name, fontFamily = SerifDisplay, fontSize = 17.sp, lineHeight = 20.sp, color = c.onBackground, maxLines = 3, overflow = TextOverflow.Ellipsis)
+@Composable private fun Shelf(items: List<YearTitle>, onTitle: (YearTitle) -> Unit, art: YearArt, per: Int) {
+    BoxWithConstraints {
+        val gap = 12.dp
+        val w = (maxWidth - gap * (per - 1)) / per
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            items.chunked(per).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { row.forEach { Poster(it, w, onTitle, art) } } }
         }
     }
 }
 
-/** Twelve quiet columns, the busiest one in the accent. */
-@Composable private fun MonthStrip(months: List<Int>, busiest: Int) {
+@Composable private fun PosterTile(t: YearTitle, label: String, onTitle: (YearTitle) -> Unit, art: YearArt, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
-    val max = months.max().coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        months.forEachIndexed { i, n ->
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                if (i == busiest) Text(n.toString(), style = MaterialTheme.typography.labelSmall, color = c.primary)
-                Box(Modifier.fillMaxWidth().height((60f * n / max).dp.coerceAtLeast(2.dp)).background(if (i == busiest) c.primary else c.onBackground.copy(alpha = 0.18f)))
-                Text(MONTHS[i].take(1), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    BoxWithConstraints(modifier) {
+        val w = maxWidth
+        Column {
+            Text(label, style = JournalKicker, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+            Poster(t, w, onTitle, art)
+        }
+    }
+}
+
+/** A wide backdrop with the title over its lower edge. */
+@Composable private fun Wide(t: YearTitle, label: String, onTitle: (YearTitle) -> Unit, art: YearArt, tv: Boolean) {
+    val c = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
+        val w = if (tv) maxWidth * 0.6f else maxWidth
+        Box(Modifier.width(w).height(w * 9f / 16f)) {
+            art(t.backdrop ?: t.poster, if (t.backdrop == null && t.poster == null) t.name else "", Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+            Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+                Text(label.uppercase(), style = JournalKicker, color = c.primary)
+                Text(t.name, fontFamily = SerifDisplay, fontSize = 22.sp, lineHeight = 26.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
-@Composable private fun Genres(genres: List<Pair<String, Int>>, tv: Boolean) {
+/** Twelve quiet columns on one baseline, the busiest in the accent with its count above. */
+@Composable private fun MonthStrip(months: List<Int>, busiest: Int) {
+    val c = MaterialTheme.colorScheme
+    val max = months.max().coerceAtLeast(1)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        months.forEachIndexed { i, n ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.BottomCenter) {
+                    val barH = (60f * n / max).dp.coerceAtLeast(2.dp)
+                    Box(Modifier.fillMaxWidth().height(barH).background(if (i == busiest) c.primary else c.onBackground.copy(alpha = 0.18f)))
+                    if (i == busiest) Text(n.toString(), style = MaterialTheme.typography.labelSmall, color = c.primary, modifier = Modifier.offset(y = -barH - 2.dp))
+                }
+                Text(MONTHS[i].take(1), style = MaterialTheme.typography.labelSmall, color = if (i == busiest) c.primary else c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable private fun Genres(genres: List<Pair<String, Int>>) {
     val c = MaterialTheme.colorScheme
     Column {
         genres.forEachIndexed { i, (g, n) ->
@@ -265,32 +333,37 @@ private fun genreLine(r: YearReview): String {
     }
 }
 
-@Composable private fun People(people: List<YearPerson>, onPerson: (YearPerson) -> Unit, tv: Boolean) {
+@Composable private fun People(people: List<YearPerson>, onPerson: (YearPerson) -> Unit, art: YearArt, tv: Boolean) {
     val c = MaterialTheme.colorScheme
-    Column {
-        people.chunked(if (tv) 3 else 2).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { p ->
-                    Column(Modifier.weight(1f).border(0.5.dp, c.outline).clickable(role = Role.Button, onClickLabel = "Open ${p.name}") { onPerson(p) }.padding(12.dp)) {
-                        Text(p.role.uppercase(), style = JournalKicker, color = c.onSurfaceVariant)
-                        Text(p.name, fontFamily = SerifDisplay, fontSize = 19.sp, lineHeight = 23.sp, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                        Text(count(p.count, "title") + " this year", style = MaterialTheme.typography.bodySmall, color = c.primary)
+    val per = if (tv) 6 else 4
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        people.take(per).forEach { p ->
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Open ${p.name}") { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(if (tv) 96.dp else 72.dp).clip(CircleShape).border(1.dp, c.primary.copy(alpha = 0.6f), CircleShape)) {
+                    if (p.photo != null) art(p.photo, "", Modifier.fillMaxSize())
+                    else Box(Modifier.fillMaxSize().background(com.dipash.app.core.design.components.personBrush(p.name)), contentAlignment = Alignment.Center) {
+                        Text(p.name.split(' ').mapNotNull { it.firstOrNull() }.take(2).joinToString(""), fontFamily = SerifDisplay, fontSize = 24.sp, color = Color.White)
                     }
                 }
-                if (row.size < (if (tv) 3 else 2)) repeat((if (tv) 3 else 2) - row.size) { Spacer(Modifier.weight(1f)) }
+                Text(p.name, fontFamily = SerifDisplay, fontSize = 15.sp, lineHeight = 18.sp, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                Text("${p.role} · ${p.count}", style = MaterialTheme.typography.labelSmall, color = c.primary)
             }
         }
+        repeat(per - people.size.coerceAtMost(per)) { Spacer(Modifier.weight(1f)) }
     }
 }
 
-@Composable private fun Moments(moments: List<YearMoment>) {
+@Composable private fun Moments(moments: List<YearMoment>, art: YearArt, tv: Boolean) {
     val c = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         moments.forEach { m ->
-            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-                Box(Modifier.width(2.dp).fillMaxHeight().background(c.primary))
-                Column(Modifier.padding(start = 12.dp)) {
-                    if (m.words.isNotBlank()) Text("\u201C${m.words}\u201D", fontFamily = SerifDisplay, fontStyle = FontStyle.Italic, fontSize = 18.sp, lineHeight = 23.sp, color = c.onBackground, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(if (tv) 200.dp else 128.dp).height(if (tv) 112.dp else 72.dp)) {
+                    art(m.picture, if (m.picture == null) m.time else "", Modifier.fillMaxSize())
+                }
+                Column(Modifier.padding(start = 14.dp)) {
+                    if (m.words.isNotBlank()) Text("\u201C${m.words}\u201D", fontFamily = SerifDisplay, fontStyle = FontStyle.Italic, fontSize = 17.sp, lineHeight = 22.sp, color = c.onBackground, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text("${m.title} · ${m.time}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                 }
             }
@@ -298,7 +371,7 @@ private fun genreLine(r: YearReview): String {
     }
 }
 
-@Composable private fun Colophon(r: YearReview, edge: androidx.compose.ui.unit.Dp) {
+@Composable private fun Colophon(r: YearReview, edge: Dp) {
     val c = MaterialTheme.colorScheme
     val lines = buildList {
         add("Counted from this device's watch history" + (r.historySince?.let { ", which starts on $it" } ?: "") + ". Rewatches count once; titles you didn't finish aren't counted.")

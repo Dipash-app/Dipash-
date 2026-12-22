@@ -54,13 +54,13 @@ fun MomentCard(d: MomentCardData, shape: CardShape, modifier: Modifier = Modifie
     val tall = shape == CardShape.Tall
     Column(modifier.size(shape.width, shape.height).background(c.background).testTag("momentCard")) {
         if (picture != null) {
-            Box(Modifier.fillMaxWidth().weight(if (tall) 0.9f else 0.8f)) {
+            Box(Modifier.fillMaxWidth().weight(if (tall) 1.5f else 0.55f)) {
                 picture(Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to c.background)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to c.background)))
             }
         } else {
             // No picture: the time itself becomes the image.
-            Column(Modifier.fillMaxWidth().weight(if (tall) 0.6f else 0.55f).padding(horizontal = 28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom) {
+            Column(Modifier.fillMaxWidth().weight(if (tall) 0.9f else 0.55f).padding(horizontal = 28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom) {
                 Box(Modifier.width(36.dp).height(2.dp).background(c.primary))
                 Text(d.time, fontFamily = SerifDisplay, fontSize = if (tall) 84.sp else 64.sp, lineHeight = if (tall) 88.sp else 66.sp, color = c.onBackground, modifier = Modifier.padding(top = 10.dp))
             }
@@ -73,7 +73,8 @@ fun MomentCard(d: MomentCardData, shape: CardShape, modifier: Modifier = Modifie
                 Text("\u201C$words\u201D", fontFamily = SerifDisplay, fontStyle = FontStyle.Italic, fontSize = if (tall) 24.sp else 19.sp, lineHeight = if (tall) 30.sp else 24.sp,
                     color = c.onBackground, maxLines = if (tall) 5 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = if (tall) 18.dp else 10.dp))
             }
-            d.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp)) }
+            // The square card keeps to one: the line, or the note when there's no line.
+            d.note?.takeIf { it.isNotBlank() && (tall || words == null) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp)) }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(c.primary))

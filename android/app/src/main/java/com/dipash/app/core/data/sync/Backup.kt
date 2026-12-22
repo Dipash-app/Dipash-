@@ -268,7 +268,11 @@ class Backup(
 
         /** Reads a backup file, refusing one over [MAX_FILE] with a clear message. */
         fun read(input: java.io.InputStream): String {
-            val bytes = input.readNBytes((MAX_FILE + 1).toInt())
+            // A plain loop: InputStream.readNBytes is API 33, and the app runs from API 26.
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (out.size() <= MAX_FILE) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            val bytes = out.toByteArray()
             if (bytes.size > MAX_FILE) throw IOException("That file is over ${MAX_FILE / 1024 / 1024} MB, too large to be a Dipash backup.")
             return bytes.toString(Charsets.UTF_8)
         }
