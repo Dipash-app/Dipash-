@@ -51,6 +51,8 @@ fun OrganiseRowsContent(
     onBack: (() -> Unit)? = null,
     /** A TMDB key is set (ready-made rows from TMDB can load). */
     tmdb: Boolean = false,
+    /** Added ready-made rows Home isn't showing for now (their titles are all on Home already). */
+    readyHiddenNow: Set<String> = emptySet(),
 ) {
     val c = MaterialTheme.colorScheme
     val tv = com.dipash.app.core.design.components.LocalTv.current
@@ -130,7 +132,7 @@ fun OrganiseRowsContent(
         }
         item("ready") {
             ReadyRowsSection(
-                added = layout.readyAdded().toSet(), tmdb = tmdb, tv = tv,
+                added = layout.readyAdded().toSet(), tmdb = tmdb, tv = tv, hiddenNow = readyHiddenNow,
                 onToggle = { r ->
                     onChange(if (layout.rows.any { it.id == r.id }) layout.removeReady(r.id)
                         else layout.addReady(available, r.id))

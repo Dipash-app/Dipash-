@@ -162,7 +162,7 @@ internal fun JournalHome(
                     .filter { b -> (b.heading == HomeViewModel.PICKED_HEADING) == (r.id == HomeLayout.PICKED) && b.heading != shelfRow }
                     .forEach { b -> row("because-" + b.heading, if (r.id == HomeLayout.PICKED) r.title else b.heading, null, b.items, onOpen) }
                 else -> if (com.dipash.app.core.data.home.ReadyRows.isReady(r.id)) item(r.id) {
-                    Column(Modifier.padding(top = Gap)) {
+                    Column(Modifier.padding(top = if (state.hiddenByRepeats(r.id, readyTitles)) 0.dp else Gap).testTag("readyPlace:${r.id}")) {
                         ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], Edge, onNeedReady, onTmdbSettings,
                             loading = { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.size(180.dp, 22.dp)); Spacer(Modifier.height(12.dp)); Shimmer(Modifier.fillMaxWidth().height(160.dp)) } }) { titles ->
                             val spec = com.dipash.app.core.data.home.ReadyRows.of(r.id)

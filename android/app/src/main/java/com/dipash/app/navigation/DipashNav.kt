@@ -130,6 +130,8 @@ import com.dipash.app.feature.discover.DiscoverContent
 import com.dipash.app.feature.discover.DiscoverViewModel
 import com.dipash.app.feature.home.HomeContent
 import com.dipash.app.feature.home.HomeViewModel
+import com.dipash.app.feature.home.hiddenByRepeats
+import com.dipash.app.feature.home.readyTitles
 import com.dipash.app.feature.library.LibraryContent
 import com.dipash.app.feature.library.LibraryViewModel
 import com.dipash.app.feature.settings.SettingsContent
@@ -304,8 +306,17 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 // A key added (or removed) changes what TMDB's ready-made rows can show: ask them again.
                 val tmdbOn by container.tmdb.connected.collectAsStateWithLifecycle()
                 LaunchedEffect(tmdbOn) { vm.retryReady() }
+                // Back online: rows that couldn't load try again (they said they would).
+                val netBack by container.networkReturns.collectAsStateWithLifecycle()
+                val netAtStart = remember { netBack }
+                LaunchedEffect(netBack) { if (netBack != netAtStart) vm.retryReady() }
                 val yearCard = remember { com.dipash.app.feature.memories.YearCardUi({ nav.navigate("year/$it") }, container.yearOffer::dismiss) }
                 val state by vm.state.collectAsStateWithLifecycle()
+                // Organise Home rows says when an added row is hidden for now (its titles are all on Home already).
+                LaunchedEffect(state) {
+                    val t = state.readyTitles(state.order(tv).map { it.id })
+                    container.readyHiddenNow.value = t.keys.filter { state.hiddenByRepeats(it, t) }.toSet()
+                }
                 // Owned by this entry so the stream page (pushed on top) shares it, as from a title page.
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
                 val homeStreams by streamsVm.state.collectAsStateWithLifecycle()
@@ -742,6 +753,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val settings by container.settings.settings.collectAsStateWithLifecycle(null)
                 val catalogs by container.addons.catalogs.collectAsStateWithLifecycle(emptyList())
                 val tmdbOn by container.tmdb.connected.collectAsStateWithLifecycle()
+                val hiddenNow by container.readyHiddenNow.collectAsStateWithLifecycle()
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 settings?.let { st ->
                     com.dipash.app.feature.home.OrganiseRowsContent(
@@ -749,7 +761,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         com.dipash.app.core.data.home.HomeLayout.builtIn(tv) + catalogs.map { com.dipash.app.feature.home.rowInfoOf(it) } +
                             com.dipash.app.core.data.home.ReadyRows.all.filter { r -> st.homeLayout.rows.any { it.id == r.id } }.map { it.info() },
                         { l -> scope.launch { container.settings.setHomeLayout(l) } },
-                        padding, onBack = { nav.popBackStack() }, tmdb = tmdbOn,
+                        padding, onBack = { nav.popBackStack() }, tmdb = tmdbOn, readyHiddenNow = hiddenNow,
                     )
                 }
             }

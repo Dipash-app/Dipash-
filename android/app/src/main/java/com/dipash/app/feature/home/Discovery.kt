@@ -37,7 +37,7 @@ import com.dipash.app.feature.memories.defaultArt
 
 /** In Organise Home rows: the ready-made rows, each with its one line and where it comes from, to add or remove. */
 @Composable
-fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> Unit, modifier: Modifier = Modifier, tv: Boolean = false) {
+fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> Unit, modifier: Modifier = Modifier, tv: Boolean = false, hiddenNow: Set<String> = emptySet()) {
     val c = MaterialTheme.colorScheme
     Column(modifier.testTag("readyRows")) {
         Text("READY-MADE ROWS", style = JournalKicker, color = c.primary)
@@ -52,6 +52,8 @@ fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> 
                         if (r.source.needsKey && !tmdb) "From ${r.source.label} · needs your TMDB key" else "From ${r.source.label}",
                         style = MaterialTheme.typography.labelSmall, color = if (r.source.needsKey && !tmdb) c.primary else c.onSurfaceVariant.copy(alpha = 0.8f),
                     )
+                    if (r.id in added && r.id in hiddenNow) Text("Hidden for now: its titles are already on Home.", style = MaterialTheme.typography.labelSmall,
+                        color = c.primary, modifier = Modifier.testTag("hiddenNow:${r.id}"))
                 }
                 val on = r.id in added
                 val keyless = r.source.needsKey && !tmdb
@@ -63,29 +65,12 @@ fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> 
     }
 }
 
-/** A ready-made row on Home: its name, its one line, and the titles. */
-@Composable
-fun ReadyRowShelf(r: ReadyRow, titles: List<Title>, onOpen: (Title) -> Unit, edge: Dp, posterWidth: Dp = 112.dp, art: YearArt = defaultArt) {
-    val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(top = 22.dp).testTag("shelf:${r.id}")) {
-        Text(r.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground, modifier = Modifier.padding(horizontal = edge))
-        Text("${r.line} From ${r.source.label}.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = edge, vertical = 2.dp))
-        LazyRow(Modifier.focusRow().padding(top = 8.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(titles, key = { it.id }) { t ->
-                Column(Modifier.width(posterWidth)) {
-                    art(t.poster, t.name, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
-                    Text(t.name, style = MaterialTheme.typography.bodySmall, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-        }
-    }
-}
-
 /** A row that needs a TMDB key says so in its place, instead of an empty row. */
 @Composable
 fun ReadyRowNeedsKey(r: ReadyRow, edge: Dp, onSettings: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(top = 22.dp, start = edge, end = edge).testTag("needsKey:${r.id}")) {
+    // No space of its own above: the look's own gap between rows comes before it, as for any row.
+    Column(Modifier.padding(start = edge, end = edge).testTag("needsKey:${r.id}")) {
         Text(r.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground)
         Text("This row comes from TMDB and needs your own TMDB key.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         JournalButton("Add a key in Settings", filled = false, onClick = onSettings)
@@ -96,7 +81,7 @@ fun ReadyRowNeedsKey(r: ReadyRow, edge: Dp, onSettings: () -> Unit) {
 @Composable
 fun ReadyRowUnavailable(name: String, edge: Dp) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(top = 22.dp, start = edge, end = edge).testTag("readyUnavailable")) {
+    Column(Modifier.padding(start = edge, end = edge).testTag("readyUnavailable")) {
         Text(name, style = MaterialTheme.typography.titleLarge, color = c.onBackground)
         Text("Couldn't load this row. It will try again when you're back online.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
@@ -112,7 +97,8 @@ fun ReadyRowPlace(
     id: String, name: String, state: com.dipash.app.core.data.home.ReadyState?, titles: List<Title>?, edge: Dp,
     onNeed: (String) -> Unit, onSettings: () -> Unit, loading: @Composable () -> Unit, loaded: @Composable (List<Title>) -> Unit,
 ) {
-    androidx.compose.runtime.LaunchedEffect(id) { onNeed(id) }
+    // Asked whenever this row has nothing yet: on first showing, and again after a retry cleared a failure.
+    androidx.compose.runtime.LaunchedEffect(id, state == null) { if (state == null) onNeed(id) }
     val row = ReadyRows.of(id) ?: return
     when (state) {
         null, com.dipash.app.core.data.home.ReadyState.Loading -> loading()
@@ -121,6 +107,10 @@ fun ReadyRowPlace(
         is com.dipash.app.core.data.home.ReadyState.Loaded -> titles?.let { loaded(it) }
     }
 }
+
+/** A ready-made row that has loaded but whose titles are all on Home already: it draws nothing, not even space. */
+fun HomeUiState.hiddenByRepeats(id: String, titles: Map<String, List<Title>?>): Boolean =
+    ready[id] is com.dipash.app.core.data.home.ReadyState.Loaded && titles[id] == null
 
 /** What Home already shows (banner, pick, built-in and add-on rows): ready-made rows leave these out. */
 fun HomeUiState.shownKeys(also: List<Title> = emptyList()): MutableSet<String> {

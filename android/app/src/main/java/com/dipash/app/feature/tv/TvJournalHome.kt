@@ -136,6 +136,29 @@ internal fun TvJournalHome(
         .then(if (id == firstId) Modifier.focusRequester(first) else Modifier)
         .onFocusChanged { if (it.isFocused) onSpot(b, id) }
     val restoreIn: (String) -> Int = { prefix -> if (!restored && target.startsWith("$prefix#")) target.substringAfterLast('#').toIntOrNull() ?: -1 else -1 }
+    // A ready-made row's focused card can go away (its "Loading…" card replaced by posters, or the row hidden because
+    // its titles are already on the page): the remote moves to the same place in that row, or to the next block.
+    LaunchedEffect(blocks) {
+        val id = spot.id
+        if (!restored || !com.dipash.app.core.data.home.ReadyRows.isReady(id.substringBefore('#'))) return@LaunchedEffect
+        val rowKey = id.substringBefore('#'); val i = id.substringAfterLast('#').toIntOrNull() ?: 0
+        val same = blocks.indexOfFirst { it is TvJournalBlock.Cards && it.row.key == rowKey }
+        val next = if (same >= 0) {
+            val n = (blocks[same] as TvJournalBlock.Cards).row.items.size
+            "$rowKey#${i.coerceAtMost(n - 1)}".takeIf { n > 0 }
+        } else blocks.drop(spot.block.coerceAtMost(blocks.size)).firstNotNullOfOrNull { it.firstSpot } ?: blocks.lastOrNull { it.firstSpot != null }?.firstSpot
+        if (next == null) return@LaunchedEffect
+        // Only when the card the remote was on is gone (same row, card still there: nothing to do).
+        if (next == id && same >= 0) {
+            val stillThere = (blocks[same] as TvJournalBlock.Cards).row.items.getOrNull(i)?.key
+            if (stillThere != null && !stillThere.endsWith(":note")) return@LaunchedEffect
+        }
+        spot.id = next
+        restored = false
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        runCatching { restore.requestFocus() }
+        restored = true
+    }
 
     Box(modifier.fillMaxSize().background(c.background).testTag("tvJournalHome")) {
         // A still tint from the feature's colours (painted once on TV, never moving).
@@ -165,7 +188,10 @@ internal fun TvJournalHome(
                     }
                     is TvJournalBlock.Special -> SpecialEdition(block.a, Modifier.spot(b, "anniversary")) { onOpen(block.a.film.title) }
                     is TvJournalBlock.Cards -> {
-                        if (com.dipash.app.core.data.home.ReadyRows.isReady(block.row.key)) LaunchedEffect(block.row.key) { onNeedReady(block.row.key) }
+                        if (com.dipash.app.core.data.home.ReadyRows.isReady(block.row.key)) {
+                            val notAsked = state.ready[block.row.key] == null
+                            LaunchedEffect(block.row.key, notAsked) { if (notAsked) onNeedReady(block.row.key) }
+                        }
                         TvCardRow(
                         row = block.row,
                         restoreAt = restoreIn(block.row.key),

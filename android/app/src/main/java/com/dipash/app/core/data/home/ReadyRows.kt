@@ -85,6 +85,9 @@ object ReadyRows {
     fun of(id: String): ReadyRow? = byId[id]
     fun isReady(id: String) = id.startsWith(PREFIX)
 
+    /** What a retry keeps: rows already loaded, and rows still loading (so a retry never starts a second request). */
+    fun keepOnRetry(m: Map<String, ReadyState>): Map<String, ReadyState> = m.filterValues { it is ReadyState.Loaded || it is ReadyState.Loading }
+
     /** The same film under a Cinemeta id and a TMDB id: name and year, the way people see them. */
     fun sameKey(t: Title): String = t.name.lowercase().filter { it.isLetterOrDigit() } + "|" + (t.year?.take(4) ?: "")
 
@@ -132,7 +135,7 @@ class ReadyRowsRepository(
         if (kept != null && now() - kept.first < maxAgeMs) return@withContext ReadyState.Loaded(kept.second)
         val fetched = runCatching { fetch(row.query) }.getOrNull()?.filter { it.poster != null }
         when {
-            !fetched.isNullOrEmpty() -> { runCatching { write(row.id, fetched) }; ReadyState.Loaded(fetched) }
+            !fetched.isNullOrEmpty() -> fetched.take(MAX).let { runCatching { write(row.id, it) }; ReadyState.Loaded(it) }
             kept != null -> ReadyState.Loaded(kept.second)
             else -> ReadyState.Unavailable
         }
@@ -176,14 +179,25 @@ class ReadyRowsRepository(
 
     companion object {
         /** A TMDB ready-made row's query, on [api] (the user's key). */
-        suspend fun tmdbQuery(api: Tmdb, q: ReadyQuery): List<Title> = when (q) {
-            is ReadyQuery.TmdbDiscover -> api.discoverWith(q.type, q.params)
-            ReadyQuery.TmdbGems -> api.hiddenGems(1).map { it.title }
-            is ReadyQuery.TmdbBestOf -> api.bestOf(TitleType.Movie, q.from, q.to, 1)
-            is ReadyQuery.Cinemeta -> emptyList()
+        suspend fun tmdbQuery(api: Tmdb, q: ReadyQuery): List<Title> {
+            // Three pages (about 60 titles), so a row can still fill after leaving out what Home already shows.
+            val out = ArrayList<Title>()
+            for (page in 1..PAGES) {
+                val got = when (q) {
+                    is ReadyQuery.TmdbDiscover -> api.discoverWith(q.type, q.params, page)
+                    ReadyQuery.TmdbGems -> api.hiddenGems(page).map { it.title }
+                    is ReadyQuery.TmdbBestOf -> api.bestOf(TitleType.Movie, q.from, q.to, page)
+                    is ReadyQuery.Cinemeta -> emptyList()
+                }
+                if (got.isEmpty()) break
+                out += got
+            }
+            return out
         }
+        const val PAGES = 3
         const val DAY_MS = 24L * 60 * 60 * 1000
-        const val MAX = 30
+        /** Titles kept per row: enough to refill it after leaving out what Home already shows. */
+        const val MAX = 60
         private val json = Json { ignoreUnknownKeys = true }
     }
 }

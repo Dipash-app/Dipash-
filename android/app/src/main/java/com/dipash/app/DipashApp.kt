@@ -77,6 +77,20 @@ class AppContainer(context: Context) {
     val premiumize by lazy { com.dipash.app.core.data.debrid.Premiumize(http, secrets) }
     val debrid by lazy { DebridRegistry(listOf(torBox, realDebrid, allDebrid, premiumize)) } // TorBox first when several are connected
     /** Optional: only used once the user adds their own TMDB key. */
+    /** Ready-made rows Home has loaded but isn't showing, because their titles are all on Home already. */
+    val readyHiddenNow = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+
+    /** Counts each time a network becomes available (the first, and every return after being offline). */
+    val networkReturns: kotlinx.coroutines.flow.StateFlow<Int> by lazy {
+        val count = kotlinx.coroutines.flow.MutableStateFlow(0)
+        runCatching {
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { count.value++ }
+            })
+        }
+        count
+    }
+
     /** Ready-made Home rows: loaded only when added and near the screen, kept on the phone for a day. */
     val readyRows by lazy {
         com.dipash.app.core.data.home.ReadyRowsRepository(context.cacheDir.resolve("ready-rows"),

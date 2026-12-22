@@ -256,8 +256,13 @@ class HomeViewModel(
         }
     }
 
-    /** After a key is added or the app comes back online: ask again for rows that couldn't load. */
-    fun retryReady() { ready.update { m -> m.filterValues { it is com.dipash.app.core.data.home.ReadyState.Loaded } } }
+    /**
+     * After a key is added, the network comes back, or a refresh: forget rows that couldn't load or needed a key, so
+     * the ones on screen ask again. Rows still loading keep their one request.
+     */
+    fun retryReady() {
+        ready.update { com.dipash.app.core.data.home.ReadyRows.keepOnRetry(it) }
+    }
 
     companion object {
         /** Add-on rows loaded at most: the first ones the user shows (Organise Home rows decides which). */
@@ -360,6 +365,7 @@ class HomeViewModel(
      * show yet (first run, or after an error) the placeholders return.
      */
     fun refresh() {
+        retryReady()
         loadJob?.cancel()
         val shown = feeds.value
         feeds.value = if (shown.hasRows) shown.copy(loading = false, error = null) else HomeFeeds(loading = true)

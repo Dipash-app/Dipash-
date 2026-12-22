@@ -236,7 +236,9 @@ fun HomeContent(
                 HomeLayout.TOP -> if (f.topRated.isNotEmpty()) row("top", r.title, f.topRated, onOpen, top(), "The highest rated films")
                     else if (loadingRows) placeholder("ph-top", top())
                 else -> if (com.dipash.app.core.data.home.ReadyRows.isReady(r.id)) {
-                    val pad = top()
+                    // Hidden by repeats: still composed (so it can refill), but no space at all.
+                    val hidden = state.hiddenByRepeats(r.id, readyTitles)
+                    val pad = if (hidden) 0.dp else top()
                     item(r.id) {
                         Column(Modifier.padding(top = pad).testTag("readyPlace:${r.id}")) {
                             ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], s.screen, onNeedReady, onTmdbSettings,

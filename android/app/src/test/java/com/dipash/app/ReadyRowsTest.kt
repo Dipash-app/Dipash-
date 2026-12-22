@@ -2,6 +2,8 @@ package com.dipash.app
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -237,7 +239,19 @@ class ReadyRowsTest {
         compose.onNodeWithTag("tvCard:${short.id}:note").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionCenter) }
         compose.waitForIdle()
         assertEquals(1, settings)
-        assertTrue(short.id in need)
+        // It already knows it needs a key: it isn't asked again until a retry clears that.
+        assertTrue(need.isEmpty())
+    }
+
+    @Test fun tvAsksForARowWithNothingYetOnceItIsNearTheScreen() {
+        val need = mutableListOf<String>()
+        val state = base.copy(layout = HomeLayout().addReady(av, comedy.id))
+        compose.setContent {
+            DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) { com.dipash.app.feature.tv.TvHome(state, {}, {}, {}, onNeedReady = { need += it }) } }
+        }
+        compose.onNodeWithTag("tvRows").performScrollToNode(hasTestTag("tvRow:${comedy.id}"))
+        compose.waitForIdle()
+        assertEquals(listOf(comedy.id), need)
     }
 
     // ---------- Organise Home rows ----------
@@ -251,5 +265,92 @@ class ReadyRowsTest {
         compose.onNodeWithTag("organiseRows").performScrollToNode(hasTestTag("ready:${short.id}"))
         compose.onNodeWithTag("ready:${short.id}").assertExists()
         compose.onNode(hasTestTag("ready:${short.id}").and(hasText("Add, needs key", substring = true)), useUnmergedTree = false).assertExists()
+    }
+
+    // ---------- review round 2 ----------
+
+    @Test fun aRetryKeepsLoadingRowsAndForgetsFailures() {
+        val m = mapOf("a" to ReadyState.Loading, "b" to ReadyState.Loaded(films(1)), "c" to ReadyState.Unavailable, "d" to ReadyState.NeedsKey)
+        assertEquals(setOf("a", "b"), ReadyRows.keepOnRetry(m).keys)
+    }
+
+    @Test fun aRowKeepsUpToSixtyTitlesSoItCanRefill() = runBlocking {
+        val got = repo({ 0L }, list = films(1, 90)).load(comedy) as ReadyState.Loaded
+        assertEquals(ReadyRowsRepository.MAX, got.titles.size)
+        assertEquals(60, ReadyRowsRepository.MAX); Unit
+    }
+
+    @Test fun offlineThenOnlineWithTheRowOnScreenAsksAgain() {
+        val need = mutableListOf<String>()
+        var st by androidx.compose.runtime.mutableStateOf(base.copy(layout = HomeLayout().addReady(av, comedy.id), ready = mapOf(comedy.id to ReadyState.Unavailable)))
+        compose.setContent { DipashTheme { HomeContent(st, PaddingValues(), {}, {}, {}, onNeedReady = { need += it }) } }
+        scrollTo(hasTestTag("readyUnavailable"))
+        compose.waitForIdle()
+        assertTrue("a failed row isn't asked again by itself", need.isEmpty())
+        // The network comes back: the screen's retry forgets the failure, and the row on screen asks again.
+        st = st.copy(ready = ReadyRows.keepOnRetry(st.ready))
+        compose.waitForIdle()
+        assertEquals(listOf(comedy.id), need)
+    }
+
+    @Test fun aKeyAddedWhileTheRowIsVisibleLoadsIt() {
+        val need = mutableListOf<String>()
+        var st by androidx.compose.runtime.mutableStateOf(base.copy(layout = HomeLayout().addReady(av, short.id), ready = mapOf(short.id to ReadyState.NeedsKey)))
+        compose.setContent { DipashTheme { HomeContent(st, PaddingValues(), {}, {}, {}, onNeedReady = { need += it }) } }
+        scrollTo(hasTestTag("needsKey:${short.id}"))
+        st = st.copy(ready = ReadyRows.keepOnRetry(st.ready))
+        compose.waitForIdle()
+        assertEquals(listOf(short.id), need)
+    }
+
+    @Test fun aRowHiddenByRepeatsTakesNoSpaceAndOrganiseSaysWhy() {
+        val shown = films(1)
+        val st = base.copy(feeds = base.feeds.copy(trendingMovies = shown), layout = HomeLayout().addReady(av, comedy.id), ready = mapOf(comedy.id to ReadyState.Loaded(shown)))
+        compose.setContent { DipashTheme { HomeContent(st, PaddingValues(), {}, {}, {}) } }
+        scrollTo(hasTestTag("readyPlace:${comedy.id}"))
+        assertEquals(0, compose.onNodeWithTag("readyPlace:${comedy.id}").fetchSemanticsNode().size.height)
+    }
+
+    @Test fun organiseSaysWhenAnAddedRowIsHiddenForNow() {
+        val layout = HomeLayout().addReady(av, comedy.id)
+        compose.setContent { DipashTheme { OrganiseRowsContent(layout, av + comedy.info(), {}, tmdb = true, readyHiddenNow = setOf(comedy.id)) } }
+        compose.onNodeWithTag("organiseRows").performScrollToNode(hasTestTag("hiddenNow:${comedy.id}"))
+        compose.onNodeWithText("Hidden for now: its titles are already on Home.").assertExists()
+    }
+
+    private fun tvFocused(): String? = runCatching {
+        val c = compose.onNode(androidx.compose.ui.test.isFocused()).fetchSemanticsNode().config
+        c[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
+    }.getOrNull()
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun tvFocusMovesToThePostersWhenTheLoadingCardIsReplaced() {
+        var st by androidx.compose.runtime.mutableStateOf(base.copy(feeds = HomeFeeds(loading = false), layout = HomeLayout().addReady(av, comedy.id)
+            .hide(HomeLayout.builtIn(true), HomeLayout.MOVIES, true), ready = mapOf(comedy.id to ReadyState.Loading)))
+        compose.setContent { DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) { com.dipash.app.feature.tv.TvHome(st, {}, {}, {}) } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("tvRows").performScrollToNode(hasTestTag("tvRow:${comedy.id}"))
+        compose.onNodeWithTag("tvCard:${comedy.id}:note").requestFocus()
+        assertEquals("tvCard:${comedy.id}:note", tvFocused())
+        st = st.copy(ready = mapOf(comedy.id to ReadyState.Loaded(films(1))))
+        compose.waitForIdle()
+        assertEquals("tvCard:${comedy.id}:tt1001", tvFocused())
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun tvFocusMovesToTheNextRowWhenARowIsHidden() {
+        val thriller = "ready:thriller"
+        var st by androidx.compose.runtime.mutableStateOf(base.copy(feeds = HomeFeeds(loading = false), layout = HomeLayout().addReady(av, comedy.id).addReady(av, thriller)
+            .hide(HomeLayout.builtIn(true), HomeLayout.MOVIES, true), ready = mapOf(comedy.id to ReadyState.Loaded(films(1)), thriller to ReadyState.Loaded(films(50)))))
+        compose.setContent { DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) { com.dipash.app.feature.tv.TvHome(st, {}, {}, {}) } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("tvRows").performScrollToNode(hasTestTag("tvRow:${comedy.id}"))
+        compose.onNodeWithTag("tvCard:${comedy.id}:tt1003").requestFocus()
+        // The comedy row's titles all land on Home elsewhere (the watchlist): it's hidden, and the remote moves on.
+        st = st.copy(watchlist = films(1))
+        compose.waitForIdle()
+        val f = tvFocused()
+        assertNotNull("focus never vanishes", f)
+        assertTrue("on the next row: $f", f!!.startsWith("tvCard:$thriller:") || f.startsWith("tvCard:watchlist:"))
     }
 }

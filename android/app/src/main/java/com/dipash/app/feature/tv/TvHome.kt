@@ -155,6 +155,20 @@ private fun TvClassicHome(
     val scope = rememberCoroutineScope()
     val restore = remember { FocusRequester() }
     var restored by remember { mutableStateOf(false) }
+    // When the focused card goes away (a "Loading…" card replaced by posters, or a ready-made row hidden because its
+    // titles are already on Home), the remote moves to the same place in that row, or to the next row: never nowhere.
+    var refocus by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(rows) {
+        val key = focused.value?.key ?: return@LaunchedEffect
+        if (!restored || rows.isEmpty() || rows.any { r -> r.items.any { it.key == key } }) return@LaunchedEffect
+        val r = spot.row.coerceIn(0, rows.lastIndex)
+        val i = spot.item.coerceIn(0, rows[r].items.lastIndex)
+        spot.row = r; spot.item = i
+        refocus = r to i
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        runCatching { restore.requestFocus() }
+        refocus = null
+    }
 
     Box(modifier.fillMaxSize().background(bg).testTag("tvHome")) {
         // The colours of the focused title's picture spread over the whole page as a soft glow, as on the phone Home.
@@ -180,10 +194,13 @@ private fun TvClassicHome(
                 val rowKeys = com.dipash.app.core.design.components.uniqueKeys(rows) { it.key }
                 itemsIndexed(rows, key = { i, _ -> rowKeys[i] }) { rowIndex, row ->
                     // A ready-made row loads once its place is composed (on or near the screen).
-                    if (com.dipash.app.core.data.home.ReadyRows.isReady(row.key)) LaunchedEffect(row.key) { onNeedReady(row.key) }
+                    if (com.dipash.app.core.data.home.ReadyRows.isReady(row.key)) {
+                        val notAsked = state.ready[row.key] == null
+                        LaunchedEffect(row.key, notAsked) { if (notAsked) onNeedReady(row.key) }
+                    }
                     TvCardRow(
                         row = row,
-                        restoreAt = if (!restored && rowIndex == spot.row) spot.item else -1,
+                        restoreAt = refocus?.let { (r, i) -> if (r == rowIndex) i else -1 } ?: if (!restored && rowIndex == spot.row) spot.item else -1,
                         restore = restore,
                         onFocused = { itemIndex, item ->
                             focused.value = item
