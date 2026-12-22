@@ -37,7 +37,7 @@ data class StreamFilter(
 
     /** Why this filter hides [s] ("CAM", "over 4 GB"), or null to keep it. */
     fun hides(s: AddonStream, title: String?): String? {
-        maxGb?.let { max -> fileGb(s)?.let { if (it > max) return "over ${gb(max)}" } }
+        maxGb?.let { max -> if (over(s, max) == true) return "over ${gb(max)}" }
         if (hidePhrases.isEmpty()) return null
         val w = releaseWords(s, title)
         val i = hidePhrases.indexOfFirst { contains(w, it) }
@@ -78,9 +78,25 @@ data class StreamFilter(
          */
         fun fileGb(s: AddonStream): Double? {
             s.videoSize?.let { return it / 1_073_741_824.0 }
-            val text = listOfNotNull(s.name, s.description, s.filename).joinToString("\n")
-            if (text.lineSequence().any { line -> PACK.containsMatchIn(line) && !EPISODE_ONLY.containsMatchIn(line) }) return null
+            if (packListed(s)) return null
             return StreamPicker.sizeGb(s.info().size)
+        }
+
+        /** Whether the text has a season-pack line, so a size read from it may be the whole pack's. */
+        fun packListed(s: AddonStream): Boolean =
+            listOfNotNull(s.name, s.description, s.filename).joinToString("\n").lineSequence()
+                .any { line -> PACK.containsMatchIn(line) && !EPISODE_ONLY.containsMatchIn(line) }
+
+        /**
+         * Whether [s] is over [limitGb]: true, false, or null when it can't be told. A pack's size is an upper bound for
+         * the episode, so a shown size within the limit means the file is within it too; only a pack-listed size over
+         * the limit (with no exact file size from the add-on) is unknown.
+         */
+        fun over(s: AddonStream, limitGb: Double): Boolean? {
+            s.videoSize?.let { return it / 1_073_741_824.0 > limitGb }
+            val shown = StreamPicker.sizeGb(s.info().size) ?: return null
+            if (shown <= limitGb) return false
+            return if (packListed(s)) null else true
         }
 
         /** Largest-size choices offered in Settings (null: any size). */

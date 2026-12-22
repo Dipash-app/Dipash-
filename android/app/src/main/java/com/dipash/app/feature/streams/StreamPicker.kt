@@ -139,10 +139,11 @@ object StreamPicker {
             if (info.source == "CAM" || info.source == "TS") return@mapNotNull null
             if (info.dvOnly && !dv) return@mapNotNull null
             if (rules.filter.hides(s, rules.title) != null) return@mapNotNull null
-            // The file's own size: a season pack's size in the text counts as unknown (StreamFilter.fileGb), so the 10 GB
-            // limit doesn't skip an episode for it; such a file still comes after ones known to be within the limit.
-            val gb = StreamFilter.fileGb(s)
-            val packSize = gb == null && info.size != null
+            // A season pack's size over 10 GB may be the whole pack's, not the episode's: then the size counts as
+            // unknown, so the limit doesn't skip the episode, but it comes after files known to be within the limit and
+            // is never taken at once. A pack-listed size within 10 GB is an upper bound, so the file is within it too.
+            val packSize = StreamFilter.over(s, MAX_GB) == null && info.size != null
+            val gb = if (packSize) null else (s.videoSize?.let { it / 1_073_741_824.0 } ?: sizeGb(info.size))
             val rank = rank(info, serviceOf(s, info, torrentService), rules, gb = gb) ?: return@mapNotNull null
             val instant = when {
                 s.url != null -> info.debrid == null || info.cached || (!hasUncachedHint(s) && !marksReady)

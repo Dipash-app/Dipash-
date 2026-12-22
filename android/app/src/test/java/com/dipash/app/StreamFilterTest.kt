@@ -111,6 +111,15 @@ class StreamFilterTest {
         // A file known to be within the limit comes first, even at a lower step (720p), and is the one taken at once.
         assertEquals(known.description, StreamPicker.best(g(pack, known), null, true, false)!!.stream.description)
         assertNull(StreamPicker.ideal(g(pack), null, true, false)) // never grabbed at once: its size is unknown
+        // Key window: a pack line with the episode's own size (2.5 GB) is within 10 GB either way: as before, the
+        // instant pick, and ahead of a known 720p.
+        val packLine = s("[TB⚡] 1080p", "Show.S01.1080p.WEB-GRP\nShow.S01E04.mkv 💾 2.5 GB")
+        assertEquals(packLine.description, StreamPicker.ideal(g(known, packLine), null, true, false)!!.stream.description)
+        assertEquals(packLine.description, StreamPicker.best(g(known, packLine), null, true, false)!!.stream.description)
+        // The user's largest size works the same way: 2.5 GB pack-listed and 38 GB pack-listed kept, a 6 GB episode hidden.
+        val f = StreamFilter(maxGb = 4.0)
+        assertNull(f.hides(packLine, "Show")); assertNull(f.hides(pack, "Show"))
+        assertEquals("over 4 GB", f.hides(s("[TB⚡] 1080p", "Show.S01E04.1080p.WEB 💾 6 GB"), "Show"))
     }
 
     @Test fun keptOnThisDeviceOnly() = runBlocking {
