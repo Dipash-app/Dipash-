@@ -88,6 +88,7 @@ internal fun JournalHome(
     extras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
     onOrganise: (() -> Unit)? = null,
+    yearCard: com.dipash.app.feature.memories.YearCardUi? = null,
 ) {
     val f = state.feeds
     val c = MaterialTheme.colorScheme
@@ -119,6 +120,10 @@ internal fun JournalHome(
     ) {
         item("masthead") { Masthead(today) }
         if (topCards != null) item("topCards") { Column(Modifier.padding(start = Edge, end = Edge, top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { topCards() } }
+        // Your Year in Film (December and January): near the top, as an invitation; hidden in Organise Home rows hides it.
+        state.yearCard?.let { y -> if (yearCard != null) item("year") {
+            com.dipash.app.feature.memories.YearHomeCard(y, { yearCard.onOpen(y) }, { yearCard.onDismiss(y) }, Modifier.padding(start = Edge, end = Edge, top = 12.dp))
+        } }
         if (f.error != null && feature == null) {
             item("error") { ErrorState(f.error, onRetry) }
             return@LazyColumn

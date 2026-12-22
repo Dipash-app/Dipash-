@@ -131,10 +131,12 @@ fun HomeContent(
     onPerson: (Int) -> Unit = {},
     /** Organise Home rows, offered at the end of Home. */
     onOrganise: (() -> Unit)? = null,
+    /** Your Year in Film's card (December and January), where the user placed it in Organise Home rows. */
+    yearCard: com.dipash.app.feature.memories.YearCardUi? = null,
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds, visiblePerRow = 6) { JournalRows }
-        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise)
+        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise, yearCard = yearCard)
         return
     }
     val s = Dipash.spacing
@@ -188,6 +190,9 @@ fun HomeContent(
                     }
                 }
                 HomeLayout.SCENES -> if (scenes.moments.isNotEmpty()) { val pad = top(); item("scenes") { YourScenesRow(scenes, Modifier.padding(top = pad)) } }
+                HomeLayout.YEAR -> { val y = state.yearCard; if (y != null && yearCard != null) { val pad = top(); item("year") {
+                    com.dipash.app.feature.memories.YearHomeCard(y, { yearCard.onOpen(y) }, { yearCard.onDismiss(y) }, Modifier.padding(start = s.screen, end = s.screen, top = pad))
+                } } }
                 HomeLayout.UP_NEXT -> if (state.upNext.isNotEmpty()) {
                     val pad = top()
                     item("upnext") {

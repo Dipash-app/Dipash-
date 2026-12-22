@@ -117,6 +117,23 @@ fun PassportEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** Your Year in Film from Collection. */
+@Composable
+fun YearEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(c.surface).pressable(onClick).padding(horizontal = 16.dp, vertical = 14.dp)
+            .then(Modifier.testTag("yearEntry")),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Your Year in Film", style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+            Text("What you finished, month by month, with the moments you saved", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.primary)
+    }
+}
+
 internal fun time(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

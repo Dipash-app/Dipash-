@@ -106,6 +106,26 @@ class AppContainer(context: Context) {
     /** Search asked for from outside the screen (the remote's search key, the system search): the text, "" to just open it. */
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** Where your watched titles come from, for the Passport (looked up once with the user's TMDB key). */
+    /** Your Year in Film: genres (Cinemeta, no key) and, with a TMDB key, films' directors and cast; kept on the phone. */
+    val yearFacts by lazy {
+        com.dipash.app.feature.memories.YearFactsStore(
+            context.filesDir.resolve("year/facts.json"),
+            details = { t, id ->
+                val d = metadata.details(t, id)
+                com.dipash.app.feature.memories.YearFacts(
+                    name = d.title.name, genres = d.title.genres, poster = d.title.poster, backdrop = d.title.background,
+                    runtimeMin = d.runtime?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() }?.takeIf { t == com.dipash.app.core.model.TitleType.Movie },
+                )
+            },
+            people = people@{ id ->
+                if (!tmdb.isConnected) return@people null
+                val directors = tmdb.factsFor(com.dipash.app.core.model.TitleType.Movie, id)?.directors.orEmpty().map { (pid, n) -> com.dipash.app.feature.memories.FactPerson(pid, n, null) }
+                val cast = tmdb.castFor(com.dipash.app.core.model.TitleType.Movie, id).take(5).map { com.dipash.app.feature.memories.FactPerson(it.id, it.name, it.photo) }
+                directors to cast
+            },
+        )
+    }
+    val yearOffer by lazy { com.dipash.app.feature.memories.YearOffer(context.getSharedPreferences("year_in_film", android.content.Context.MODE_PRIVATE), playback) }
     val passport by lazy { com.dipash.app.core.data.passport.PassportRepository(context.filesDir.resolve("passport")) { t, id -> tmdb.factsFor(t, id) } }
     /** Cinema Journal Home extras (Double Feature, Unexpected Pick, Three Reasons, Somewhere on Earth, anniversaries). */
     val journalEditions by lazy { com.dipash.app.core.data.journal.JournalEditions(tmdb, frame, passport, playback) }

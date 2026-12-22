@@ -109,6 +109,7 @@ internal fun TvJournalHome(
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
     onOrganise: () -> Unit = {},
+    onYear: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
     val c = MaterialTheme.colorScheme
     val blocks = remember(state, extras, today) { tvJournalBlocks(state, extras, today) }
@@ -172,6 +173,7 @@ internal fun TvJournalHome(
                                 is TvCardAction.Resume -> onResume(a.entry)
                                 is TvCardAction.Next -> onUpNext(a.upNext)
                                 TvCardAction.Organise -> onOrganise()
+                                is TvCardAction.Year -> onYear(a.year, a.open)
                             }
                         },
                         named = block.named,

@@ -289,6 +289,8 @@ class BatchETest {
         override suspend fun delete(key: String) { map.remove(key) }
         override suspend fun clear() = map.clear()
         override suspend fun portable() = map.values.toList()
+        override suspend fun finished() = map.values.filter { it.finished }
+        override suspend fun oldest() = map.values.minOfOrNull { it.updatedAt }
     }
 
     // ---------- Wikidata requests ----------

@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -58,7 +61,7 @@ class MemoriesPreviewShotsTest {
                 val colors = listOf(Color(0xFFE53935), Color(0xFFFFEB3B), Color(0xFF1E88E5), Color.White, Color(0xFF111111), Color(0xFF43A047))
                 val w = size.width / 14; for (i in 0 until 14) for (j in 0 until 30) drawRect(colors[(i * 7 + j * 3) % colors.size], Offset(i * w, j * size.height / 30), Size(w, size.height / 30))
             }
-            else -> Scene(url.removePrefix("art:").toInt(), m)
+            else -> Scene(url.removePrefix("art:").toIntOrNull() ?: (url.hashCode() and 0xffff), m)
         }
     }
 
@@ -161,5 +164,71 @@ class MemoriesPreviewShotsTest {
     }
     @Config(qualifiers = "w800dp-h700dp-xhdpi") @Test fun cardsJournal() = shot("cards_journal", journal = true, palette = JournalPalette.Paper) {
         Row(Modifier.padding(20.dp)) { MomentCard(gates, CardShape.Tall, picture = { m -> Scene(3, m) }); Box(Modifier.padding(10.dp)); MomentCard(harbour, CardShape.Square, picture = frame) }
+    }
+
+    // ---------- Real screens: a year of history worked out by the calculator, shown by the screen the app opens ----------
+
+    private val z = java.time.ZoneId.of("Asia/Kolkata")
+    private fun day(m: Int, d: Int, h: Int = 21) = java.time.ZonedDateTime.of(2026, m, d, h, 0, 0, 0, z).toInstant().toEpochMilli()
+    private val names = listOf("Dune Sea", "Afterlight", "The Long Field", "Paper Moons", "Northbound", "A Quiet Harbour", "Saltwater", "Red Orchard",
+        "Glass Rivers", "The Lantern Keeper", "Low Tide", "Ninefold", "Summer of Kites", "Brass Hours", "The Cartographer", "Small Hours",
+        "Thunder Road", "Winter Light", "Monsoon Letters", "The Last Reel", "Ferryman", "Copper Sky")
+    private val history: List<com.dipash.app.core.data.playback.PlaybackEntry> = buildList {
+        names.forEachIndexed { i, n ->
+            val m = listOf(1, 2, 3, 3, 4, 5, 5, 5, 6, 7, 8, 8, 8, 8, 9, 10, 10, 11, 11, 12, 12, 12)[i]
+            add(com.dipash.app.core.data.playback.PlaybackEntry("tt10000${10 + i}", "https://x", n, "Torrentio", 0, (95 + (i * 17) % 90) * 60_000L, true, day(m, 3 + i % 20)))
+        }
+        add(com.dipash.app.core.data.playback.PlaybackEntry("tt1000099", "https://x", "Epic of Hours", "Torrentio", 0, 201 * 60_000L, true, day(2, 14)))
+        (1..10).forEach { e -> add(com.dipash.app.core.data.playback.PlaybackEntry("tt2000001:1:$e", "", "Twelve Gates · S1 E$e · Ep", "Torrentio", 0, 48 * 60_000L, true, day(8, 1 + e))) }
+        (1..6).forEach { e -> add(com.dipash.app.core.data.playback.PlaybackEntry("tt2000002:2:$e", "", "Harbour Lights · S2 E$e · Ep", "Torrentio", 0, 42 * 60_000L, true, day(11, 2 + e))) }
+        // Not counted: half-watched, and marked watched by hand (no real date).
+        add(com.dipash.app.core.data.playback.PlaybackEntry("tt3000001", "https://x", "Half Seen", "Torrentio", 3_000_000, 6_000_000, false, day(6, 1)))
+        add(com.dipash.app.core.data.playback.PlaybackEntry("tt3000002", "", "Marked Only", com.dipash.app.feature.memories.YearCalc.MARKED, 0, 0, true, day(7, 1)))
+    }
+    private val genresPool = listOf("Drama", "Drama", "Thriller", "Romance", "Science Fiction", "Drama", "Comedy", "Mystery")
+    private val people = listOf(com.dipash.app.feature.memories.FactPerson(11, "Mira Anand", "face:1"), com.dipash.app.feature.memories.FactPerson(12, "Tomas Reyes", "face:2"),
+        com.dipash.app.feature.memories.FactPerson(13, "Ines Okafor", "face:3"), com.dipash.app.feature.memories.FactPerson(14, "Kenji Moreau", "face:4"))
+    private val facts: Map<String, com.dipash.app.feature.memories.YearFacts> = (history.map { it.key.substringBefore(':') }.distinct()).mapIndexed { i, id ->
+        id to com.dipash.app.feature.memories.YearFacts(
+            genres = listOf(genresPool[i % genresPool.size], genresPool[(i + 3) % genresPool.size]).distinct(),
+            poster = "art:$i", backdrop = "art:${i + 7}",
+            directors = listOf(people[i % 3].takeIf { i % 2 == 0 } ?: people[3]), cast = listOf(people[(i + 1) % 4]), withPeople = true,
+        )
+    }.toMap()
+    private val lib = listOf("tt1000015", "tt1000020", "tt1000099").map { com.dipash.app.core.data.library.LibraryEntry(it, "movie", "", null, null, "2019", null, false, true, day(9, 9)) }
+    private val savedMoments = listOf(
+        com.dipash.app.core.data.moments.Moment(id = "m1", key = "tt1000010", title = "Dune Sea", uri = "", origin = "", positionMs = 6_730_000, createdAt = day(1, 4), line = "Walk without rhythm, and you won't be heard."),
+        com.dipash.app.core.data.moments.Moment(id = "m2", key = "tt2000001:1:10", title = "Twelve Gates · S1 E10", uri = "", origin = "", positionMs = 2_493_000, createdAt = day(8, 12), line = "Most of life is letting go."),
+    )
+    private fun real(year: Int = 2026, entries: List<com.dipash.app.core.data.playback.PlaybackEntry> = history, tmdb: Boolean = true, withFacts: Boolean = true) =
+        com.dipash.app.feature.memories.YearUi(com.dipash.app.feature.memories.YearCalc.review(year, z, com.dipash.app.feature.memories.YearCalc.finished(entries), lib, savedMoments,
+            if (withFacts) facts else emptyMap(), entries.minOfOrNull { it.updatedAt }, tmdb, momentPicture = { if (it == "m1") "art:30" else null }), listOf(2026, 2025))
+    private fun screen(ui: com.dipash.app.feature.memories.YearUi, tv: Boolean = false) = @Composable {
+        com.dipash.app.feature.memories.YearScreen(ui, androidx.compose.foundation.layout.PaddingValues(), tv, {}, {}, {}, {}, art = sampleArt)
+    }
+
+    @Config(qualifiers = "w411dp-h4200dp-xhdpi") @Test fun realYearDark() = shot("real_year_dark", content = screen(real()))
+    @Config(qualifiers = "w411dp-h4200dp-xhdpi") @Test fun realYearJournalPaper() = shot("real_year_journal_paper", journal = true, palette = JournalPalette.Paper, content = screen(real()))
+    @Config(qualifiers = "w411dp-h4200dp-xhdpi") @Test fun realYearLight() = shot("real_year_light", ThemeMode.Lumiere, content = screen(real()))
+    @Config(qualifiers = "w960dp-h3400dp-mdpi") @Test fun realYearTv() = shot("real_year_tv", journal = true, tv = true, content = screen(real(), tv = true))
+    @Config(qualifiers = "w411dp-h2600dp-xhdpi") @Test fun realYearNoKeyOffline() = shot("real_year_nokey_offline", content = screen(real(tmdb = false, withFacts = false)))
+    @Config(qualifiers = "w411dp-h2200dp-xhdpi") @Test fun realYearEpisodesOnly() = shot("real_year_episodes_only", journal = true, content = screen(real(entries = history.filter { it.key.count { c -> c == ':' } == 2 })))
+    @Config(qualifiers = "w411dp-h1500dp-xhdpi") @Test fun realYearEmpty() = shot("real_year_empty", content = screen(real(entries = emptyList())))
+    @Config(qualifiers = "w411dp-h1600dp-xhdpi") @Test fun realYearLargeText() = shot("real_year_large_text") {
+        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 1.6f)) { screen(real(entries = history.take(4)))() }
+    }
+    @Config(qualifiers = "w411dp-h700dp-xhdpi") @Test fun homeCardAndCollection() = shot("home_card_and_collection") {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background).padding(20.dp)) {
+            com.dipash.app.feature.memories.YearHomeCard(2026, {}, {})
+            Box(Modifier.padding(10.dp))
+            com.dipash.app.feature.library.YearEntry({})
+        }
+    }
+    @Config(qualifiers = "w411dp-h700dp-xhdpi") @Test fun homeCardJournal() = shot("home_card_journal", journal = true, palette = JournalPalette.Paper) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background).padding(20.dp)) {
+            com.dipash.app.feature.memories.YearHomeCard(2026, {}, {})
+            Box(Modifier.padding(10.dp))
+            com.dipash.app.feature.library.YearEntry({})
+        }
     }
 }

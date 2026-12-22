@@ -300,7 +300,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         ) {
             screen(Tab.Home.route) {
                 val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb, container.homeFeeds,
-                    layoutFlow = container.settings.settings.map { it.homeLayout }) }
+                    layoutFlow = container.settings.settings.map { it.homeLayout }, yearCard = container.yearOffer.year) }
+                val yearCard = remember { com.dipash.app.feature.memories.YearCardUi({ nav.navigate("year/$it") }, container.yearOffer::dismiss) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by this entry so the stream page (pushed on top) shares it, as from a title page.
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
@@ -330,6 +331,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         extras = if (tvJournal) journalExtras else null,
                         onPerson = { nav.navigate("person/$it") },
                         onOrganise = { nav.navigate("home/rows") },
+                        onYear = { y, openIt -> if (openIt) yearCard.onOpen(y) else yearCard.onDismiss(y) },
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
@@ -344,6 +346,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onBrowse = browse,
                         journalExtras = journalExtras,
                         onOrganise = { nav.navigate("home/rows") },
+                        yearCard = yearCard,
                         onPerson = { nav.navigate("person/$it") },
                         scenes = com.dipash.app.feature.home.ScenesUi(
                             moments = homeMoments,
@@ -432,6 +435,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onMomentNote = { id, note -> scope.launch { container.moments.setNote(id, note) } },
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
                     onPassport = { nav.navigate("passport") },
+                    onYearInFilm = { nav.navigate("year/" + com.dipash.app.feature.memories.YearOffer.latest(java.time.LocalDate.now())) },
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
@@ -444,12 +448,25 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onMomentDelete = { id -> scope.launch { container.moments.delete(id) } },
                     // Journal: the passport is its own Collection tab, so no card for it here.
                     onPassport = if (journal) null else ({ nav.navigate("passport") }),
+                    onYearInFilm = { nav.navigate("year/" + com.dipash.app.feature.memories.YearOffer.latest(java.time.LocalDate.now())) },
                     museum = com.dipash.app.feature.capsules.rememberMuseum(state.shelf == com.dipash.app.feature.library.Shelf.Museum),
                     onExhibit = openExhibit,
                     onYear = { g -> yearInFilm = com.dipash.app.core.data.capsules.Museum.yearInFilm(g, container.capsules.capsules.value, System.currentTimeMillis()) },
                 ) }
                 yearInFilm?.let { y -> com.dipash.app.feature.capsules.YearInFilmDialog(y) { yearInFilm = null } }
                 }
+            }
+            screen("year/{year}") { e ->
+                val year = e.arguments?.getString("year")?.toIntOrNull() ?: java.time.LocalDate.now().year
+                val vm = viewModel { com.dipash.app.feature.memories.YearViewModel(year, container.playback, container.library, container.moments, container.yearFacts, { container.tmdb.isConnected }) }
+                val ui by vm.state.collectAsStateWithLifecycle()
+                com.dipash.app.feature.memories.YearScreen(
+                    ui, padding, tv,
+                    onTitle = { t -> open(Title(t.id, t.type, t.name, t.poster, t.backdrop, null, t.year)) },
+                    onPerson = { nav.navigate("person/$it") },
+                    onYear = vm::show,
+                    onBack = { nav.popBackStack() },
+                )
             }
             screen("passport") {
                 val vm = viewModel { com.dipash.app.feature.passport.PassportViewModel(container.playback, container.passport, container.tmdb.isConnected) }

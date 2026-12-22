@@ -81,6 +81,8 @@ fun LibraryContent(
     onMomentNote: (String, String) -> Unit = { _, _ -> },
     onMomentDelete: (String) -> Unit = {},
     onPassport: (() -> Unit)? = null,
+    /** Your Year in Film (always offered here, all year). */
+    onYearInFilm: (() -> Unit)? = null,
     /** Batch F: the Museum shelf (galleries per year from local history). */
     museum: com.dipash.app.feature.capsules.MuseumUi = com.dipash.app.feature.capsules.MuseumUi(),
     onExhibit: (String, TitleType) -> Unit = { _, _ -> },
@@ -98,6 +100,7 @@ fun LibraryContent(
             Column {
                 ScreenTitle("Library", inset = false)
                 if (onPassport != null) PassportEntry(onPassport, Modifier.padding(bottom = s.md))
+                if (onYearInFilm != null) YearEntry(onYearInFilm, Modifier.padding(bottom = s.md))
                 Segmented(Shelf.entries, state.shelf, { it.label }, onShelf, Modifier.fillMaxWidth())
                 if (state.shelf != Shelf.Moments && state.shelf != Shelf.Museum) Row(Modifier.padding(top = s.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("All", state.filter == null, { onFilter(null) })

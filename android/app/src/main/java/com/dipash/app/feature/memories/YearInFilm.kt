@@ -3,6 +3,17 @@ package com.dipash.app.feature.memories
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalDensity
+import com.dipash.app.core.design.components.JournalButton
+import com.dipash.app.core.design.components.focusRing
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,7 +59,7 @@ data class YearTitle(
 )
 
 /** A person the year page names (director or actor), with how many of the year's titles they're in. */
-data class YearPerson(val name: String, val count: Int, val role: String, val photo: String? = null)
+data class YearPerson(val name: String, val count: Int, val role: String, val photo: String? = null, val tmdbId: Int? = null)
 
 /** A saved moment as the year page shows it; [picture] is its saved frame, if there is one. */
 data class YearMoment(val id: String, val title: String, val time: String, val words: String, val picture: String? = null)
@@ -77,8 +88,10 @@ data class YearReview(
     val months: List<Int>,
     val favourites: List<YearTitle>,
     val moments: List<YearMoment>,
-    /** False without a TMDB key: genres and people need it. */
+    /** True when genres are known for most of the year's titles (looked up once online, then kept). */
     val hasDetails: Boolean,
+    /** True without a TMDB key: the people chapter needs one. */
+    val peopleNeedKey: Boolean = false,
     /** The opening picture: a favourite's or the last title's backdrop, or a saved moment's frame. */
     val cover: String? = null,
     /** The cover colour of the year's posters (worked out once, from the posters already on the phone). */
@@ -88,9 +101,10 @@ data class YearReview(
     val busiest: Int? get() = months.withIndex().maxByOrNull { it.value }?.takeIf { it.value >= 2 && films + episodes >= 6 }?.index
     /** Chapters with enough in them to be worth a page. */
     val showGenres get() = hasDetails && genres.isNotEmpty() && titles >= 5
-    val showPeople get() = hasDetails && people.any { it.count >= 2 }
+    val showPeople get() = people.any { it.count >= 2 }
+    val empty get() = films == 0 && episodes == 0
     val showMonths get() = busiest != null
-    val showBookends get() = first != null && last != null && first.id != last.id && titles >= 4
+    val showBookends get() = first != null && last != null && first.id != last.id && !small
     val small get() = titles <= 5
 }
 
@@ -108,7 +122,7 @@ fun momentTime(ms: Long): String {
 
 /** The opening line: short, warm and specific to what's there. */
 fun headline(r: YearReview): String = when {
-    r.titles == 0 -> "A quiet year at the pictures"
+    r.empty -> "A quiet year at the pictures"
     r.small -> "${spelled(r.titles).replaceFirstChar { it.uppercase() }} ${if (r.titles == 1) "story" else "stories"}, chosen well"
     r.films >= 50 -> "A year spent in the dark, happily"
     else -> "Your ${r.year} at the pictures"
@@ -117,7 +131,7 @@ fun headline(r: YearReview): String = when {
 /** Draws a picture by its address, or [fallback]'s designed stand-in when there is none. The app passes Artwork. */
 typealias YearArt = @Composable (url: String?, name: String, modifier: Modifier) -> Unit
 
-private val defaultArt: YearArt = { url, name, m ->
+internal val defaultArt: YearArt = { url, name, m ->
     if (url == null) DesignedPanel(name, m) else com.dipash.app.core.design.components.Artwork(url, name, m, showFallbackText = false)
 }
 
@@ -135,15 +149,25 @@ fun YearInFilmPage(
     tv: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
     art: YearArt = defaultArt,
+    /** Other years with history, newest first (this one left out), and how to open one. */
+    years: List<Int> = emptyList(),
+    onYear: (Int) -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val edge = if (tv) 64.dp else 22.dp
+    CompositionLocalProvider(LocalYearTv provides tv) {
     LazyColumn(
         modifier.fillMaxSize().background(c.background).testTag("yearPage"),
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding() + 48.dp),
     ) {
         item { Cover(r, edge, tv, art) }
         item { Numbers(r, edge, tv) }
+        if (r.empty) item {
+            Chapter("STILL TO COME", "Nothing finished on this device in ${r.year} yet", edge) {
+                Text(modifier = Modifier.yearStop(), text = "When you watch a film or an episode to the end, it starts here. Your year is kept on this device.",
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (r.small && r.all.isNotEmpty()) item { Chapter("THE SHORT LIST", if (r.titles == 1) "The one you watched" else "Every one of them", edge) { Spread(r.all, onTitle, art, tv) } }
         if (r.showBookends) item {
             Chapter("BOOKENDS", "How the year opened and closed", edge) {
@@ -154,8 +178,8 @@ fun YearInFilmPage(
                 }
             }
         }
-        if (r.showMonths) item { Chapter("THE CALENDAR", "${MONTHS[r.busiest!!]} was your busiest month", edge) { MonthStrip(r.months, r.busiest!!) } }
-        if (r.showGenres) item { Chapter("WHAT YOU REACHED FOR", genreLine(r), edge) { Genres(r.genres.take(5)) } }
+        if (r.showMonths) item { Chapter("THE CALENDAR", "${MONTHS[r.busiest!!]} was your busiest month", edge) { Box(Modifier.yearStop()) { MonthStrip(r.months, r.busiest!!) } } }
+        if (r.showGenres) item { Chapter("WHAT YOU REACHED FOR", genreLine(r), edge) { Box(Modifier.yearStop()) { Genres(r.genres.take(5)) } } }
         if (r.showPeople) item { Chapter("FAMILIAR FACES", "The people you kept coming back to", edge) { People(r.people.filter { it.count >= 2 }.take(if (tv) 6 else 4), onPerson, art, tv) } }
         if (!r.small && r.longest != null && (r.longest.minutes ?: 0) >= 150) item {
             Chapter("THE LONG HAUL", "The longest sitting of your year", edge) { Wide(r.longest, hm(r.longest.minutes!!), onTitle, art, tv) }
@@ -164,9 +188,29 @@ fun YearInFilmPage(
         if (r.moments.isNotEmpty()) item {
             Chapter("MOMENTS", if (r.moments.size == 1) "The one moment you saved" else "${spelled(r.moments.size).replaceFirstChar { it.uppercase() }} moments you saved", edge) { Moments(r.moments.take(3), art, tv) }
         }
+        val others = years.filter { it != r.year }
+        if (others.isNotEmpty()) item {
+            Chapter("EARLIER YEARS", "Your history goes back further", edge) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    others.forEach { y -> JournalButton(y.toString(), filled = false, modifier = Modifier.testTag("year:$y").yearFocus(RoundedCornerShape(50)), onClick = { onYear(y) }) }
+                }
+            }
+        }
         item { Colophon(r, edge) }
     }
+    }
 }
+
+/** True on the TV: every block takes the remote's focus (with a visible ring), so a long page scrolls to its end. */
+private val LocalYearTv = staticCompositionLocalOf { false }
+
+/** On TV, a gold ring while focused (no grow for wide blocks). */
+@Composable private fun Modifier.yearFocus(shape: Shape = RectangleShape, grow: Float = 1.03f): Modifier =
+    if (LocalYearTv.current) focusRing(shape, grow) else this
+
+/** On TV, a block with nothing to press still takes focus, so the remote can read every chapter. */
+@Composable private fun Modifier.yearStop(): Modifier =
+    if (LocalYearTv.current) focusRing(RectangleShape, 1f).focusable() else this
 
 private fun genreLine(r: YearReview): String {
     val (g, n) = r.genres.first()
@@ -199,10 +243,10 @@ private fun genreLine(r: YearReview): String {
     val cells = buildList {
         if (r.films > 0) add(r.films.toString() to if (r.films == 1) "film" else "films")
         if (r.episodes > 0) add(r.episodes.toString() to (if (r.episodes == 1) "episode" else "episodes") + if (r.shows > 0) " of ${count(r.shows, "show")}" else "")
-        if (r.hours > 0) add(r.hours.toString() to if (r.hours == 1) "hour" else "hours")
+        if (r.hours > 0) add(r.hours.toString() to (if (r.hours == 1) "hour" else "hours") + if (r.hoursFromRuntime) ", estimated" else "")
     }
     if (cells.isEmpty()) return
-    Column(Modifier.padding(horizontal = edge).padding(bottom = 8.dp)) {
+    Column(Modifier.padding(horizontal = edge).padding(bottom = 8.dp).yearStop()) {
         HorizontalDivider(color = c.outline, thickness = 0.5.dp)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 18.dp)) {
             cells.forEachIndexed { i, (n, label) ->
@@ -240,18 +284,20 @@ private fun genreLine(r: YearReview): String {
 /** A poster at an exact 2:3 (same height for every poster in a row), with its name once: under it only if there's art. */
 @Composable private fun Poster(t: YearTitle, width: Dp, onTitle: (YearTitle) -> Unit, art: YearArt, caption: Boolean = true) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.width(width).clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
+    Column(Modifier.width(width).yearFocus().clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
         art(t.poster, if (t.poster == null) t.name else "", Modifier.width(width).height(width * 1.5f))
-        if (caption) Box(Modifier.height(CAPTION)) {
+        if (caption) Box(Modifier.height(captionHeight())) {
             if (t.poster != null) Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
 
-private val CAPTION = 28.dp
+/** Room for one line of name under a poster; grows with the phone's text size, so large text is never cut. */
+@Composable private fun captionHeight(): Dp = 28.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
 
 /** A short year's titles, large: one big poster beside two (or one) smaller, like a magazine spread. */
 @Composable private fun Spread(items: List<YearTitle>, onTitle: (YearTitle) -> Unit, art: YearArt, tv: Boolean) {
+    val caption = captionHeight()
     BoxWithConstraints {
         val gap = 12.dp
         when {
@@ -265,7 +311,7 @@ private val CAPTION = 28.dp
             items.size == 2 -> { val half = (maxWidth - gap) / 2; Row(horizontalArrangement = Arrangement.spacedBy(gap)) { items.forEach { Poster(it, half, onTitle, art) } } }
             else -> {
                 // Both columns end together: big poster + caption = two small posters + captions + the gap between.
-                val small = (maxWidth - gap - (CAPTION + gap) / 1.5f) / 3
+                val small = (maxWidth - gap - (caption + gap) / 1.5f) / 3
                 val big = maxWidth - gap - small
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Poster(items[0], big, onTitle, art)
@@ -300,7 +346,7 @@ private val CAPTION = 28.dp
 /** A wide backdrop with the title over its lower edge. */
 @Composable private fun Wide(t: YearTitle, label: String, onTitle: (YearTitle) -> Unit, art: YearArt, tv: Boolean) {
     val c = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
+    BoxWithConstraints(Modifier.fillMaxWidth().yearFocus(grow = 1f).clickable(role = Role.Button, onClickLabel = "Open ${t.name}") { onTitle(t) }) {
         val w = if (tv) maxWidth * 0.6f else maxWidth
         Box(Modifier.width(w).height(w * 9f / 16f)) {
             art(t.backdrop ?: t.poster, if (t.backdrop == null && t.poster == null) t.name else "", Modifier.fillMaxSize())
@@ -347,10 +393,11 @@ private val CAPTION = 28.dp
 
 @Composable private fun People(people: List<YearPerson>, onPerson: (YearPerson) -> Unit, art: YearArt, tv: Boolean) {
     val c = MaterialTheme.colorScheme
-    val per = if (tv) 6 else 4
+    // Large text: three to a row, so every name and role still fits.
+    val per = if (tv) 6 else if (LocalDensity.current.fontScale >= 1.3f) 3 else 4
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         people.take(per).forEach { p ->
-            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Open ${p.name}") { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).yearFocus(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Open ${p.name}") { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(if (tv) 96.dp else 72.dp).clip(CircleShape).border(1.dp, c.primary.copy(alpha = 0.6f), CircleShape)) {
                     if (p.photo != null) art(p.photo, "", Modifier.fillMaxSize())
                     else Box(Modifier.fillMaxSize().background(com.dipash.app.core.design.components.personBrush(p.name)), contentAlignment = Alignment.Center) {
@@ -359,7 +406,9 @@ private val CAPTION = 28.dp
                 }
                 Text(p.name, fontFamily = SerifDisplay, fontSize = 15.sp, lineHeight = 18.sp, color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-                Text("${p.role} · ${p.count}", style = MaterialTheme.typography.labelSmall, color = c.primary)
+                // Role and count on their own lines, so large text wraps between words, never inside one.
+                Text(p.role, style = MaterialTheme.typography.labelSmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (p.count == 1) "1 title" else "${p.count} titles", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1)
             }
         }
         repeat(per - people.size.coerceAtMost(per)) { Spacer(Modifier.weight(1f)) }
@@ -370,7 +419,7 @@ private val CAPTION = 28.dp
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         moments.forEach { m ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.yearStop(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(if (tv) 200.dp else 128.dp).height(if (tv) 112.dp else 72.dp)) {
                     art(m.picture, if (m.picture == null) m.time else "", Modifier.fillMaxSize())
                 }
@@ -388,10 +437,11 @@ private val CAPTION = 28.dp
     val lines = buildList {
         add("Counted from this device's watch history" + (r.historySince?.let { ", which starts on $it" } ?: "") + ". Rewatches count once; titles you didn't finish aren't counted.")
         if (r.hoursFromRuntime) add("Hours are worked out from running times.")
-        if (!r.hasDetails) add("Add a TMDB key in Settings to see your genres and the people you watched most.")
+        if (!r.hasDetails && !r.empty) add("Genres appear once Dipash has been online with this page open; they're kept on the phone after that.")
+        if (r.peopleNeedKey && r.films >= 4) add("With a TMDB key (Settings) this page also shows the directors and actors you watched most.")
         add("Nothing here leaves your device.")
     }
-    Column(Modifier.padding(horizontal = edge).padding(top = 36.dp)) {
+    Column(Modifier.padding(horizontal = edge).padding(top = 36.dp).yearStop()) {
         HorizontalDivider(color = c.outline, thickness = 0.5.dp)
         lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)) }
     }

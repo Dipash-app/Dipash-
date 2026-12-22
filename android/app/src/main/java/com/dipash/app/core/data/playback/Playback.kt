@@ -64,7 +64,15 @@ interface PlaybackDao {
     @Query("DELETE FROM playback")
     suspend fun clear()
 
-    /** Entries keyed by IMDb id: the ones that mean the same thing on another device. */
+    /** Finished entries, for Your Year in Film. */
+    @Query("SELECT * FROM playback WHERE finished = 1")
+    suspend fun finished(): List<PlaybackEntry>
+
+    /** When this device's history starts (the oldest change), or null when it's empty. */
+    @Query("SELECT MIN(updatedAt) FROM playback WHERE updatedAt > 0")
+    suspend fun oldest(): Long?
+
+        /** Entries keyed by IMDb id: the ones that mean the same thing on another device. */
     @Query("SELECT * FROM playback WHERE `key` LIKE 'tt%'")
     suspend fun portable(): List<PlaybackEntry>
 }
@@ -89,6 +97,8 @@ class PlaybackRepository(private val dao: PlaybackDao) {
     suspend fun remove(key: String) { dao.delete(key); listener?.onEntryChanged(key, deleted = true) }
     suspend fun clear() { dao.clear(); listener?.onHistoryCleared() }
     suspend fun portable(): List<PlaybackEntry> = dao.portable()
+    suspend fun finished(): List<PlaybackEntry> = dao.finished()
+    suspend fun oldest(): Long? = dao.oldest()
 
     /** Restores an entry from a backup (without its stream address), keeping whichever copy changed last. */
     suspend fun import(entry: PlaybackEntry) {

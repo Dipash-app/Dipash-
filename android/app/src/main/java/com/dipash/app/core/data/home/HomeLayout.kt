@@ -107,6 +107,8 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
         const val SERIES = "series"
         const val NEW = "new"
         const val TOP = "top"
+        /** Your Year in Film: a card shown in December and January only. */
+        const val YEAR = "year"
 
         fun addonId(catalogKey: String) = ADDON + catalogKey
 
@@ -114,6 +116,7 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
         fun builtIn(tv: Boolean): List<RowInfo> = listOfNotNull(
             RowInfo(CONTINUE, "Continue Watching"),
             RowInfo(SCENES, "Your scenes").takeIf { !tv },
+            RowInfo(YEAR, "Your Year in Film"),
             RowInfo(UP_NEXT, "Continue Series"),
             RowInfo(PICK, "Tonight’s pick").takeIf { !tv },
             RowInfo(FEATURED, "Featured").takeIf { tv },

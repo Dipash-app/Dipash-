@@ -104,12 +104,14 @@ fun TvHome(
     extras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
     onOrganise: () -> Unit = {},
+    /** Your Year in Film's card: (year, open) — open it, or dismiss it for that year. */
+    onYear: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
     // Cinema Journal on TV (Settings → Appearance): its own Home, read like an edition. Off: this classic Home, unchanged.
     if (com.dipash.app.core.design.LocalTvJournal.current) {
-        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier, onOrganise = onOrganise)
+        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier, onOrganise = onOrganise, onYear = onYear)
     } else {
-        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise)
+        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise, onYear)
     }
 }
 
@@ -122,6 +124,7 @@ private fun TvClassicHome(
     onUpNext: (UpNext) -> Unit,
     modifier: Modifier,
     onOrganise: () -> Unit = {},
+    onYear: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
     val rows = remember(state) { tvRows(state) }
     val bg = MaterialTheme.colorScheme.background
@@ -186,6 +189,7 @@ private fun TvClassicHome(
                                 is TvCardAction.Resume -> onResume(a.entry)
                                 is TvCardAction.Next -> onUpNext(a.upNext)
                                 TvCardAction.Organise -> onOrganise()
+                                is TvCardAction.Year -> onYear(a.year, a.open)
                             }
                         },
                     )
@@ -227,11 +231,14 @@ sealed interface TvCardAction {
     data class Next(val upNext: UpNext) : TvCardAction
     /** Opens Organise Home rows (the last card on TV Home). */
     data object Organise : TvCardAction
+    /** Your Year in Film's card: open it, or dismiss it for that year. */
+    data class Year(val year: Int, val open: Boolean) : TvCardAction
 }
 
 data class TvRowModel(val key: String, val heading: String, val items: List<TvCardItem>)
 
 const val ORGANISE_ROW = "organise"
+const val YEAR_ROW = "year"
 
 /** The rows in the user's order (by default: Continue Watching, Continue Series, Featured, Your Watchlist, then the catalogues). */
 fun tvRows(state: HomeUiState): List<TvRowModel> {
@@ -262,6 +269,12 @@ fun tvRows(state: HomeUiState): List<TvRowModel> {
                     action = TvCardAction.Next(u),
                 )
             })
+            HomeLayout.YEAR -> state.yearCard?.let { y -> out += TvRowModel(YEAR_ROW, r.title, listOf(
+                TvCardItem(key = "year:open", title = "Open your $y", facts = "Your Year in Film", story = "What you finished, who you kept coming back to, and the moments you saved. Made on this TV.",
+                    poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Year(y, open = true)),
+                TvCardItem(key = "year:dismiss", title = "Not now", facts = "Hide this card for $y", story = "It's always in Collection.",
+                    poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Year(y, open = false)),
+            )) }
             HomeLayout.FEATURED -> titles("featured", r.title, f.featured)
             HomeLayout.WATCHLIST -> titles("watchlist", r.title, state.watchlist)
             HomeLayout.PICKED -> state.because.filter { it.heading == HomeViewModel.PICKED_HEADING }.forEach { titles("because-" + it.heading, r.title, it.items) }

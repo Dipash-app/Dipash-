@@ -71,6 +71,7 @@ fun TvLibrary(
     onMomentNote: (String, String) -> Unit = { _, _ -> },
     onMomentDelete: (String) -> Unit = {},
     onPassport: (() -> Unit)? = null,
+    onYearInFilm: (() -> Unit)? = null,
     museum: MuseumUi = MuseumUi(),
     onExhibit: (String, TitleType) -> Unit = { _, _ -> },
     onYear: (com.dipash.app.core.data.capsules.Museum.Gallery) -> Unit = {},
@@ -111,6 +112,10 @@ fun TvLibrary(
                     Text("PASSPORT", style = Kicker, color = c.primary, modifier = Modifier.padding(start = 14.dp, bottom = 4.dp))
                 }
                 TvPaneItem("Film passport", null, false, Modifier.testTag("tvShelf:Passport"), onClick = onPassport)
+            }
+            if (onYearInFilm != null) {
+                if (onPassport == null) Spacer(Modifier.height(14.dp))
+                TvPaneItem("Your Year in Film", null, false, Modifier.testTag("tvShelf:Year"), onClick = onYearInFilm)
             }
         }
         // Right: what's on the shelf.

@@ -29,6 +29,7 @@ import com.dipash.app.core.model.Episode
 import com.dipash.app.core.model.TitleDetails
 import com.dipash.app.feature.streams.StreamTarget
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -72,6 +73,8 @@ data class HomeUiState(
     val layout: HomeLayout = HomeLayout(),
     /** Every enabled add-on catalog, loaded or not (Organise Home rows lists hidden ones too). */
     val catalogs: List<AddonCatalog> = emptyList(),
+    /** Your Year in Film: the year its Home card offers (December: this year; January: the one just ended), or null. */
+    val yearCard: Int? = null,
 ) {
     /** The rows this Home can show ([tv]: the TV's), in the user's order, hidden ones included. */
     fun arranged(tv: Boolean): List<com.dipash.app.core.data.home.ArrangedRow> =
@@ -98,6 +101,8 @@ class HomeViewModel(
     private val trendingCapMs: Long = TRENDING_CAP_MS,
     /** Organise Home rows (Settings); hidden rows aren't fetched at all. */
     private val layoutFlow: kotlinx.coroutines.flow.Flow<HomeLayout> = kotlinx.coroutines.flow.flowOf(HomeLayout()),
+    /** Your Year in Film's Home card (see [com.dipash.app.feature.memories.YearOffer]); worked out off the main thread. */
+    private val yearCard: kotlinx.coroutines.flow.Flow<Int?> = kotlinx.coroutines.flow.flowOf(null),
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
     private val layout = MutableStateFlow(HomeLayout())
@@ -121,6 +126,7 @@ class HomeViewModel(
                 !l.isHidden(if (b.heading == PICKED_HEADING) HomeLayout.PICKED else HomeLayout.BECAUSE)
             })
         }
+        .combine(yearCard.onStart { emit(null) }) { s, y -> s.copy(yearCard = y?.takeIf { !s.layout.isHidden(HomeLayout.YEAR) }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {

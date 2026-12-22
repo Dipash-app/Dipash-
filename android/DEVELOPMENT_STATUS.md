@@ -31,6 +31,20 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built yet: Your Year in Film (Memories 3)
+- **What it is**: a page for each year, worked out on the device from its own watch history. Opened from Collection (always: "Your Year in Film") and from a Home card in December (this year) and January (the year just ended). On TV, the card is a Home row (Open, Not now), and the entry is in Collection's side list.
+- **What counts**: films and episodes finished on this device, once each. Watching a title again moves it to the last time it was finished and never counts it twice. Not counted: titles not finished, titles marked watched by hand or imported from Trakt (they carry the day they were marked, not the day they were watched), and local files.
+- **Year boundaries** use the device's time zone: 23:30 on 31 December is in that year, and 00:30 on 1 January is in the next.
+- **Numbers stay honest**: hours are labelled "estimated" (worked out from running times). If the history starts during the year, the page says "which starts on 3 January 2026". A chapter shows only when it has real data: Bookends needs 6+ titles, the busiest month needs 6+ titles and 2+ in a month, genres need facts for most titles, people need a TMDB key and 2+ films, and The Long Haul needs a film of 2½ hours or more. A year with nothing finished says so ("Still to come").
+- **Genres** come from Cinemeta (no key needed), looked up once per title when the page is opened. **Directors and actors** come from TMDB with the user's key. Both are kept in one small file (`files/year/facts.json`), so the page opens offline the next time. Offline the first time: no genres, and the page says they appear once it has been online. Without a key, the page says a key would add the directors and actors.
+- **Titles and people are tappable** (title page, person page). Earlier years with history are listed at the end.
+- **Home stays fast**: the card's check is one database query on a background thread, run when Home opens. The page is worked out on a background thread only when opened. Nothing animates while idle.
+- **Home card**: "Not now" hides it for that year, and that choice survives restarts. The next December asks again. It's a row in Organise Home rows ("Your Year in Film"), so it can be moved or hidden. On a phone it sits under Your scenes by default. If you had already arranged your rows, it is added at the end of your list. The Journal Home always shows it near the top.
+- **TV**: every block takes the remote's focus with a visible ring, so a long page scrolls to its end (tested with a 40-film year). Back returns to where you came from.
+- **Large text**: poster names and people's roles grow with the phone's text size and aren't cut off. At large sizes, people show three to a row.
+- **Nothing leaves the device** except the title lookups (Cinemeta, and TMDB with a key) that other pages already make.
+- Tests: `YearInFilmTest` (17). Previews: `docs/previews/memories/memories_real_*`.
+
 ## Not built yet: saved moments in backups and Send my setup (Memories 1)
 - Before this, saved moments were in no backup: a lost or reset phone lost them all.
 - **Backup file and Send my setup** now carry them as "moments": the film or episode, the place, length, note, the line on screen, the scene's words, the release name and year, and the frame picture.
