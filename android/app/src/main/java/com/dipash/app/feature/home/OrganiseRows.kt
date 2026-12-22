@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import com.dipash.app.core.data.home.ArrangedRow
 import com.dipash.app.core.data.home.HomeLayout
 import com.dipash.app.core.data.home.RowInfo
+import com.dipash.app.core.data.home.addReady
+import com.dipash.app.core.data.home.readyAdded
+import com.dipash.app.core.data.home.removeReady
 
 /**
  * Organise Home rows: every row Home can show, in order, each with Move up and down, Rename and Show/Hide, and Reset
@@ -46,8 +49,11 @@ fun OrganiseRowsContent(
     contentPadding: PaddingValues = PaddingValues(),
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    /** A TMDB key is set (ready-made rows from TMDB can load). */
+    tmdb: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
+    val tv = com.dipash.app.core.design.components.LocalTv.current
     val rows = layout.arrange(available)
     var renaming by remember { mutableStateOf<ArrangedRow?>(null) }
     val shownAddons = rows.count { it.info.isAddon && !it.hidden }
@@ -121,6 +127,16 @@ fun OrganiseRowsContent(
                 }
             }
             }
+        }
+        item("ready") {
+            ReadyRowsSection(
+                added = layout.readyAdded().toSet(), tmdb = tmdb, tv = tv,
+                onToggle = { r ->
+                    onChange(if (layout.rows.any { it.id == r.id }) layout.removeReady(r.id)
+                        else layout.addReady(available, r.id))
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+            )
         }
         item("reset") {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

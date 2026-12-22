@@ -133,10 +133,15 @@ fun HomeContent(
     onOrganise: (() -> Unit)? = null,
     /** Your Year in Film's card (December and January), where the user placed it in Organise Home rows. */
     yearCard: com.dipash.app.feature.memories.YearCardUi? = null,
+    /** A ready-made row came near the screen: load it (once). */
+    onNeedReady: (String) -> Unit = {},
+    /** A ready-made row needs a TMDB key: open where it's added. */
+    onTmdbSettings: () -> Unit = {},
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds, visiblePerRow = 6) { JournalRows }
-        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise, yearCard = yearCard)
+        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise, yearCard = yearCard,
+            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings)
         return
     }
     val s = Dipash.spacing
@@ -176,7 +181,9 @@ fun HomeContent(
         var first = true
         fun top() = (if (first) s.xl else s.section).also { first = false }
         val loadingRows = f.loading
-        state.order(tv = false).forEach { r ->
+        val order = state.order(tv = false)
+        val readyTitles = state.readyTitles(order.map { it.id })
+        order.forEach { r ->
             when (r.id) {
                 HomeLayout.CONTINUE -> if (state.continueWatching.isNotEmpty()) {
                     val pad = top()
@@ -228,7 +235,18 @@ fun HomeContent(
                     else if (loadingRows) placeholder("ph-new", top())
                 HomeLayout.TOP -> if (f.topRated.isNotEmpty()) row("top", r.title, f.topRated, onOpen, top(), "The highest rated films")
                     else if (loadingRows) placeholder("ph-top", top())
-                else -> state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { a ->
+                else -> if (com.dipash.app.core.data.home.ReadyRows.isReady(r.id)) {
+                    val pad = top()
+                    item(r.id) {
+                        Column(Modifier.padding(top = pad).testTag("readyPlace:${r.id}")) {
+                            ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], s.screen, onNeedReady, onTmdbSettings,
+                                loading = { Shimmer(Modifier.padding(horizontal = s.screen).size(160.dp, 20.dp)); Spacer(Modifier.height(s.md)); PosterRowPlaceholder() }) { titles ->
+                                SectionHeader(r.title, subtitle = com.dipash.app.core.data.home.ReadyRows.of(r.id)?.let { "${it.line} From ${it.source.label}." })
+                                PosterRow(titles, onOpen)
+                            }
+                        }
+                    }
+                } else state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { a ->
                     row("addon-" + a.catalog.key, r.title, a.items, onOpen, top(), "From ${a.catalog.addonName}")
                 }
             }

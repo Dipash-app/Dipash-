@@ -30,52 +30,10 @@ import com.dipash.app.core.design.components.JournalKicker
 import com.dipash.app.core.design.components.focusRing
 import com.dipash.app.core.design.components.focusRow
 import com.dipash.app.core.model.Title
+import com.dipash.app.core.data.home.ReadyRow
+import com.dipash.app.core.data.home.ReadyRows
 import com.dipash.app.feature.memories.YearArt
 import com.dipash.app.feature.memories.defaultArt
-
-/** Where a ready-made row's titles come from. Named on the row, so it's never a mystery. */
-enum class ReadySource(val label: String, val needsKey: Boolean) { Cinemeta("Cinemeta", false), Tmdb("TMDB", true) }
-
-/** A ready-made Home row: off until the user adds it in Organise Home rows. */
-data class ReadyRow(val id: String, val name: String, val line: String, val source: ReadySource)
-
-/**
- * The ready-made rows (DRAFT list for the owner to react to). Ten need nothing; six use the user's own TMDB key.
- * Each is a single listing call to a source the app already uses; nothing is scraped.
- */
-object ReadyRows {
-    const val PREFIX = "ready:"
-    val all: List<ReadyRow> = listOf(
-        ReadyRow("${PREFIX}comedy", "Comedy classics", "The highest-rated comedies on IMDb.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}thriller", "Popular thrillers", "Thrillers high on Cinemeta's popular list.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}animation", "Animated favourites", "The best-rated animated films.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}scifi", "Science fiction landmarks", "The best-rated science fiction films.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}docs", "Documentaries", "Highly rated documentaries.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}horror", "Popular horror", "Horror high on Cinemeta's popular list.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}family", "Family night", "Popular family films.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}crime-series", "Crime series", "Popular crime series.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}top-series", "Series to start", "The highest-rated series on IMDb.", ReadySource.Cinemeta),
-        ReadyRow("${PREFIX}short", "Under 90 minutes", "Well-rated films that finish within 90 minutes.", ReadySource.Tmdb),
-        ReadyRow("${PREFIX}gems", "Well loved, little seen", "Rated 7.3 or more by a few hundred to a few thousand people.", ReadySource.Tmdb),
-        ReadyRow("${PREFIX}1990s", "The 1990s", "The best-rated films of the nineties.", ReadySource.Tmdb),
-        ReadyRow("${PREFIX}1980s", "The 1980s", "The best-rated films of the eighties.", ReadySource.Tmdb),
-        ReadyRow("${PREFIX}true", "Based on a true story", "Well-known films drawn from real events.", ReadySource.Tmdb),
-        ReadyRow("${PREFIX}limited", "Limited series", "Series made to end in one season.", ReadySource.Tmdb),
-    )
-
-    /**
-     * The same title doesn't fill several rows: each ready-made row drops what an earlier shown row already has.
-     * A row left with fewer than [MIN] titles isn't shown.
-     */
-    fun dedupe(rows: List<Pair<String, List<Title>>>, alreadyShown: Set<String> = emptySet()): List<Pair<String, List<Title>>> {
-        val seen = HashSet(alreadyShown)
-        return rows.mapNotNull { (id, titles) ->
-            val fresh = titles.filter { it.id !in seen }
-            if (fresh.size < MIN) null else { seen += fresh.map { it.id }; id to fresh }
-        }
-    }
-    const val MIN = 6
-}
 
 /** In Organise Home rows: the ready-made rows, each with its one line and where it comes from, to add or remove. */
 @Composable
@@ -96,7 +54,9 @@ fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> 
                     )
                 }
                 val on = r.id in added
-                JournalButton(if (on) "Remove" else "Add", filled = !on,
+                val keyless = r.source.needsKey && !tmdb
+                // Adding a row that can't load yet is the user's clear choice: the button says so.
+                JournalButton(if (on) "Remove" else if (keyless) "Add, needs key" else "Add", filled = !on && !keyless,
                     modifier = Modifier.testTag("ready:${r.id}").then(if (tv) Modifier.focusRing(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier)) { onToggle(r) }
             }
         }
@@ -129,6 +89,52 @@ fun ReadyRowNeedsKey(r: ReadyRow, edge: Dp, onSettings: () -> Unit) {
         Text(r.name, style = MaterialTheme.typography.titleLarge, color = c.onBackground)
         Text("This row comes from TMDB and needs your own TMDB key.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         JournalButton("Add a key in Settings", filled = false, onClick = onSettings)
+    }
+}
+
+/** A row that couldn't load and has nothing kept from before (offline, or the source failed). */
+@Composable
+fun ReadyRowUnavailable(name: String, edge: Dp) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 22.dp, start = edge, end = edge).testTag("readyUnavailable")) {
+        Text(name, style = MaterialTheme.typography.titleLarge, color = c.onBackground)
+        Text("Couldn't load this row. It will try again when you're back online.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/**
+ * A ready-made row's place on Home, in any look: asks for its titles once it's composed (on or near the screen),
+ * shows the no-key and offline states, and hands the titles to the look's own row ([loaded]). [titles] is null when
+ * the row's titles are all shown elsewhere on Home already, and then nothing is drawn.
+ */
+@Composable
+fun ReadyRowPlace(
+    id: String, name: String, state: com.dipash.app.core.data.home.ReadyState?, titles: List<Title>?, edge: Dp,
+    onNeed: (String) -> Unit, onSettings: () -> Unit, loading: @Composable () -> Unit, loaded: @Composable (List<Title>) -> Unit,
+) {
+    androidx.compose.runtime.LaunchedEffect(id) { onNeed(id) }
+    val row = ReadyRows.of(id) ?: return
+    when (state) {
+        null, com.dipash.app.core.data.home.ReadyState.Loading -> loading()
+        com.dipash.app.core.data.home.ReadyState.NeedsKey -> ReadyRowNeedsKey(row.copy(name = name), edge, onSettings)
+        com.dipash.app.core.data.home.ReadyState.Unavailable -> ReadyRowUnavailable(name, edge)
+        is com.dipash.app.core.data.home.ReadyState.Loaded -> titles?.let { loaded(it) }
+    }
+}
+
+/** What Home already shows (banner, pick, built-in and add-on rows): ready-made rows leave these out. */
+fun HomeUiState.shownKeys(also: List<Title> = emptyList()): MutableSet<String> {
+    val f = feeds
+    val all = f.featured + listOfNotNull(f.tonightsPick) + f.trendingMovies + f.trendingSeries + f.newReleases + f.topRated +
+        watchlist + because.flatMap { it.items } + addonRows.flatMap { it.items } + also
+    return all.mapTo(HashSet()) { ReadyRows.sameKey(it) }
+}
+
+/** The titles each shown ready-made row keeps, in Home's order, after leaving out what's shown above it. */
+fun HomeUiState.readyTitles(order: List<String>, also: List<Title> = emptyList()): Map<String, List<Title>?> {
+    val shown = shownKeys(also)
+    return order.filter { ReadyRows.isReady(it) }.associateWith { id ->
+        (ready[id] as? com.dipash.app.core.data.home.ReadyState.Loaded)?.let { ReadyRows.fresh(it.titles, shown) }
     }
 }
 

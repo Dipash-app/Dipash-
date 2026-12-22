@@ -65,6 +65,10 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
             if (r.id != id) r else r.copy(name = name?.trim()?.take(MAX_NAME)?.takeIf { it.isNotEmpty() && it != r.info.defaultName })
         })
 
+    /** Adds [id] after every row Home shows now ([available]), keeping their order: a new row goes at the end. */
+    fun append(available: List<RowInfo>, id: String): HomeLayout =
+        if (rows.any { it.id == id }) this else from(arrange(available).filter { it.id != id } + ArrangedRow(RowInfo(id, id), hidden = false, name = null))
+
     /** Rows that are gone now (a removed add-on) keep their stored place, so they return where they were. */
     private fun from(arranged: List<ArrangedRow>): HomeLayout {
         val now = arranged.mapTo(HashSet()) { it.id }

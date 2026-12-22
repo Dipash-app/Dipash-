@@ -300,7 +300,10 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
         ) {
             screen(Tab.Home.route) {
                 val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb, container.homeFeeds,
-                    layoutFlow = container.settings.settings.map { it.homeLayout }, yearCard = container.yearOffer.year) }
+                    layoutFlow = container.settings.settings.map { it.homeLayout }, yearCard = container.yearOffer.year, readyRows = container.readyRows) }
+                // A key added (or removed) changes what TMDB's ready-made rows can show: ask them again.
+                val tmdbOn by container.tmdb.connected.collectAsStateWithLifecycle()
+                LaunchedEffect(tmdbOn) { vm.retryReady() }
                 val yearCard = remember { com.dipash.app.feature.memories.YearCardUi({ nav.navigate("year/$it") }, container.yearOffer::dismiss) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by this entry so the stream page (pushed on top) shares it, as from a title page.
@@ -332,6 +335,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onPerson = { nav.navigate("person/$it") },
                         onOrganise = { nav.navigate("home/rows") },
                         onYear = { y, openIt -> if (openIt) yearCard.onOpen(y) else yearCard.onDismiss(y) },
+                        onNeedReady = vm::needReady, onTmdbSettings = { nav.navigate("tmdb") },
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
@@ -347,6 +351,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         journalExtras = journalExtras,
                         onOrganise = { nav.navigate("home/rows") },
                         yearCard = yearCard,
+                        onNeedReady = vm::needReady, onTmdbSettings = { nav.navigate("tmdb") },
                         onPerson = { nav.navigate("person/$it") },
                         scenes = com.dipash.app.feature.home.ScenesUi(
                             moments = homeMoments,
@@ -736,13 +741,15 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             screen("home/rows") {
                 val settings by container.settings.settings.collectAsStateWithLifecycle(null)
                 val catalogs by container.addons.catalogs.collectAsStateWithLifecycle(emptyList())
+                val tmdbOn by container.tmdb.connected.collectAsStateWithLifecycle()
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 settings?.let { st ->
                     com.dipash.app.feature.home.OrganiseRowsContent(
                         st.homeLayout,
-                        com.dipash.app.core.data.home.HomeLayout.builtIn(tv) + catalogs.map { com.dipash.app.feature.home.rowInfoOf(it) },
+                        com.dipash.app.core.data.home.HomeLayout.builtIn(tv) + catalogs.map { com.dipash.app.feature.home.rowInfoOf(it) } +
+                            com.dipash.app.core.data.home.ReadyRows.all.filter { r -> st.homeLayout.rows.any { it.id == r.id } }.map { it.info() },
                         { l -> scope.launch { container.settings.setHomeLayout(l) } },
-                        padding, onBack = { nav.popBackStack() },
+                        padding, onBack = { nav.popBackStack() }, tmdb = tmdbOn,
                     )
                 }
             }

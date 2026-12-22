@@ -30,7 +30,7 @@ import com.dipash.app.core.model.TitleType
 import com.dipash.app.feature.home.OneFilmTonight
 import com.dipash.app.feature.home.ReadyRowNeedsKey
 import com.dipash.app.feature.home.ReadyRowShelf
-import com.dipash.app.feature.home.ReadyRows
+import com.dipash.app.core.data.home.ReadyRows
 import com.dipash.app.feature.home.ReadyRowsSection
 import com.dipash.app.feature.home.TonightChoice
 import com.dipash.app.feature.memories.YearArt

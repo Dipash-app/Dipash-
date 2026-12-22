@@ -77,6 +77,12 @@ class AppContainer(context: Context) {
     val premiumize by lazy { com.dipash.app.core.data.debrid.Premiumize(http, secrets) }
     val debrid by lazy { DebridRegistry(listOf(torBox, realDebrid, allDebrid, premiumize)) } // TorBox first when several are connected
     /** Optional: only used once the user adds their own TMDB key. */
+    /** Ready-made Home rows: loaded only when added and near the screen, kept on the phone for a day. */
+    val readyRows by lazy {
+        com.dipash.app.core.data.home.ReadyRowsRepository(context.cacheDir.resolve("ready-rows"),
+            { type, id, extras -> (metadata as? CinemetaProvider)?.catalog(type, id, extras).orEmpty() },
+            { tmdb.isConnected }, { q -> com.dipash.app.core.data.home.ReadyRowsRepository.tmdbQuery(tmdb, q) })
+    }
     val tmdb by lazy { Tmdb(http, secrets, dir = context.cacheDir.resolve("tmdb-people")) }
     /** Batch E: keywords of finished titles (Déjà vu), kept on this device. */
     val keywords by lazy { com.dipash.app.core.data.metadata.KeywordStore(context.filesDir.resolve("dejavu/keywords.json")) { tmdb } }

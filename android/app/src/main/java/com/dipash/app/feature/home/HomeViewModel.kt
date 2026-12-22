@@ -12,6 +12,7 @@ import com.dipash.app.core.model.TitleType
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.dipash.app.core.data.home.HomeLayout
+import com.dipash.app.core.data.home.readyInfos
 
 data class HomeFeeds(
     val loading: Boolean = true,
@@ -75,10 +77,12 @@ data class HomeUiState(
     val catalogs: List<AddonCatalog> = emptyList(),
     /** Your Year in Film: the year its Home card offers (December: this year; January: the one just ended), or null. */
     val yearCard: Int? = null,
+    /** Ready-made rows the user added: what each has to show (absent: not asked for yet, i.e. not near the screen). */
+    val ready: Map<String, com.dipash.app.core.data.home.ReadyState> = emptyMap(),
 ) {
     /** The rows this Home can show ([tv]: the TV's), in the user's order, hidden ones included. */
     fun arranged(tv: Boolean): List<com.dipash.app.core.data.home.ArrangedRow> =
-        layout.arrange(HomeLayout.builtIn(tv) + catalogs.filter { it.key !in HIDDEN_ELSEWHERE }.map { it.rowInfo() })
+        layout.arrange(HomeLayout.builtIn(tv) + catalogs.filter { it.key !in HIDDEN_ELSEWHERE }.map { it.rowInfo() } + layout.readyInfos())
 
     /** The shown rows, in order. */
     fun order(tv: Boolean): List<com.dipash.app.core.data.home.ArrangedRow> = arranged(tv).filter { !it.hidden }
@@ -103,6 +107,8 @@ class HomeViewModel(
     private val layoutFlow: kotlinx.coroutines.flow.Flow<HomeLayout> = kotlinx.coroutines.flow.flowOf(HomeLayout()),
     /** Your Year in Film's Home card (see [com.dipash.app.feature.memories.YearOffer]); worked out off the main thread. */
     private val yearCard: kotlinx.coroutines.flow.Flow<Int?> = kotlinx.coroutines.flow.flowOf(null),
+    /** Ready-made rows (Organise Home rows), each loaded only once it's added and near the screen. */
+    private val readyRows: com.dipash.app.core.data.home.ReadyRowsRepository? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
     private val layout = MutableStateFlow(HomeLayout())
@@ -115,6 +121,7 @@ class HomeViewModel(
     /** TMDB scores for titles Cinemeta left unrated (only with a TMDB key). */
     private val ratings = MutableStateFlow<Map<String, Double>>(emptyMap())
     private val posters = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val ready = MutableStateFlow<Map<String, com.dipash.app.core.data.home.ReadyState>>(emptyMap())
 
     val state: StateFlow<HomeUiState> = combine(
         combine(feeds, library.watchlist, playback.continueWatching, addonRows) { f, w, c, a -> HomeUiState(f, w, c, a) },
@@ -127,6 +134,7 @@ class HomeViewModel(
             })
         }
         .combine(yearCard.onStart { emit(null) }) { s, y -> s.copy(yearCard = y?.takeIf { !s.layout.isHidden(HomeLayout.YEAR) }) }
+        .combine(ready) { s, r -> s.copy(ready = r) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {
@@ -232,6 +240,24 @@ class HomeViewModel(
         watchlist.filter { it.id.startsWith("tt") && it.id !in out }.take(2).forEach { out[it.id] = Triple(it.type, it.id, it.name) }
         return out.values.toList()
     }
+
+    /**
+     * A ready-made row's place on Home was composed (it's on or near the screen): load it once, from the phone's copy
+     * when it's under a day old. Rows never added, or hidden, are never asked for.
+     */
+    fun needReady(id: String) {
+        val repo = readyRows ?: return
+        val row = com.dipash.app.core.data.home.ReadyRows.of(id) ?: return
+        if (ready.value[id] != null) return
+        ready.update { it + (id to com.dipash.app.core.data.home.ReadyState.Loading) }
+        viewModelScope.launch {
+            val r = runCatching { repo.load(row) }.getOrDefault(com.dipash.app.core.data.home.ReadyState.Unavailable)
+            ready.update { it + (id to r) }
+        }
+    }
+
+    /** After a key is added or the app comes back online: ask again for rows that couldn't load. */
+    fun retryReady() { ready.update { m -> m.filterValues { it is com.dipash.app.core.data.home.ReadyState.Loaded } } }
 
     companion object {
         /** Add-on rows loaded at most: the first ones the user shows (Organise Home rows decides which). */

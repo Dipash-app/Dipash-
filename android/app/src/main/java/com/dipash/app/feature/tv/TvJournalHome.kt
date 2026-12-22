@@ -110,6 +110,8 @@ internal fun TvJournalHome(
     today: LocalDate = LocalDate.now(),
     onOrganise: () -> Unit = {},
     onYear: (Int, Boolean) -> Unit = { _, _ -> },
+    onNeedReady: (String) -> Unit = {},
+    onTmdbSettings: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val blocks = remember(state, extras, today) { tvJournalBlocks(state, extras, today) }
@@ -162,7 +164,9 @@ internal fun TvJournalHome(
                         }
                     }
                     is TvJournalBlock.Special -> SpecialEdition(block.a, Modifier.spot(b, "anniversary")) { onOpen(block.a.film.title) }
-                    is TvJournalBlock.Cards -> TvCardRow(
+                    is TvJournalBlock.Cards -> {
+                        if (com.dipash.app.core.data.home.ReadyRows.isReady(block.row.key)) LaunchedEffect(block.row.key) { onNeedReady(block.row.key) }
+                        TvCardRow(
                         row = block.row,
                         restoreAt = restoreIn(block.row.key),
                         restore = restore,
@@ -174,11 +178,12 @@ internal fun TvJournalHome(
                                 is TvCardAction.Next -> onUpNext(a.upNext)
                                 TvCardAction.Organise -> onOrganise()
                                 is TvCardAction.Year -> onYear(a.year, a.open)
+                                is TvCardAction.ReadyNote -> if (a.needsKey) onTmdbSettings()
                             }
                         },
                         named = block.named,
                         heading = { Heading(block.kicker, block.title, block.sub) },
-                    )
+                    ) }
                     is TvJournalBlock.Double -> DoubleFeatureBlock(block.d, onOpen, onPerson, { Modifier.spot(b, it) })
                     is TvJournalBlock.Unexpected -> UnexpectedPick(block.g, Modifier.spot(b, "unexpected")) { onOpen(block.g.title) }
                     is TvJournalBlock.Fresh -> FreshList(block.films, restoreIn("fresh"), restore, { i -> onSpot(b, "fresh#$i") }, onOpen)
@@ -276,7 +281,7 @@ internal fun tvJournalBlocks(state: HomeUiState, extras: JournalExtras?, today: 
     if (archive.isNotEmpty()) out += TvJournalBlock.Cards(TvRowModel("archive", "From the archive", archive.map { it.toCard("archive") }),
         "From the archive", "Films that have earned their place", "Highly rated, and at least fifteen years old")
 
-    extras?.unexpected?.let { out += TvJournalBlock.Unexpected(it) }
+    extras?.unexpected?.let { out += TvJournalBlock.Unexpected(it); used += it.title.id }
 
     val fresh = (if (state.layout.isHidden(com.dipash.app.core.data.home.HomeLayout.NEW)) emptyList() else f.newReleases).filter { it.id !in used }.distinctBy { it.id }.take(6).onEach { used += it.id }
     if (fresh.isNotEmpty()) out += TvJournalBlock.Fresh(fresh)
@@ -293,6 +298,7 @@ internal fun tvJournalBlocks(state: HomeUiState, extras: JournalExtras?, today: 
             r.key == "watchlist" -> "Saved for later"
             r.key == "series" -> "On the small screen"
             r.key == ORGANISE_ROW -> "Your Home"
+            com.dipash.app.core.data.home.ReadyRows.isReady(r.key) -> com.dipash.app.core.data.home.ReadyRows.of(r.key)?.let { "From ${it.source.label}" } ?: "From the collection"
             r.key.startsWith("addon-") -> state.addonRows.firstOrNull { "addon-" + it.catalog.key == r.key }?.let { "From ${it.catalog.addonName}" } ?: "From the collection"
             else -> "From the collection"
         }

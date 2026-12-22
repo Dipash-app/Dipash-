@@ -89,6 +89,8 @@ internal fun JournalHome(
     onPerson: (Int) -> Unit = {},
     onOrganise: (() -> Unit)? = null,
     yearCard: com.dipash.app.feature.memories.YearCardUi? = null,
+    onNeedReady: (String) -> Unit = {},
+    onTmdbSettings: () -> Unit = {},
 ) {
     val f = state.feeds
     val c = MaterialTheme.colorScheme
@@ -149,14 +151,29 @@ internal fun JournalHome(
         extras?.reasons?.let { r -> item("reasons") { ThreeReasonsBlock(r, onOpen) } }
         extras?.places?.takeIf { it.isNotEmpty() }?.let { p -> item("earth") { SomewhereOnEarth(p, onOpen) } }
         val shelfRow = state.because.firstOrNull()?.heading
-        state.order(tv = false).forEach { r ->
+        val journalOrder = state.order(tv = false)
+        // Ready-made rows leave out what the edition already shows, The Unexpected Pick included.
+        val readyTitles = state.readyTitles(journalOrder.map { it.id }, listOfNotNull(extras?.unexpected?.title, feature))
+        journalOrder.forEach { r ->
             when (r.id) {
                 HomeLayout.SERIES -> if (f.trendingSeries.isNotEmpty()) row("series", state.nameOf(r.id, "On the small screen"), "Series people are watching now", f.trendingSeries, onOpen)
                 HomeLayout.WATCHLIST -> if (state.watchlist.isNotEmpty()) row("saved", state.nameOf(r.id, "Saved for later"), null, state.watchlist, onOpen)
                 HomeLayout.PICKED, HomeLayout.BECAUSE -> state.because
                     .filter { b -> (b.heading == HomeViewModel.PICKED_HEADING) == (r.id == HomeLayout.PICKED) && b.heading != shelfRow }
                     .forEach { b -> row("because-" + b.heading, if (r.id == HomeLayout.PICKED) r.title else b.heading, null, b.items, onOpen) }
-                else -> state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { a ->
+                else -> if (com.dipash.app.core.data.home.ReadyRows.isReady(r.id)) item(r.id) {
+                    Column(Modifier.padding(top = Gap)) {
+                        ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], Edge, onNeedReady, onTmdbSettings,
+                            loading = { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.size(180.dp, 22.dp)); Spacer(Modifier.height(12.dp)); Shimmer(Modifier.fillMaxWidth().height(160.dp)) } }) { titles ->
+                            val spec = com.dipash.app.core.data.home.ReadyRows.of(r.id)
+                            Heading(spec?.let { "From ${it.source.label}" } ?: "From the collection", r.title, spec?.line)
+                            val keys = uniqueKeys(titles) { it.id }
+                            LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(titles.size, key = { keys[it] }) { i -> val t = titles[i]; PosterCard(t, onClick = { onOpen(t) }, width = 116.dp) }
+                            }
+                        }
+                    }
+                } else state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { a ->
                     row("addon-" + a.catalog.key, r.title, "From ${a.catalog.addonName}", a.items, onOpen)
                 }
             }

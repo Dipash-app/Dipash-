@@ -31,6 +31,15 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built yet: Ready-made Home rows (Discovery a)
+- **15 rows, all off by default**, added and removed in Organise Home rows. Each has a one-line description and names its source. Once added, a row can be moved, renamed or hidden like any other, and is kept in backups and Send my setup (it's part of the Home layout). A new row goes at the end of Home.
+- **No key needed (Cinemeta)**: Top-rated comedies, Popular thrillers, Top-rated animation, Top-rated science fiction, Top-rated documentaries, Popular horror, Popular family films, Popular crime series, Top-rated series. "Top-rated" is Cinemeta's IMDb-rating catalogue and "Popular" its popular list; a test holds each name to its catalogue. This container can't reach Cinemeta, so the genre catalogues weren't checked against live data here.
+- **With the user's TMDB key**: Under 90 minutes, Well loved, little seen, Best of the 1990s, Best of the 1980s, Based on a true story (TMDB keyword), Limited series. Without a key, the Add button reads "Add, needs key", and an added row says it needs a key on Home (with a way to Settings) instead of showing empty. Adding a key asks those rows again.
+- **Speed**: a row loads only once its place on Home is composed (on or near the screen), and is kept on the phone for a day (`cache/ready-rows`). Rows that are hidden or not added are never asked for. Offline, a row shows what it kept; with nothing kept it says it couldn't load.
+- **No repeats**: a row leaves out titles Home already shows (banner, Tonight's pick, built-in and add-on rows, earlier ready rows, and the Journal's Unexpected Pick). Titles are matched by name and year, across Cinemeta and TMDB ids. A row left with fewer than 6 isn't shown.
+- **Every look**: classic and Journal on the phone. On TV, the standard TV rows; a row that needs a key or couldn't load is a card the remote can reach (OK on the key card opens Settings). Nothing animates.
+- Tests: `ReadyRowsTest` (14) and `ReadyRowsShotsTest` (previews).
+
 ## Not built yet: Moment cards (Memories 2)
 - **Where**: Collection → Moments. A share icon on each moment opens its card, on the phone and on TV.
 - **Preview first**: the card is shown before anything happens. Tall (9:16, for stories) or Square, with a switch "Include the line and your note". The picture is the moment's saved frame, else the title's poster. With neither (or offline), the time becomes the picture, so a card is never an empty frame.

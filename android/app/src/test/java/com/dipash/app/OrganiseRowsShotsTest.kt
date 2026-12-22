@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.performTextReplacement
@@ -79,7 +80,8 @@ class OrganiseRowsShotsTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertEquals("Greats", layout.arrange(all).first { it.id == HomeLayout.TOP }.title)
-        compose.onNodeWithTag("resetRows").performScrollTo().performClick()
+        compose.onNodeWithTag("organiseRows").performScrollToNode(androidx.compose.ui.test.hasTestTag("resetRows")) // below the ready-made rows
+        compose.onNodeWithTag("resetRows").performClick()
         compose.waitForIdle()
         assertTrue(layout.isDefault)
         // The "Because you watched" rows are named after each film: no Rename button for them.

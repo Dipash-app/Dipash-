@@ -2,6 +2,7 @@ package com.dipash.app.feature.tv
 
 import com.dipash.app.core.data.home.HomeLayout
 import com.dipash.app.feature.home.HomeViewModel
+import com.dipash.app.feature.home.readyTitles
 
 import com.dipash.app.core.design.components.AmbientGlow
 import com.dipash.app.core.design.components.rememberArtworkGlow
@@ -106,12 +107,17 @@ fun TvHome(
     onOrganise: () -> Unit = {},
     /** Your Year in Film's card: (year, open) — open it, or dismiss it for that year. */
     onYear: (Int, Boolean) -> Unit = { _, _ -> },
+    /** A ready-made row came near the screen: load it (once). */
+    onNeedReady: (String) -> Unit = {},
+    /** A ready-made row needs a TMDB key: open Settings. */
+    onTmdbSettings: () -> Unit = {},
 ) {
     // Cinema Journal on TV (Settings → Appearance): its own Home, read like an edition. Off: this classic Home, unchanged.
     if (com.dipash.app.core.design.LocalTvJournal.current) {
-        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier, onOrganise = onOrganise, onYear = onYear)
+        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier, onOrganise = onOrganise, onYear = onYear,
+            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings)
     } else {
-        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise, onYear)
+        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise, onYear, onNeedReady, onTmdbSettings)
     }
 }
 
@@ -125,6 +131,8 @@ private fun TvClassicHome(
     modifier: Modifier,
     onOrganise: () -> Unit = {},
     onYear: (Int, Boolean) -> Unit = { _, _ -> },
+    onNeedReady: (String) -> Unit = {},
+    onTmdbSettings: () -> Unit = {},
 ) {
     val rows = remember(state) { tvRows(state) }
     val bg = MaterialTheme.colorScheme.background
@@ -171,6 +179,8 @@ private fun TvClassicHome(
             ) {
                 val rowKeys = com.dipash.app.core.design.components.uniqueKeys(rows) { it.key }
                 itemsIndexed(rows, key = { i, _ -> rowKeys[i] }) { rowIndex, row ->
+                    // A ready-made row loads once its place is composed (on or near the screen).
+                    if (com.dipash.app.core.data.home.ReadyRows.isReady(row.key)) LaunchedEffect(row.key) { onNeedReady(row.key) }
                     TvCardRow(
                         row = row,
                         restoreAt = if (!restored && rowIndex == spot.row) spot.item else -1,
@@ -190,6 +200,7 @@ private fun TvClassicHome(
                                 is TvCardAction.Next -> onUpNext(a.upNext)
                                 TvCardAction.Organise -> onOrganise()
                                 is TvCardAction.Year -> onYear(a.year, a.open)
+                                is TvCardAction.ReadyNote -> if (a.needsKey) onTmdbSettings()
                             }
                         },
                     )
@@ -233,6 +244,8 @@ sealed interface TvCardAction {
     data object Organise : TvCardAction
     /** Your Year in Film's card: open it, or dismiss it for that year. */
     data class Year(val year: Int, val open: Boolean) : TvCardAction
+    /** A ready-made row's note card (loading, offline, or needs a TMDB key: OK opens Settings). */
+    data class ReadyNote(val id: String, val needsKey: Boolean) : TvCardAction
 }
 
 data class TvRowModel(val key: String, val heading: String, val items: List<TvCardItem>)
@@ -248,6 +261,10 @@ fun tvRows(state: HomeUiState): List<TvRowModel> {
         if (list.isNotEmpty()) out += TvRowModel(key, heading, list.distinctBy { it.id }.map { it.toCard(key) })
     }
     // In the order the user chose (Organise Home rows); hidden rows are skipped (and weren't fetched).
+    val readyTitles = state.readyTitles(state.order(tv = true).map { it.id })
+    fun note(id: String, heading: String, title: String, facts: String, story: String, needsKey: Boolean = false) {
+        out += TvRowModel(id, heading, listOf(TvCardItem("$id:note", title, facts, story, null, null, null, action = TvCardAction.ReadyNote(id, needsKey))))
+    }
     state.order(tv = true).forEach { r ->
         when (r.id) {
             HomeLayout.CONTINUE -> if (state.continueWatching.isNotEmpty()) out += TvRowModel("continue", r.title, state.continueWatching.map { e ->
@@ -283,7 +300,14 @@ fun tvRows(state: HomeUiState): List<TvRowModel> {
             HomeLayout.SERIES -> titles("series", r.title, f.trendingSeries)
             HomeLayout.NEW -> titles("new", r.title, f.newReleases)
             HomeLayout.TOP -> titles("top", r.title, f.topRated)
-            else -> state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { titles("addon-" + it.catalog.key, r.title, it.items) }
+            else -> if (com.dipash.app.core.data.home.ReadyRows.isReady(r.id)) when (state.ready[r.id]) {
+                null, com.dipash.app.core.data.home.ReadyState.Loading -> note(r.id, r.title, "Loading…", "", "")
+                com.dipash.app.core.data.home.ReadyState.NeedsKey -> note(r.id, r.title, "Needs a TMDB key", "Select to open Settings",
+                    "This row comes from TMDB and needs your own TMDB key.", needsKey = true)
+                com.dipash.app.core.data.home.ReadyState.Unavailable -> note(r.id, r.title, "Couldn't load this row", "Offline",
+                    "It will try again when you're back online.")
+                is com.dipash.app.core.data.home.ReadyState.Loaded -> readyTitles[r.id]?.let { titles(r.id, r.title, it) }
+            } else state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { titles("addon-" + it.catalog.key, r.title, it.items) }
         }
     }
     // Organise Home rows from Home itself (also in Settings → Appearance), reachable with the remote.

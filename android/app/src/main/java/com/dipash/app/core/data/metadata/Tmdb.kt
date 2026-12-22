@@ -364,6 +364,11 @@ class Tmdb(
         *(if (filter != null) arrayOf(filter) else emptyArray()),
     ).arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }
 
+    /** Discover with the given filters (ready-made Home rows). Adult titles are never included. */
+    suspend fun discoverWith(type: TitleType, params: List<Pair<String, String>>, page: Int = 1): List<Title> = get(
+        "discover/${path(type)}", *params.filter { it.first != "include_adult" }.toTypedArray(), "include_adult" to "false", "page" to page.toString(),
+    ).arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }
+
     /** What's trending on TMDB this week (films or series), for the home carousel. Ids are TMDB ids until resolved. */
     suspend fun trending(type: TitleType): List<Title> =
         get("trending/${path(type)}/week").arr("results").mapNotNull { (it as? JsonObject)?.toTitle(type) }
