@@ -72,6 +72,7 @@ class Backup(
     suspend fun export(includeAddresses: Boolean, includeSettings: Boolean = true, includeMoments: Boolean = includeSettings, pictureBudget: Long = 0): String {
         val libraryRows = library.all()
         val historyRows = playback.portable()
+        val finishRows = playback.finishes().filter { it.key.startsWith("tt") }
         val prefs = if (includeSettings) settings?.settings?.first() else null
         val addonRows = if (includeAddresses) addons?.addons?.first() else null
         val playlistRows = if (includeAddresses) playlists?.playlists?.value else null
@@ -94,6 +95,10 @@ class Backup(
                     put("finished", e.finished); put("updatedAt", e.updatedAt)
                 })
             }
+        }
+        // Your Year in Film: each time a title was played to the end (history keeps only the last).
+        if (finishRows.isNotEmpty()) putJsonArray("finishes") {
+            finishRows.forEach { f -> add(buildJsonObject { put("key", f.key); put("at", f.at); put("title", f.title); put("minutes", f.minutes) }) }
         }
         capsuleRows?.let { put("capsules", com.dipash.app.core.data.capsules.CapsuleJson.encode(it)) }
         momentRows?.takeIf { it.isNotEmpty() }?.let { rows -> put("moments", JsonArray(rows)) }
@@ -151,6 +156,20 @@ class Backup(
             val key = o.s("key")?.takeIf { it.startsWith("tt") } ?: return@forEach
             playback.import(PlaybackEntry(key, "", o.s("title") ?: key, "Backup", o.l("positionMs"), o.l("durationMs"), o.b("finished"), o.l("updatedAt"))); hist++
         }
+        // Finishes merge without duplicates (same title, same moment). A file from before they existed: its
+        // finished, dated history entries stand in, as the record itself was first made.
+        val finishes = (root["finishes"] as? JsonArray)?.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val key = o.s("key")?.takeIf { it.startsWith("tt") } ?: return@mapNotNull null
+            com.dipash.app.core.data.playback.Finish(key, o.l("at").takeIf { it > 0 } ?: return@mapNotNull null, (o.s("title") ?: key).take(300), o.l("minutes").toInt().coerceIn(0, 100_000))
+        } ?: root.arr("history").mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val key = o.s("key")?.takeIf { it.startsWith("tt") } ?: return@mapNotNull null
+            // Marked watched by hand: no running time. Those never counted as finishes.
+            if (!o.b("finished") || o.l("updatedAt") <= 0 || o.l("durationMs") <= 0) return@mapNotNull null
+            com.dipash.app.core.data.playback.Finish(key, o.l("updatedAt"), (o.s("title") ?: key).take(300), (o.l("durationMs") / 60_000).toInt())
+        }
+        playback.importFinishes(finishes)
         (root["homeRows"] as? JsonArray)?.let { rows -> settings?.setHomeLayout(com.dipash.app.core.data.home.HomeLayout.decode(rows.toString())) }
         var restoredSettings = false
         (root["settings"] as? JsonObject)?.let { s -> settings?.let { repo ->

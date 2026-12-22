@@ -63,11 +63,12 @@ interface LibraryDao {
     suspend fun all(): List<LibraryEntry>
 }
 
-@Database(entities = [LibraryEntry::class, PlaybackEntry::class, AddonEntry::class], version = 3, exportSchema = false)
+@Database(entities = [LibraryEntry::class, PlaybackEntry::class, AddonEntry::class, com.dipash.app.core.data.playback.Finish::class], version = 4, exportSchema = false)
 abstract class DipashDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun playback(): PlaybackDao
     abstract fun addons(): AddonDao
+    abstract fun finishes(): com.dipash.app.core.data.playback.FinishDao
 
     companion object {
         private val ADD_PLAYBACK = object : Migration(1, 2) {
@@ -89,8 +90,22 @@ abstract class DipashDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Your Year in Film's record of finishes, seeded once from history by the rules the year page used before:
+         * finished, with a real date, and not marked watched by hand or imported from Trakt. Nothing else changes.
+         */
+        val ADD_FINISHES = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `finishes` (`key` TEXT NOT NULL, `at` INTEGER NOT NULL, `title` TEXT NOT NULL, `minutes` INTEGER NOT NULL, PRIMARY KEY(`key`, `at`))")
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `finishes` (`key`, `at`, `title`, `minutes`) SELECT `key`, `updatedAt`, `title`, `durationMs` / 60000 " +
+                        "FROM `playback` WHERE `finished` = 1 AND `updatedAt` > 0 AND `origin` != 'Marked watched'"
+                )
+            }
+        }
+
         fun create(context: Context) = Room.databaseBuilder(context, DipashDatabase::class.java, "dipash.db")
-            .addMigrations(ADD_PLAYBACK, ADD_ADDONS)
+            .addMigrations(ADD_PLAYBACK, ADD_ADDONS, ADD_FINISHES)
             .build()
     }
 }

@@ -43,6 +43,8 @@ import com.dipash.app.feature.tv.TvCardAction
 import com.dipash.app.feature.tv.YEAR_ROW
 import com.dipash.app.feature.tv.tvRows
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -188,12 +190,12 @@ class YearInFilmTest {
     @Test fun homeCardNeedsHistoryAndStaysDismissedForThatYear() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val db = androidx.room.Room.inMemoryDatabaseBuilder(ctx, DipashDatabase::class.java).allowMainThreadQueries().build()
-        val playback = PlaybackRepository(db.playback())
+        val playback = PlaybackRepository(db.playback(), db.finishes())
         val prefs = ctx.getSharedPreferences("year_test", Context.MODE_PRIVATE).also { it.edit().clear().commit() }
         var today = LocalDate.of(2026, 12, 20)
         val offer = YearOffer(prefs, playback, { today }, { kolkata })
         assertNull("no history, no card", offer.compute())
-        db.playback().upsert(film("tt0000001", "A", at(2026, 6, 1)))
+        db.finishes().insert(com.dipash.app.core.data.playback.Finish("tt0000001", at(2026, 6, 1), "A", 120))
         assertEquals(2026, offer.compute())
         today = LocalDate.of(2027, 1, 10)
         assertEquals("January: the year just ended", 2026, offer.compute())
@@ -201,7 +203,7 @@ class YearInFilmTest {
         assertNull(offer.compute())
         assertNull("still dismissed after a restart", YearOffer(prefs, playback, { today }, { kolkata }).compute())
         today = LocalDate.of(2027, 12, 5)
-        db.playback().upsert(film("tt0000002", "B", at(2027, 3, 1)))
+        db.finishes().insert(com.dipash.app.core.data.playback.Finish("tt0000002", at(2027, 3, 1), "B", 120))
         assertEquals("a new year asks again", 2027, offer.compute())
         db.close(); Unit
     }
@@ -247,12 +249,32 @@ class YearInFilmTest {
                 DipashTheme { Box(Modifier.fillMaxSize()) { YearInFilmPage(r, { opened = it.name }, {}, art = plainArt, years = listOf(2026, 2025)) } }
             }
         }
-        compose.onNodeWithTag("yearPage").performScrollToNode(hasText("Nothing here leaves your device."))
+        compose.onNodeWithTag("yearPage").performScrollToNode(hasText("Your history stays on this device. Only the titles are looked up, for genres and people."))
         compose.onNodeWithTag("yearPage").performScrollToNode(hasTestTag("year:2025"))
         // The year opened with Film 12 (January): its poster in Bookends opens it.
         compose.onNodeWithTag("yearPage").performScrollToNode(hasText("Film 12"))
         compose.onNodeWithText("Film 12").performClick()
         assertEquals("Film 12", opened)
+    }
+
+    @Test fun whileLookingUpThePageSaysSo() {
+        val r = review(2026, (1..6).map { film("tt000000$it", "F$it", at(2026, it, 10)) })
+        compose.setContent { DipashTheme { YearInFilmPage(r, {}, {}, art = plainArt, lookingUp = true) } }
+        compose.onNodeWithTag("yearPage").performScrollToNode(hasText("Looking up genres…"))
+        compose.onNodeWithText("Genres appear", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun factsAlreadyLookedUpAreKeptWhenThePageIsLeftPartWay() = runBlocking {
+        val file = File.createTempFile("year", ".json").also { it.delete() }
+        val ids = (1..20).map { TitleType.Movie to "tt00001%02d".format(it) }
+        var done = 0
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store = YearFactsStore(file, { _, id -> if (++done > 12) { gate.complete(Unit); kotlinx.coroutines.awaitCancellation() }; YearFacts(name = id, genres = listOf("Drama")) })
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { store.fill(ids, withPeople = false) }
+        gate.await(); job.cancelAndJoin()
+        val kept = YearFactsStore(file, { _, _ -> null }).cached()
+        assertTrue("the first group of 8 was saved (${kept.size})", kept.size >= 8)
+        file.delete(); Unit
     }
 
     @Test fun emptyYearSaysSoHonestly() {
@@ -301,5 +323,122 @@ class YearInFilmTest {
         val paper = androidx.compose.ui.graphics.Color(0xFFF3EEE4); val ink = androidx.compose.ui.graphics.Color(0xFF1C1A17); val brass = androidx.compose.ui.graphics.Color(0xFF7A5A1E)
         val a = com.dipash.app.feature.memories.CoverScrim.alpha(com.dipash.app.feature.memories.CoverTone(0.02f, 0.05f), paper, brass, ink)
         assertTrue(com.dipash.app.feature.memories.CoverScrim.contrast(brass.luminance(), 0.05f * (1 - a) + paper.luminance() * a) >= 4.5f)
+    }
+
+    // ---------- the record of finishes ----------
+
+    private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
+    private fun memDb() = androidx.room.Room.inMemoryDatabaseBuilder(ctx, DipashDatabase::class.java).allowMainThreadQueries().build()
+    private suspend fun yearOf(repo: PlaybackRepository, year: Int) =
+        YearCalc.review(year, kolkata, YearCalc.fromFinishes(repo.finishes()), emptyList(), emptyList(), emptyMap(), null, false).all.map { it.name }
+
+    @Test fun aRewatchNeverErasesOrMovesAPastYear() = runBlocking {
+        val db = memDb()
+        var now = at(2026, 12, 20)
+        val repo = PlaybackRepository(db.playback(), db.finishes()) { now }
+        repo.save("tt0000001", "https://x", "Kept", "Torrentio", 7_000_000, 7_200_000, ended = true)
+        // Started again in January, not finished: history says unfinished, but December still counts it.
+        now = at(2027, 1, 5)
+        repo.save("tt0000001", "https://x", "Kept", "Torrentio", 600_000, 7_200_000, ended = false)
+        assertFalse(db.playback().get("tt0000001")!!.finished)
+        assertEquals(listOf("Kept"), yearOf(repo, 2026)); assertEquals(emptyList<String>(), yearOf(repo, 2027))
+        // Finished again in January: in both years, once each.
+        now = at(2027, 1, 9)
+        repo.save("tt0000001", "https://x", "Kept", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        assertEquals(listOf("Kept"), yearOf(repo, 2026)); assertEquals(listOf("Kept"), yearOf(repo, 2027))
+        // Played to the end twice in one year: still once.
+        now = at(2027, 3, 1)
+        repo.save("tt0000001", "https://x", "Kept", "Torrentio", 100_000, 7_200_000, ended = false)
+        now = at(2027, 3, 2)
+        repo.save("tt0000001", "https://x", "Kept", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        assertEquals(1, YearCalc.review(2027, kolkata, YearCalc.fromFinishes(repo.finishes()), emptyList(), emptyList(), emptyMap(), null, false).films)
+        // Progress saved again after the end (credits rolling) adds nothing.
+        repo.save("tt0000001", "https://x", "Kept", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        assertEquals(3, repo.finishes().size)
+        db.close(); Unit
+    }
+
+    @Test fun markingWatchedByHandNeverCountsOrMovesAFinish() = runBlocking {
+        val db = memDb()
+        var now = at(2026, 5, 1)
+        val repo = PlaybackRepository(db.playback(), db.finishes()) { now }
+        // Half-watched, then marked watched (by hand or a Trakt import): not a finish.
+        repo.save("tt0000002", "https://x", "Half", "Torrentio", 1_000_000, 7_200_000, ended = false)
+        repo.setWatched("tt0000002", "Half", true)
+        repo.setWatched("tt0000003", "Never played", true)
+        assertEquals(emptyList<String>(), yearOf(repo, 2026))
+        // A film finished in May, marked watched again in a later year: still May's.
+        repo.save("tt0000004", "https://x", "May film", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        now = at(2027, 2, 1)
+        repo.setWatched("tt0000004", "May film", true)
+        assertEquals(listOf("May film"), yearOf(repo, 2026)); assertEquals(emptyList<String>(), yearOf(repo, 2027))
+        db.close(); Unit
+    }
+
+    @Test fun removingAndClearingHistoryForgetsFinishes() = runBlocking {
+        val db = memDb()
+        val repo = PlaybackRepository(db.playback(), db.finishes()) { at(2026, 4, 1) }
+        repo.save("tt0000005", "https://x", "Gone", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        repo.save("tt0000006", "https://x", "Stays", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        repo.remove("tt0000005")
+        assertEquals(listOf("Stays"), yearOf(repo, 2026))
+        repo.clear()
+        assertTrue(repo.finishes().isEmpty())
+        db.close(); Unit
+    }
+
+    @Test fun finishesTravelInABackupAndRestoringTwiceAddsNothing() = runBlocking {
+        val a = memDb()
+        var now = at(2026, 3, 1)
+        val repoA = PlaybackRepository(a.playback(), a.finishes()) { now }
+        repoA.save("tt0000007", "https://secret/link", "Twice", "Torrentio", 7_200_000, 7_200_000, ended = true)
+        now = at(2027, 1, 2)
+        repoA.save("tt0000007", "https://secret/link", "Twice", "Torrentio", 100_000, 7_200_000, ended = false)
+        repoA.save("/storage/home.mkv", "file:///storage/home.mkv", "Home video", "Local file", 60_000, 60_000, ended = true)
+        val text = com.dipash.app.core.data.sync.Backup(com.dipash.app.core.data.library.LibraryRepository(a.library()), repoA, null, null, null).export(includeAddresses = false)
+        assertFalse(text.contains("secret")); assertFalse(text.contains("home.mkv"))
+        val b = memDb()
+        val repoB = PlaybackRepository(b.playback(), b.finishes())
+        val backupB = com.dipash.app.core.data.sync.Backup(com.dipash.app.core.data.library.LibraryRepository(b.library()), repoB, null, null, null)
+        backupB.restore(text); backupB.restore(text)
+        assertEquals(1, repoB.finishes().size)
+        assertEquals("the 2026 finish survives though history says unfinished", listOf("Twice"), yearOf(repoB, 2026))
+        a.close(); b.close(); Unit
+    }
+
+    @Test fun anOlderBackupWithoutFinishesStandsInFromHistory() = runBlocking {
+        val b = memDb()
+        val repo = PlaybackRepository(b.playback(), b.finishes())
+        val old = """{"app":"Dipash","format":1,"library":[],"history":[
+            {"key":"tt0000008","title":"Played","positionMs":0,"durationMs":7200000,"finished":true,"updatedAt":${at(2025, 8, 1)}},
+            {"key":"tt0000009","title":"Marked","positionMs":0,"durationMs":0,"finished":true,"updatedAt":${at(2025, 8, 2)}},
+            {"key":"tt0000010","title":"Half","positionMs":100,"durationMs":7200000,"finished":false,"updatedAt":${at(2025, 8, 3)}}]}"""
+        com.dipash.app.core.data.sync.Backup(com.dipash.app.core.data.library.LibraryRepository(b.library()), repo, null, null, null).restore(old)
+        assertEquals(listOf("Played"), yearOf(repo, 2025))
+        b.close(); Unit
+    }
+
+    @Test fun updatingTheAppKeepsAllHistoryAndSeedsFinishes() = runBlocking {
+        val name = "migrate_test.db"
+        ctx.deleteDatabase(name)
+        // A database as the current version (3) leaves it.
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).also { it.parentFile?.mkdirs() }, null).use { db ->
+            db.execSQL("CREATE TABLE IF NOT EXISTS `library` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, `poster` TEXT, `background` TEXT, `year` TEXT, `rating` REAL, `watchlist` INTEGER NOT NULL, `favourite` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `playback` (`key` TEXT NOT NULL, `uri` TEXT NOT NULL, `title` TEXT NOT NULL, `origin` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `finished` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `addons` (`manifestUrl` TEXT NOT NULL, `manifestJson` TEXT NOT NULL, `position` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `installedAt` INTEGER NOT NULL, PRIMARY KEY(`manifestUrl`))")
+            db.execSQL("INSERT INTO library VALUES ('tt0000011','movie','Saved',NULL,NULL,'2001',NULL,1,0,5)")
+            db.execSQL("INSERT INTO addons VALUES ('https://addon/manifest.json','{}',0,1,5)")
+            db.execSQL("INSERT INTO playback VALUES ('tt0000012','https://x','Played','Torrentio',0,7200000,1,${at(2026, 2, 1)})")
+            db.execSQL("INSERT INTO playback VALUES ('tt0000013','','Marked','Marked watched',0,0,1,${at(2026, 2, 2)})")
+            db.execSQL("INSERT INTO playback VALUES ('tt0000014','https://x','Half','Torrentio',99,7200000,0,${at(2026, 2, 3)})")
+            db.execSQL("INSERT INTO playback VALUES ('tt0000015:1:2','https://x','Show · S1 E2 · Ep','Torrentio',0,2700000,1,${at(2026, 2, 4)})")
+            db.version = 3
+        }
+        val room = androidx.room.Room.databaseBuilder(ctx, DipashDatabase::class.java, name).addMigrations(DipashDatabase.ADD_FINISHES).allowMainThreadQueries().build()
+        assertEquals(4, room.playback().portable().size)
+        assertEquals(1, room.library().all().size)
+        assertEquals(listOf("tt0000012", "tt0000015:1:2"), room.finishes().all().map { it.key }.sorted())
+        assertEquals(120, room.finishes().all().first { it.key == "tt0000012" }.minutes)
+        room.close(); ctx.deleteDatabase(name); Unit
     }
 }

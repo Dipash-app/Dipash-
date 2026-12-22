@@ -154,6 +154,8 @@ fun YearInFilmPage(
     /** Other years with history, newest first (this one left out), and how to open one. */
     years: List<Int> = emptyList(),
     onYear: (Int) -> Unit = {},
+    /** True while genres and people are being looked up (the first time the page opens). */
+    lookingUp: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
     val edge = if (tv) 64.dp else 22.dp
@@ -198,7 +200,7 @@ fun YearInFilmPage(
                 }
             }
         }
-        item { Colophon(r, edge) }
+        item { Colophon(r, edge, lookingUp) }
     }
     }
 }
@@ -444,14 +446,14 @@ private fun genreLine(r: YearReview): String {
     }
 }
 
-@Composable private fun Colophon(r: YearReview, edge: Dp) {
+@Composable private fun Colophon(r: YearReview, edge: Dp, lookingUp: Boolean = false) {
     val c = MaterialTheme.colorScheme
     val lines = buildList {
         add("Counted from this device's watch history" + (r.historySince?.let { ", which starts on $it" } ?: "") + ". Rewatches count once; titles you didn't finish aren't counted.")
         if (r.hoursFromRuntime) add("Hours are worked out from running times.")
-        if (!r.hasDetails && !r.empty) add("Genres appear once Dipash has been online with this page open; they're kept on the phone after that.")
+        if (!r.hasDetails && !r.empty) add(if (lookingUp) "Looking up genres…" else "Genres appear once Dipash has been online with this page open; they're kept on the phone after that.")
         if (r.peopleNeedKey && r.films >= 4) add("With a TMDB key (Settings) this page also shows the directors and actors you watched most.")
-        add("Nothing here leaves your device.")
+        add("Your history stays on this device. Only the titles are looked up, for genres and people.")
     }
     Column(Modifier.padding(horizontal = edge).padding(top = 36.dp).yearStop()) {
         HorizontalDivider(color = c.outline, thickness = 0.5.dp)

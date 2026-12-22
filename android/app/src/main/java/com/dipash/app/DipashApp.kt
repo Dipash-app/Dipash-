@@ -56,7 +56,7 @@ class AppContainer(context: Context) {
     private val db by lazy { DipashDatabase.create(context) }
     val library by lazy { LibraryRepository(db.library()) }
     val playback: PlaybackRepository by lazy {
-        PlaybackRepository(db.playback()).also { repo ->
+        PlaybackRepository(db.playback(), db.finishes()).also { repo ->
             repo.listener = object : com.dipash.app.core.data.playback.PlaybackListener {
                 override fun onEntryChanged(key: String, deleted: Boolean) = watchNext.onEntryChanged(key, deleted)
                 override fun onHistoryCleared() = watchNext.onHistoryCleared()

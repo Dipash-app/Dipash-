@@ -5,6 +5,7 @@ import com.dipash.app.core.data.moments.Moment
 import com.dipash.app.core.data.playback.PlaybackEntry
 import com.dipash.app.core.model.TitleType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -69,7 +70,14 @@ object YearCalc {
     const val MARKED = "Marked watched"
     private val IMDB = Regex("tt\\d{5,}")
 
-    /** History entries that count: finished, keyed by IMDb id, with a real date. */
+    /** The record of finishes (each time a title was played to the end), keyed by IMDb id. */
+    fun fromFinishes(list: List<com.dipash.app.core.data.playback.Finish>): List<Finished> = list.mapNotNull { f ->
+        val id = f.key.substringBefore(':').takeIf { IMDB.matches(it) } ?: return@mapNotNull null
+        if (f.at <= 0) return@mapNotNull null
+        Finished(f.key, id, f.key.count { it == ':' } == 2, f.title.substringBefore(" · "), f.minutes, f.at)
+    }
+
+    /** History entries that count: finished, keyed by IMDb id, with a real date (how the record was seeded). */
     fun finished(entries: List<PlaybackEntry>): List<Finished> = entries.mapNotNull { e ->
         val id = e.key.substringBefore(':').takeIf { IMDB.matches(it) } ?: return@mapNotNull null
         if (!e.finished || e.origin == MARKED || e.updatedAt <= 0) return@mapNotNull null
@@ -94,7 +102,8 @@ object YearCalc {
         momentPicture: (String) -> String? = { null },
         locale: Locale = Locale.getDefault(),
     ): YearReview {
-        val inYear = all.filter { yearOf(it.at, zone) == year }.sortedBy { it.at }
+        // Each film or episode once a year, however often it was finished: its last finish that year.
+        val inYear = all.filter { yearOf(it.at, zone) == year }.groupBy { it.key }.map { (_, l) -> l.maxBy { it.at } }.sortedBy { it.at }
         val films = inYear.filter { !it.episode }
         val episodes = inYear.filter { it.episode }
         val showIds = episodes.map { it.imdbId }.distinct()
@@ -175,6 +184,13 @@ class YearFactsStore(
 
     suspend fun cached(): Map<String, YearFacts> = lock.withLock { load().toMap() }
 
+    private fun save(map: Map<String, YearFacts>) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(JSONObject().apply { map.forEach { (k, v) -> put(k, v.toJson()) } }.toString())
+        tmp.renameTo(file)
+    }
+
     /** Looks up up to [max] titles not known yet (films get their people when [withPeople]); offline, keeps what it has. */
     suspend fun fill(titles: List<Pair<TitleType, String>>, withPeople: Boolean, max: Int = 120): Map<String, YearFacts> = lock.withLock {
         val map = load()
@@ -182,25 +198,23 @@ class YearFactsStore(
             val f = map[id]; f == null || (withPeople && t == TitleType.Movie && !f.withPeople && people != null)
         }.take(max)
         if (missing.isEmpty()) return@withLock map.toMap()
+        // In small groups, each saved as it's done: leaving the page part-way keeps what was already looked up.
         val gate = Semaphore(4)
-        val found = coroutineScope {
-            missing.map { (t, id) ->
-                async {
-                    gate.withPermit {
-                        val base = map[id] ?: runCatching { details(t, id) }.getOrNull() ?: return@withPermit null
-                        val withP = if (withPeople && t == TitleType.Movie && people != null) runCatching { people.invoke(id) }.getOrNull() else null
-                        id to if (withP != null) base.copy(directors = withP.first, cast = withP.second, withPeople = true) else base
+        for (group in missing.chunked(8)) {
+            val found = coroutineScope {
+                group.map { (t, id) ->
+                    async {
+                        gate.withPermit {
+                            val base = map[id] ?: runCatching { details(t, id) }.getOrNull() ?: return@withPermit null
+                            val withP = if (withPeople && t == TitleType.Movie && people != null) runCatching { people.invoke(id) }.getOrNull() else null
+                            id to if (withP != null) base.copy(directors = withP.first, cast = withP.second, withPeople = true) else base
+                        }
                     }
-                }
-            }.awaitAll().filterNotNull()
-        }
-        if (found.isNotEmpty()) {
-            found.forEach { (id, f) -> map[id] = f }
-            withContext(Dispatchers.IO) {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.path + ".tmp")
-                tmp.writeText(JSONObject().apply { map.forEach { (k, v) -> put(k, v.toJson()) } }.toString())
-                tmp.renameTo(file)
+                }.awaitAll().filterNotNull()
+            }
+            if (found.isNotEmpty()) {
+                found.forEach { (id, f) -> map[id] = f }
+                withContext(NonCancellable + Dispatchers.IO) { save(map) }
             }
         }
         map.toMap()

@@ -1,6 +1,8 @@
 package com.dipash.app.core.data.playback
 
 import androidx.room.Dao
+import androidx.room.OnConflictStrategy
+import androidx.room.Insert
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -77,6 +79,34 @@ interface PlaybackDao {
     suspend fun portable(): List<PlaybackEntry>
 }
 
+/**
+ * One time a film or episode was played to the end, for Your Year in Film. History keeps one row per title, which
+ * starting it again or marking it by hand rewrites; this keeps each real finish, so a past year never changes.
+ */
+@Entity(tableName = "finishes", primaryKeys = ["key", "at"])
+data class Finish(val key: String, val at: Long, val title: String, val minutes: Int)
+
+@Dao
+interface FinishDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(f: Finish)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(f: List<Finish>)
+
+    @Query("SELECT * FROM finishes")
+    suspend fun all(): List<Finish>
+
+    @Query("DELETE FROM finishes WHERE `key` = :key")
+    suspend fun delete(key: String)
+
+    @Query("DELETE FROM finishes")
+    suspend fun clear()
+
+    @Query("SELECT MIN(at) FROM finishes")
+    suspend fun oldest(): Long?
+}
+
 const val WATCHED_FRACTION = 0.9
 
 /** Told when the user changes history by hand (e.g. the TV launcher's Watch Next row follows it). */
@@ -85,7 +115,7 @@ interface PlaybackListener {
     fun onHistoryCleared()
 }
 
-class PlaybackRepository(private val dao: PlaybackDao) {
+class PlaybackRepository(private val dao: PlaybackDao, private val finishDao: FinishDao? = null, private val clock: () -> Long = System::currentTimeMillis) {
     var listener: PlaybackListener? = null
     /** Told when an item becomes finished (by playing to the end or by hand), e.g. to keep its keywords (Déjà vu). */
     var onFinished: ((key: String, title: String) -> Unit)? = null
@@ -94,8 +124,14 @@ class PlaybackRepository(private val dao: PlaybackDao) {
     val continueWatching = dao.continueWatching()
     val recent = dao.recent()
     suspend fun get(key: String) = dao.get(key)
-    suspend fun remove(key: String) { dao.delete(key); listener?.onEntryChanged(key, deleted = true) }
-    suspend fun clear() { dao.clear(); listener?.onHistoryCleared() }
+    /** Removing a title from history removes its finishes too (Your Year in Film forgets it). */
+    suspend fun remove(key: String) { dao.delete(key); finishDao?.delete(key); listener?.onEntryChanged(key, deleted = true) }
+    suspend fun clear() { dao.clear(); finishDao?.clear(); listener?.onHistoryCleared() }
+    /** Every real finish (played to the end on this device, or restored from a backup that had them). */
+    suspend fun finishes(): List<Finish> = finishDao?.all().orEmpty()
+    /** Finishes from a backup; one already here (same title, same moment) isn't added twice. */
+    suspend fun importFinishes(list: List<Finish>) { if (list.isNotEmpty()) finishDao?.insertAll(list) }
+    suspend fun oldestFinish(): Long? = finishDao?.oldest()
     suspend fun portable(): List<PlaybackEntry> = dao.portable()
     suspend fun finished(): List<PlaybackEntry> = dao.finished()
     suspend fun oldest(): Long? = dao.oldest()
@@ -129,8 +165,13 @@ class PlaybackRepository(private val dao: PlaybackDao) {
     suspend fun save(key: String, uri: String, title: String, origin: String, positionMs: Long, durationMs: Long, ended: Boolean) {
         if (durationMs <= 0 && positionMs <= 0) return
         val finished = ended || (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION)
-        val wasFinished = finished && (onFinished != null || onPlayedToEnd != null) && dao.get(key)?.finished == true
-        dao.upsert(PlaybackEntry(key, uri, title, origin, if (finished) 0 else positionMs, durationMs, finished, System.currentTimeMillis()))
-        if (finished && !wasFinished) { onFinished?.invoke(key, title); onPlayedToEnd?.invoke(key) }
+        val wasFinished = finished && dao.get(key)?.finished == true
+        val now = clock()
+        dao.upsert(PlaybackEntry(key, uri, title, origin, if (finished) 0 else positionMs, durationMs, finished, now))
+        if (finished && !wasFinished) {
+            // Only here, where playback reached the end: marking by hand or a Trakt import never adds a finish.
+            finishDao?.insert(Finish(key, now, title, (durationMs / 60_000).toInt()))
+            onFinished?.invoke(key, title); onPlayedToEnd?.invoke(key)
+        }
     }
 }

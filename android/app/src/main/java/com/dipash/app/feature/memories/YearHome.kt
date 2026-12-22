@@ -47,7 +47,7 @@ class YearOffer(
         val y = offered(today()) ?: return null
         if (dismissed(y)) return null
         val z = zone()
-        return y.takeIf { YearCalc.finished(playback.finished()).any { YearCalc.yearOf(it.at, z) == y } }
+        return y.takeIf { YearCalc.fromFinishes(playback.finishes()).any { YearCalc.yearOf(it.at, z) == y } }
     }
 
     fun dismissed(year: Int) = year.toString() in prefs.getStringSet(KEY, emptySet()).orEmpty()

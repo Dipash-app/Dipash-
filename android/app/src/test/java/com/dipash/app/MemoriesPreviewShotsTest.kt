@@ -203,6 +203,8 @@ class MemoriesPreviewShotsTest {
             val m = listOf(1, 2, 3, 3, 4, 5, 5, 5, 6, 7, 8, 8, 8, 8, 9, 10, 10, 11, 11, 12, 12, 12)[i]
             add(com.dipash.app.core.data.playback.PlaybackEntry("tt10000${10 + i}", "https://x", n, "Torrentio", 0, (95 + (i * 17) % 90) * 60_000L, true, day(m, 3 + i % 20)))
         }
+        // One film from late 2025, so the history reaches back before this year and Earlier years has 2025.
+        add(com.dipash.app.core.data.playback.PlaybackEntry("tt1000200", "https://x", "November Rain", "Torrentio", 0, 110 * 60_000L, true, java.time.ZonedDateTime.of(2025, 11, 20, 21, 0, 0, 0, z).toInstant().toEpochMilli()))
         add(com.dipash.app.core.data.playback.PlaybackEntry("tt1000099", "https://x", "Epic of Hours", "Torrentio", 0, 201 * 60_000L, true, day(2, 14)))
         (1..10).forEach { e -> add(com.dipash.app.core.data.playback.PlaybackEntry("tt2000001:1:$e", "", "Twelve Gates · S1 E$e · Ep", "Torrentio", 0, 48 * 60_000L, true, day(8, 1 + e))) }
         (1..6).forEach { e -> add(com.dipash.app.core.data.playback.PlaybackEntry("tt2000002:2:$e", "", "Harbour Lights · S2 E$e · Ep", "Torrentio", 0, 42 * 60_000L, true, day(11, 2 + e))) }
@@ -227,7 +229,8 @@ class MemoriesPreviewShotsTest {
     )
     private fun real(year: Int = 2026, entries: List<com.dipash.app.core.data.playback.PlaybackEntry> = history, tmdb: Boolean = true, withFacts: Boolean = true) =
         com.dipash.app.feature.memories.YearUi(com.dipash.app.feature.memories.YearCalc.review(year, z, com.dipash.app.feature.memories.YearCalc.finished(entries), lib, savedMoments,
-            if (withFacts) facts else emptyMap(), entries.minOfOrNull { it.updatedAt }, tmdb, momentPicture = { if (it == "m1") "art:30" else null }), listOf(2026, 2025))
+            if (withFacts) facts else emptyMap(), entries.minOfOrNull { it.updatedAt }, tmdb, momentPicture = { if (it == "m1") "art:30" else null }),
+            com.dipash.app.feature.memories.YearCalc.years(com.dipash.app.feature.memories.YearCalc.finished(entries), z).let { if (year in it) it else (it + year).sortedDescending() })
     private fun screen(ui: com.dipash.app.feature.memories.YearUi, tv: Boolean = false) = @Composable {
         Toned(ui.review?.cover, tv) { t ->
             com.dipash.app.feature.memories.YearScreen(ui.copy(review = ui.review?.copy(coverTone = t)), androidx.compose.foundation.layout.PaddingValues(), tv, {}, {}, {}, {}, art = sampleArt)

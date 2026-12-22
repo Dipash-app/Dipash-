@@ -55,11 +55,11 @@ class YearViewModel(
         job?.cancel()
         job = viewModelScope.launch {
             val z = zone()
-            val all = withContext(Dispatchers.IO) { YearCalc.finished(playback.finished()) }
+            val all = withContext(Dispatchers.IO) { YearCalc.fromFinishes(playback.finishes()) }
             val lib = withContext(Dispatchers.IO) { library.all() }
             moments.load()
             val ms = moments.moments.value
-            val oldest = withContext(Dispatchers.IO) { playback.oldest() }
+            val oldest = withContext(Dispatchers.IO) { listOfNotNull(playback.oldest(), playback.oldestFinish()).minOrNull() }
             val key = tmdb()
             suspend fun calc(f: Map<String, YearFacts>) = withContext(Dispatchers.Default) {
                 YearCalc.review(year, z, all, lib, ms, f, oldest, key, momentPicture = { id -> moments.picture(id).takeIf { it.isFile }?.let { "file://" + it.absolutePath } })
@@ -92,7 +92,7 @@ fun YearScreen(
     Box(Modifier.fillMaxSize()) {
         YearInFilmPage(
             r.copy(glow = glow?.top, coverTone = tone ?: r.coverTone), onTitle, { p -> p.tmdbId?.let(onPerson) }, tv = tv, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
-            years = ui.years, onYear = onYear, art = art,
+            years = ui.years, onYear = onYear, art = art, lookingUp = ui.looking,
         )
         // A soft disc behind the arrow: the cover's top is the clear picture, which can be bright.
         if (!tv) IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp)
