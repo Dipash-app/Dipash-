@@ -12,7 +12,7 @@ func runJournalLookTests() async {
     s.journalPalette = .paper
     check(s.forcedDark(phone: true) == false && s.palette(systemDark: true, phone: true) == .journalPaper, "Paper is light")
     s.journalPalette = .yours
-    s.theme = .lumiere
+    s.look = Look.fromLegacy(.lumiere)
     check(s.palette(systemDark: true, phone: true) == .lumiere && s.forcedDark(phone: true) == false, "Your theme follows the app theme")
     s.accent = .rose
     check(s.accentHex(systemDark: true, phone: true) == AccentChoice.rose.on(.lumiere), "Your theme keeps the accent")

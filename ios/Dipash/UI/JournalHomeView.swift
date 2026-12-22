@@ -894,9 +894,11 @@ struct JournalGlow: View {
     }
 
     @ViewBuilder private func dark(_ c: ArtworkGlow, _ size: CGSize) -> some View {
-        let page = UIColor(Theme.background)
-        let top = Self.mix(page, UIColor(c.top.shade(sat: 0.5...0.85, bri: 0.3...0.46)), 0.8)
-        let bottom = Self.mix(page, UIColor(c.bottom.shade(sat: 0.5...0.85, bri: 0.24...0.38)), 0.68)
+        // Core's washTargets: page 80% / 68% toward the cover's deep shade; in "Your theme" that shade is mixed
+        // half-and-half with the palette's own colour, so two dark themes differ under one cover. Ink and Noir as before.
+        let wash = Glow.washTargets(bg: Theme.palette.background, glow: c.hexes, dark: true, editorial: true, themeColour: Theme.glowTheme)
+        let top = Color(hex: wash.top)
+        let bottom = Color(hex: wash.bottom)
         let lightPool = c.top.shade(sat: 0.4...0.75, bri: 0.5...0.65)
         let ab = centres(size)
         LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.85), location: 0.35),
@@ -918,15 +920,5 @@ struct JournalGlow: View {
             .frame(maxHeight: .infinity, alignment: .top)
         RadialGradient(colors: [top.opacity(0.28), .clear], center: ab.0, startRadius: 0, endRadius: size.width * 1.15)
         RadialGradient(colors: [bottom.opacity(0.22), .clear], center: ab.1, startRadius: 0, endRadius: size.width * 0.85 * 1.15)
-    }
-
-    /// `from` moved `t` of the way toward `to`.
-    static func mix(_ from: UIColor, _ to: UIColor, _ t: CGFloat) -> Color {
-        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
-        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
-        from.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
-        to.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
-        return Color(.sRGB, red: Double(r1 + (r2 - r1) * t), green: Double(g1 + (g2 - g1) * t),
-                     blue: Double(b1 + (b2 - b1) * t), opacity: 1)
     }
 }

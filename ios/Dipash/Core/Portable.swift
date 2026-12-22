@@ -129,8 +129,14 @@ extension AppSettings {
         }
         o["languages"] = [preferredAudio, fallbackAudio].filter { !$0.isEmpty }.joined(separator: ",")
         o["autoSubtitles"] = subtitlesAuto
-        // An Android name meaning the same theme ("Light" for Lumière) is passed on as it came.
-        if base["theme"] == nil || ThemeMode.parse(base.str("theme")) != theme { o["theme"] = theme.rawValue }
+        // "theme" stays the older four, the nearest to the look, for older versions; the look itself travels in three
+        // more keys, the same as Android's backups (lookMode, paletteDark, paletteLight). An Android name meaning the
+        // same theme ("Light" for Lumière) is passed on as it came.
+        let nearest = look.legacy()
+        if base["theme"] == nil || ThemeMode.parse(base.str("theme")) != nearest { o["theme"] = nearest.rawValue }
+        o["lookMode"] = look.mode.rawValue
+        o["paletteDark"] = look.dark.rawValue
+        o["paletteLight"] = look.light.rawValue
         if base["accent"] == nil || AccentChoice.parse(base.str("accent")) != accent { o["accent"] = accent.rawValue }
         if !watchRegion.isEmpty { o["region"] = watchRegion }
         if !preferredDebrid.isEmpty { o["debrid"] = preferredDebrid }
@@ -156,7 +162,14 @@ extension AppSettings {
             if let first = codes.first { preferredAudio = first; fallbackAudio = codes.count > 1 ? codes[1] : "" }
         }
         if let a = o.bool("autoSubtitles") { subtitlesAuto = a }
-        if let t = o.str("theme") { theme = ThemeMode.parse(t) }
+        // A restore or sync never switches the Journal's colours (LookPick.keep). With the new keys: the look as sent
+        // (unknown names fall back to "theme"'s look); without them (older versions): the older choice, keeping the
+        // other side's palette chosen here.
+        if o.str("lookMode") != nil {
+            setLook(Look.read(mode: o.str("lookMode"), dark: o.str("paletteDark"), light: o.str("paletteLight"), theme: ThemeMode.parse(o.str("theme"))))
+        } else if let t = o.str("theme") {
+            setLook(Look.fromLegacy(ThemeMode.parse(t), current: look))
+        }
         if let ac = o.str("accent") { accent = AccentChoice.parse(ac) }
         if let r = o.str("region"), r.count == 2 { watchRegion = r.uppercased() }
         if let d = o.str("debrid"), ["tb", "rd", "ad", "pm"].contains(d.lowercased()) { preferredDebrid = d.lowercased() }

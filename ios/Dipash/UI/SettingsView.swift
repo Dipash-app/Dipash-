@@ -6,11 +6,13 @@ struct SettingsView: View {
     @EnvironmentObject var app: AppModel
 
     var body: some View {
-        NavigationStack {
+        // The path lives in AppModel: a look change redraws every screen, and Appearance has to be open again after it.
+        NavigationStack(path: $app.settingsPath) {
             Form {
-                ThemeSection()
                 Section {
-                    link("paintbrush.fill", "Appearance", "Safe Story Mode, Home carousel") { AppearanceSettings() }
+                    NavigationLink(value: SettingsRoute.appearance) {
+                        row("paintbrush.fill", "Appearance", "\(appearanceLine) · theme dice, Safe Story Mode")
+                    }
                     link("bolt.horizontal.fill", "Streaming", streamingSummary) { StreamingSettings() }
                     link("globe", "Language", "Audio \(Languages.name(app.settings.preferredAudio)) · Subtitles \(Languages.name(app.settings.subtitleLanguage))") { LanguageSettings() }
                     link("captions.bubble.fill", "Subtitles", "Size, colour and box") { SubtitleSettings() }
@@ -32,7 +34,21 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Settings")
+            .navigationDestination(for: SettingsRoute.self) { route in
+                switch route {
+                case .appearance: AppearanceSettings()
+                }
+            }
         }
+    }
+
+    /// What's on screen: the Journal's own colours, or the palette (and the accent when it isn't the palette's own).
+    private var appearanceLine: String {
+        let s = app.settings
+        if s.journalOwnColours(phone: Theme.isPhone) { return "Journal \(s.journalPalette.label)" }
+        let p = s.look.active(systemDark: Theme.isDark)
+        let mode = s.look.mode == .black ? " black" : (s.look.mode == .auto ? " (Auto)" : "")
+        return s.accent == .signature || p.keepsOwnAccent || p.ownAccent == s.accent ? "\(p.label)\(mode)" : "\(p.label)\(mode) · \(s.accent.label)"
     }
 
     private var streamingSummary: String {
@@ -53,16 +69,18 @@ struct SettingsView: View {
     private var deviceLine: String { "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)" }
 
     private func link<D: View>(_ icon: String, _ title: String, _ sub: String, @ViewBuilder _ dest: @escaping () -> D) -> some View {
-        NavigationLink { dest() } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).foregroundStyle(Theme.gold).frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Theme.text)
-                    Text(sub).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                }
+        NavigationLink { dest() } label: { row(icon, title, sub) }
+    }
+
+    private func row(_ icon: String, _ title: String, _ sub: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).foregroundStyle(Theme.gold).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(Theme.text)
+                Text(sub).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
             }
-            .padding(.vertical, 2)
         }
+        .padding(.vertical, 2)
     }
 }
 
@@ -81,29 +99,60 @@ struct SettingsPage<Content: View>: View {
 
 struct AppearanceSettings: View {
     @EnvironmentObject var app: AppModel
+
+    /// As Android's: what the Journal shows, and that a theme choice switches it to "Your theme".
+    private var journalCaption: String {
+        let s = app.settings
+        guard s.journal else {
+            return "An editorial film journal instead of the usual streaming layout. Turn it off to come back to this look. Kept on this iPhone only."
+        }
+        let colours = s.journalPalette == .yours
+            ? "The Journal uses the theme and accent below."
+            : "\(s.journalPalette.line). Pick a theme, accent or mode below, or roll the dice, and the Journal takes it (“Your theme”)."
+        return colours + " An editorial film journal instead of the usual streaming layout: Journal, Discover, Collection and Settings. Kept on this iPhone only."
+    }
     var body: some View {
+        // A look change redraws every screen and this page with it; it then scrolls back to the part last used.
+        ScrollViewReader { proxy in
         SettingsPage(title: "Appearance") {
             // Cinema Journal: iPhone only (as Android phones); on iPad and Apple TV it isn't offered and does nothing.
             if Theme.isPhone {
                 Section {
                     Toggle("Cinema Journal design", isOn: $app.settings.journal)
                     if app.settings.journal {
-                        Picker("Journal colours", selection: $app.settings.journalPalette) {
-                            ForEach(JournalPalette.allCases) { p in Text(p.label).tag(p) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Journal colours").foregroundStyle(Theme.text)
+                            HStack(spacing: 8) {
+                                ForEach(JournalPalette.allCases) { p in
+                                    JournalPaletteTile(palette: p, selected: p == app.settings.journalPalette) {
+                                        Haptics.tap()
+                                        app.appearanceAnchor = ("journal", Date())
+                                        app.settings.journalPalette = p
+                                    }
+                                }
+                            }
                         }
+                        .padding(.vertical, 4)
+                        .id("journal")
                     }
                 } footer: {
-                    Text(app.settings.journal
-                         ? "\(app.settings.journalPalette.line). An editorial film journal instead of the usual streaming layout: Journal, Discover, Collection and Settings. Kept on this iPhone only."
-                         : "An editorial film journal instead of the usual streaming layout. Turn it off to come back to this look. Kept on this iPhone only.")
+                    Text(journalCaption)
                 }
             }
+            // Under Ink, Paper or Noir no theme is in use, so none shows as chosen until one is picked (which switches
+            // the Journal to "Your theme").
+            AppearanceLooks(inUse: !app.settings.journalOwnColours(phone: Theme.isPhone))
             Section {
                 Toggle("Safe Story Mode", isOn: $app.settings.safeStory)
             } footer: { Text("Hides the names, descriptions and pictures of episodes past where you are.") }
             Section {
                 Toggle("Slide the Home carousel", isOn: $app.settings.carouselAutoSlide)
             } footer: { Text("The films at the top of Home move on every 7 seconds. Off: they only change when you swipe.") }
+        }
+        .onAppear {
+            guard let a = app.appearanceAnchor, Date().timeIntervalSince(a.at) < 3 else { return }
+            DispatchQueue.main.async { proxy.scrollTo(a.id, anchor: .center) }
+        }
         }
     }
 }

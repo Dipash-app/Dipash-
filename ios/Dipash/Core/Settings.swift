@@ -5,8 +5,12 @@ struct AppSettings: Codable, Equatable {
     // Appearance
     var safeStory = false
     var carouselAutoSlide = true
-    /// Android's names: Obsidian, Midnight, Lumiere, System; and Signature, Rose, Sage, Steel, Burgundy, Ivory.
-    var theme = ThemeMode.obsidian
+    /// The look: Light, Dark, Black or Auto, with a palette kept for each of dark and light (Android's `Look`).
+    var look = Look() { didSet { theme = look.legacy() } }
+    /// The nearest of the older four (Obsidian, Midnight, Lumiere, System), kept in step with `look` and still written
+    /// to settings.json, so an older build reading the file finds the nearest theme. Change the look, not this.
+    private(set) var theme = ThemeMode.obsidian
+    /// Android's names (Signature, Rose, … Graphite).
     var accent = AccentChoice.signature
     /// Cinema Journal design (iPhone only; Android phones the same). Kept on this device only: not in backups,
     /// setup transfer or sync (Portable lists its keys one by one and leaves these out).
@@ -107,7 +111,10 @@ struct AppSettings: Codable, Equatable {
         func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? def }
         safeStory = v(.safeStory, d.safeStory)
         carouselAutoSlide = v(.carouselAutoSlide, d.carouselAutoSlide)
-        theme = ThemeMode.parse((try? c.decodeIfPresent(String.self, forKey: .theme)) ?? nil)
+        let oldTheme = ThemeMode.parse((try? c.decodeIfPresent(String.self, forKey: .theme)) ?? nil)
+        // Files from before the look have only "theme": it becomes the look (Android's fromLegacy).
+        look = Look.decode((try? c.decodeIfPresent(String.self, forKey: .look)) ?? nil) ?? Look.fromLegacy(oldTheme)
+        theme = look.legacy()
         accent = AccentChoice.parse((try? c.decodeIfPresent(String.self, forKey: .accent)) ?? nil)
         journal = v(.journal, d.journal)
         journalPalette = JournalPalette.parse((try? c.decodeIfPresent(String.self, forKey: .journalPalette)) ?? nil)

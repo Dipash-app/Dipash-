@@ -10,7 +10,21 @@ extension Color {
     }
 }
 
-/// The palettes of the Android app (Obsidian, Midnight, Lumière, Auto) with its six accents.
+extension UIColor {
+    /// As 0xRRGGBB (for the colour sums in Core).
+    var hex: UInt32 {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        return ColorMath.hex(Double(r), Double(g), Double(b))
+    }
+}
+
+extension ArtworkGlow {
+    /// The two colours as 0xRRGGBB, for Core's glow and rating sums.
+    var hexes: (top: UInt32, bottom: UInt32) { (top.hex, bottom.hex) }
+}
+
+/// The palettes of the Android app (Looks.swift: Light, Dark, Black or Auto, AudioHub's palettes) with its accents.
 /// RootView applies the chosen one before drawing; a change redraws the screens.
 enum Theme {
     private(set) static var palette: PaletteValues = .obsidian
@@ -20,6 +34,8 @@ enum Theme {
 
     /// True while the Cinema Journal design is on (iPhone only; never on iPad or Apple TV).
     private(set) static var journal = false
+    /// True while the Journal shows "Your theme": its glow also carries the palette's own colour (Glow.deep).
+    private(set) static var journalYours = false
 
     /// An iPhone (the Journal is for phones only, as on Android).
     @MainActor static var isPhone: Bool {
@@ -37,7 +53,8 @@ enum Theme {
         palette = p
         accentHex = s.accentHex(systemDark: systemDark, phone: phone)
         journal = s.journalOn(phone: phone)
-        key = "\(s.theme.rawValue)|\(s.accent.rawValue)|\(p.dark ? "dark" : "light")|\(journal ? "journal-\(s.journalPalette.rawValue)" : "classic")"
+        journalYours = s.journalYours(phone: phone)
+        key = "\(s.look.encode())|\(s.accent.rawValue)|\(p.dark ? "dark" : "light")|\(journal ? "journal-\(s.journalPalette.rawValue)" : "classic")"
     }
 
     static var background: Color { Color(hex: palette.background) }
@@ -47,7 +64,9 @@ enum Theme {
     /// The accent (champagne gold on the signature theme).
     static var gold: Color { Color(hex: accentHex) }
     /// Text and icons on the accent.
-    static var onGold: Color { Color(hex: palette.onAccentInk) }
+    static var onGold: Color { Color(hex: palette.onAccent(for: accentHex)) }
+    /// The colour the glow takes from the theme in the Journal's "Your theme" (the palette's own accent), else nil.
+    static var glowTheme: UInt32? { journalYours ? palette.accent : nil }
     static var text: Color { Color(hex: palette.text) }
     static var secondary: Color { Color(hex: palette.textSecondary) }
     static var divider: Color { Color(hex: palette.divider) }
@@ -693,8 +712,11 @@ struct AmbientGlow: View {
             ZStack {
                 if let c = glow {
                     if Theme.isDark {
-                        let top = c.top.shade(sat: 0.5...0.85, bri: 0.3...0.46)
-                        let bottom = c.bottom.shade(sat: 0.5...0.85, bri: 0.24...0.38)
+                        // The Journal in "Your theme": the deep shades also carry the palette's own colour, so two
+                        // dark themes differ under the same cover (Android washTargets). Otherwise as before.
+                        let theme = Theme.glowTheme
+                        let top = theme.map { Color(hex: Glow.deep(c.top.hex, bri: 0.3...0.46, theme: $0)) } ?? c.top.shade(sat: 0.5...0.85, bri: 0.3...0.46)
+                        let bottom = theme.map { Color(hex: Glow.deep(c.bottom.hex, bri: 0.24...0.38, theme: $0)) } ?? c.bottom.shade(sat: 0.5...0.85, bri: 0.24...0.38)
                         LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.85), location: 0.35),
                                                .init(color: bottom.opacity(0.8), location: 0.75), .init(color: bottom.opacity(0.6), location: 1)],
                                        startPoint: .top, endPoint: .bottom)

@@ -2,6 +2,8 @@
 
 Checked on 6 December 2026 against iOS 0.5.0 and the current Android app. This comes from reading the code of both apps; nothing was run on an iPhone.
 
+The theme, accent and rating-badge rows were updated after 0.12.0 (themes and the dice); the totals below are still from 6 December.
+
 **Status key:** Done = works the same · Partly = exists but differs · Missing = not on iOS · Not possible = blocked by iOS or the player library.
 
 | Area | Done | Partly | Missing | Not possible |
@@ -114,8 +116,8 @@ Status key: **Done** means the iOS version matches closely enough. **Partly** me
 
 | Feature | Android | iOS status | Notes |
 |---|---|---|---|
-| Themes | Obsidian, Midnight, Lumière (light), System (`Theme.kt` `Palettes`) | Missing | iOS has one fixed dark palette and forces dark mode (`App/DipashApp.swift` `.preferredColorScheme(.dark)`). |
-| Accent choices | Signature, Rose, Sage, Steel, Burgundy, Ivory | Missing | Always gold. |
+| Themes | Light / Dark / Black / Auto, a dark and a light palette kept apart, AudioHub's 23 palettes (`Themes.kt` `LookMode`, `AppPalette`, `Look`), theme dice | Done (after 0.12.0, not built yet) | `Core/Looks.swift`, `Core/Palette.swift`, `UI/AppearanceViews.swift`; same names and colours as Android 2.13.13. |
+| Accent choices | 27 accents: Dipash's six and AudioHub's (`Theme.kt` `Accent`), deeper tones on light palettes | Done (after 0.12.0, not built yet) | `Core/Palette.swift` `AccentChoice`. |
 | Obsidian palette values | bg `#09090D`, surface `#15161D`, elevated `#1F2029`, accent `#E6C27A`, text `#FBF9F5`, secondary `#BEC0C9` | Partly | iOS `Theme.swift:5-10`: bg ≈`#0B0B0F`, text ≈`#F1EEE7`, secondary ≈`#9E9C99`. Secondary text is noticeably darker and warmer on iOS. Gold matches. |
 | Typography | Manrope for the interface + DM Serif Display for hero titles (`Theme.kt`) | Partly | iOS uses SF + the system bold serif (`Theme.display`). Neither bundled font is used. |
 | Shapes | Posters 12, cards 16, panels 22; buttons are pills or circles | Partly | iOS posters use 12, but action buttons are 14 pt rounded rectangles on the title page instead of circles. |
@@ -151,7 +153,7 @@ Status key: **Done** means the iOS version matches closely enough. **Partly** me
 | Tablet layout (≥ 760 dp: narrower left-aligned column) | `SPLIT_MIN_WIDTH` | Missing | iPad shows the phone layout. |
 | Meta line | year · runtime · "N seasons" · 2 genres joined with " / " | Partly | iOS: year · runtime · ★ rating (`DetailsView.swift:90`). No season count or genres. |
 | Age rating plate (outlined code + the board's reasons) | `AgeBadge` (from TMDB `certification`) | Done | `ageLine` (`DetailsView.swift:278-287`) adds the country code. On Android it sits under the meta line; on iOS it comes after the buttons and scores. |
-| Rating badges in each site's colours | `RatingBadges` / `ratingStyle` | Partly | Plain grey boxes. See the reports table. |
+| Rating badges in each site's colours | `RatingBadges` / `ratingStyle`, `RatingInk` | Done (after 0.12.0, not built yet) | `Core/Looks.swift` `RatingStyle`, `RatingInk`: on light pages the numbers darken until they read at 4.5:1; badges keep their colours. |
 | IMDb + TMDB badges without an MDBList key | Falls back to Cinemeta's IMDb score + TMDB `vote_average` as "73%" | Missing | iOS shows no badges without MDBList. |
 | Badges shrink to fit one line (down to 72 %), then scroll with faded edges | `RatingFit` + fade | Partly | iOS scrolls with no shrink and no edge fade. |
 | MDBList daily-limit note | — | iOS extra | `scoreNote`. |
@@ -636,8 +638,8 @@ Android paths are relative to `android/app/src/main/java/com/dipash/app/`; iOS p
 ### Appearance
 | Feature | Android | iOS status | Notes |
 |---|---|---|---|
-| Theme | Obsidian (default), Midnight, Lumière, Auto (follows the phone); tiles show a preview (Settings.kt, SettingsRepository `ThemeMode`) | Missing | iOS always uses dark mode (`App/DipashApp.swift:20` `.preferredColorScheme(.dark)`). There is one palette in `UI/Theme.swift`. |
-| Accent colour | Signature, Rose, Sage, Steel, Burgundy, Ivory (`core/design` `Accent`) | Missing | The accent is fixed to `Theme.gold`. Backup and the key vault pass Android's `theme` and `accent` values through unchanged (`settings-portable.json`). |
+| Theme | Mode tiles (Light, Dark, Black, Auto), dark and light palette swatches, theme dice with Undo and long-press back (Settings.kt `AppearanceLooks`, `ThemeDiceRow`) | Done (after 0.12.0, not built yet) | Settings → Appearance (`UI/AppearanceViews.swift`). With the Journal on, a pick or roll switches the Journal to "Your theme" in the same write; Undo brings its colours back; a restore never switches them. Backups carry `lookMode`, `paletteDark`, `paletteLight` and the nearest old `theme`. |
+| Accent colour | 27 accents (`core/design` `Accent`) | Done (after 0.12.0, not built yet) | Greyed where the palette doesn't offer them; Paper & Ink and Ivory & Gold keep their own. |
 | Safe Story Mode | Toggle, off by default. Hides the names, descriptions and pictures of episodes past where you are | Done | `UI/DetailsView.swift:235` |
 | Slide the Home carousel *(iOS only)* | — | iOS extra | `HomeView.swift:98` |
 

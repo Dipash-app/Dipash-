@@ -44,6 +44,15 @@ final class AppModel: ObservableObject, PortableHost {
     @Published var traktNote: String?
     private var lastTraktImport = Date.distantPast
     @Published var settings: AppSettings { didSet { if settings != oldValue { settings.save(settingsFile) } } }
+    /// The theme dice's look from before the last roll (Undo and long press), kept while the app runs, as on Android.
+    private(set) var themeDice = ThemeDice()
+    /// Settings' open page. Kept here because a look change redraws every screen (RootView's `.id(Theme.key)`), and
+    /// Settings → Appearance has to be open again afterwards instead of falling back to the Settings list.
+    @Published var settingsPath: [SettingsRoute] = []
+    /// The part of Appearance last used and when, so the page scrolls back to it after that redraw.
+    var appearanceAnchor: (id: String, at: Date)?
+    /// The dice's message ("Plum · Emerald", with Undo), kept through the redraw; it goes after six seconds.
+    @Published var diceNote: DiceNote?
     @Published var alert: String?
     /// An add-on's install link that opened the app, waiting for the user's yes or no (InstallLink).
     @Published var installLink: String?
@@ -159,6 +168,34 @@ final class AppModel: ObservableObject, PortableHost {
         let n = capsules.merge(list)
         if n > 0 { capsuleList = capsules.all }
         return n
+    }
+
+    // ---------- Appearance (Android SettingsViewModel) ----------
+    // The user's own choices: with the Journal on, they also switch its colours to "Your theme", in the same settings
+    // write (LookPick.chosen). Restores and sync never do (applyPortableSettings).
+
+    /// A new look (mode and palettes), with the accent that comes with it when there is one.
+    func chooseLook(_ look: Look, accent: AccentChoice? = nil) {
+        settings.setLook(look, accent: accent, pick: .chosen)
+    }
+
+    func chooseAccent(_ accent: AccentChoice) {
+        settings.setAccent(accent, pick: .chosen)
+    }
+
+    /// Rolls the dice and shows the look at once, named in a message with Undo.
+    func rollThemeDice(systemDark: Bool) {
+        let s = settings
+        let roll = themeDice.roll(look: s.look, accent: s.accent, systemDark: systemDark, journal: s.journal ? s.journalPalette : nil)
+        diceNote = DiceNote(text: roll.name, undoable: true)
+        chooseLook(roll.look, accent: roll.accent)
+    }
+
+    /// Back to the look, accent and Journal colours from before the last roll (Undo or a long press).
+    func themeDiceBack() {
+        guard let saved = themeDice.previous else { return }
+        diceNote = DiceNote(text: "Back to your previous look", undoable: false)
+        settings.restore(saved)
     }
 
     func applyPortableSettings(_ o: JSONObject) {
@@ -588,4 +625,16 @@ struct CapsuleCandidate: Equatable {
     var showKey: String
     var season: Int?
     var episode: Int?
+}
+
+/// Settings pages kept in `AppModel.settingsPath` (see there).
+enum SettingsRoute: Hashable {
+    case appearance
+}
+
+/// The theme dice's message: the look's name (or "Back to your previous look") and whether Undo is offered.
+struct DiceNote: Equatable {
+    let text: String
+    let undoable: Bool
+    var shown = Date()
 }

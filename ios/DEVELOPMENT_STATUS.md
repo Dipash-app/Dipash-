@@ -1,5 +1,45 @@
 # Dipash for iPhone and iPad — development status
 
+## After 0.12.0 (not built yet): themes and the dice
+
+Android 2.13.12 and 2.13.13's themes, on iPhone and iPad. Not compiled yet (there is no Mac here) and not tried on a
+phone. The logic is in Core and tested on Linux: Core tests 1384, all passing (133 new, CoreTests/ThemesTests.swift,
+mirroring Android's ThemesTest, JournalFollowsThemeTest and GlowAndRatingInkTest).
+- **Palettes and accents:** the same 23 palettes as Android (Obsidian, Midnight and Lumière unchanged, then AudioHub's:
+  Ivory & Gold, Paper & Ink, Atelier, Studio, Violet, Aurora, Forest, Mocha, Nord, Plum, Sepia, Paper white, Blossom,
+  Mint, Linen, Cloud, Apricot, Sage, Lilac, Stone & Brass), with the same names, ids and colour values; 12 come dark,
+  16 light. 27 accents (the six old ones and AudioHub's 21); light palettes use each accent's deeper tone, and accents
+  with no deeper tone are greyed there. Paper & Ink and Ivory & Gold keep their own accent; six light palettes bring
+  theirs along. Text on the accent is the palette's own when it reads at 4.5:1, else black or white (as Android).
+- **Settings → Appearance:** Theme (Light, Dark, Black, Auto, as preview tiles; Black is the dark palette on true black),
+  Dark palettes and Light palettes as swatch rows (the side on screen first; the one kept for each side is ringed, a
+  tick on the one showing), Accent, and the Theme dice. A tap on the dice picks a random readable palette and accent
+  (never the palette on screen, never your accent), shows it at once and names it ("Plum · Emerald") with Undo for six
+  seconds; a long press goes back. The old Theme picker and accent dots at the top of Settings are gone; they are in
+  Appearance now.
+- **A look change redraws every screen** (as before). So that Appearance doesn't fall back to the Settings list after
+  each tap, the Settings page path is kept in AppModel and the page scrolls back to the part you used. This should also fix
+  the Journal switch and Journal colours sending you back to the Settings list.
+- **The Journal follows a theme choice:** with the Journal on, picking a theme, accent or mode, or rolling the dice,
+  also switches Journal colours to "Your theme" in the same settings write. Tapping Ink, Paper or Noir goes back to them
+  and keeps the theme you picked. The dice's Undo and long press bring back the Journal colours from before the roll. A
+  backup restore or sync never switches them. While Ink, Paper or Noir shows, no mode, palette or accent looks chosen,
+  and the caption says a pick switches the Journal. Journal colours are now four preview tiles instead of a picker.
+- **Glow:** in the Journal with "Your theme" on dark pages, the cover's deep shade is mixed half and half with the same
+  shade of the palette's own accent, so Forest and Violet look different under the same cover (Journal Home, title
+  pages and Beyond the Frame). Ink, Paper, Noir and the classic look are unchanged.
+- **Scores:** on light pages the rating numbers darken in the same hue until they read at 4.5:1 against the page with
+  the cover's tint at its strongest; the badges keep their brand colours; dark pages are unchanged.
+- **Settings and backups:** settings.json keeps the look on one line ("Black,Plum,Sepia") and still writes the nearest old
+  `theme`; older files load as Android's fromLegacy does. Backups, setup transfer and the sync file's vault carry
+  `lookMode`, `paletteDark` and `paletteLight` (Android's names) plus `theme` as the nearest old value, so a look moves
+  between Android and iPhone both ways; an older backup with only `theme` keeps the other side's palette chosen here;
+  unknown names from a newer version fall back without a crash.
+- **Differences from Android:** iPhone colour mixes for the black palettes and the themed glow use Oklab like Android's,
+  but the existing iPhone glow strengths are kept, so the glow is not pixel-identical to Android's. Apple TV has no
+  Appearance screen, so it gets no new controls; it draws whatever look a sync brings, as before. The palettes' muted
+  accent, error and success tones aren't ported (the iPhone draws nothing with them).
+
 ## 0.12.0 — Cinema Journal (iPhone; not built yet: owner: "Now these changes needs to go to iphone first", scope "Whole Journal", "iPhone only")
 
 The whole Cinema Journal from Dipash for Android 2.13.5–2.13.11, on iPhone only. Nothing here has been tried on an

@@ -180,7 +180,7 @@ struct DetailsView: View {
                 }
                 .padding(.top, 12)
             }
-            if !badges.isEmpty { RatingBadges(scores: badges).padding(.top, 12) }
+            if !badges.isEmpty { RatingBadges(scores: badges, behind: RatingInk.behind(page: Theme.palette.background, glow: glow?.hexes, dark: Theme.isDark)).padding(.top, 12) }
             else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 12) }
             if Theme.journal {
                 journalStory(d)
@@ -748,6 +748,9 @@ struct AgeBadge: View {
 /// when there are more scores than fit, it scrolls sideways.
 struct RatingBadges: View {
     let scores: [ExternalRating]
+    /// What the numbers sit on (the page, with the cover's tint on light pages: RatingInk.behind). On light pages a
+    /// number too faint there (IMDb's yellow) darkens until it reads at 4.5:1; the badges keep their brand colours.
+    var behind: UInt32? = nil
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -759,36 +762,17 @@ struct RatingBadges: View {
     private var line: some View {
         HStack(spacing: 12) {
             ForEach(scores, id: \.source) { r in
-                let st = RatingBadges.style(r)
+                let st = RatingStyle.of(r)
                 HStack(spacing: 6) {
                     Text(st.label).font(.caption.weight(.heavy)).foregroundStyle(Color(hex: st.labelInk))
                         .padding(.horizontal, 5).padding(.vertical, 1)
                         .background(Color(hex: st.labelBg), in: RoundedRectangle(cornerRadius: 4))
-                    Text(r.display).font(.subheadline.weight(.bold)).foregroundStyle(Color(hex: st.valueInk))
+                    Text(r.display).font(.subheadline.weight(.bold)).foregroundStyle(Color(hex: RatingInk.readable(st.valueInk, behind: behind ?? Theme.palette.background)))
                 }
                 .fixedSize()
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(r.source.label) \(r.display)")
             }
-        }
-    }
-
-    struct Style { let label: String; let labelBg: UInt32; let labelInk: UInt32; let valueInk: UInt32 }
-
-    static func style(_ r: ExternalRating) -> Style {
-        switch r.source {
-        case .imdb: return Style(label: "IMDb", labelBg: 0xF5C518, labelInk: 0x000000, valueInk: 0xF5C518)
-        case .tmdb: return Style(label: "TMDB", labelBg: 0x0D253F, labelInk: 0x01B4E4, valueInk: 0x01B4E4)
-        case .tomatoes:
-            let fresh = (r.value <= 10 ? r.value * 10 : r.value) >= 60
-            return Style(label: fresh ? "Fresh" : "Rotten", labelBg: 0xFA320A, labelInk: 0xFFFFFF, valueInk: fresh ? 0xFA5A3C : 0x7FB800)
-        case .popcorn: return Style(label: "Audience", labelBg: 0xFFB400, labelInk: 0x000000, valueInk: 0xFFB400)
-        case .metacritic:
-            let c: UInt32 = r.value >= 61 ? 0x66CC33 : (r.value >= 40 ? 0xFFCC33 : 0xFF4C4C)
-            return Style(label: "Metacritic", labelBg: c, labelInk: 0x000000, valueInk: c)
-        case .letterboxd: return Style(label: "Letterboxd", labelBg: 0x14181C, labelInk: 0x00E054, valueInk: 0x40BCF4)
-        case .trakt: return Style(label: "Trakt", labelBg: 0xED1C24, labelInk: 0xFFFFFF, valueInk: 0xFF5A5F)
-        case .myanimelist: return Style(label: "MAL", labelBg: 0x2E51A2, labelInk: 0xFFFFFF, valueInk: 0x6E8FD8)
         }
     }
 }
