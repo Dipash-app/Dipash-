@@ -41,7 +41,7 @@ protocol DebridService: AnyObject {
     var id: String { get }       // "TB", "RD": the same tags add-ons use
     var name: String { get }
     var isConnected: Bool { get }
-    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, progress: @escaping (ResolveProgress) -> Void) async throws -> String
+    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, want: StreamMatch.Expected?, progress: @escaping (ResolveProgress) -> Void) async throws -> String
     /// Hashes already cached, or nil when the service can't say.
     func cachedHashes(_ hashes: [String]) async -> Set<String>?
 }
@@ -53,14 +53,25 @@ enum DebridFiles {
         StreamInfo.has(path, #"\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|mpg|mpeg)$"#)
     }
 
-    /// Exact filename, then the add-on's file index, then an SxxEyy match, then the largest video.
-    static func pick(_ files: [DebridFile], fileIdx: Int?, filename: String?, episode: (Int, Int)?, idForIndex: (Int) -> Int) -> DebridFile? {
+    /// Exact filename, then the add-on's file index, then an SxxEyy match, then the largest video. For a film (`want`),
+    /// that last step skips files that are clearly another film (a collection's other parts); if every video is one,
+    /// there is nothing to play rather than the wrong film.
+    static func pick(_ files: [DebridFile], fileIdx: Int?, filename: String?, episode: (Int, Int)?, want: StreamMatch.Expected? = nil, idForIndex: (Int) -> Int) -> DebridFile? {
         let videos = files.filter { isVideo($0.path) }.isEmpty ? files : files.filter { isVideo($0.path) }
         if let f = filename, let hit = videos.first(where: { ($0.path as NSString).lastPathComponent.caseInsensitiveCompare(f) == .orderedSame }) { return hit }
         if let i = fileIdx, let hit = files.first(where: { $0.id == idForIndex(i) }), isVideo(hit.path) { return hit }
         if let (s, e) = episode {
             let re = "(s0*\(s)[ ._-]*e0*\(e)(?!\\d))|(\\b0*\(s)x0*\(e)(?!\\d))"
             if let hit = videos.filter({ StreamInfo.has($0.path, re) }).max(by: { $0.bytes < $1.bytes }) { return hit }
+        }
+        if let want, want.movie, videos.count > 1 {
+            let verdicts = videos.map { StreamMatch.fileMismatch($0.path, want) }
+            let title = Set(StreamMatch.words(want.name).filter { $0.count > 2 })
+            func named(_ f: DebridFile) -> Int { StreamMatch.words((f.path as NSString).lastPathComponent).filter { title.contains($0) }.count }
+            // Files naming this film first, then ones that can't be told; never one that is clearly another film.
+            let fine = videos.indices.filter { verdicts[$0] == nil }.map { videos[$0] }
+            if !fine.isEmpty { return fine.max { (named($0), $0.bytes) < (named($1), $1.bytes) } }
+            return videos.indices.filter { verdicts[$0] == "The title doesn't match" }.map { videos[$0] }.max { $0.bytes < $1.bytes }
         }
         return videos.max { $0.bytes < $1.bytes }
     }
@@ -107,7 +118,7 @@ final class TorBox: DebridService {
         return out
     }
 
-    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
+    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, want: StreamMatch.Expected?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
         progress(.adding)
         let boundary = "dipash-\(UUID().uuidString)"
         var body = Data()
@@ -125,7 +136,7 @@ final class TorBox: DebridService {
                 try await Task.sleep(nanoseconds: UInt64(pollSeconds * 1_000_000_000))
                 t = try await info(tid)
             }
-            guard let file = DebridFiles.pick(t.files, fileIdx: fileIdx, filename: filename, episode: episode, idForIndex: { $0 }) else {
+            guard let file = DebridFiles.pick(t.files, fileIdx: fileIdx, filename: filename, episode: episode, want: want, idForIndex: { $0 }) else {
                 throw DipashError.message("No video file found in this torrent")
             }
             guard let key = secrets.get(TorBox.keyName) else { throw DipashError.message("Not signed in to TorBox") }
@@ -288,7 +299,7 @@ final class RealDebrid: DebridService {
     /// Real-Debrid no longer reports cached torrents.
     func cachedHashes(_ hashes: [String]) async -> Set<String>? { nil }
 
-    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
+    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, want: StreamMatch.Expected?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
         progress(.adding)
         let added = try await call("/torrents/addMagnet", method: "POST", form: [("magnet", "magnet:?xt=urn:btih:\(infoHash)")]) as? JSONObject
         guard let tid = added?.str("id") else { throw DipashError.message("Real-Debrid didn't accept the torrent") }
@@ -298,7 +309,7 @@ final class RealDebrid: DebridService {
             while t.status == "magnet_conversion" && waited < 60 { try await Task.sleep(nanoseconds: UInt64(pollSeconds * 1e9)); waited += pollSeconds; t = try await info(tid) }
             if RealDebrid.failed.contains(t.status) { throw DipashError.message("Real-Debrid couldn't fetch this torrent (\(t.status))") }
             // Real-Debrid file ids start at 1; the add-on's index starts at 0.
-            guard let wanted = DebridFiles.pick(t.files.map { DebridFile(id: $0.id, path: $0.path, bytes: $0.bytes) }, fileIdx: fileIdx, filename: filename, episode: episode, idForIndex: { $0 + 1 }) else {
+            guard let wanted = DebridFiles.pick(t.files.map { DebridFile(id: $0.id, path: $0.path, bytes: $0.bytes) }, fileIdx: fileIdx, filename: filename, episode: episode, want: want, idForIndex: { $0 + 1 }) else {
                 throw DipashError.message("No video file found in this torrent")
             }
             if t.status == "waiting_files_selection" || !t.files.contains(where: { $0.selected }) {

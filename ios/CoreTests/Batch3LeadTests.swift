@@ -103,7 +103,10 @@ func testStreamMatch() {
     let g = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad, good])]
     check(StreamMatch.screen(g, hulk).flatMap(\.streams).map(\.filename) == [good.filename], "screen drops other title")
     let only = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [bad])]
-    check(StreamMatch.screen(only, hulk).flatMap(\.streams).count == 1, "screen keeps all when all look off")
+    // A year off is clearly another title: never kept, even alone (one-tap Play opens the list instead).
+    check(StreamMatch.screen(only, hulk).flatMap(\.streams).isEmpty, "screen drops a clear other title even when it is all there is")
+    let renamed = [AddonStreams(addonUrl: "a", addonName: "A", loading: false, streams: [s("Werewolf.by.Night.mkv")])]
+    check(StreamMatch.screen(renamed, hulk).flatMap(\.streams).count == 1, "screen keeps files that only lack the title's words when that is all")
 }
 
 @MainActor

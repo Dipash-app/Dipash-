@@ -94,9 +94,12 @@ enum StreamList {
     }
 
     /// Why one-tap Play found nothing to start, for the line at the top of the list (Android `autoPlay` `why`).
-    static func whyNothing(_ groups: [AddonStreams], debridConnected: Bool, hasStreamAddons: Bool = true) -> String? {
+    static func whyNothing(_ groups: [AddonStreams], debridConnected: Bool, hasStreamAddons: Bool = true, match: StreamMatch.Expected? = nil) -> String? {
         guard hasStreamAddons else { return nil }
         if groups.allSatisfy({ $0.streams.filter { !$0.isAction }.isEmpty }) { return "No streams were found for this title." }
+        if let match, StreamMatch.onlyOtherTitles(groups, match) {
+            return "Every file found looks like another title (marked “Probably another title”), so nothing played. Pick one only if you're sure."
+        }
         if !debridConnected && groups.contains(where: { g in g.streams.contains { $0.infoHash != nil } }) {
             return "These streams need a debrid account. Connect one in Settings → Streaming."
         }

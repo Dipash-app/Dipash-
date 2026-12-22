@@ -278,10 +278,17 @@ final class PlayCoordinator: ObservableObject {
     private var preparingFor: [String: Date] = [:]
     private let preparedLife: TimeInterval = 20 * 60
 
-    private static func prepKey(_ hash: String, _ fileIdx: Int?) -> String { "\(hash.lowercased())|\(fileIdx ?? -1)" }
+    /// Per title and episode too: a collection or season pack listed without a file index holds several videos, and a
+    /// link made for one must never play for another.
+    private static func prepKey(_ hash: String, _ fileIdx: Int?, _ video: String) -> String { "\(hash.lowercased())|\(fileIdx ?? -1)|\(video)" }
 
-    private func preparedLink(_ hash: String, _ fileIdx: Int?) -> URL? {
-        guard let p = prepared[Self.prepKey(hash, fileIdx)], Date().timeIntervalSince(p.at) < preparedLife else { return nil }
+    /// The film being played, for choosing its file inside a collection torrent; nil for episodes.
+    static func want(_ target: PlayTarget) -> StreamMatch.Expected? {
+        target.episode == nil ? StreamMatch.expected(title: target.title, episode: false) : nil
+    }
+
+    private func preparedLink(_ hash: String, _ fileIdx: Int?, _ video: String) -> URL? {
+        guard let p = prepared[Self.prepKey(hash, fileIdx, video)], Date().timeIntervalSince(p.at) < preparedLife else { return nil }
         return URL(string: p.url)
     }
 
@@ -360,13 +367,13 @@ final class PlayCoordinator: ObservableObject {
     }
 
     private func prepare(_ c: StreamPicker.Choice, target: PlayTarget, app: AppModel) async {
-        guard let hash = c.stream.infoHash, preparedLink(hash, c.stream.fileIdx) == nil else { return }
+        guard let hash = c.stream.infoHash, preparedLink(hash, c.stream.fileIdx, target.videoId) == nil else { return }
         // Same service choice as Play: the add-on's tag, else the one that reported it ready, else the torrent service.
         guard let svc = c.info.debrid.flatMap({ app.service(for: $0) }) ?? (c.instant ? app.cacheService : nil) ?? app.torrentService else { return }
         guard let link = try? await svc.resolve(infoHash: hash, fileIdx: c.stream.fileIdx, filename: c.stream.filename,
-                                                episode: target.episode.map { ($0.season, $0.number) }, progress: { _ in }) else { return }
+                                                episode: target.episode.map { ($0.season, $0.number) }, want: Self.want(target), progress: { _ in }) else { return }
         prepared = prepared.filter { Date().timeIntervalSince($0.value.at) < preparedLife }
-        prepared[Self.prepKey(hash, c.stream.fileIdx)] = (link, Date())
+        prepared[Self.prepKey(hash, c.stream.fileIdx, target.videoId)] = (link, Date())
     }
 
     private func lookup(for target: PlayTarget, app: AppModel, fresh: Bool) -> Lookup? {
@@ -452,7 +459,7 @@ final class PlayCoordinator: ObservableObject {
         }
         guard let c = chosen else {
             finding = nil
-            listNotice = StreamList.whyNothing(groups, debridConnected: debrid)
+            listNotice = StreamList.whyNothing(groups, debridConnected: debrid, match: match)
             sourcesFor = target
             return
         }
@@ -488,7 +495,7 @@ final class PlayCoordinator: ObservableObject {
             return
         }
         // Made ready while the page was open (Prepare links): play at once.
-        if let url = preparedLink(hash, s.fileIdx) {
+        if let url = preparedLink(hash, s.fileIdx, target.videoId) {
             finding = nil; sourcesFor = nil
             var item = PlayerItem(target: target, url: url, line: line, startMs: resumeAt.take(target.key) ?? resume, stream: s)
             item.timing = timing
@@ -512,7 +519,7 @@ final class PlayCoordinator: ObservableObject {
         status = "\(svc.name): getting the file…"
         let linkStart = Date()
         do {
-            let link = try await svc.resolve(infoHash: hash, fileIdx: s.fileIdx, filename: s.filename, episode: target.episode.map { ($0.season, $0.number) }) { p in
+            let link = try await svc.resolve(infoHash: hash, fileIdx: s.fileIdx, filename: s.filename, episode: target.episode.map { ($0.season, $0.number) }, want: Self.want(target)) { p in
                 Task { @MainActor in
                     switch p {
                     case .adding: self.status = "\(svc.name): adding…"

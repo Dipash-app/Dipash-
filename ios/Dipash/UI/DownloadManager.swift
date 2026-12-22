@@ -186,7 +186,8 @@ final class DownloadManager: NSObject, ObservableObject {
         guard let svc = app.service(for: item.source.debrid) ?? app.torrentService else { throw DownloadError.noDebrid }
         preparing[id] = "\(svc.name): getting the file…"
         let link = try await svc.resolve(infoHash: hash, fileIdx: item.source.fileIdx, filename: item.source.filename,
-                                         episode: item.episode.map { ($0.season, $0.number) }) { [weak self] p in
+                                         episode: item.episode.map { ($0.season, $0.number) },
+                                         want: item.episode == nil ? StreamMatch.expected(title: item.title, episode: false) : nil) { [weak self] p in
             Task { @MainActor in
                 switch p {
                 case .adding: self?.preparing[id] = "\(svc.name): adding…"

@@ -53,7 +53,7 @@ final class AllDebrid: DebridService {
     func user() async throws -> DebridUser { try parseUser(try await call("/v4/user?agent=\(AllDebrid.agent)")) }
     func cachedHashes(_ hashes: [String]) async -> Set<String>? { nil }
 
-    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
+    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, want: StreamMatch.Expected?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
         progress(.adding)
         let up = try await call("/v4/magnet/upload?agent=\(AllDebrid.agent)", form: [("magnets[]", "magnet:?xt=urn:btih:\(infoHash)")]) as? JSONObject
         guard let m = up?.objs("magnets").first else { throw DipashError.message("AllDebrid didn't accept the torrent") }
@@ -73,7 +73,7 @@ final class AllDebrid: DebridService {
             let filesData = try await call("/v4/magnet/files?agent=\(AllDebrid.agent)", form: [("id[]", String(magnetId))]) as? JSONObject
             let flat = AllDebrid.flatten(filesData?.objs("magnets").first?.arr("files") ?? [], "")
             let files = flat.enumerated().map { DebridFile(id: $0.offset, path: $0.element.0, bytes: $0.element.1) }
-            guard let pick = DebridFiles.pick(files, fileIdx: fileIdx, filename: filename, episode: episode, idForIndex: { $0 }) else {
+            guard let pick = DebridFiles.pick(files, fileIdx: fileIdx, filename: filename, episode: episode, want: want, idForIndex: { $0 }) else {
                 throw DipashError.message("No video file found in this torrent")
             }
             let link = flat[pick.id].2
@@ -167,10 +167,10 @@ final class Premiumize: DebridService {
         return out
     }
 
-    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
+    func resolve(infoHash: String, fileIdx: Int?, filename: String?, episode: (Int, Int)?, want: StreamMatch.Expected?, progress: @escaping (ResolveProgress) -> Void) async throws -> String {
         let magnet = "magnet:?xt=urn:btih:\(infoHash)"
         progress(.adding)
-        if let link = try await directLink(magnet, fileIdx, filename, episode) { return link }
+        if let link = try await directLink(magnet, fileIdx, filename, episode, want) { return link }
         // Not cached: have Premiumize fetch it, then ask again.
         guard let transferId = try await post("transfer/create", [("src", magnet)]).str("id") else { throw DipashError.message("Premiumize didn't accept the torrent") }
         do {
@@ -184,7 +184,7 @@ final class Premiumize: DebridService {
                 progress(.downloading(status == "running" ? "downloading" : (status.isEmpty ? "queued" : status), max(0, min(100, Int((t.double("progress") ?? 0) * 100)))))
                 try await Task.sleep(nanoseconds: UInt64(pollSeconds * 1e9))
             }
-            guard let link = try await directLink(magnet, fileIdx, filename, episode) else { throw DipashError.message("Premiumize finished but gave no link") }
+            guard let link = try await directLink(magnet, fileIdx, filename, episode, want) else { throw DipashError.message("Premiumize finished but gave no link") }
             return link
         } catch {
             if !(error is CancellationError) { _ = try? await post("transfer/delete", [("id", transferId)]) }
@@ -192,7 +192,7 @@ final class Premiumize: DebridService {
         }
     }
 
-    private func directLink(_ magnet: String, _ fileIdx: Int?, _ filename: String?, _ episode: (Int, Int)?) async throws -> String? {
+    private func directLink(_ magnet: String, _ fileIdx: Int?, _ filename: String?, _ episode: (Int, Int)?, _ want: StreamMatch.Expected?) async throws -> String? {
         let r: JSONObject
         do { r = try await post("transfer/directdl", [("src", magnet)]) } catch {
             if case DipashError.http(401, _) = error { throw error }
@@ -201,7 +201,7 @@ final class Premiumize: DebridService {
         let content = r.objs("content")
         guard !content.isEmpty else { return nil }
         let files = content.enumerated().map { DebridFile(id: $0.offset, path: $0.element.str("path") ?? "", bytes: $0.element.int64("size") ?? 0) }
-        guard let pick = DebridFiles.pick(files, fileIdx: fileIdx, filename: filename, episode: episode, idForIndex: { $0 }),
+        guard let pick = DebridFiles.pick(files, fileIdx: fileIdx, filename: filename, episode: episode, want: want, idForIndex: { $0 }),
               let link = content[pick.id].str("link"), link.hasPrefix("http") else { return nil }
         return link
     }

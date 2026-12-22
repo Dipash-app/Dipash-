@@ -115,3 +115,88 @@ func runAfter012Tests() {
     try? Data("not json".utf8).write(to: cache.file)
     check(cache.read() == nil && !FileManager.default.fileExists(atPath: cache.file.path), "feeds: a bad copy is thrown away")
 }
+
+/// Android 2.13.13 owner bug: "Wrong results, infact it played wrong file only" (Sorcerer's Stone, 2001, listed and
+/// played for Chamber of Secrets, 2002). Same cases as Android's WrongFilmTest.
+func runWrongFilmTests() {
+    func s(_ file: String?, _ desc: String? = nil) -> AddonStream { AddonStream(addonName: "Comet", name: "Comet | TB", description: desc, infoHash: "abc", filename: file) }
+    typealias E = StreamMatch.Expected
+    let chamber = E(name: "Harry Potter and the Chamber of Secrets", year: 2002, imdbId: "tt0295297", movie: true)
+    let sorcererFile = "Harry Potter and the Sorcerer's Stone (2001) 1080p AMZN WEB-DL x264 Dual Audio [English DDP 5.1 + Hindi DDP 2.0] MSubs-THOR.mkv"
+    check(StreamMatch.mismatch(s(sorcererFile), chamber) != nil, "the screenshot's Sorcerer's Stone file is marked for Chamber of Secrets")
+    check(StreamMatch.mismatch(s(nil, "Harry Potter Collection\n📄 \(sorcererFile)\n💾 12.2 GB"), chamber) != nil, "also when the name is in the description")
+    check(StreamMatch.mismatch(s(sorcererFile.replacingOccurrences(of: "Sorcerer's Stone (2001)", with: "Chamber of Secrets (2002)")), chamber) == nil, "the right file passes")
+
+    let potter: [(E, String)] = [
+        (E(name: "Harry Potter and the Sorcerer's Stone", year: 2001, imdbId: nil, movie: true), "Harry.Potter.and.the.Sorcerers.Stone.2001.1080p.BluRay.x264.mkv"),
+        (E(name: "Harry Potter and the Chamber of Secrets", year: 2002, imdbId: nil, movie: true), "Harry.Potter.and.the.Chamber.of.Secrets.2002.1080p.BluRay.x264.mkv"),
+        (E(name: "Harry Potter and the Prisoner of Azkaban", year: 2004, imdbId: nil, movie: true), "Harry Potter and the Prisoner of Azkaban (2004) 1080p WEB-DL.mkv"),
+        (E(name: "Harry Potter and the Goblet of Fire", year: 2005, imdbId: nil, movie: true), "Harry.Potter.and.the.Goblet.of.Fire.2005.2160p.UHD.mkv"),
+        (E(name: "Harry Potter and the Order of the Phoenix", year: 2007, imdbId: nil, movie: true), "Harry.Potter.and.the.Order.of.the.Phoenix.2007.1080p.mkv"),
+        (E(name: "Harry Potter and the Half-Blood Prince", year: 2009, imdbId: nil, movie: true), "Harry.Potter.and.the.Half-Blood.Prince.2009.1080p.mkv"),
+        (E(name: "Harry Potter and the Deathly Hallows: Part 1", year: 2010, imdbId: nil, movie: true), "Harry.Potter.and.the.Deathly.Hallows.Part.1.2010.1080p.mkv"),
+        (E(name: "Harry Potter and the Deathly Hallows: Part 2", year: 2011, imdbId: nil, movie: true), "Harry.Potter.and.the.Deathly.Hallows.Part.2.2011.1080p.mkv"),
+    ]
+    let rings: [(E, String)] = [
+        (E(name: "The Lord of the Rings: The Fellowship of the Ring", year: 2001, imdbId: nil, movie: true), "The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.2001.EXTENDED.1080p.BluRay.x264.mkv"),
+        (E(name: "The Lord of the Rings: The Two Towers", year: 2002, imdbId: nil, movie: true), "The Lord of the Rings - The Two Towers (2002) 2160p UHD.mkv"),
+        (E(name: "The Lord of the Rings: The Return of the King", year: 2003, imdbId: nil, movie: true), "The.Lord.Of.The.Rings.The.Return.Of.The.King.2003.1080p.mkv"),
+    ]
+    var wrongs = 0
+    for series in [potter, rings] {
+        for (i, want) in series.enumerated() {
+            for (j, file) in series.enumerated() {
+                let noYear = file.1.replacingOccurrences(of: "[ .(]*(19|20)[0-9]{2}\\)?", with: "", options: .regularExpression)
+                for name in [file.1, noYear] {
+                    let m = StreamMatch.mismatch(s(name), want.0)
+                    if (i == j) != (m == nil) { wrongs += 1; print("  wrong: \(name) for \(want.0.name): \(m ?? "accepted")") }
+                }
+            }
+        }
+    }
+    check(wrongs == 0, "no Harry Potter or Lord of the Rings film accepts another (with and without years)")
+
+    let sorcerer = potter[0].0
+    let fine: [(String, E)] = [
+        ("Harry.Potter.and.the.Philosophers.Stone.2001.1080p.BluRay.mkv", sorcerer),
+        ("Harry Potter and the Philosopher's Stone 1080p BluRay.mkv", sorcerer),
+        ("Harry.Potter.2.2002.1080p.mkv", chamber),
+        ("Harry Potter 2 Chamber of Secrets 1080p.mkv", chamber),
+        ("Harry Potter 7 Part 2 Deathly Hallows 2011 1080p.mkv", potter[7].0),
+        ("Harry.Potter.and.the.Chamber.of.Secrets.2003.1080p.mkv", chamber),
+        ("Harry.Potter.Complete.Collection.2001-2011.1080p.mkv", chamber),
+        ("Harry Potter 1-8 Collection 1080p.mkv", potter[7].0),
+        ("2001.A.Space.Odyssey.1968.2160p.UHD.mkv", E(name: "2001: A Space Odyssey", year: 1968, imdbId: nil, movie: true)),
+        ("Apollo.13.1995.1080p.mkv", E(name: "Apollo 13", year: 1995, imdbId: nil, movie: true)),
+        ("Toy.Story.3.2010.1080p.mkv", E(name: "Toy Story 3", year: 2010, imdbId: nil, movie: true)),
+        ("Oceans.8.2018.1080p.mkv", E(name: "Ocean's 8", year: 2018, imdbId: nil, movie: true)),
+        ("Malcolm.X.1992.1080p.x264.mkv", E(name: "Malcolm X", year: 1992, imdbId: nil, movie: true)),
+        ("V.for.Vendetta.2005.1080p.mkv", E(name: "V for Vendetta", year: 2005, imdbId: nil, movie: true)),
+        ("Blade.Runner.2049.2017.2160p.mkv", E(name: "Blade Runner 2049", year: 2017, imdbId: nil, movie: true)),
+    ]
+    for (f, e) in fine { check(StreamMatch.mismatch(s(f), e) == nil, "no false alarm: \(f)") }
+    check(StreamMatch.mismatch(s(nil, "Harry Potter Complete Collection 2001-2011 1080p BluRay\n💾 98 GB"), chamber) == nil, "a collection with no file name")
+    check(StreamMatch.mismatch(s("Kill.Bill.Vol.2.2004.1080p.mkv"), E(name: "Kill Bill: Vol. 1", year: 2003, imdbId: nil, movie: true)) != nil, "another volume a year apart")
+
+    // One-tap Play never plays only wrong films; files under another name still can be.
+    let wrong = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [s("Harry.Potter.and.the.Sorcerers.Stone.2001.1080p.mkv")])]
+    check(StreamMatch.screen(wrong, chamber).allSatisfy { $0.streams.isEmpty } && StreamMatch.onlyOtherTitles(wrong, chamber), "only wrong films: nothing to play")
+    check(StreamList.whyNothing(wrong, debridConnected: true, match: chamber)?.hasPrefix("Every file found looks like another title") == true, "and the list says why")
+    let renamed = [AddonStreams(addonUrl: "c", addonName: "Comet", loading: false, streams: [s("Sen.to.Chihiro.no.Kamikakushi.mkv")])]
+    check(StreamMatch.screen(renamed, E(name: "Spirited Away", year: 2001, imdbId: nil, movie: true)).flatMap { $0.streams }.count == 1, "a foreign file name is still kept when it is all there is")
+
+    // A collection torrent without a file index plays the right film.
+    let pack = [
+        DebridFile(id: 0, path: "Harry Potter Collection/1. Harry Potter and the Sorcerer's Stone (2001).mkv", bytes: 12_000),
+        DebridFile(id: 1, path: "Harry Potter Collection/2. Harry Potter and the Chamber of Secrets (2002).mkv", bytes: 11_000),
+        DebridFile(id: 2, path: "Harry Potter Collection/7. Harry Potter and the Deathly Hallows Part 1 (2010).mkv", bytes: 10_000),
+        DebridFile(id: 3, path: "Harry Potter Collection/8. Harry Potter and the Deathly Hallows Part 2 (2011).mkv", bytes: 13_000),
+        DebridFile(id: 4, path: "Harry Potter Collection/Extras/sample.mkv", bytes: 50),
+    ]
+    check(DebridFiles.pick(pack, fileIdx: nil, filename: nil, episode: nil, want: chamber, idForIndex: { $0 })?.id == 1, "pack: Chamber of Secrets, not the largest file")
+    check(DebridFiles.pick(pack, fileIdx: nil, filename: nil, episode: nil, want: potter[6].0, idForIndex: { $0 })?.id == 2, "pack: Deathly Hallows Part 1")
+    check(DebridFiles.pick(pack, fileIdx: nil, filename: nil, episode: nil, want: potter[7].0, idForIndex: { $0 })?.id == 3, "pack: Deathly Hallows Part 2")
+    check(DebridFiles.pick(pack, fileIdx: 1, filename: nil, episode: nil, want: chamber, idForIndex: { $0 })?.id == 1, "pack: the add-on's file index")
+    check(DebridFiles.pick(pack.filter { $0.id == 0 || $0.id == 3 }, fileIdx: nil, filename: nil, episode: nil, want: chamber, idForIndex: { $0 }) == nil, "pack without the film: nothing, not another film")
+    check(DebridFiles.pick(pack, fileIdx: nil, filename: nil, episode: nil, idForIndex: { $0 })?.id == 3, "no film given: the largest, as before")
+}

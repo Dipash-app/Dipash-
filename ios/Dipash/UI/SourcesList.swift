@@ -287,7 +287,8 @@ struct SourcesView: View {
         let episode = target.episode.map { ($0.season, $0.number) }
         resolveTask = Task { @MainActor in
             do {
-                let link = try await svc.resolve(infoHash: hash, fileIdx: s.fileIdx, filename: s.filename, episode: episode) { p in
+                let link = try await svc.resolve(infoHash: hash, fileIdx: s.fileIdx, filename: s.filename, episode: episode,
+                                            want: episode == nil ? StreamMatch.expected(title: target.title, episode: false) : nil) { p in
                     Task { @MainActor in
                         guard resolvingId == id else { return }
                         switch p {

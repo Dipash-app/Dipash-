@@ -1,5 +1,21 @@
 # Dipash for iPhone and iPad — development status
 
+## After 0.12.0 (not built yet): the wrong film from a collection or a sequel a year apart
+
+Same fix as Android after 2.13.13 (owner: "Wrong results, infact it played wrong file only"; Sorcerer's Stone, 2001, was
+listed and played for Chamber of Secrets, 2002).
+- **StreamMatch (films):** a different part or sequel number is another title even a year apart. When the year isn't
+  written exactly, a file title lacking 2 or more (or half) of the title's distinguishing words while adding others is
+  "Probably another film". Collections aren't judged this way.
+- **One-tap Play, Prepare links, downloads:** a clearly wrong film is never chosen, even when it is all there is. The
+  source list opens with "Every file found looks like another title…". Files that only lack the title's words can
+  still be chosen when nothing else is.
+- **Collection torrents:** without a file index or file name, TorBox, Real-Debrid, AllDebrid and Premiumize choose this
+  film's file instead of the largest; if the pack lacks it, nothing plays.
+- **Prepared links** are keyed per title and episode too (before, only by torrent and file index).
+- Core tests: runWrongFilmTests (the screenshot names, all Harry Potter and Lord of the Rings films against each other,
+  false alarms, a collection pack).
+
 ## After 0.12.0 (not built yet): themes and the dice
 
 Android 2.13.12 and 2.13.13's themes, on iPhone and iPad. Not compiled yet (there is no Mac here) and not tried on a
