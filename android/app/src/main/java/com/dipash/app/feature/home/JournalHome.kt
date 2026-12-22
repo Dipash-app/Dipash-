@@ -167,7 +167,8 @@ internal fun JournalHome(
                         ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], Edge, onNeedReady, onTmdbSettings,
                             loading = { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.size(180.dp, 22.dp)); Spacer(Modifier.height(12.dp)); Shimmer(Modifier.fillMaxWidth().height(160.dp)) } }) { titles ->
                             val spec = state.layout.readyRow(r.id)
-                            Heading(spec?.let { "From ${it.source.label}" } ?: "From the collection", r.title, spec?.line)
+                            // The country row's line already names TMDB, so its kicker doesn't say it again.
+                            Heading(spec?.let { if (it.id == com.dipash.app.core.data.home.ReadyRows.REGION) "Ready-made row" else "From ${it.source.label}" } ?: "From the collection", r.title, spec?.line)
                             val keys = uniqueKeys(titles) { it.id }
                             LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 items(titles.size, key = { keys[it] }) { i -> val t = titles[i]; PosterCard(t, onClick = { onOpen(t) }, width = 116.dp) }

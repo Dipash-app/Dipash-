@@ -37,6 +37,7 @@ import com.dipash.app.core.design.components.LocalTv
 import com.dipash.app.core.model.Title
 import com.dipash.app.core.model.TitleType
 import com.dipash.app.feature.home.HomeContent
+import com.dipash.app.feature.home.regionNote
 import com.dipash.app.feature.home.HomeFeeds
 import com.dipash.app.feature.home.HomeUiState
 import com.dipash.app.feature.home.OrganiseRowsContent
@@ -512,5 +513,37 @@ class ReadyRowsTest {
         compose.waitForIdle()
         assertEquals(next.removePrefix("country:"), layout.argOf(ReadyRows.REGION))
         compose.onNodeWithTag("countryPicker").assertDoesNotExist()
+    }
+
+    @Test fun theCountryLineSaysTrulyWhereItCameFrom() {
+        withRegion("IN") {
+            assertEquals(" (this phone's region)", regionNote("IN", true, tv = false))
+            assertEquals(" (this TV's region)", regionNote("IN", true, tv = true))
+            assertEquals("", regionNote("JP", false, tv = false))
+        }
+        withRegion("") {
+            assertEquals("US", ReadyRows.countryOf(HomeLayout()))
+            assertEquals(" (no region set on this phone)", regionNote("US", true, tv = false))
+            assertEquals(" (no region set on this TV)", regionNote("US", true, tv = true))
+        }
+    }
+
+    @Test fun onTvThePickerSaysThisTvsRegion() = withRegion("IN") {
+        compose.setContent { DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) {
+            OrganiseRowsContent(HomeLayout().addReady(av, ReadyRows.REGION), av + ReadyRows.regionRow("IN").info(), {}, tmdb = true)
+        } } }
+        compose.onNodeWithTag("organiseRows").performScrollToNode(hasTestTag("changeCountry"))
+        compose.onNodeWithText("Country: India (this TV's region)").assertExists()
+        compose.onNodeWithTag("changeCountry").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("This TV's region (India)").assertExists(); Unit
+    }
+
+    @Test fun theCountryRowSaysTmdbOnceOnHome() = withRegion("IN") {
+        val st = base.copy(layout = HomeLayout().addReady(av, ReadyRows.REGION), ready = mapOf(ReadyRows.REGION to ReadyState.Loaded(films(1))))
+        compose.setContent { DipashTheme { HomeContent(st, PaddingValues(), {}, {}, {}) } }
+        scrollTo(hasTestTag("readyPlace:${ReadyRows.REGION}"))
+        compose.onNodeWithText("Made in India, most popular on TMDB first.").assertExists()
+        compose.onNodeWithText("Made in India, most popular on TMDB first. From TMDB.").assertDoesNotExist(); Unit
     }
 }

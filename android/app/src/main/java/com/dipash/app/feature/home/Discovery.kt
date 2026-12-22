@@ -68,7 +68,7 @@ fun ReadyRowsSection(
                         Text("TMDB popularity is worldwide interest in a film, not what people in ${ReadyRows.countryName(country)} are watching.",
                             style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.8f))
                         if (r.id in added) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                            Text("Country: ${ReadyRows.countryName(country)}" + if (countryFromPhone) " (this phone's region)" else "",
+                            Text("Country: ${ReadyRows.countryName(country)}" + regionNote(country, countryFromPhone, tv),
                                 style = MaterialTheme.typography.labelMedium, color = c.onBackground, modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp))
                             JournalButton("Change", filled = false, modifier = Modifier.testTag("changeCountry")
                                 .then(if (tv) Modifier.focusRing(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier)) { picking = true }
@@ -99,6 +99,13 @@ fun ReadyRowNeedsKey(r: ReadyRow, edge: Dp, onSettings: () -> Unit) {
     }
 }
 
+/** After the country in Organise: where it came from, said truly for this device. */
+internal fun regionNote(country: String, fromDevice: Boolean, tv: Boolean): String {
+    if (!fromDevice) return ""
+    val device = if (tv) "TV" else "phone"
+    return if (ReadyRows.validCountry(ReadyRows.deviceCountry()) == country) " (this $device's region)" else " (no region set on this $device)"
+}
+
 /**
  * Picks the country for "Popular films from…": the phone's own region first, then every country by name. Nothing
  * reads the location: this is only a choice from a list.
@@ -117,7 +124,8 @@ fun CountryPicker(current: String, fromPhone: Boolean, tv: Boolean, onDismiss: (
             val start = all.indexOfFirst { it.first == current }.coerceAtLeast(0)
             androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp).testTag("countryList"), state = androidx.compose.foundation.lazy.rememberLazyListState(if (fromPhone) 0 else start + 1)) {
                 item("phone") {
-                    CountryLine(phone?.let { "This phone's region (${ReadyRows.countryName(it)})" } ?: "This phone's region", fromPhone, tv,
+                    val device = if (tv) "TV" else "phone"
+                    CountryLine(phone?.let { "This $device's region (${ReadyRows.countryName(it)})" } ?: "This $device's region (none set: United States)", fromPhone, tv,
                         Modifier.testTag("country:phone").then(if (fromPhone) Modifier.focusRequester(first) else Modifier)) { onPick(null) }
                 }
                 items(all.size, key = { all[it].first }) { i ->

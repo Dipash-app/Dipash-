@@ -8,6 +8,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.library.DipashDatabase
 import com.dipash.app.core.data.addons.AddonCatalog
 import com.dipash.app.core.data.home.HomeLayout
+import com.dipash.app.core.data.home.readyAdded
+import com.dipash.app.core.data.home.addReady
 import com.dipash.app.core.data.library.LibraryRepository
 import com.dipash.app.core.data.metadata.Feed
 import com.dipash.app.core.data.metadata.MetadataProvider
@@ -182,5 +184,40 @@ class HomeRowsTest {
         assertEquals("top" to "Greats", keys.first())
         assertFalse(keys.any { it.first == "movies" })
         assertEquals(com.dipash.app.feature.tv.ORGANISE_ROW, keys.last().first) // Organise Home rows, reachable from Home
+    }
+
+    @Test fun aLateAnswerForTheOldCountryIsIgnored() {
+        val before = com.dipash.app.core.data.home.ReadyRows.deviceCountry
+        com.dipash.app.core.data.home.ReadyRows.deviceCountry = { "IN" }
+        try {
+            val region = com.dipash.app.core.data.home.ReadyRows.REGION
+            val answers = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<List<Title>>>()
+            val asked = java.util.concurrent.atomic.AtomicInteger()
+            val repo = com.dipash.app.core.data.home.ReadyRowsRepository(java.io.File(ctx.cacheDir, "late-${System.nanoTime()}"), null, { true }, { q ->
+                asked.incrementAndGet()
+                val c = (q as com.dipash.app.core.data.home.ReadyQuery.TmdbDiscover).params.first { it.first == "with_origin_country" }.second
+                answers.getOrPut(c) { kotlinx.coroutines.CompletableDeferred() }.await()
+            })
+            val all = HomeLayout.builtIn(false)
+            val layout = MutableStateFlow(HomeLayout().addReady(all, region))
+            val vm = HomeViewModel(Meta(), LibraryRepository(db.library()), PlaybackRepository(db.playback()), null, null, null, layoutFlow = layout, readyRows = repo)
+            jobs += CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
+            waitUntil("layout") { vm.state.value.layout.readyAdded().contains(region) }
+            vm.needReady(region)
+            waitUntil("India asked") { answers.containsKey("IN") }
+            // The country changes while India is loading: the row asks again, for Japan.
+            layout.value = layout.value.withArg(region, "JP")
+            waitUntil("cleared") { vm.state.value.ready[region] == null }
+            vm.needReady(region)
+            waitUntil("Japan asked") { answers.containsKey("JP") }
+            fun films(p: String) = (1..8).map { Title("tt$p$it", TitleType.Movie, "$p $it", poster = "https://x/$p$it.jpg") }
+            answers.getValue("JP").complete(films("jp"))
+            waitUntil("Japan shown") { (vm.state.value.ready[region] as? com.dipash.app.core.data.home.ReadyState.Loaded)?.titles?.first()?.id == "ttjp1" }
+            // India's answer arrives late: ignored, Japan's titles stay, and no third request.
+            answers.getValue("IN").complete(films("in"))
+            repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+            assertEquals("ttjp1", (vm.state.value.ready[region] as com.dipash.app.core.data.home.ReadyState.Loaded).titles.first().id)
+            assertEquals(2, asked.get())
+        } finally { com.dipash.app.core.data.home.ReadyRows.deviceCountry = before }
     }
 }

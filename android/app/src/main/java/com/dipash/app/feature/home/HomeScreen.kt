@@ -244,7 +244,7 @@ fun HomeContent(
                         Column(Modifier.padding(top = pad).testTag("readyPlace:${r.id}")) {
                             ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], s.screen, onNeedReady, onTmdbSettings,
                                 loading = { Shimmer(Modifier.padding(horizontal = s.screen).size(160.dp, 20.dp)); Spacer(Modifier.height(s.md)); PosterRowPlaceholder() }) { titles ->
-                                SectionHeader(r.title, subtitle = state.layout.readyRow(r.id)?.let { "${it.line} From ${it.source.label}." })
+                                SectionHeader(r.title, subtitle = state.layout.readyRow(r.id)?.let { if (it.id == com.dipash.app.core.data.home.ReadyRows.REGION) it.line else "${it.line} From ${it.source.label}." })
                                 PosterRow(titles, onOpen)
                             }
                         }

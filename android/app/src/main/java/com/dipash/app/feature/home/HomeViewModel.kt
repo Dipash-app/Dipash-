@@ -254,10 +254,10 @@ class HomeViewModel(
         ready.update { it + (id to com.dipash.app.core.data.home.ReadyState.Loading) }
         viewModelScope.launch {
             val r = runCatching { repo.load(row, country) }.getOrDefault(com.dipash.app.core.data.home.ReadyState.Unavailable)
-            // A country changed while it loaded: this answer is for the old one, so it's dropped (the row asks again).
-            if (com.dipash.app.core.data.home.ReadyRows.countryOf(layout.value) != country && id == com.dipash.app.core.data.home.ReadyRows.REGION) {
-                ready.update { it - id }
-            } else ready.update { it + (id to r) }
+            // A country changed while it loaded: this answer is for the old one, so it's simply ignored. The change
+            // already cleared the row, which asks again for the new country; this must not touch that answer.
+            if (id == com.dipash.app.core.data.home.ReadyRows.REGION && com.dipash.app.core.data.home.ReadyRows.countryOf(layout.value) != country) return@launch
+            ready.update { it + (id to r) }
         }
     }
 
