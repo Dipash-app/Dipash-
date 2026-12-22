@@ -189,4 +189,15 @@ class SubtitleAddonTest {
         val ranked = SubtitleFinder.rank(list, listOf("en"), "Film.2002.1080p.BluRay.x264-SPARKS.mkv", fps = 23.976)
         assertEquals(listOf("2", "1"), ranked.map { it.url!!.substringAfterLast('/') })
     }
+
+    /** "Obsession": web releases from different services are seconds apart; the same service ranks first. */
+    @Test fun sameStreamingServiceRanksFirst() {
+        val list = AddonRepository(Dao(), OkHttpClient()).parseSubtitles("OpenSubtitles v3", """{"subtitles":[""" +
+            item(1, "eng", "Obsession.2025.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX") + "," +
+            item(2, "eng", "Obsession.2025.1080p.MA.WEB-DL.DDP5.1.H.264-KyoGo") + "," +
+            item(3, "eng", "Obsession.2025.2160p.UHD.BluRay.x265-SURCODE") + "]}")
+        val ranked = SubtitleFinder.rank(list, listOf("en"), "Obsession.2025.1080p.MA.WEB-DL.DDP5.1.H.264-NTb.mkv")
+        assertEquals("2", ranked.first().url!!.substringAfterLast('/'))
+        assertEquals("3", SubtitleFinder.rank(list, listOf("en"), "Obsession.2025.2160p.UHD.BluRay.REMUX.HDR-FGT.mkv").first().url!!.substringAfterLast('/'))
+    }
 }

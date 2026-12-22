@@ -432,8 +432,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var timelineBusy = false
     /** The speed and shift before the last automatic move, for Undo. */
     private var timelineUndo: Pair<Double, Long>? = null
-    /** Speed of the added subtitle: line f shows at f·scale + delay (1 = as written; 25/23.976 for PAL-timed files). */
+    /**
+     * Auto-sync's fix for the added subtitle, kept apart from the user's own timing (subtitleDelay) and saved with the
+     * subtitle itself (its link or file), so another subtitle never inherits it: line f shows at
+     * f·sideScale + sideAutoMs + the user's delay (sideScale 25/23.976 for PAL-timed files).
+     */
     @androidx.annotation.VisibleForTesting internal var sideScale = 1.0
+    @androidx.annotation.VisibleForTesting internal var sideAutoMs = 0L
+    /** The added subtitle's link or file, the key its auto-sync fix is saved under. */
+    private var sideKey: String? = null
+    private val syncStore by lazy { getSharedPreferences("subtitle_sync", MODE_PRIVATE) }
     /** Subtitle menu: languages outside the preferred ones are listed too. */
     private var showAllSubtitleLanguages = false
     private var speed = 1f
@@ -1292,7 +1300,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         lifecycleScope.launch {
             val cues = loadCues(uri)
             // SRT, VTT and ASS are drawn by Dipash, with no reload of the video; others (TTML) go to the player.
-            if (cues.isNotEmpty() && !mime.contains("ttml")) showSideSubtitle(cues, name.substringBeforeLast('.'), null)
+            if (cues.isNotEmpty() && !mime.contains("ttml")) showSideSubtitle(cues, name.substringBeforeLast('.'), null, key = uri.toString())
             else addSubtitle(uri, name.substringBeforeLast('.'), mime)
             toast("Subtitles: $name")
         }
@@ -2316,7 +2324,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
      * the player's own subtitles are turned off while it shows, and picking one of those (or Off) ends it.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun showSideSubtitle(cues: List<DialogueIndex.Cue>, label: String, lang: String?) {
+    internal fun showSideSubtitle(cues: List<DialogueIndex.Cue>, label: String, lang: String?, key: String? = null) {
         side = SideSubtitles(cues, label, lang)
         sideOff = false
         sideShown = emptyList()
@@ -2325,10 +2333,19 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         autoSyncTrack = SIDE_SUB
         autoSyncMoved = null
         timelineUndo = null
-        sideScale = 1.0
-        timelineSync = TimelineSync(side!!.cues.map { it.startMs to it.endMs }, startedAtMs = 0)
+        sideKey = key
         timelinePlayedMs = 0
-        autoSyncState = if (prefs.autoSyncSubtitles) "Listening to the dialogue…" else null
+        val saved = key?.let { syncStore.getString(syncKey(it), null) }?.split(';')?.takeIf { it.size == 2 }
+        if (saved != null) {
+            // Synced before: put that fix back (Sync now checks again).
+            sideScale = saved[0].toDoubleOrNull() ?: 1.0; sideAutoMs = saved[1].toLongOrNull() ?: 0L
+            timelineSync = null
+            autoSyncState = "Synced earlier · " + describeSideFix()
+        } else {
+            sideScale = 1.0; sideAutoMs = 0L
+            timelineSync = TimelineSync(side!!.cues.map { it.startMs to it.endMs }, startedAtMs = 0)
+            autoSyncState = if (prefs.autoSyncSubtitles) "Listening to the dialogue…" else null
+        }
         lifecycleScope.launch { setDialogue(cues, shifted = true) } // Find a line and Ask the Movie read these lines
         handler.removeCallbacks(sideTick)
         sideTick.run() // the line due now shows at once; the tick carries on from here
@@ -2341,7 +2358,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         handler.removeCallbacks(sideTick)
         renderSide(emptyList())
         if (autoSyncTrack == SIDE_SUB) { autoSyncTrack = null; autoSyncState = null; autoSyncMoved = null }
-        timelineSync = null; timelineUndo = null; sideScale = 1.0
+        timelineSync = null; timelineUndo = null; sideScale = 1.0; sideAutoMs = 0L; sideKey = null
     }
 
     /** Ten times a second while playing (three while paused): the lines due now, drawn only when they change. */
@@ -2351,7 +2368,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             val p = player
             val pos = testPosition ?: p?.currentPosition ?: run { handler.postDelayed(this, 300L); return }
             handler.postDelayed(this, if (p?.isPlaying == true) 100L else 300L)
-            val now = if (sideOff) emptyList() else s.at(((pos - subtitleDelay.us / 1000) / sideScale).toLong())
+            val now = if (sideOff) emptyList() else s.at(((pos - subtitleDelay.us / 1000 - sideAutoMs) / sideScale).toLong())
             if (now == sideShown) return
             sideShown = now
             renderSide(now)
@@ -2432,7 +2449,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         timelineBusy = true
         val stretches = speechMeter.stretches()
         val readable = soundReadable() || (timelinePlayedMs < 20_000 && !speechMeter.unsupportedFormat)
-        val scale = sideScale; val offset = subtitleDelay.us / 1000; val played = timelinePlayedMs
+        val scale = sideScale; val offset = subtitleDelay.us / 1000 + sideAutoMs; val played = timelinePlayedMs
         lifecycleScope.launch {
             val out = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { sync.decide(stretches, played, scale, offset, readable, force) }
             timelineBusy = false
@@ -2453,23 +2470,34 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     @androidx.annotation.VisibleForTesting
     internal fun applyTimelineFix(scale: Double, offsetMs: Long) {
-        timelineUndo = sideScale to subtitleDelay.us
+        timelineUndo = sideScale to sideAutoMs
         sideScale = scale
-        subtitleDelay.us = offsetMs * 1000
-        delayForFile = true // this file's subtitle, not the whole series
-        saveDelay()
-        val speedNote = PlayerMath.subtitleSpeedLabel(scale)
-        autoSyncState = "Moved %+.1f s".format(offsetMs / 1000.0) + (speedNote?.let { " · $it" } ?: "")
-        flashNote("Subtitles synced to the dialogue (${autoSyncState!!.removePrefix("Moved ")})")
+        // The user's own timing stays as it is; the fix is the rest.
+        sideAutoMs = offsetMs - subtitleDelay.us / 1000
+        saveSideFix()
+        autoSyncState = "Moved " + describeSideFix()
+        flashNote("Subtitles synced to the dialogue (${describeSideFix()})")
         sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run()
+    }
+
+    private fun describeSideFix(): String =
+        "%+.1f s".format(sideAutoMs / 1000.0) + (PlayerMath.subtitleSpeedLabel(sideScale)?.let { " · $it" } ?: "")
+
+    private fun syncKey(key: String) = "s" + key.hashCode().toUInt() + "-" + key.length
+
+    private fun saveSideFix() {
+        val key = sideKey ?: return
+        syncStore.edit().apply {
+            if (sideScale == 1.0 && sideAutoMs == 0L) remove(syncKey(key)) else putString(syncKey(key), "$sideScale;$sideAutoMs")
+        }.apply()
     }
 
     @androidx.annotation.VisibleForTesting
     internal fun undoAutoSync() {
-        timelineUndo?.let { (scale, us) ->
+        timelineUndo?.let { (scale, autoMs) ->
             timelineUndo = null
-            sideScale = scale; subtitleDelay.us = us
-            saveDelay()
+            sideScale = scale; sideAutoMs = autoMs
+            saveSideFix()
             autoSyncState = "Undone"
             sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run()
             flashNote("Subtitle timing put back")
@@ -2500,8 +2528,8 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             if (autoSyncState?.startsWith("Listening") == true) autoSyncState = null
             if (timelineSync?.done == false) timelineSync = null.also { autoSyncState = null }
         }
-        if (stepMs == null) sideScale = 1.0
-        subtitleDelay.us = if (stepMs == null) 0 else (subtitleDelay.us + stepMs * 1000).coerceIn(-30_000_000, 30_000_000)
+        if (stepMs == null && side != null) { sideScale = 1.0; sideAutoMs = 0L; timelineUndo = null; saveSideFix() }
+        subtitleDelay.us = if (stepMs == null) 0 else (subtitleDelay.us + stepMs * 1000).coerceIn(-45_000_000, 45_000_000)
         // The player's own subtitles re-pick their cues with a seek. An added subtitle Dipash draws reads the timing
         // live: no seek, which would flush the sound (restarting auto-sync's listening) and can stutter on large files.
         if (side != null) { sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run() }
@@ -2694,7 +2722,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
                 }
                 val name = com.dipash.app.core.data.subtitles.SubLang.name(r.lang)
                 // Drawn by Dipash (no reload, the buffer stays); only a format it can't read goes to the player.
-                if (ready.third.isNotEmpty()) showSideSubtitle(ready.third, "$name · ${r.source}", r.lang)
+                if (ready.third.isNotEmpty()) showSideSubtitle(ready.third, "$name · ${r.source}", r.lang, key = url)
                 else addSubtitle(Uri.fromFile(ready.first), "$name · ${r.source}", ready.second, r.lang)
                 onlineAdded = r
                 flashNote("Subtitles: $name" + if (quiet) " (from ${r.source})" else "")

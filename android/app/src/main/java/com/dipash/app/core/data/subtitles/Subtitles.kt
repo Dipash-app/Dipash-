@@ -280,6 +280,7 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
 
         private val SOURCES = listOf("remux", "bluray|blu-ray|bdrip|brrip", "web-dl|webdl", "webrip|web-rip", "hdtv", "dvdrip")
         private val RES = listOf("2160p", "1080p", "720p", "480p")
+        private val SERVICES = listOf("amzn", "ma", "nf", "dsnp", "hmax|max", "atvp", "pcok", "hulu", "pmtp", "itunes|it")
 
         /** How closely a subtitle's name matches the playing release: group 3, source 2, resolution 1. */
         /** The playing file's release group (the "-SPARKS" at the end) is named in [label]. */
@@ -296,6 +297,10 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
             if (sameGroup(label, release)) score += 3
             SOURCES.firstOrNull { Regex(it).containsMatchIn(b) }?.let { if (Regex(it).containsMatchIn(a)) score += 2 }
             RES.firstOrNull { it in b }?.let { if (it in a) score += 1 }
+            // Web releases of one film differ by service ("Obsession": MA 0 s, AMZN −9.5 s, UHD Blu-ray −24 s).
+            SERVICES.firstOrNull { Regex("(?<![a-z0-9])($it)(?![a-z0-9])").containsMatchIn(b) }
+                ?.let { if (Regex("(?<![a-z0-9])($it)(?![a-z0-9])").containsMatchIn(a)) score += 2 else if (SERVICES.any { o -> o != it && Regex("(?<![a-z0-9])($o)(?![a-z0-9])").containsMatchIn(a) }) score -= 1 }
+            if (Regex("(?<![a-z0-9])(uhd|2160p)").containsMatchIn(b) && "bluray" in b.replace("-", "") && Regex("(?<![a-z0-9])uhd").containsMatchIn(a)) score += 1
             return score
         }
     }

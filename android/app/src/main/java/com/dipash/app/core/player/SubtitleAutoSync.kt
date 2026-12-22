@@ -21,7 +21,9 @@ class SpeechStretch(val startMs: Long, val frames: FloatArray)
 class SpeechMeter {
     /** Set on the main thread just before (or as) the player starts from a position. */
     @Volatile private var pendingAnchorMs: Long? = null
-    @Volatile private var pendingAtNs = 0L
+    private var pendingUsed = false
+    private var pendingFedAt = 0L
+    private var sampleRate = 48_000
     /** When the sound was last cut with no position given (System.nanoTime). */
     private var cutAtNs = 0L
 
@@ -57,9 +59,10 @@ class SpeechMeter {
         synchronized(lock) {
             val now = System.nanoTime()
             // The audio thread cut the sound a moment ago (it got there first): what followed starts here.
-            if (awaitingAnchor && now - cutAtNs < RECENT_NS) { anchorMs = positionMs; awaitingAnchor = false }
+            pendingUsed = awaitingAnchor && now - cutAtNs < RECENT_NS
+            if (pendingUsed) { anchorMs = positionMs; awaitingAnchor = false; pendingFedAt = samplesFed }
+            // Kept for the cut too, if it is still to come (or comes again with no sound between).
             pendingAnchorMs = positionMs
-            pendingAtNs = now
         }
     }
 
@@ -76,24 +79,31 @@ class SpeechMeter {
 
     fun configure(sampleRate: Int) {
         unsupportedFormat = false
+        this.sampleRate = sampleRate
         frameLen = (sampleRate / (1000 / SubtitleAlign.FRAME_MS)).coerceAtLeast(100)
         val dt = 1f / sampleRate
         hpA = (1f / (2f * Math.PI.toFloat() * 250f)).let { rc -> rc / (rc + dt) }
         lpA = (1f / (2f * Math.PI.toFloat() * 3500f)).let { rc -> dt / (rc + dt) }
     }
 
-    /** The sound was cut (seek, new track): what follows starts at the pending anchor, if one was given. */
+    /**
+     * The sound was cut (seek, new track): what follows starts at the pending anchor, if one was given. A cut with no
+     * sound since the last one changes nothing (media3 often cuts twice for one seek: the sink, then its new setup).
+     */
     fun flush() {
         synchronized(lock) {
-            // A position given long ago belongs to no cut now (it was used, or its cut never came).
-            val pending = pendingAnchorMs?.takeIf { System.nanoTime() - pendingAtNs < STALE_NS }
-            if (pending == null) cutAtNs = System.nanoTime()
-            if (count == 0 && accN == 0 && anchorMs == null && pending == null) {
-                awaitingAnchor = true
+            // A position already applied to sound that has played on for a while belongs to no cut now.
+            val pending = pendingAnchorMs?.takeUnless { pendingUsed && samplesFed - pendingFedAt > sampleRate / 2 }
+            pendingUsed = false
+            if (count == 0 && accN == 0) {
+                // No sound since the last cut or anchor: the start already known (or just given) still holds.
+                if (pending != null) { anchorMs = pending; awaitingAnchor = false }
+                else if (anchorMs == null) { awaitingAnchor = true; cutAtNs = System.nanoTime() }
             } else {
                 closeCurrent()
                 anchorMs = pending
                 awaitingAnchor = pending == null
+                if (pending == null) cutAtNs = System.nanoTime()
             }
             pendingAnchorMs = null
         }
@@ -140,7 +150,6 @@ class SpeechMeter {
         /** Stretches shorter than 5 s aren't kept (a quick skip through). */
         const val MIN_STRETCH_FRAMES = 50
         private const val RECENT_NS = 500_000_000L
-        private const val STALE_NS = 2_000_000_000L
     }
 }
 
@@ -315,124 +324,115 @@ class AutoSyncSession {
 /**
  * Lines a whole subtitle file up with the dialogue, finding both how far it is out of step and whether it runs at
  * another speed: files timed for 25 frames a second play 4.3% fast against a 23.976 film (owner: "auto sync subtitle
- * doesnt work"; half of the 14 English OpenSubtitles files for one film were like that, drifting 2.5 s a minute).
- * A video moment p shows the file's line at f = (p − offset) / scale. Pure maths, tested on its own.
+ * doesnt work"; half of the 14 English OpenSubtitles files for one film were like that), and releases of one film can
+ * be 24 s apart (key window, "Obsession": WEB-DL vs UHD Blu-ray). A video moment p shows the file's line at
+ * f = (p − offset) / scale. Pure maths, tested on its own.
+ *
+ * Each candidate is scored on two things together: lines are up while people speak, and lines start where speech
+ * starts. It is accepted when it beats every different candidate by a clear margin, measured against how much was
+ * heard ((top − runner-up) × √frames): dense real dialogue makes a high runner-up normal, so a plain ratio turned
+ * right answers down.
  */
 object TimelineAlign {
-    /** Speeds tried: in step, 25↔23.976 and 24↔25 (PAL speed-up) both ways. */
-    val SCALES = listOf(1.0, 25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0)
-    const val MAX_SHIFT_MS = 20_000L
+    /** Speeds tried: in step, 25↔23.976 and 24↔25 (PAL speed-up) both ways, and 1.001 (NTSC 24 vs 23.976) both ways. */
+    val SCALES = listOf(1.0, 25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0, 1.001, 1 / 1.001)
+    const val MAX_SHIFT_MS = 45_000L
     /** At least this much dialogue measured, with this many lines in it, before deciding. */
     const val MIN_HEARD_MS = 90_000L
     const val MIN_LINES = 15
+    /** (top − runner-up) × √frames needed to accept. Set on one set of made-up films, checked on another. */
+    const val MIN_EVIDENCE = 6.0
 
-    /** [scale] and [offsetMs]: line f shows at f·scale + offset. */
-    data class Result(val scale: Double, val offsetMs: Long, val score: Double, val runnerUp: Double)
+    /** [scale] and [offsetMs]: line f shows at f·scale + offset. [evidence]: (top − runnerUp) × √frames. */
+    data class Result(val scale: Double, val offsetMs: Long, val score: Double, val runnerUp: Double, val evidence: Double = 0.0)
 
     /** How much of [stretches] counts (ms). */
     fun heardMs(stretches: List<SpeechStretch>) = stretches.sumOf { it.frames.size.toLong() } * SubtitleAlign.FRAME_MS
 
     /** Null when there's too little to go on or no clear answer (e.g. the subtitle is for another film). */
-    fun align(stretches: List<SpeechStretch>, fileLines: List<Pair<Long, Long>>, scales: List<Double> = SCALES, maxShiftMs: Long = MAX_SHIFT_MS): Result? {
+    fun align(stretches: List<SpeechStretch>, fileLines: List<Pair<Long, Long>>, scales: List<Double> = SCALES,
+              maxShiftMs: Long = MAX_SHIFT_MS, minEvidence: Double = MIN_EVIDENCE): Result? =
+        best(stretches, fileLines, scales, maxShiftMs)?.takeIf { it.evidence >= minEvidence && it.score > 0.1 }
+
+    /** The best candidate whatever its margin (null only when there's too little to go on). */
+    fun best(stretches: List<SpeechStretch>, fileLines: List<Pair<Long, Long>>, scales: List<Double> = SCALES, maxShiftMs: Long = MAX_SHIFT_MS): Result? {
         val parts = stretches.filter { it.frames.isNotEmpty() }
         if (heardMs(parts) < MIN_HEARD_MS) return null
         val lines = fileLines.filter { it.second > it.first }.sortedBy { it.first }
         if (lines.size < MIN_LINES) return null
         val fr = SubtitleAlign.FRAME_MS
-        // Loudness, normalised over everything heard.
         val heard = FloatArray(parts.sumOf { it.frames.size }).also { a -> var i = 0; parts.forEach { p -> p.frames.copyInto(a, i); i += p.frames.size } }
         val eMean = heard.average()
-        val eSd = kotlin.math.sqrt(heard.sumOf { (it - eMean) * (it - eMean) } / heard.size).coerceAtLeast(1e-6)
+        val eSd = sqrt(heard.sumOf { (it - eMean) * (it - eMean) } / heard.size).coerceAtLeast(1e-6)
         val z = parts.map { p -> FloatArray(p.frames.size) { (((p.frames[it] - eMean) / eSd).coerceIn(-2.5, 2.5)).toFloat() } }
-        val starts = parts.map { ((it.startMs + fr / 2) / fr).toInt() } // grid index of each stretch's first frame
+        // Speech starting: loudness rising over the next 0.2 s.
+        val onsets = z.map { zz -> FloatArray(zz.size) { i -> if (i == 0 || i >= zz.size - 2) 0f else maxOf(0f, maxOf(zz[i + 1], zz[i + 2]) - zz[i - 1]) } }
+        val starts = parts.map { ((it.startMs + fr / 2) / fr).toInt() }
         val maxShift = (maxShiftMs / fr).toInt()
         val gridEnd = parts.indices.maxOf { starts[it] + parts[it].frames.size } + maxShift + 2
-        val all = scales.map { scale -> scale to scoresFor(scale, lines, z, starts, maxShift, gridEnd) }
-        // Where a candidate puts the line due at the middle of what was heard: two candidates that put it within
-        // 1.5 s of each other are the same answer (25/24 and 25/23.976 differ by 0.1%).
-        val midMs = parts.sumOf { (it.startMs + it.frames.size * fr / 2.0) * it.frames.size } / parts.sumOf { it.frames.size }
+        val all = scales.map { scale ->
+            val on = IntArray(gridEnd + maxShift + 1)
+            val st = IntArray(on.size)
+            for ((a, b) in lines) {
+                val from = ((a * scale) / fr).toInt()
+                val to = ((b * scale) / fr).toInt().coerceAtMost(on.size - 1)
+                for (k in from.coerceAtLeast(0)..to) on[k] = 1
+                if (from in st.indices) st[from] = 1
+            }
+            val c1 = correlations(z, starts, maxShift, on)
+            val c2 = correlations(onsets, starts, maxShift, st)
+            scale to DoubleArray(c1.size) { if (c1[it].isNaN() || c2[it].isNaN()) Double.NaN else c1[it] + c2[it] }
+        }
         var bestScale = 1.0; var bestSi = -1; var top = Double.NEGATIVE_INFINITY
         for ((scale, sc) in all) for (si in sc.indices) if (!sc[si].isNaN() && sc[si] > top) { top = sc[si]; bestScale = scale; bestSi = si }
         if (bestSi < 0) return null
-        // Video moment of the file line heard at midMs under the best answer, and under each other candidate.
+        // Two candidates that put the line heard in the middle within 1.5 s of each other are the same answer.
+        val midMs = parts.sumOf { (it.startMs + it.frames.size * fr / 2.0) * it.frames.size } / parts.sumOf { it.frames.size }
         val fileMid = (midMs - (bestSi - maxShift) * fr) / bestScale
         var runnerUp = 0.0
         for ((scale, sc) in all) for (si in sc.indices) {
             val v = sc[si]; if (v.isNaN()) continue
-            val at = fileMid * scale + (si - maxShift) * fr
-            if (kotlin.math.abs(at - midMs) > 1_500 && v > runnerUp) runnerUp = v
+            if (abs(fileMid * scale + (si - maxShift) * fr - midMs) > 1_500 && v > runnerUp) runnerUp = v
         }
-        val r = Result(bestScale, (bestSi - maxShift).toLong() * fr, top, runnerUp)
-        if (top < MIN_SCORE || top - runnerUp < MIN_MARGIN || top < runnerUp * MIN_RATIO) return null
-        // Lines show a little before the voice and stay up after it, leaving a flat top a few tenths of a second wide:
-        // within it, the shift where lines start as speech starts is the right one.
-        val sc = all.first { it.first == bestScale }.second
-        var lo = bestSi; var hi = bestSi
-        while (lo - 1 >= 0 && !sc[lo - 1].isNaN() && sc[lo - 1] >= top * 0.88) lo--
-        while (hi + 1 < sc.size && !sc[hi + 1].isNaN() && sc[hi + 1] >= top * 0.88) hi++
-        lo = minOf(lo, bestSi - 10); hi = maxOf(hi, bestSi + 10) // a line's lead and tail: up to a second either way
-        val onsets = z.map { zz -> FloatArray(zz.size) { i -> if (i == 0 || i == zz.size - 1) 0f else maxOf(0f, zz[i + 1] - zz[i - 1]) } }
-        val startGrid = BooleanArray(gridEnd + maxShift + 1)
-        for ((a, _) in lines) { val k = ((a * bestScale) / fr).toInt(); if (k in startGrid.indices) startGrid[k] = true }
-        var pick = bestSi; var pickScore = Double.NEGATIVE_INFINITY
-        for (si in (lo - 2).coerceAtLeast(0)..(hi + 2).coerceAtMost(sc.size - 1)) {
-            val c = correlate(onsets, starts, startGrid, si - maxShift)
-            if (!c.isNaN() && c > pickScore) { pickScore = c; pick = si }
+        // Speeds 0.1% apart (1 and 1.001, 25/23.976 and 25/24) put lines in the same place over a few minutes: among
+        // those, the more usual speed (earlier in [scales]) wins unless another is clearly better than chance.
+        val noise = 2.0 / sqrt(heard.size.toDouble())
+        var pickScale = bestScale; var pickSi = bestSi
+        for ((scale, sc) in all) {
+            if (scales.indexOf(scale) >= scales.indexOf(pickScale)) continue
+            for (si in sc.indices) {
+                val v = sc[si]; if (v.isNaN() || v < top - noise) continue
+                if (abs(fileMid * scale + (si - maxShift) * fr - midMs) <= 1_500 && (pickSi == bestSi && pickScale == bestScale || v > sc[pickSi].takeIf { pickScale == scale } ?: Double.NEGATIVE_INFINITY)) {
+                    pickScale = scale; pickSi = si
+                }
+            }
         }
-        return r.copy(offsetMs = (pick - maxShift).toLong() * fr)
+        if (pickScale != bestScale) {
+            val sc = all.first { it.first == pickScale }.second
+            for (si in sc.indices) if (!sc[si].isNaN() && sc[si] > sc[pickSi] && abs(si - pickSi) <= 15) pickSi = si
+        }
+        return Result(pickScale, (pickSi - maxShift).toLong() * fr, top, runnerUp, (top - runnerUp) * sqrt(heard.size.toDouble()))
     }
 
-    /** Correlation of loudness with "a line is up" for every shift, at one speed. */
-    private fun scoresFor(scale: Double, lines: List<Pair<Long, Long>>, z: List<FloatArray>, starts: List<Int>, maxShift: Int, gridEnd: Int): DoubleArray {
-        val fr = SubtitleAlign.FRAME_MS
-        val on = BooleanArray(gridEnd + maxShift + 1)
-        for ((a, b) in lines) {
-            val from = ((a * scale) / fr).toInt().coerceAtLeast(0)
-            val to = ((b * scale) / fr).toInt().coerceAtMost(on.size - 1)
-            for (k in from..to) on[k] = true
-        }
-        return correlations(z, starts, maxShift) { k -> if (k < 0 || k >= on.size) -1 else if (on[k]) 1 else 0 }
-    }
-
-    private inline fun correlations(z: List<FloatArray>, starts: List<Int>, maxShift: Int, y: (Int) -> Int): DoubleArray =
+    /** Pearson correlation of x with y (0/1 on the video grid) for every shift (lines moved later by shift frames). */
+    private fun correlations(x: List<FloatArray>, starts: List<Int>, maxShift: Int, y: IntArray): DoubleArray =
         DoubleArray(2 * maxShift + 1) { si ->
-            val shift = si - maxShift // lines moved later by shift frames
-            var n = 0; var sx = 0.0; var sy = 0.0; var sxx = 0.0; var syy = 0.0; var sxy = 0.0
-            for (pi in z.indices) {
-                val zz = z[pi]; val k0 = starts[pi] - shift
-                for (i in zz.indices) {
-                    val v = y(k0 + i); if (v < 0) continue
-                    val x = zz[i].toDouble()
-                    n++; sx += x; sy += v; sxx += x * x; syy += v; sxy += x * v
+            val shift = si - maxShift
+            var n = 0; var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
+            for (pi in x.indices) {
+                val xx = x[pi]; val k0 = starts[pi] - shift
+                val iFrom = maxOf(0, -k0); val iTo = minOf(xx.size, y.size - k0)
+                for (i in iFrom until iTo) {
+                    val a = xx[i].toDouble(); val b = y[k0 + i]
+                    n++; sx += a; sxx += a * a
+                    if (b != 0) { sy += 1.0; sxy += a }
                 }
             }
             if (n < MIN_HEARD_MS / SubtitleAlign.FRAME_MS) Double.NaN else {
-                val vx = sxx - sx * sx / n; val vy = syy - sy * sy / n
-                if (vx <= 1e-9 || vy <= 1e-9) Double.NaN else (sxy - sx * sy / n) / kotlin.math.sqrt(vx * vy)
+                val vx = sxx - sx * sx / n; val vy = sy - sy * sy / n
+                if (vx <= 1e-9 || vy <= 1e-9) Double.NaN else (sxy - sx * sy / n) / sqrt(vx * vy)
             }
         }
-
-    /** Correlation of speech onsets with line starts, lines moved later by [shift] frames. */
-    private fun correlate(onsets: List<FloatArray>, starts: List<Int>, lineStarts: BooleanArray, shift: Int): Double {
-        var n = 0; var sx = 0.0; var sy = 0.0; var sxx = 0.0; var syy = 0.0; var sxy = 0.0
-        for (pi in onsets.indices) {
-            val o = onsets[pi]; val k0 = starts[pi] - shift
-            for (i in o.indices) {
-                val k = k0 + i; if (k < 0 || k >= lineStarts.size) continue
-                val a = o[i].toDouble(); val b = if (lineStarts[k]) 1.0 else 0.0
-                n++; sx += a; sy += b; sxx += a * a; syy += b * b; sxy += a * b
-            }
-        }
-        if (n < 10) return Double.NaN
-        val vx = sxx - sx * sx / n; val vy = syy - sy * sy / n
-        return if (vx <= 1e-9 || vy <= 1e-9) Double.NaN else (sxy - sx * sy / n) / kotlin.math.sqrt(vx * vy)
-    }
-
-    // Stricter than a fixed shift alone: five speeds give more chances for a chance match. A subtitle for another
-    // film scored at most 1.43× its runner-up in tests; the right one 1.5× to 2.7× after 3 minutes (and more later).
-    private const val MIN_SCORE = 0.2
-    private const val MIN_MARGIN = 0.06
-    private const val MIN_RATIO = 1.6
 }
 
 /**
@@ -449,6 +449,9 @@ class TimelineSync(private val fileLines: List<Pair<Long, Long>>, private val st
     }
 
     var done = false; private set
+    /** An answer seen once: it moves the subtitle only when a later check, with more heard, agrees. */
+    private var candidate: TimelineAlign.Result? = null
+    private var candidateHeardMs = 0L
 
     /**
      * [nowMs]: elapsed time (any clock that moves while playing). [currentScale]/[currentOffsetMs]: the timing now.
@@ -458,7 +461,12 @@ class TimelineSync(private val fileLines: List<Pair<Long, Long>>, private val st
         if (done) return Outcome.GaveUp("Already checked")
         if (!soundReadable) { done = true; return Outcome.GaveUp(NO_SOUND) }
         val heard = TimelineAlign.heardMs(stretches)
-        val r = TimelineAlign.align(stretches, fileLines)
+        val found = TimelineAlign.align(stretches, fileLines)
+        val prev = candidate
+        // A wrong move is worse than none: an answer counts once a check with 20 s more heard agrees ("Sync now":
+        // the first clear answer counts).
+        val r = found?.takeIf { force || (prev != null && heard - candidateHeardMs >= 20_000 && agree(prev, it)) }
+        if (found != null && r == null && (prev == null || !agree(prev, found))) { candidate = found; candidateHeardMs = heard }
         if (r != null) {
             done = true
             val sameSpeed = kotlin.math.abs(r.scale - currentScale) < 1e-6
@@ -471,6 +479,9 @@ class TimelineSync(private val fileLines: List<Pair<Long, Long>>, private val st
         }
         return Outcome.Listening(heard)
     }
+
+    private fun agree(a: TimelineAlign.Result, b: TimelineAlign.Result) =
+        abs(a.scale / b.scale - 1) < 0.002 && abs(a.offsetMs - b.offsetMs) <= 400
 
     companion object {
         const val GIVE_UP_MS = 8 * 60_000L

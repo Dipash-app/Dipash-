@@ -67,27 +67,36 @@ update".
   ranking, SideSubtitles timing) and PlayerSideSubtitleTest (a picked subtitle shows and follows the position with no
   reload of the video). The real add-on was checked by the key window: manifest, answers and files as expected.
 - **Auto-sync, speed included** (owner: "auto sync subtitle doesnt work"; key window measured half of the 14 English
-  OpenSubtitles files for one film running 4.27% fast, 25 vs 23.976 fps, about 2.5 s of drift a minute). For added
-  subtitles Dipash draws, the whole file is known, so TimelineAlign tries five speeds (as written, 25↔23.976, 25↔24,
-  each way) with a shift of up to 20 s, against every stretch of dialogue heard since the video opened: stretches before
-  and after seeks count together (a seek no longer starts it again). Fixes speed and shift together ("Moved +1.2 s ·
-  speed fixed (timed for 25 fps, film 23.976)"); Undo puts both back. The speed isn't remembered with the video (the
-  shift is); auto-sync finds it again next time. Stricter than before (five speeds give more chances for a chance
-  match): it answers after about 1.5 to 5 minutes of dialogue.
+  OpenSubtitles files for one film running 4.27% fast, 25 vs 23.976 fps, and "Obsession" releases 0, −9.5 and −24 s
+  apart). For added subtitles Dipash draws, the whole file is known, so TimelineAlign tries seven speeds (as written,
+  25↔23.976, 25↔24, 1.001 each way) with a shift of up to 45 s (the manual limit too), against every stretch of
+  dialogue heard since the video opened: stretches before and after seeks count together.
+  - Each candidate is scored on lines being up while people speak plus lines starting where speech starts, and
+    accepted on (top − runner-up) × √frames ≥ 6, not a ratio (dense dialogue makes a high runner-up normal). Speeds
+    0.1% apart can't be told apart in a few minutes: the usual one wins unless another is clearly better. An answer
+    moves the subtitle only when a later check, with 20 s more heard, agrees ("Sync now" takes the first clear one).
+  - The fix belongs to the subtitle: kept apart from the user's own timing, saved with the subtitle's link or file and
+    put back when it is picked again ("Synced earlier · +1.2 s"); another subtitle, or the file's own, starts from the
+    user's timing. Undo puts the speed and shift back. "Moved −24.0 s · speed fixed (timed for 25 fps, film 23.976)".
   - Always ends: moved, "Checked: in step", "Not enough dialogue heard to tell", "Couldn't match it to the dialogue (it
     may be for another release)", or "Can't listen to this sound format · use Sync by ear" at once (sound passed to a
     TV or receiver, or not 16-bit) instead of 8 minutes of "Listening…". Progress shows in Subtitles ("Listening… 1:10
     of dialogue heard"). New **Sync now** row: answers now if there's enough, else says to keep playing.
   - Fixed the stuck "Listening…": an audio track or speed change cut the sound with no known start and nothing ever
     re-anchored it, and the time limit didn't count without one. Now the player's position re-anchors it within 10 s,
-    and the limit always counts. A seek whose sound cut reached the meter before its position no longer loses that
-    stretch.
-  - CD1/CD2 subtitles (half a film) rank after the rest in their language.
-  - Tests (made-up films; no real film audio was available here): TimelineSyncTest (4.27% fast and slow and 25↔24 with
-    offsets, stretches before and after a seek combined, 20 subtitles for other films never matched, every outcome,
-    meter across an audio track switch and an early cut), PlayerSideSubtitleTest (speed and shift move the drawn lines;
-    Undo restores both). Not tried on a phone with real soundtracks. Subtitles added as TTML (the player draws those)
-    keep the old shift-only auto-sync.
+    and the limit always counts. The seek position now survives two cuts in a row (media3 cuts twice for one seek) and
+    slow starts on large files, and a cut that reaches the meter before its position no longer loses the stretch.
+  - Ranking: CD1/CD2 (half a film) after the rest; the same streaming service (AMZN, MA, NF…) and UHD Blu-ray count
+    towards "same release".
+  - Results on made-up films (no real film audio or real subtitle timings could be fetched here). RealisticFilm: dense
+    talk, lines that join or split speech, 12% silent lines, 8% unsubtitled speech, music under 20% or 50% of it. The
+    threshold was set on seeds 1000–1023 and checked on 2000–2023 (24 per row, best answer accepted at ≥ 6):
+    light music 2/3/5/8 min right 4/8/13/18, wrong place 0, other film 0/0/1/0; heavy music right 2/1/6/8, wrong 0,
+    other film 0. Plus the two-check rule. Test realisticFilmsNeverWrong (seeds 3000+, 8 minutes, shifts −24 to
+    +38 s, three speeds): 14 right, 2 no answer, 0 wrong, 0 other film. Heavy music under dialogue is the weak spot:
+    often no answer (Sync by ear stays).
+  - Tests: TimelineSyncTest, PlayerSideSubtitleTest (speed and shift move the drawn lines; Undo; the fix stays with its
+    subtitle). Not tried on a phone. Subtitles added as TTML (the player draws those) keep the old shift-only auto-sync.
 
 ## After 2.13.13 (not built yet): the wrong film from a collection or a sequel a year apart
 

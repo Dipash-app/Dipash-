@@ -94,4 +94,33 @@ class PlayerSideSubtitleTest {
             sc.onActivity { a -> assertEquals(listOf("Written at 2000 s"), a.sideLines()) }
         }
     }
+
+    /** Key window: the automatic fix leaked to the next subtitle. Now it belongs to the subtitle, saved with its link. */
+    @Test fun autoFixStaysWithItsSubtitle() {
+        val app = ApplicationProvider.getApplicationContext<DipashApp>()
+        val intent = Intent(app, PlayerActivity::class.java).putExtra("uri", "file:///nonexistent.mp4").putExtra("title", "Test")
+        ActivityScenario.launch<PlayerActivity>(intent).use { sc ->
+            repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(50) }
+            fun idle() = repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+            val cues = listOf(DialogueIndex.Cue(10_000, 12_000, "Ten"))
+            sc.onActivity { a ->
+                a.testPosition = 10_500
+                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = "https://subs.example/bluray")
+                a.applyTimelineFix(1.0, -24_000) // that release is 24 s ahead of this video
+                assertEquals(-24_000L, a.sideAutoMs)
+                a.showSideSubtitle(cues, "WEB-DL", "en", key = "https://subs.example/web")
+                assertEquals(0L, a.sideAutoMs) // the other subtitle starts from its own timing
+                assertEquals(1.0, a.sideScale, 0.0)
+            }
+            idle()
+            sc.onActivity { a ->
+                assertEquals(listOf("Ten"), a.sideLines())
+                a.showSideSubtitle(cues, "UHD Blu-ray", "en", key = "https://subs.example/bluray")
+                assertEquals(-24_000L, a.sideAutoMs) // put back when the same subtitle is picked again
+                a.undoAutoSync() // nothing to undo in this visit; the saved fix stays
+                a.applyTimelineFix(1.0, 0); a.undoAutoSync()
+                assertEquals(-24_000L, a.sideAutoMs)
+            }
+        }
+    }
 }
