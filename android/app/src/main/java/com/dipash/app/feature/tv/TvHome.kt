@@ -336,7 +336,7 @@ fun tvRows(state: HomeUiState): List<TvRowModel> {
                 TvCardItem(key = "$TONIGHT_ROW:play", title = "Play", facts = t.title.name, story = t.reason,
                     poster = null, backdrop = t.title.background, heroTitle = t.title, action = TvCardAction.Play(t.title)),
                 if (t.anotherLeft > 0) TvCardItem(key = "$TONIGHT_ROW:another", title = "Another", facts = "${t.anotherLeft} left tonight",
-                    story = "Shows a different film from your lists.", poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Another) else null,
+                    story = t.anotherLine, poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Another) else null,
             )) }
             HomeLayout.FEATURED -> titles("featured", r.title, f.featured)
             HomeLayout.WATCHLIST -> titles("watchlist", r.title, state.watchlist)

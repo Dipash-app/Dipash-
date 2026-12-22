@@ -52,6 +52,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,16 +172,17 @@ class TonightTest {
         }
     }
 
-    private fun vm(store: TonightStore, now: LocalDateTime = LocalDateTime.of(2026, 12, 22, 20, 0)): HomeViewModel {
-        val vm = HomeViewModel(NoNetwork(), LibraryRepository(db.library()), PlaybackRepository(db.playback()), null, null, null,
-            today = { LocalDate.of(2026, 12, 22) }, tonightStore = store, clock = { now })
+    private fun vm(store: TonightStore, now: LocalDateTime = LocalDateTime.of(2026, 12, 22, 20, 0), clock: (() -> LocalDateTime)? = null,
+                   meta: MetadataProvider = NoNetwork()): HomeViewModel {
+        val vm = HomeViewModel(meta, LibraryRepository(db.library()), PlaybackRepository(db.playback(), db.finishes()), null, null, null,
+            today = { LocalDate.of(2026, 12, 22) }, tonightStore = store, clock = clock ?: { now })
         jobs += CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
         return vm
     }
 
     @Test fun itComesFromTheListsWithoutWaitingForHomeAndSkipsWatchedFilms() = runBlocking {
         val lib = LibraryRepository(db.library())
-        val play = PlaybackRepository(db.playback())
+        val play = PlaybackRepository(db.playback(), db.finishes())
         (1..6).forEach { lib.toggleWatchlist(film(it)) }
         lib.toggleWatchlist(film(20, TitleType.Series))
         // Watched three ways: played to the end, marked by hand (as Trakt imports are too).
@@ -327,5 +329,113 @@ class TonightTest {
         compose.onNodeWithTag("tvCard:pick:play").requestFocus()
         compose.onNodeWithTag("tvCard:pick:play").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionCenter) }
         assertEquals(film(1).id, played?.id)
+    }
+
+    // ---------- review round 2 ----------
+
+    private suspend fun watched(play: PlaybackRepository) = play.watchedFilms.first()
+
+    @Test fun aFinishedFilmStartedAgainIsStillWatchedUntilMarkedNotWatched() = runBlocking {
+        val play = PlaybackRepository(db.playback(), db.finishes())
+        val id = film(1).id
+        play.save(id, "u", "Film 1", "Link", 6_000_000, 6_000_000, true)
+        // Started again for five minutes: history's row says not finished, but it was played to the end.
+        play.save(id, "u", "Film 1", "Link", 300_000, 6_000_000, false)
+        assertFalse(db.playback().get(id)!!.finished)
+        assertTrue(id in watched(play))
+        assertTrue(Tonight.candidates(listOf(film(1)), emptyList(), watched(play), emptyList()).isEmpty())
+        // Marked not watched by hand: offered again.
+        play.setWatched(id, "Film 1", false)
+        assertFalse(id in watched(play))
+        assertEquals(listOf(id), Tonight.candidates(listOf(film(1)), emptyList(), watched(play), emptyList()).map { it.title.id })
+    }
+
+    @Test fun tmdbFilmKeysCountButEpisodeKeysDont() = runBlocking {
+        assertTrue(com.dipash.app.core.data.playback.filmKey("tt0133093"))
+        assertTrue(com.dipash.app.core.data.playback.filmKey("tmdb:movie:603"))
+        assertFalse(com.dipash.app.core.data.playback.filmKey("tt1234567:1:2"))
+        assertFalse(com.dipash.app.core.data.playback.filmKey("tmdb:series:1399:1:2"))
+        assertFalse(com.dipash.app.core.data.playback.filmKey("tmdb:series:1399"))
+        val play = PlaybackRepository(db.playback(), db.finishes())
+        play.setWatched("tmdb:movie:603", "The Matrix", true)
+        play.setWatched("tt7654321:1:2", "A show · S1 E2", true)
+        assertEquals(setOf("tmdb:movie:603"), watched(play))
+        val matrix = Title("tmdb:movie:603", TitleType.Movie, "The Matrix")
+        assertTrue(Tonight.candidates(listOf(matrix), emptyList(), watched(play), emptyList()).isEmpty())
+    }
+
+    @Test fun aHalfWatchedFilmIsntOfferedAsNotWatched() = runBlocking {
+        val lib = LibraryRepository(db.library())
+        lib.toggleWatchlist(film(1)); lib.toggleWatchlist(film(2))
+        PlaybackRepository(db.playback(), db.finishes()).save(film(1).id, "u", "Film 1", "Link", 60_000, 6_000_000, false)
+        val vm = vm(TonightStore(null))
+        waitUntil("tonight") { vm.state.value.tonight != null }
+        assertEquals(film(2).id, vm.state.value.tonight!!.title.id)
+        assertEquals(0, vm.state.value.tonight!!.anotherLeft)
+    }
+
+    @Test fun anAppLeftOpenOvernightGetsTheNewEveningWhenHomeIsBack() = runBlocking {
+        val lib = LibraryRepository(db.library())
+        (1..8).forEach { lib.toggleWatchlist(film(it)) }
+        var now = LocalDateTime.of(2026, 12, 22, 23, 0)
+        val vm = vm(TonightStore(tmp.root.resolve("t.json")), clock = { now })
+        waitUntil("tonight") { vm.state.value.tonight != null }
+        vm.anotherTonight()
+        waitUntil("another") { vm.state.value.tonight?.anotherLeft == Tonight.ANOTHER - 1 }
+        // Still the same evening at 04:59; a new one once it's past 05:00 and Home comes back.
+        now = LocalDateTime.of(2026, 12, 23, 4, 59)
+        vm.recheckTonight()
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals(Tonight.ANOTHER - 1, vm.state.value.tonight!!.anotherLeft)
+        now = LocalDateTime.of(2026, 12, 23, 5, 1)
+        vm.recheckTonight()
+        waitUntil("a new evening") { vm.state.value.tonight?.anotherLeft == Tonight.ANOTHER }
+    }
+
+    @Test fun anotherSaysTrulyWhatItGives() {
+        fun s(vararg w: TonightWhy) = TonightSaved(evening, TonightCandidate(film(1), w.first()), w.drop(1).mapIndexed { i, x -> TonightCandidate(film(2 + i), x) })
+        assertEquals("Shows another highly rated film.", Tonight.film(s(TonightWhy.TopRated, TonightWhy.TopRated)).anotherLine)
+        assertEquals("Shows another film from your lists.", Tonight.film(s(TonightWhy.Watchlist, TonightWhy.Favourite)).anotherLine)
+    }
+
+    /** Answers at once: Home's rows and banner arrive. Popular films are tt8001…tt8008. */
+    private class Quick : MetadataProvider {
+        override val name = "Fake"
+        override val genres = emptyList<String>()
+        override suspend fun feed(feed: Feed, skip: Int): List<Title> = when (feed) {
+            is Feed.Popular -> if (feed.type == TitleType.Movie) (1..8).map { Title("tt${8000 + it}", TitleType.Movie, "Pop $it", background = "https://b/$it.jpg") }
+                else (1..4).map { Title("tt${8100 + it}", TitleType.Series, "Show $it", background = "https://s/$it.jpg") }
+            else -> emptyList()
+        }
+        override suspend fun search(type: TitleType, query: String) = emptyList<Title>()
+        override suspend fun details(type: TitleType, id: String): TitleDetails = throw java.io.IOException("not here")
+    }
+
+    @Test fun theBannerAndTonightNeverShowTheSameFilm() = runBlocking {
+        val lib = LibraryRepository(db.library())
+        (1..8).forEach { lib.toggleWatchlist(Title("tt${8000 + it}", TitleType.Movie, "Pop $it", background = "https://b/$it.jpg")) }
+        lib.toggleWatchlist(film(1))
+        val vm = vm(TonightStore(null), meta = Quick())
+        waitUntil("both") { vm.state.value.tonight != null && vm.state.value.feeds.featured.isNotEmpty() && !vm.state.value.feeds.loading }
+        val t = vm.state.value.tonight!!.title.id
+        assertFalse("tonight's film $t is also in the banner", vm.state.value.feeds.featured.any { it.id == t })
+    }
+
+    @org.robolectric.annotation.Config(qualifiers = "w360dp-h800dp-xhdpi")
+    @Test fun theButtonsFitOnANarrowPhoneWithLargeText() {
+        compose.setContent {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.3f)) {
+                DipashTheme { HomeContent(base, PaddingValues(), {}, {}, {}) }
+            }
+        }
+        scrollTo(hasTestTag("tonightButtons"))
+        val width = compose.onNodeWithTag("oneFilmTonight").fetchSemanticsNode().boundsInRoot.right
+        listOf("tonightPlay", "tonightDetails", "tonightAnother").forEach { tag ->
+            val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag fits ($b within $width)", b.right <= width + 0.5f && b.width > 0f)
+        }
+        // Even larger text: they wrap onto another line rather than run past the edge.
+        assertTrue(compose.onNodeWithTag("tonightButtons").fetchSemanticsNode().boundsInRoot.right <= width + 0.5f)
     }
 }

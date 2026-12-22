@@ -313,6 +313,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 LaunchedEffect(netBack) { if (netBack != netAtStart) vm.retryReady() }
                 val yearCard = remember { com.dipash.app.feature.memories.YearCardUi({ nav.navigate("year/$it") }, container.yearOffer::dismiss) }
                 val state by vm.state.collectAsStateWithLifecycle()
+                // Back in front (a TV left on overnight): One film tonight checks whether a new evening has begun.
+                androidx.lifecycle.compose.LifecycleResumeEffect(vm) { vm.recheckTonight(); onPauseOrDispose { } }
                 // Organise Home rows says when an added row is hidden for now (its titles are all on Home already).
                 LaunchedEffect(state) {
                     val t = state.readyTitles(state.order(tv).map { it.id })

@@ -19,7 +19,7 @@ import java.time.LocalDateTime
  * One film tonight (Home): a single film, from the user's own lists when there is one, with the true reason it was
  * chosen. It stays the same all evening, a restart included; "Another" gives at most [Tonight.ANOTHER] others.
  */
-data class TonightFilm(val title: Title, val reason: String, val anotherLeft: Int)
+data class TonightFilm(val title: Title, val reason: String, val anotherLeft: Int, val anotherLine: String = "Shows a different film.")
 
 /** Why a film can be tonight's: each is a fact the app holds, never a guess. */
 enum class TonightWhy(val line: String) {
@@ -81,7 +81,15 @@ object Tonight {
     /** "Another": the next kept film; null when none is left. */
     fun another(saved: TonightSaved): TonightSaved? = saved.next.firstOrNull()?.let { TonightSaved(saved.evening, it, saved.next.drop(1)) }
 
-    fun film(s: TonightSaved) = TonightFilm(s.current.title, s.current.why.line, s.next.size)
+    /** What "Another" gives, said truly: from the lists, or (a new user) another highly rated film. */
+    fun anotherLine(s: TonightSaved): String = when {
+        s.next.isEmpty() -> "No others tonight."
+        s.next.all { it.why == TonightWhy.TopRated } -> "Shows another highly rated film."
+        s.next.none { it.why == TonightWhy.TopRated } -> "Shows another film from your lists."
+        else -> "Shows a different film."
+    }
+
+    fun film(s: TonightSaved) = TonightFilm(s.current.title, s.current.why.line, s.next.size, anotherLine(s))
 }
 
 /** Keeps the evening's choice in one small file on this device (not in backups or sync: it's only tonight's). */

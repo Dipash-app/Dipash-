@@ -131,9 +131,14 @@ class HomeViewModel(
     /** The evening's kept choice (read once from the store, then kept here). */
     private var tonightSaved: com.dipash.app.core.data.home.TonightSaved? = null
     private var tonightRead = false
+    /** Done once the first choice was made (or found impossible): a banner built from the network waits for it. */
+    private val tonightFirst = kotlinx.coroutines.CompletableDeferred<Unit>()
     /** What the choice is checked against: the lists, what's watched, and Home's top-rated row (for new users). */
     private var tonightFacts: TonightFacts? = null
-    private class TonightFacts(val watchlist: List<Title>, val favourites: List<Title>, val finished: Set<String>, val topRated: List<Title>)
+    private class TonightFacts(
+        val watchlist: List<Title>, val favourites: List<Title>, val finished: Set<String>, val inProgress: Set<String>,
+        val topRated: List<Title>, val banner: Set<String>,
+    )
 
     val state: StateFlow<HomeUiState> = combine(
         combine(feeds, library.watchlist, playback.continueWatching, addonRows) { f, w, c, a -> HomeUiState(f, w, c, a) },
@@ -154,8 +159,10 @@ class HomeViewModel(
         // One film tonight: from the lists on this device (no network call; Home never waits for it). Home's top-rated
         // row only matters to a new user with nothing in their lists, and is used once it has arrived.
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            combine(library.watchlist, library.favourites, playback.finishedFilms, feeds.map { it.topRated }.distinctUntilChanged()) { w, f, d, t ->
-                TonightFacts(w, f, d.toSet(), t)
+            val inProgress = playback.continueWatching.map { l -> l.map { it.key }.filterTo(HashSet()) { com.dipash.app.core.data.playback.filmKey(it) } }
+            val home = feeds.map { it.topRated to it.featured.mapTo(HashSet()) { t -> t.id } }.distinctUntilChanged()
+            combine(library.watchlist, library.favourites, playback.watchedFilms, inProgress, home) { w, f, d, p, (t, b) ->
+                TonightFacts(w, f, d, p, t, b)
             }.collectLatest { facts -> tonightFacts = facts; updateTonight() }
         }
         // Covers for Continue Watching come from each title's metadata, the same source as every other row.
@@ -269,10 +276,33 @@ class HomeViewModel(
         val wl = facts.watchlist.mapTo(HashSet()) { it.id }
         val fav = facts.favourites.mapTo(HashSet()) { it.id }
         val ok = { c: com.dipash.app.core.data.home.TonightCandidate -> T.stillTrue(c, wl, fav, facts.finished) }
-        var next = T.choose(tonightSaved, T.candidates(facts.watchlist, facts.favourites, facts.finished, facts.topRated), T.evening(clock()), ok)
+        // A new choice leaves out films part-watched (they're in Continue watching, not "not watched yet") and the
+        // banner's films (so the same film isn't twice at the top). A choice already made stays all evening, even
+        // once the user starts watching it.
+        val cands = T.candidates(facts.watchlist, facts.favourites, facts.finished + facts.inProgress, facts.topRated)
+            .filter { it.title.id !in facts.banner }
+        var next = T.choose(tonightSaved, cands, T.evening(clock()), ok)
         if (change != null && next != null) next = change(next)?.let { T.choose(it, emptyList(), it.evening, ok) } ?: next
         if (next != tonightSaved) { tonightSaved = next; next?.let { tonightStore.write(it) } }
         tonight.value = next?.let { T.film(it) }
+        tonightFirst.complete(Unit); Unit
+    }
+
+    /**
+     * Films a newly built banner leaves out: tonight's film (so it isn't twice at the top). Only a banner still to be
+     * drawn leaves it out; the slide already on screen is never pulled away (no jump).
+     */
+    /**
+     * A banner built from fresh rows (after the network answered) first lets tonight's film be chosen, from the lists
+     * on this device: a local read, bounded, so the two never pick the same film at once. The saved Home never waits.
+     */
+    private suspend fun tonightKnown() { kotlinx.coroutines.withTimeoutOrNull(TONIGHT_WAIT_MS) { tonightFirst.await() } }
+
+    private fun notInBanner(): Set<String> = if (layout.value.isHidden(HomeLayout.PICK)) emptySet() else setOfNotNull(tonight.value?.title?.id)
+
+    /** Home is back in front (or refreshed): a new evening may have begun while the app stayed open. */
+    fun recheckTonight() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { updateTonight() }
     }
 
     /** "Another": the next of the evening's few others (the button is gone when none is left). */
@@ -321,6 +351,8 @@ class HomeViewModel(
         }
         private const val MAX_SHOWS = 10
         const val TRENDING_CAP_MS = 1_500L
+        /** How long a banner built from fresh rows lets One film tonight be chosen first (a local read; usually instant). */
+        const val TONIGHT_WAIT_MS = 300L
 
         /**
          * "Picked for you": titles recommended for more than one of the things you watched or saved, the most
@@ -413,6 +445,7 @@ class HomeViewModel(
      */
     fun refresh() {
         retryReady()
+        recheckTonight()
         loadJob?.cancel()
         val shown = feeds.value
         feeds.value = if (shown.hasRows) shown.copy(loading = false, error = null) else HomeFeeds(loading = true)
@@ -449,7 +482,8 @@ class HomeViewModel(
 
         // The saved copy first, if nothing newer is on screen.
         savedRead?.await()?.let { copy ->
-            val shown = copy.feeds
+            // Before it's drawn: tonight's film isn't also a banner slide.
+            val shown = copy.feeds.let { f -> f.copy(featured = f.featured.filter { it.id !in notInBanner() }) }
             saved = shown
             if (!feeds.value.hasRows) feeds.value = shown
         }
@@ -472,11 +506,11 @@ class HomeViewModel(
             )
         }
 
-        suspend fun cinemetaHero(): List<Title> = HeroLogic.keepFirst(
+        suspend fun cinemetaHero(): List<Title> = tonightKnown().let { HeroLogic.keepFirst(
             feeds.value.featured.firstOrNull(),
-            HeroLogic.pick(rows[Slot.Movies].orEmpty(), rows[Slot.Series].orEmpty(), rows[Slot.Fresh].orEmpty(), null, null, finished.await(), day, openSeed) { _, _ -> null },
+            HeroLogic.pick(rows[Slot.Movies].orEmpty(), rows[Slot.Series].orEmpty(), rows[Slot.Fresh].orEmpty(), null, null, finished.await() + notInBanner(), day, openSeed) { _, _ -> null },
             finished.await(),
-        )
+        ) }
 
         var upgrade: kotlinx.coroutines.Job? = null
         // Rows land in the order they arrive (each catalogue is its own request).
@@ -491,7 +525,7 @@ class HomeViewModel(
                 hero = cinemetaHero()
                 if (api != null) upgrade = launch {
                     // TMDB's trending titles (asked at the start) join within the cap, the slide on screen kept.
-                    val better = kotlinx.coroutines.withTimeoutOrNull(trendingCapMs) { trending.await()?.let { withTrending(it, rows, finished.await(), day) } }
+                    val better = kotlinx.coroutines.withTimeoutOrNull(trendingCapMs) { trending.await()?.let { withTrending(it, rows, finished.await() + notInBanner(), day) } }
                     if (!better.isNullOrEmpty()) {
                         hero = HeroLogic.keepFirst(feeds.value.featured.firstOrNull(), better, finished.await())
                         publish(loading = feeds.value.loading)

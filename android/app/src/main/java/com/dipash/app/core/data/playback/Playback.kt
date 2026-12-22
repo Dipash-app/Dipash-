@@ -66,8 +66,8 @@ interface PlaybackDao {
     @Query("DELETE FROM playback")
     suspend fun clear()
 
-    /** Films finished, marked watched by hand or imported from Trakt (film keys only), for One film tonight. */
-    @Query("SELECT `key` FROM playback WHERE finished = 1 AND `key` NOT LIKE '%:%'")
+    /** Keys finished, marked watched by hand or imported from Trakt (episodes too; [filmKey] picks the films). */
+    @Query("SELECT `key` FROM playback WHERE finished = 1")
     fun finishedFilms(): Flow<List<String>>
 
     /** Finished entries, for Your Year in Film. */
@@ -109,7 +109,18 @@ interface FinishDao {
 
     @Query("SELECT MIN(at) FROM finishes")
     suspend fun oldest(): Long?
+
+    /** Every key ever played to the end (history's row can say otherwise once it's started again). */
+    @Query("SELECT DISTINCT `key` FROM finishes")
+    fun keys(): Flow<List<String>>
 }
+
+/**
+ * A film's key, not an episode's: "tt123" or "tmdb:movie:603" (episodes are "tt123:1:2" and "tmdb:series:1399:1:2").
+ * Other keys (local files, links) aren't in any list, so they don't matter here.
+ */
+fun filmKey(key: String): Boolean =
+    if (key.startsWith("tmdb:")) Regex("tmdb:movie:\\d+").matches(key) else !(key.startsWith("tt") && ':' in key)
 
 const val WATCHED_FRACTION = 0.9
 
@@ -127,8 +138,13 @@ class PlaybackRepository(private val dao: PlaybackDao, private val finishDao: Fi
     var onPlayedToEnd: ((key: String) -> Unit)? = null
     val continueWatching = dao.continueWatching()
     val recent = dao.recent()
-    /** Film keys that count as watched: finished, marked by hand or from Trakt. */
-    val finishedFilms = dao.finishedFilms()
+    /**
+     * Film keys that count as watched: finished, marked by hand or from Trakt, or ever played to the end here (a
+     * finished film started again is still watched). Marking a film not watched by hand forgets its finishes too.
+     */
+    val watchedFilms: Flow<Set<String>> = kotlinx.coroutines.flow.combine(dao.finishedFilms(), finishDao?.keys() ?: kotlinx.coroutines.flow.flowOf(emptyList())) { a, b ->
+        (a + b).filterTo(HashSet()) { filmKey(it) }
+    }
     suspend fun get(key: String) = dao.get(key)
     /** Removing a title from history removes its finishes too (Your Year in Film forgets it). */
     suspend fun remove(key: String) { dao.delete(key); finishDao?.delete(key); listener?.onEntryChanged(key, deleted = true) }
@@ -154,6 +170,9 @@ class PlaybackRepository(private val dao: PlaybackDao, private val finishDao: Fi
     suspend fun setWatched(key: String, title: String, watched: Boolean) {
         val old = dao.get(key)
         if (!watched) {
+            // "Not watched" by hand: its finishes go too (as removing it from history does), so nothing still
+            // counts it as watched (One film tonight, Your Year in Film).
+            finishDao?.delete(key)
             if (old == null) return
             if (old.uri.isEmpty()) dao.delete(key) else dao.upsert(old.copy(finished = false, positionMs = 0, updatedAt = System.currentTimeMillis()))
             listener?.onEntryChanged(key, deleted = old.uri.isEmpty())

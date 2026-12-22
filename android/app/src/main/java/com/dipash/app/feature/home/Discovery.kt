@@ -226,7 +226,10 @@ fun OneFilmTonight(
             }
         }
         Text(film.reason, style = MaterialTheme.typography.bodyLarge, color = c.onBackground, modifier = Modifier.padding(top = 10.dp).testTag("tonightReason"))
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Wraps onto a second line on a narrow phone or with large text, rather than squeezing a button.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 12.dp).testTag("tonightButtons"),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             JournalButton("Play", filled = true, modifier = Modifier.testTag("tonightPlay"), onClick = onPlay)
             JournalButton("Details", filled = false, modifier = Modifier.testTag("tonightDetails"), onClick = onOpen)
             if (film.anotherLeft > 0) JournalButton("Another (${film.anotherLeft} left)", filled = false, modifier = Modifier.testTag("tonightAnother"), onClick = onAnother)
