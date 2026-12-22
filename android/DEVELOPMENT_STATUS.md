@@ -31,7 +31,7 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
-## After 2.13.12 (not built yet): the "Save this moment" crash, and Moment on the playing screen
+## 2.13.13 (versionCode 70; owner said "Build"): the "Save this moment" crash, Moment on the playing screen, themes in the Journal, readable scores
 - **Crash fixed (owner, 2.13.12 phone):** "Save this moment" closed the app. Three subtitle-cleaning patterns had an unescaped closing brace, `\{[^}]*}`. The desktop JVM accepts it, but Android's regex engine (ICU) rejects it, so unit tests passed and phones crashed. Fixed in SceneText (moment words) and twice in DialogueIndex. The patterns are now compiled once.
   - DialogueIndex is behind a `runCatching` that returns no lines on failure. So on real phones, Find a line and the capsule's "Find the line" very likely found nothing, silently, for any subtitle. They should work after this fix. Not yet confirmed on a phone.
   - RegexBraceTest reads every Regex/Pattern/toRegex literal in the app's sources and fails on a brace ICU would reject. saveMoment now saves the moment without words if reading the subtitles fails.
