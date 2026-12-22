@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.dipash.app.core.data.home.HomeLayout
 import com.dipash.app.core.data.home.readyInfos
+import com.dipash.app.core.data.home.readyRow
 
 data class HomeFeeds(
     val loading: Boolean = true,
@@ -247,12 +248,16 @@ class HomeViewModel(
      */
     fun needReady(id: String) {
         val repo = readyRows ?: return
-        val row = com.dipash.app.core.data.home.ReadyRows.of(id) ?: return
+        val row = layout.value.readyRow(id) ?: return
         if (ready.value[id] != null) return
+        val country = com.dipash.app.core.data.home.ReadyRows.countryOf(layout.value)
         ready.update { it + (id to com.dipash.app.core.data.home.ReadyState.Loading) }
         viewModelScope.launch {
-            val r = runCatching { repo.load(row) }.getOrDefault(com.dipash.app.core.data.home.ReadyState.Unavailable)
-            ready.update { it + (id to r) }
+            val r = runCatching { repo.load(row, country) }.getOrDefault(com.dipash.app.core.data.home.ReadyState.Unavailable)
+            // A country changed while it loaded: this answer is for the old one, so it's dropped (the row asks again).
+            if (com.dipash.app.core.data.home.ReadyRows.countryOf(layout.value) != country && id == com.dipash.app.core.data.home.ReadyRows.REGION) {
+                ready.update { it - id }
+            } else ready.update { it + (id to r) }
         }
     }
 
@@ -331,6 +336,10 @@ class HomeViewModel(
             layoutFlow.distinctUntilChanged().collect { l ->
                 val before = layout.value
                 layout.value = l
+                // Another country picked for "Popular films from…": its titles are another country's, so ask again.
+                if (com.dipash.app.core.data.home.ReadyRows.countryOf(before) != com.dipash.app.core.data.home.ReadyRows.countryOf(l)) {
+                    ready.update { it - com.dipash.app.core.data.home.ReadyRows.REGION }
+                }
                 if (first) { first = false; start() }
                 // A catalogue that was hidden (and so never fetched) is shown again: load Home again, quietly.
                 else if (SLOT_ROWS.any { row -> before.isHidden(row) && !l.isHidden(row) }) refresh()

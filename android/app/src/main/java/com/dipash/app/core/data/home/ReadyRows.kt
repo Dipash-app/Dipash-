@@ -31,6 +31,8 @@ sealed interface ReadyQuery {
     data object TmdbGems : ReadyQuery
     /** TMDB's best-rated films of a span of years. */
     data class TmdbBestOf(val from: Int, val to: Int) : ReadyQuery
+    /** Films made in a country (TMDB origin country), most popular on TMDB first. The country is the row's setting. */
+    data object TmdbFromCountry : ReadyQuery
 }
 
 /** A ready-made Home row: off until the user adds it in Organise Home rows. */
@@ -78,9 +80,25 @@ object ReadyRows {
         ReadyRow("${PREFIX}1980s", "Best of the 1980s", "The best-rated films released 1980 to 1989.", ReadySource.Tmdb, ReadyQuery.TmdbBestOf(1980, 1989)),
         ReadyRow("${PREFIX}true", "Based on a true story", "Films TMDB tags as based on a true story, most voted first.", ReadySource.Tmdb, ReadyQuery.TmdbDiscover(M, listOf(
             "with_keywords" to TRUE_STORY_KEYWORD, "vote_count.gte" to "500", "sort_by" to "vote_count.desc"))),
+        ReadyRow(REGION, "Popular films from your country", "Made in your country, most popular on TMDB first.", ReadySource.Tmdb, ReadyQuery.TmdbFromCountry),
         ReadyRow("${PREFIX}limited", "Limited series", "Miniseries rated 7 or more, most popular first.", ReadySource.Tmdb, ReadyQuery.TmdbDiscover(S, listOf(
             "with_type" to "2", "vote_average.gte" to "7", "vote_count.gte" to "100", "sort_by" to "popularity.desc"))),
     )
+    /** "Popular films from …": the country comes from the phone's region setting unless the user picks another. */
+    const val REGION = "${PREFIX}region"
+    /** The phone's region (Settings → Languages & region), never its location. Replaced in tests. */
+    var deviceCountry: () -> String = { java.util.Locale.getDefault().country }
+    private val countries: Set<String> by lazy { java.util.Locale.getISOCountries().toSet() }
+    fun validCountry(code: String?): String? = code?.uppercase()?.takeIf { it.length == 2 && it in countries }
+    /** The row's country: the user's pick, else the phone's region, else the United States (said so in Organise). */
+    fun countryOf(layout: HomeLayout): String = validCountry(layout.argOf(REGION)) ?: validCountry(deviceCountry()) ?: "US"
+    fun countryName(code: String): String = java.util.Locale("", code).getDisplayCountry(java.util.Locale.getDefault()).ifBlank { code }
+    /** Named for what TMDB gives: films made there, by TMDB's (worldwide) popularity, not what people there watch. */
+    fun regionRow(country: String): ReadyRow = all.first { it.id == REGION }.let { r ->
+        val n = countryName(country)
+        r.copy(name = "Popular films from $n", line = "Made in $n, most popular on TMDB first.")
+    }
+
     private val byId = all.associateBy { it.id }
     fun of(id: String): ReadyRow? = byId[id]
     fun isReady(id: String) = id.startsWith(PREFIX)
@@ -112,8 +130,11 @@ fun HomeLayout.addReady(available: List<RowInfo>, id: String): HomeLayout = if (
 /** Removes a ready-made row from Home entirely (it doesn't keep a place, unlike a hidden row). */
 fun HomeLayout.removeReady(id: String): HomeLayout = HomeLayout(rows.filter { it.id != id })
 
+/** An added ready-made row as Home shows it (the country row named after its country). */
+fun HomeLayout.readyRow(id: String): ReadyRow? = if (id == ReadyRows.REGION) ReadyRows.regionRow(ReadyRows.countryOf(this)) else ReadyRows.of(id)
+
 /** The added ready-made rows, as Home rows. */
-fun HomeLayout.readyInfos(): List<RowInfo> = readyAdded().mapNotNull { ReadyRows.of(it)?.info() }
+fun HomeLayout.readyInfos(): List<RowInfo> = readyAdded().mapNotNull { readyRow(it)?.info() }
 
 /**
  * Loads a ready-made row on demand and keeps it on the phone for [maxAgeMs] (a day), so Home opens at the same speed
@@ -129,20 +150,24 @@ class ReadyRowsRepository(
     private val now: () -> Long = System::currentTimeMillis,
     private val maxAgeMs: Long = DAY_MS,
 ) {
-    suspend fun load(row: ReadyRow): ReadyState = withContext(Dispatchers.IO) {
+    /** [country]: the country row's country (each country is kept apart). */
+    suspend fun load(row: ReadyRow, country: String? = null): ReadyState = withContext(Dispatchers.IO) {
+        val key = if (row.query is ReadyQuery.TmdbFromCountry) row.id + "-" + (country ?: "US").lowercase() else row.id
         if (row.source.needsKey && !hasKey()) return@withContext ReadyState.NeedsKey
-        val kept = read(row.id)
+        val kept = read(key)
         if (kept != null && now() - kept.first < maxAgeMs) return@withContext ReadyState.Loaded(kept.second)
-        val fetched = runCatching { fetch(row.query) }.getOrNull()?.filter { it.poster != null }
+        val fetched = runCatching { fetch(row.query, country ?: "US") }.getOrNull()?.filter { it.poster != null }
         when {
-            !fetched.isNullOrEmpty() -> fetched.take(MAX).let { runCatching { write(row.id, it) }; ReadyState.Loaded(it) }
+            !fetched.isNullOrEmpty() -> fetched.take(MAX).let { runCatching { write(key, it) }; ReadyState.Loaded(it) }
             kept != null -> ReadyState.Loaded(kept.second)
             else -> ReadyState.Unavailable
         }
     }
 
-    private suspend fun fetch(q: ReadyQuery): List<Title> = when (q) {
+    private suspend fun fetch(q: ReadyQuery, country: String): List<Title> = when (q) {
         is ReadyQuery.Cinemeta -> cinemeta?.invoke(q.type, q.catalog, listOfNotNull(q.genre?.let { "genre=" + java.net.URLEncoder.encode(it, "UTF-8") })).orEmpty()
+        ReadyQuery.TmdbFromCountry -> tmdbFetch(ReadyQuery.TmdbDiscover(TitleType.Movie, listOf(
+            "with_origin_country" to country, "vote_count.gte" to "50", "sort_by" to "popularity.desc")))
         else -> tmdbFetch(q)
     }
 
@@ -187,7 +212,7 @@ class ReadyRowsRepository(
                     is ReadyQuery.TmdbDiscover -> api.discoverWith(q.type, q.params, page)
                     ReadyQuery.TmdbGems -> api.hiddenGems(page).map { it.title }
                     is ReadyQuery.TmdbBestOf -> api.bestOf(TitleType.Movie, q.from, q.to, page)
-                    is ReadyQuery.Cinemeta -> emptyList()
+                    is ReadyQuery.Cinemeta, ReadyQuery.TmdbFromCountry -> emptyList()
                 }
                 if (got.isEmpty()) break
                 out += got

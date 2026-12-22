@@ -1,6 +1,9 @@
 package com.dipash.app.feature.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,12 +42,18 @@ import com.dipash.app.feature.memories.defaultArt
 
 /** In Organise Home rows: the ready-made rows, each with its one line and where it comes from, to add or remove. */
 @Composable
-fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> Unit, modifier: Modifier = Modifier, tv: Boolean = false, hiddenNow: Set<String> = emptySet()) {
+fun ReadyRowsSection(
+    added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> Unit, modifier: Modifier = Modifier, tv: Boolean = false, hiddenNow: Set<String> = emptySet(),
+    /** "Popular films from…": its country, whether that's the phone's own region, and a way to pick another (null: the phone's). */
+    country: String = "US", countryFromPhone: Boolean = true, onCountry: (String?) -> Unit = {},
+) {
     val c = MaterialTheme.colorScheme
+    var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (picking) CountryPicker(country, countryFromPhone, tv, { picking = false }) { onCountry(it); picking = false }
     Column(modifier.testTag("readyRows")) {
         Text("READY-MADE ROWS", style = JournalKicker, color = c.primary)
         Text("Add a row to Home. Each one loads only once it's there.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-        ReadyRows.all.forEach { r ->
+        ReadyRows.all.map { if (it.id == ReadyRows.REGION) ReadyRows.regionRow(country) else it }.forEach { r ->
             HorizontalDivider(color = c.outline.copy(alpha = 0.5f), thickness = 0.5.dp)
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -52,6 +63,17 @@ fun ReadyRowsSection(added: Set<String>, tmdb: Boolean, onToggle: (ReadyRow) -> 
                         if (r.source.needsKey && !tmdb) "From ${r.source.label} · needs your TMDB key" else "From ${r.source.label}",
                         style = MaterialTheme.typography.labelSmall, color = if (r.source.needsKey && !tmdb) c.primary else c.onSurfaceVariant.copy(alpha = 0.8f),
                     )
+                    if (r.id == ReadyRows.REGION) {
+                        // Said plainly: TMDB's popularity is worldwide interest in a film, not a measure of viewing there.
+                        Text("TMDB popularity is worldwide interest in a film, not what people in ${ReadyRows.countryName(country)} are watching.",
+                            style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.8f))
+                        if (r.id in added) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            Text("Country: ${ReadyRows.countryName(country)}" + if (countryFromPhone) " (this phone's region)" else "",
+                                style = MaterialTheme.typography.labelMedium, color = c.onBackground, modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp))
+                            JournalButton("Change", filled = false, modifier = Modifier.testTag("changeCountry")
+                                .then(if (tv) Modifier.focusRing(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier)) { picking = true }
+                        }
+                    }
                     if (r.id in added && r.id in hiddenNow) Text("Hidden for now: its titles are already on Home.", style = MaterialTheme.typography.labelSmall,
                         color = c.primary, modifier = Modifier.testTag("hiddenNow:${r.id}"))
                 }
@@ -76,6 +98,49 @@ fun ReadyRowNeedsKey(r: ReadyRow, edge: Dp, onSettings: () -> Unit) {
         JournalButton("Add a key in Settings", filled = false, onClick = onSettings)
     }
 }
+
+/**
+ * Picks the country for "Popular films from…": the phone's own region first, then every country by name. Nothing
+ * reads the location: this is only a choice from a list.
+ */
+@Composable
+fun CountryPicker(current: String, fromPhone: Boolean, tv: Boolean, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val phone = ReadyRows.validCountry(ReadyRows.deviceCountry())
+    val all = androidx.compose.runtime.remember {
+        java.util.Locale.getISOCountries().map { it to ReadyRows.countryName(it) }.sortedBy { it.second.lowercase() }
+    }
+    val first = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(vertical = 12.dp).testTag("countryPicker")) {
+            Text("Country for this row", style = MaterialTheme.typography.titleMedium, color = c.onSurface, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            val start = all.indexOfFirst { it.first == current }.coerceAtLeast(0)
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp).testTag("countryList"), state = androidx.compose.foundation.lazy.rememberLazyListState(if (fromPhone) 0 else start + 1)) {
+                item("phone") {
+                    CountryLine(phone?.let { "This phone's region (${ReadyRows.countryName(it)})" } ?: "This phone's region", fromPhone, tv,
+                        Modifier.testTag("country:phone").then(if (fromPhone) Modifier.focusRequester(first) else Modifier)) { onPick(null) }
+                }
+                items(all.size, key = { all[it].first }) { i ->
+                    val (code, name) = all[i]
+                    val on = !fromPhone && code == current
+                    CountryLine(name, on, tv, Modifier.testTag("country:$code").then(if (on) Modifier.focusRequester(first) else Modifier)) { onPick(code) }
+                }
+            }
+        }
+    }
+    // On TV the remote starts on the country in use.
+    if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { repeat(3) { androidx.compose.runtime.withFrameNanos { } }; runCatching { first.requestFocus() } }
+}
+
+@Composable
+private fun CountryLine(text: String, on: Boolean, tv: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = if (on) c.primary else c.onSurface,
+        modifier = modifier.fillMaxWidth().then(if (tv) Modifier.focusRing(androidx.compose.foundation.shape.RoundedCornerShape(2.dp), grow = 1f) else Modifier)
+            .androidx_clickable(onClick).padding(horizontal = 20.dp, vertical = 10.dp))
+}
+
+private fun Modifier.androidx_clickable(onClick: () -> Unit) = this.then(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick))
 
 /** A row that couldn't load and has nothing kept from before (offline, or the source failed). */
 @Composable

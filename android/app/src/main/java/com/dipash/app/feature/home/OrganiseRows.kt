@@ -133,6 +133,9 @@ fun OrganiseRowsContent(
         item("ready") {
             ReadyRowsSection(
                 added = layout.readyAdded().toSet(), tmdb = tmdb, tv = tv, hiddenNow = readyHiddenNow,
+                country = com.dipash.app.core.data.home.ReadyRows.countryOf(layout),
+                countryFromPhone = com.dipash.app.core.data.home.ReadyRows.validCountry(layout.argOf(com.dipash.app.core.data.home.ReadyRows.REGION)) == null,
+                onCountry = { code -> onChange(layout.withArg(com.dipash.app.core.data.home.ReadyRows.REGION, code)) },
                 onToggle = { r ->
                     onChange(if (layout.rows.any { it.id == r.id }) layout.removeReady(r.id)
                         else layout.addReady(available, r.id))

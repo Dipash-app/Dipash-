@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.requestFocus
@@ -63,9 +64,9 @@ class ReadyRowsTest {
 
     // ---------- the list ----------
 
-    @Test fun fifteenRowsEachWithALineAndAnHonestName() {
-        assertEquals(15, ReadyRows.all.size)
-        assertEquals(15, ReadyRows.all.map { it.id }.toSet().size)
+    @Test fun sixteenRowsEachWithALineAndAnHonestName() {
+        assertEquals(16, ReadyRows.all.size)
+        assertEquals(16, ReadyRows.all.map { it.id }.toSet().size)
         ReadyRows.all.forEach { r ->
             assertTrue(r.id, r.line.isNotBlank() && r.line.length <= 80)
             val q = r.query
@@ -319,7 +320,8 @@ class ReadyRowsTest {
     }
 
     private fun tvFocused(): String? = runCatching {
-        val c = compose.onNode(androidx.compose.ui.test.isFocused()).fetchSemanticsNode().config
+        // With a dialog open each window has its own focused node: the dialog's (the newest window) is the one in use.
+        val c = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().last().config
         c[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
     }.getOrNull()
 
@@ -352,5 +354,100 @@ class ReadyRowsTest {
         val f = tvFocused()
         assertNotNull("focus never vanishes", f)
         assertTrue("on the next row: $f", f!!.startsWith("tvCard:$thriller:") || f.startsWith("tvCard:watchlist:"))
+    }
+
+    // ---------- Popular in your country (Discovery c) ----------
+
+    private fun <T> withRegion(code: String, block: () -> T): T {
+        val before = ReadyRows.deviceCountry
+        ReadyRows.deviceCountry = { code }
+        try { return block() } finally { ReadyRows.deviceCountry = before }
+    }
+
+    @Test fun theCountryComesFromThePhonesRegionAndCanBeChanged() = withRegion("IN") {
+        val base = HomeLayout().addReady(av, ReadyRows.REGION)
+        assertEquals("IN", ReadyRows.countryOf(base))
+        assertEquals("Popular films from India", ReadyRows.regionRow("IN").name)
+        assertEquals("Made in India, most popular on TMDB first.", ReadyRows.regionRow("IN").line)
+        val jp = base.withArg(ReadyRows.REGION, "JP")
+        assertEquals("JP", ReadyRows.countryOf(jp))
+        assertEquals("Popular films from Japan", HomeUiState(layout = jp).arranged(false).last().title)
+        // A made-up code falls back to the phone's region; no region at all to the United States.
+        assertEquals("IN", ReadyRows.countryOf(base.withArg(ReadyRows.REGION, "ZZ")))
+        withRegion("") { assertEquals("US", ReadyRows.countryOf(base)) }
+        // Kept in backups and Send my setup, and through moving or hiding the row.
+        val back = HomeLayout.decode(jp.encode())
+        assertEquals("JP", back.argOf(ReadyRows.REGION))
+        val moved = back.move(HomeUiState(layout = back).arranged(false).map { it.info }, ReadyRows.REGION, -2)
+        assertEquals("JP", moved.argOf(ReadyRows.REGION))
+        assertEquals("JP", moved.hide(HomeUiState(layout = moved).arranged(false).map { it.info }, ReadyRows.REGION, true).argOf(ReadyRows.REGION))
+    }
+
+    @Test fun itAsksTmdbForFilmsMadeInThatCountryAndKeepsEachCountryApart() = runBlocking {
+        val asked = mutableListOf<ReadyQuery>()
+        val r = ReadyRowsRepository(tmp.root.resolve("ready"), null, { true }, { q -> asked += q; films(1) }, { 0L })
+        val row = ReadyRows.regionRow("IN")
+        r.load(row, "IN"); r.load(row, "IN")
+        assertEquals(1, asked.size)
+        val q = asked.single() as ReadyQuery.TmdbDiscover
+        assertTrue(q.params.contains("with_origin_country" to "IN"))
+        assertTrue(q.params.contains("sort_by" to "popularity.desc"))
+        r.load(row, "JP")
+        assertEquals(2, asked.size)
+        assertTrue((asked.last() as ReadyQuery.TmdbDiscover).params.contains("with_origin_country" to "JP"))
+        // It needs the user's TMDB key like the other TMDB rows.
+        assertEquals(ReadyState.NeedsKey, ReadyRowsRepository(tmp.root.resolve("r2"), null, { false }, { films(1) }, { 0L }).load(row, "IN")); Unit
+    }
+
+    @Test fun noLocationPermissionIsAskedFor() {
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        assertFalse(manifest.contains("ACCESS_FINE_LOCATION") || manifest.contains("ACCESS_COARSE_LOCATION"))
+    }
+
+    @Test fun organisePicksAnotherCountryOrGoesBackToThePhones() = withRegion("IN") {
+        var layout by androidx.compose.runtime.mutableStateOf(HomeLayout().addReady(av, ReadyRows.REGION))
+        compose.setContent { DipashTheme { OrganiseRowsContent(layout, av + ReadyRows.regionRow("IN").info(), { layout = it }, tmdb = true) } }
+        compose.onNodeWithTag("organiseRows").performScrollToNode(hasTestTag("changeCountry"))
+        compose.onNodeWithText("Country: India (this phone's region)").assertExists()
+        compose.onNodeWithText("TMDB popularity is worldwide interest in a film, not what people in India are watching.").assertExists()
+        // The button sits under the list's bottom edge after scrolling; its click action is what a tap or OK runs.
+        compose.onNodeWithTag("changeCountry").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("countryPicker").assertExists()
+        compose.onNodeWithTag("countryList").performScrollToNode(hasTestTag("country:JP"))
+        compose.onNodeWithTag("country:JP").performClick()
+        compose.waitForIdle()
+        assertEquals("JP", layout.argOf(ReadyRows.REGION))
+        compose.onNodeWithText("Country: Japan").assertExists()
+        compose.onNodeWithTag("changeCountry").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        // It opens on the country in use; the phone's own region is at the top.
+        compose.onNodeWithTag("country:JP").assertExists()
+        compose.onNodeWithTag("countryList").performScrollToNode(hasTestTag("country:phone"))
+        compose.onNodeWithTag("country:phone").performClick()
+        compose.waitForIdle()
+        assertNull(layout.argOf(ReadyRows.REGION))
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun onTvTheRemoteOpensThePickerOnTheCountryInUseAndPicksWithOk() = withRegion("IN") {
+        var layout by androidx.compose.runtime.mutableStateOf(HomeLayout().addReady(av, ReadyRows.REGION).withArg(ReadyRows.REGION, "FR"))
+        compose.setContent { DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) {
+            OrganiseRowsContent(layout, av + ReadyRows.regionRow("FR").info(), { layout = it }, tmdb = true)
+        } } }
+        compose.onNodeWithTag("organiseRows").performScrollToNode(hasTestTag("changeCountry"))
+        compose.onNodeWithTag("changeCountry").requestFocus()
+        compose.onNodeWithTag("changeCountry").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionCenter) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame(); compose.mainClock.advanceTimeByFrame(); compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertEquals("country:FR", tvFocused())
+        compose.onNodeWithTag("country:FR").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }
+        compose.waitForIdle()
+        val next = tvFocused()!!
+        compose.onNodeWithTag(next).performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals(next.removePrefix("country:"), layout.argOf(ReadyRows.REGION))
+        compose.onNodeWithTag("countryPicker").assertDoesNotExist()
     }
 }

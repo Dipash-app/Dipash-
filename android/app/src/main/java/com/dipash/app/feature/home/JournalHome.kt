@@ -1,6 +1,7 @@
 package com.dipash.app.feature.home
 
 import com.dipash.app.core.data.home.HomeLayout
+import com.dipash.app.core.data.home.readyRow
 
 import com.dipash.app.core.design.components.fadeToBottom
 import androidx.compose.foundation.background
@@ -165,7 +166,7 @@ internal fun JournalHome(
                     Column(Modifier.padding(top = if (state.hiddenByRepeats(r.id, readyTitles)) 0.dp else Gap).testTag("readyPlace:${r.id}")) {
                         ReadyRowPlace(r.id, r.title, state.ready[r.id], readyTitles[r.id], Edge, onNeedReady, onTmdbSettings,
                             loading = { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.size(180.dp, 22.dp)); Spacer(Modifier.height(12.dp)); Shimmer(Modifier.fillMaxWidth().height(160.dp)) } }) { titles ->
-                            val spec = com.dipash.app.core.data.home.ReadyRows.of(r.id)
+                            val spec = state.layout.readyRow(r.id)
                             Heading(spec?.let { "From ${it.source.label}" } ?: "From the collection", r.title, spec?.line)
                             val keys = uniqueKeys(titles) { it.id }
                             LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {

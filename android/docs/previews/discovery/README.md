@@ -11,3 +11,6 @@ Sample titles and generated scenery, not real artwork. The early drafts were rem
 - `discovery_ready_tv`: TV Home, using the standard TV row.
 - `discovery_ready_organise_nokey`: the list of ready-made rows in Organise Home rows, without a key ("Add, needs key").
 
+## Popular films from your country
+
+`discovery_ready_country_phone` and `discovery_ready_country_tv` show the row set to India; `discovery_ready_country_organise` shows its Organise entry with the country, the plain note on what TMDB popularity means, and Change.

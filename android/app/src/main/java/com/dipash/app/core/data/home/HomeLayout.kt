@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** One Home row as the user arranged it: its place is its position in [HomeLayout.rows]. */
-data class RowPref(val id: String, val hidden: Boolean = false, val name: String? = null)
+data class RowPref(val id: String, val hidden: Boolean = false, val name: String? = null, val arg: String? = null)
 
 /** A row Home can show now: built in, or an installed add-on's catalog. */
 data class RowInfo(val id: String, val defaultName: String, val from: String? = null) {
@@ -65,6 +65,10 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
             if (r.id != id) r else r.copy(name = name?.trim()?.take(MAX_NAME)?.takeIf { it.isNotEmpty() && it != r.info.defaultName })
         })
 
+    /** A row's setting (the country of "Popular films from…"); null puts it back to the default. */
+    fun argOf(id: String): String? = rows.firstOrNull { it.id == id }?.arg
+    fun withArg(id: String, arg: String?): HomeLayout = HomeLayout(rows.map { if (it.id == id) it.copy(arg = arg) else it })
+
     /** Adds [id] after every row Home shows now ([available]), keeping their order: a new row goes at the end. */
     fun append(available: List<RowInfo>, id: String): HomeLayout =
         if (rows.any { it.id == id }) this else from(arrange(available).filter { it.id != id } + ArrangedRow(RowInfo(id, id), hidden = false, name = null))
@@ -72,14 +76,14 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
     /** Rows that are gone now (a removed add-on) keep their stored place, so they return where they were. */
     private fun from(arranged: List<ArrangedRow>): HomeLayout {
         val now = arranged.mapTo(HashSet()) { it.id }
-        val out = arranged.map { RowPref(it.id, it.hidden, it.name) }.toMutableList()
+        val out = arranged.map { a -> RowPref(a.id, a.hidden, a.name, rows.firstOrNull { it.id == a.id }?.arg) }.toMutableList()
         rows.forEachIndexed { i, p -> if (p.id !in now) out.add(i.coerceAtMost(out.size), p) }
         return HomeLayout(out)
     }
 
     /** As JSON text: [{"id":"top","hidden":true,"name":"…"}]. */
     fun encode(): String = buildJsonArray {
-        rows.forEach { r -> add(buildJsonObject { put("id", r.id); if (r.hidden) put("hidden", true); r.name?.let { put("name", it) } }) }
+        rows.forEach { r -> add(buildJsonObject { put("id", r.id); if (r.hidden) put("hidden", true); r.name?.let { put("name", it) }; r.arg?.let { put("arg", it) } }) }
     }.toString()
 
     companion object {
@@ -93,7 +97,8 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
                     HomeLayout((json.parseToJsonElement(t) as JsonArray).mapNotNull { e ->
                         val o = e as? JsonObject ?: return@mapNotNull null
                         val id = (o["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                        RowPref(id, (o["hidden"] as? JsonPrimitive)?.booleanOrNull ?: false, (o["name"] as? JsonPrimitive)?.contentOrNull)
+                        RowPref(id, (o["hidden"] as? JsonPrimitive)?.booleanOrNull ?: false, (o["name"] as? JsonPrimitive)?.contentOrNull,
+                            (o["arg"] as? JsonPrimitive)?.contentOrNull?.take(MAX_NAME))
                     }.distinctBy { it.id })
                 }.getOrNull()
             } ?: HomeLayout()

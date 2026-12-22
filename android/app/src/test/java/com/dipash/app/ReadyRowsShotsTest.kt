@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.home.HomeLayout
 import com.dipash.app.core.data.home.ReadyState
 import com.dipash.app.core.data.home.addReady
+import com.dipash.app.core.data.home.ReadyRows
 import com.dipash.app.core.data.settings.JournalPalette
 import com.dipash.app.core.design.DipashTheme
 import com.dipash.app.core.design.components.LocalTv
@@ -91,5 +92,20 @@ class ReadyRowsShotsTest {
     }
     @Config(qualifiers = "w411dp-h1100dp-xhdpi") @Test fun organiseNoKey() = shot("organise_nokey", scrollTo = "readyRows") {
         OrganiseRowsContent(layout, av + listOf(com.dipash.app.core.data.home.ReadyRows.of("ready:comedy")!!.info()), {}, tmdb = false)
+    }
+
+    // Popular films from a country (Discovery c): here India, picked in Organise.
+    private val regional = HomeLayout().addReady(av, ReadyRows.REGION).withArg(ReadyRows.REGION, "IN")
+    private fun regionalState() = HomeUiState(
+        feeds = HomeFeeds(loading = false, trendingMovies = films(0)),
+        layout = regional.hide(av, HomeLayout.SERIES, true).hide(av, HomeLayout.NEW, true).hide(av, HomeLayout.TOP, true),
+        ready = mapOf(ReadyRows.REGION to ReadyState.Loaded(films(60))),
+    )
+    @Config(qualifiers = "w411dp-h1100dp-xhdpi") @Test fun countryPhone() = shot("country_phone", scrollTo = "readyPlace:${ReadyRows.REGION}") { HomeContent(regionalState(), PaddingValues(), {}, {}, {}) }
+    @Config(qualifiers = "w960dp-h540dp-mdpi") @Test fun countryTv() = shot("country_tv", tv = true) {
+        com.dipash.app.feature.tv.TvHome(regionalState().copy(layout = regionalState().layout.hide(HomeLayout.builtIn(true), HomeLayout.MOVIES, true)), {}, {}, {})
+    }
+    @Config(qualifiers = "w411dp-h2000dp-mdpi") @Test fun countryOrganise() = shot("country_organise", scrollTo = "readyRows") {
+        OrganiseRowsContent(regional, av + ReadyRows.regionRow("IN").info(), {}, tmdb = true)
     }
 }
