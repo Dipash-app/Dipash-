@@ -66,6 +66,10 @@ interface PlaybackDao {
     @Query("DELETE FROM playback")
     suspend fun clear()
 
+    /** Films finished, marked watched by hand or imported from Trakt (film keys only), for One film tonight. */
+    @Query("SELECT `key` FROM playback WHERE finished = 1 AND `key` NOT LIKE '%:%'")
+    fun finishedFilms(): Flow<List<String>>
+
     /** Finished entries, for Your Year in Film. */
     @Query("SELECT * FROM playback WHERE finished = 1")
     suspend fun finished(): List<PlaybackEntry>
@@ -123,6 +127,8 @@ class PlaybackRepository(private val dao: PlaybackDao, private val finishDao: Fi
     var onPlayedToEnd: ((key: String) -> Unit)? = null
     val continueWatching = dao.continueWatching()
     val recent = dao.recent()
+    /** Film keys that count as watched: finished, marked by hand or from Trakt. */
+    val finishedFilms = dao.finishedFilms()
     suspend fun get(key: String) = dao.get(key)
     /** Removing a title from history removes its finishes too (Your Year in Film forgets it). */
     suspend fun remove(key: String) { dao.delete(key); finishDao?.delete(key); listener?.onEntryChanged(key, deleted = true) }

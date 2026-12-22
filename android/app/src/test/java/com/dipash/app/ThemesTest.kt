@@ -383,7 +383,7 @@ class ThemesTest {
     private val names = listOf("The Long Night", "Northern Lights", "Paper Moons", "Glass City", "The Quiet Year", "Salt & Silver", "Echoes", "A Field in Winter")
     private fun film(i: Int) = Title("tt100000$i", TitleType.Movie, names[i % names.size], FakeArt.poster(names[i % names.size], i), FakeArt.backdrop(i),
         year = (2010 + i).toString(), rating = 7.2, genres = listOf("Drama"), overview = "A lighthouse keeper's daughter finds letters hidden in the walls.")
-    private val home = (1..8).map { film(it) }.let { m -> HomeUiState(HomeFeeds(loading = false, featured = m.take(3), tonightsPick = m[4], trendingMovies = m, topRated = m.reversed()), watchlist = m.take(4)) }
+    private val home = (1..8).map { film(it) }.let { m -> HomeUiState(HomeFeeds(loading = false, featured = m.take(3), trendingMovies = m, topRated = m.reversed()), watchlist = m.take(4)) }
 
     private val sheet = listOf(
         Look(LookMode.Dark, AppPalette.Atelier) to Accent.Signature, Look(LookMode.Dark, AppPalette.Studio) to Accent.Signature,

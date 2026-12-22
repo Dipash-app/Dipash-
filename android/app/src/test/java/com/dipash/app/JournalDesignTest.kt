@@ -62,7 +62,7 @@ class JournalDesignTest {
     private val older = (21..28).map { title(it, year = 1975 + it) }
     private val series = (11..18).map { title(it, TitleType.Series) }
     private val state = HomeUiState(
-        HomeFeeds(loading = false, featured = movies.take(3), tonightsPick = movies[4], trendingMovies = movies, trendingSeries = series,
+        HomeFeeds(loading = false, featured = movies.take(3), trendingMovies = movies, trendingSeries = series,
             newReleases = movies.takeLast(4).map { it.copy(year = "2026") }, topRated = older + movies.take(4)),
         watchlist = movies.take(4),
         continueWatching = listOf(
@@ -91,7 +91,8 @@ class JournalDesignTest {
         var on by androidx.compose.runtime.mutableStateOf(true)
         compose.setContent { DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = on) { HomeContent(state, PaddingValues(bottom = 80.dp), {}, {}, {}, onWatch = { watched += it.name }) } }
         compose.onNodeWithTag("journalWatch").performClick()
-        assertEquals(listOf(movies[4].name), watched)
+        // The day feature is the first banner title (One film tonight replaced Tonight's pick).
+        assertEquals(listOf(movies[0].name), watched)
         on = false
         compose.waitForIdle()
         compose.onNodeWithTag("journalHome").assertDoesNotExist()
@@ -313,7 +314,8 @@ class JournalDesignTest {
         compose.onNodeWithText("READ MORE").assertDoesNotExist()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/journal/home_links.png")
         compose.onNodeWithTag("journalReadStory").performClick()
-        assertEquals(listOf(movies[4].name), opened)
+        // The day feature is the first banner title (One film tonight replaced Tonight's pick).
+        assertEquals(listOf(movies[0].name), opened)
         // The curator's shelf is top-rated here, so "Discover more" opens the top-rated catalogue.
         compose.onNodeWithTag("journalHome").performScrollToNode(androidx.compose.ui.test.hasTestTag("journalShelfMore"))
         compose.onNodeWithTag("journalShelfMore").performClick()

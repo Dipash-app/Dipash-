@@ -95,7 +95,7 @@ class ScreenshotTest {
 
     @Test fun home() = shot("home") {
         HomeContent(
-            HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), tonightsPick = series[0], trendingMovies = movies, trendingSeries = series, topRated = movies), watchlist = movies.take(4)),
+            HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), trendingMovies = movies, trendingSeries = series, topRated = movies), watchlist = movies.take(4)),
             pad, {}, {}, {},
         )
     }
@@ -103,7 +103,7 @@ class ScreenshotTest {
     @Test fun homeLoading() = shot("home_loading") { HomeContent(HomeUiState(), pad, {}, {}, {}) }
 
     @Test fun homeLight() = shot("home_light", dark = false) {
-        HomeContent(HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), tonightsPick = series[0], trendingMovies = movies, trendingSeries = series)), pad, {}, {}, {})
+        HomeContent(HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), trendingMovies = movies, trendingSeries = series)), pad, {}, {}, {})
     }
 
     @Test fun discover() = shot("discover") {
@@ -474,7 +474,7 @@ class ScreenshotTest {
             com.dipash.app.navigation.SideRail(com.dipash.app.navigation.Tab.Home.route, androidx.navigation.compose.rememberNavController())
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) {
                 HomeContent(
-                    HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), tonightsPick = series[0], trendingMovies = movies, trendingSeries = series, topRated = movies), watchlist = movies.take(4)),
+                    HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), trendingMovies = movies, trendingSeries = series, topRated = movies), watchlist = movies.take(4)),
                     PaddingValues(), {}, {}, {},
                 )
             }
@@ -589,7 +589,7 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi") fun tvHome() = shot("tv_home") {
         HomeContent(
-            HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), tonightsPick = series[0], trendingMovies = movies, trendingSeries = series, topRated = movies), watchlist = movies.take(4)),
+            HomeUiState(HomeFeeds(loading = false, featured = movies.take(3), trendingMovies = movies, trendingSeries = series, topRated = movies), watchlist = movies.take(4)),
             PaddingValues(), {}, {}, {},
         )
     }

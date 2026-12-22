@@ -63,7 +63,7 @@ class JournalPhaseTwoDesignTest {
         genres = listOf("Drama"), overview = "A lighthouse keeper's daughter finds letters hidden in the walls. With them comes a version of her father she never knew.",
     )
     private val movies = (1..9).map { film(it) }
-    private val home = HomeUiState(HomeFeeds(loading = false, tonightsPick = movies[4], trendingMovies = movies, topRated = movies), watchlist = movies.take(3))
+    private val home = HomeUiState(HomeFeeds(loading = false, featured = listOf(movies[4]), trendingMovies = movies, topRated = movies), watchlist = movies.take(3))
 
     private val extras = JournalExtras(
         doubleFeature = DoubleFeature(film(3).copy(year = "2009"), film(4).copy(year = "2021"), "Both directed by Mara Quinn", 9),

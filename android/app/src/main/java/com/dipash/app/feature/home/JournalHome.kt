@@ -92,12 +92,13 @@ internal fun JournalHome(
     yearCard: com.dipash.app.feature.memories.YearCardUi? = null,
     onNeedReady: (String) -> Unit = {},
     onTmdbSettings: () -> Unit = {},
+    onAnother: () -> Unit = {},
 ) {
     val f = state.feeds
     val c = MaterialTheme.colorScheme
-    val feature = f.tonightsPick ?: f.featured.firstOrNull()
+    val feature = f.featured.firstOrNull()
     // Films already given a place on the page aren't repeated lower down.
-    val used = HashSet<String>().apply { feature?.let { add(it.id) } }
+    val used = HashSet<String>().apply { feature?.let { add(it.id) }; state.tonight?.let { add(it.title.id) } }
     val shelf = state.because.firstOrNull()?.let { it.heading to it.items } ?: f.topRated.takeIf { it.isNotEmpty() && !state.layout.isHidden(HomeLayout.TOP) }?.let { "The art of the essential" to it }
     // "Discover more" only where a full page stands behind the shelf: the top-rated catalogue.
     val shelfMore = if (state.because.isEmpty()) com.dipash.app.feature.discover.BrowseSpec(TitleType.Movie, "top", "") else null
@@ -157,6 +158,14 @@ internal fun JournalHome(
         val readyTitles = state.readyTitles(journalOrder.map { it.id }, listOfNotNull(extras?.unexpected?.title, feature))
         journalOrder.forEach { r ->
             when (r.id) {
+                // One film tonight, where Tonight's pick's row stands in the user's order.
+                HomeLayout.PICK -> state.tonight?.let { t ->
+                    item("pick") {
+                        Column(Modifier.padding(top = Gap)) {
+                            OneFilmTonight(t, r.title, onPlay = { onWatch(t.title) }, onOpen = { onOpen(t.title) }, onAnother = onAnother, edge = Edge, journal = true)
+                        }
+                    }
+                }
                 HomeLayout.SERIES -> if (f.trendingSeries.isNotEmpty()) row("series", state.nameOf(r.id, "On the small screen"), "Series people are watching now", f.trendingSeries, onOpen)
                 HomeLayout.WATCHLIST -> if (state.watchlist.isNotEmpty()) row("saved", state.nameOf(r.id, "Saved for later"), null, state.watchlist, onOpen)
                 HomeLayout.PICKED, HomeLayout.BECAUSE -> state.because

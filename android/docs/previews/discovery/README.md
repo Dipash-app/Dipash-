@@ -1,6 +1,6 @@
 # Discovery previews
 
-Sample titles and generated scenery, not real artwork. The early drafts were removed once the rows were built; One film tonight has no preview yet.
+Sample titles and generated scenery, not real artwork. The early drafts were removed once the rows were built.
 
 ## Ready-made rows, built
 
@@ -14,3 +14,7 @@ Sample titles and generated scenery, not real artwork. The early drafts were rem
 ## Popular films from your country
 
 `discovery_ready_country_phone` and `discovery_ready_country_tv` show the row set to India; `discovery_ready_country_organise` shows its Organise entry with the country, the plain note on what TMDB popularity means, and Change.
+
+## One film tonight
+
+`discovery_tonight_phone_dark`, `discovery_tonight_phone_paper` (Journal), `discovery_tonight_tv` and `discovery_tonight_tv_journal` show the film with its reason, Play, Details and "Another (2 left)"; `discovery_tonight_phone_no_another` shows it with none left. `TonightShotsTest` renders them.

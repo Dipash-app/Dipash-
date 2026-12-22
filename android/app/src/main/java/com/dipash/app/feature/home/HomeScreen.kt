@@ -100,7 +100,6 @@ import coil3.request.ImageRequest
 import coil3.SingletonImageLoader
 import com.dipash.app.core.design.Dipash
 import com.dipash.app.core.design.components.Artwork
-import com.dipash.app.core.design.components.BackdropCard
 import com.dipash.app.core.design.components.ErrorState
 import com.dipash.app.core.design.components.PosterRow
 import com.dipash.app.core.design.components.PosterRowPlaceholder
@@ -138,11 +137,13 @@ fun HomeContent(
     onNeedReady: (String) -> Unit = {},
     /** A ready-made row needs a TMDB key: open where it's added. */
     onTmdbSettings: () -> Unit = {},
+    /** One film tonight's "Another". */
+    onAnother: () -> Unit = {},
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds, visiblePerRow = 6) { JournalRows }
         JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise, yearCard = yearCard,
-            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings)
+            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings, onAnother = onAnother)
         return
     }
     val s = Dipash.spacing
@@ -217,11 +218,11 @@ fun HomeContent(
                         }
                     }
                 }
-                HomeLayout.PICK -> f.tonightsPick?.let { pick ->
+                HomeLayout.PICK -> state.tonight?.let { t ->
                     val pad = top()
                     item("pick") {
                         Column(Modifier.padding(top = pad)) {
-                            BackdropCard(pick, label = r.title, onClick = { onOpen(pick) }, modifier = Modifier.padding(horizontal = s.screen))
+                            OneFilmTonight(t, r.title, onPlay = { onWatch(t.title) }, onOpen = { onOpen(t.title) }, onAnother = onAnother, edge = s.screen, journal = false)
                         }
                     }
                 }

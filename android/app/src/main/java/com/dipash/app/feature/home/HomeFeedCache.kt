@@ -4,7 +4,6 @@ import com.dipash.app.core.model.Title
 import com.dipash.app.core.model.TitleType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -55,7 +54,6 @@ class HomeFeedCache(private val file: File, private val clock: () -> Long = Syst
         put("savedAt", savedAt)
         put("day", day)
         put("featured", f.featured.toJson())
-        put("pick", f.tonightsPick?.toJson() ?: JsonNull)
         put("movies", f.trendingMovies.toJson())
         put("series", f.trendingSeries.toJson())
         put("new", f.newReleases.toJson())
@@ -71,7 +69,6 @@ class HomeFeedCache(private val file: File, private val clock: () -> Long = Syst
         val feeds = HomeFeeds(
             loading = false,
             featured = list("featured"),
-            tonightsPick = (o["pick"] as? JsonObject)?.toTitle(),
             trendingMovies = list("movies"),
             trendingSeries = list("series"),
             newReleases = list("new"),

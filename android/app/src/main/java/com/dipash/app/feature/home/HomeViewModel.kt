@@ -42,7 +42,6 @@ data class HomeFeeds(
     val loading: Boolean = true,
     val error: String? = null,
     val featured: List<Title> = emptyList(),
-    val tonightsPick: Title? = null,
     val trendingMovies: List<Title> = emptyList(),
     val trendingSeries: List<Title> = emptyList(),
     val newReleases: List<Title> = emptyList(),
@@ -80,6 +79,8 @@ data class HomeUiState(
     val yearCard: Int? = null,
     /** Ready-made rows the user added: what each has to show (absent: not asked for yet, i.e. not near the screen). */
     val ready: Map<String, com.dipash.app.core.data.home.ReadyState> = emptyMap(),
+    /** One film tonight (in Tonight's pick's old place), or null when nothing fits. */
+    val tonight: com.dipash.app.core.data.home.TonightFilm? = null,
 ) {
     /** The rows this Home can show ([tv]: the TV's), in the user's order, hidden ones included. */
     fun arranged(tv: Boolean): List<com.dipash.app.core.data.home.ArrangedRow> =
@@ -111,6 +112,9 @@ class HomeViewModel(
     /** Ready-made rows (Organise Home rows), each loaded only once it's added and near the screen. */
     private val readyRows: com.dipash.app.core.data.home.ReadyRowsRepository? = null,
     private val today: () -> LocalDate = LocalDate::now,
+    /** One film tonight's choice for the evening, kept on this device (null keeps it only while the app runs). */
+    private val tonightStore: com.dipash.app.core.data.home.TonightStore = com.dipash.app.core.data.home.TonightStore(null),
+    private val clock: () -> java.time.LocalDateTime = java.time.LocalDateTime::now,
 ) : ViewModel() {
     private val layout = MutableStateFlow(HomeLayout())
     private val catalogs = MutableStateFlow<List<AddonCatalog>>(emptyList())
@@ -123,6 +127,13 @@ class HomeViewModel(
     private val ratings = MutableStateFlow<Map<String, Double>>(emptyMap())
     private val posters = MutableStateFlow<Map<String, String>>(emptyMap())
     private val ready = MutableStateFlow<Map<String, com.dipash.app.core.data.home.ReadyState>>(emptyMap())
+    private val tonight = MutableStateFlow<com.dipash.app.core.data.home.TonightFilm?>(null)
+    /** The evening's kept choice (read once from the store, then kept here). */
+    private var tonightSaved: com.dipash.app.core.data.home.TonightSaved? = null
+    private var tonightRead = false
+    /** What the choice is checked against: the lists, what's watched, and Home's top-rated row (for new users). */
+    private var tonightFacts: TonightFacts? = null
+    private class TonightFacts(val watchlist: List<Title>, val favourites: List<Title>, val finished: Set<String>, val topRated: List<Title>)
 
     val state: StateFlow<HomeUiState> = combine(
         combine(feeds, library.watchlist, playback.continueWatching, addonRows) { f, w, c, a -> HomeUiState(f, w, c, a) },
@@ -136,9 +147,17 @@ class HomeViewModel(
         }
         .combine(yearCard.onStart { emit(null) }) { s, y -> s.copy(yearCard = y?.takeIf { !s.layout.isHidden(HomeLayout.YEAR) }) }
         .combine(ready) { s, r -> s.copy(ready = r) }
+        .combine(tonight) { s, t -> s.copy(tonight = t?.takeIf { !s.layout.isHidden(HomeLayout.PICK) }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {
+        // One film tonight: from the lists on this device (no network call; Home never waits for it). Home's top-rated
+        // row only matters to a new user with nothing in their lists, and is used once it has arrived.
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            combine(library.watchlist, library.favourites, playback.finishedFilms, feeds.map { it.topRated }.distinctUntilChanged()) { w, f, d, t ->
+                TonightFacts(w, f, d.toSet(), t)
+            }.collectLatest { facts -> tonightFacts = facts; updateTonight() }
+        }
         // Covers for Continue Watching come from each title's metadata, the same source as every other row.
         viewModelScope.launch {
             playback.continueWatching.map { list -> list.mapNotNull { e -> e.imdbId?.let { it to (e.episode != null) } }.distinct() }
@@ -160,7 +179,7 @@ class HomeViewModel(
         // Fill in missing ratings whenever rows change (and once a TMDB key is added).
         viewModelScope.launch {
             combine(feeds, library.watchlist, addonRows, tmdb?.connected ?: kotlinx.coroutines.flow.flowOf(false)) { f, w, a, c ->
-                if (!c) emptyList() else f.featured + listOfNotNull(f.tonightsPick) + f.trendingMovies + f.trendingSeries + f.newReleases + f.topRated + w + a.flatMap { it.items }
+                if (!c) emptyList() else f.featured + f.trendingMovies + f.trendingSeries + f.newReleases + f.topRated + w + a.flatMap { it.items }
             }.collect { fillRatings(it) }
         }
         // Continue Series: for each show with history, the next unwatched episode (part-watched ones are in Continue Watching).
@@ -205,7 +224,7 @@ class HomeViewModel(
         val f = feeds
         return copy(
             feeds = f.copy(
-                featured = f.featured.fill(), tonightsPick = f.tonightsPick?.let { listOf(it).fill().first() },
+                featured = f.featured.fill(),
                 trendingMovies = f.trendingMovies.fill(), trendingSeries = f.trendingSeries.fill(),
                 newReleases = f.newReleases.fill(), topRated = f.topRated.fill(),
             ),
@@ -240,6 +259,25 @@ class HomeViewModel(
         }
         watchlist.filter { it.id.startsWith("tt") && it.id !in out }.take(2).forEach { out[it.id] = Triple(it.type, it.id, it.name) }
         return out.values.toList()
+    }
+
+    /** Chooses (or keeps) tonight's film from the latest facts, and keeps the choice for the evening. */
+    private fun updateTonight(change: ((com.dipash.app.core.data.home.TonightSaved) -> com.dipash.app.core.data.home.TonightSaved?)? = null) = synchronized(tonight) {
+        val facts = tonightFacts ?: return
+        if (!tonightRead) { tonightSaved = tonightStore.read(); tonightRead = true }
+        val T = com.dipash.app.core.data.home.Tonight
+        val wl = facts.watchlist.mapTo(HashSet()) { it.id }
+        val fav = facts.favourites.mapTo(HashSet()) { it.id }
+        val ok = { c: com.dipash.app.core.data.home.TonightCandidate -> T.stillTrue(c, wl, fav, facts.finished) }
+        var next = T.choose(tonightSaved, T.candidates(facts.watchlist, facts.favourites, facts.finished, facts.topRated), T.evening(clock()), ok)
+        if (change != null && next != null) next = change(next)?.let { T.choose(it, emptyList(), it.evening, ok) } ?: next
+        if (next != tonightSaved) { tonightSaved = next; next?.let { tonightStore.write(it) } }
+        tonight.value = next?.let { T.film(it) }
+    }
+
+    /** "Another": the next of the evening's few others (the button is gone when none is left). */
+    fun anotherTonight() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { updateTonight { com.dipash.app.core.data.home.Tonight.another(it) } }
     }
 
     /**
@@ -348,7 +386,7 @@ class HomeViewModel(
     }
 
     /** Home's five catalogues, by where they go. Popular first: they are the top of the page and the banner. */
-    private enum class Slot { Movies, Series, Fresh, Top, TopSeries }
+    private enum class Slot { Movies, Series, Fresh, Top }
 
     /** One load's rows as they arrive (main thread only); null: not arrived yet (or failed). */
     private class Rows {
@@ -398,20 +436,20 @@ class HomeViewModel(
         val finished = async { runCatching { playback.portable() }.getOrDefault(emptyList()).filter { it.finished && ':' !in it.key }.map { it.key }.toSet() }
         val feedsFor = mapOf(
             Slot.Movies to Feed.Popular(TitleType.Movie), Slot.Series to Feed.Popular(TitleType.Series),
-            Slot.Fresh to Feed.Year(TitleType.Movie, day.year), Slot.Top to Feed.TopRated(TitleType.Movie), Slot.TopSeries to Feed.TopRated(TitleType.Series),
+            Slot.Fresh to Feed.Year(TitleType.Movie, day.year), Slot.Top to Feed.TopRated(TitleType.Movie),
         )
-        // Rows the user hid aren't fetched (the banner's popular rows always are; Tonight's pick needs the top ones).
+        // Rows the user hid aren't fetched (the banner's popular rows always are; One film tonight falls back on the
+        // top-rated films for a user with nothing in their lists).
         val l = layout.value
         val skip = buildSet {
             if (l.isHidden(HomeLayout.NEW)) add(Slot.Fresh)
             if (l.isHidden(HomeLayout.TOP) && l.isHidden(HomeLayout.PICK)) add(Slot.Top)
-            if (l.isHidden(HomeLayout.PICK)) add(Slot.TopSeries)
         }
         val pending = feedsFor.filterKeys { it !in skip }.mapValues { (_, feed) -> async { load(feed) } }
 
         // The saved copy first, if nothing newer is on screen.
         savedRead?.await()?.let { copy ->
-            val shown = copy.feeds.withPickFor(day, copy.day)
+            val shown = copy.feeds
             saved = shown
             if (!feeds.value.hasRows) feeds.value = shown
         }
@@ -420,17 +458,13 @@ class HomeViewModel(
         val rows = Rows()
         skip.forEach { rows.got[it] = emptyList() }
         var hero: List<Title>? = null
-        var pick: Title? = null
-        var pickDone = false
 
         fun publish(loading: Boolean) {
-            val p = pick ?: base?.tonightsPick
-            val h = (hero ?: base?.featured.orEmpty()).filter { it.id != p?.id }
+            val h = hero ?: base?.featured.orEmpty()
             val ids = h.mapTo(HashSet()) { it.id }
             feeds.value = HomeFeeds(
                 loading = loading && base == null,
                 featured = h,
-                tonightsPick = p,
                 trendingMovies = (rows[Slot.Movies] ?: base?.trendingMovies.orEmpty()).filter { it.id !in ids },
                 trendingSeries = (rows[Slot.Series] ?: base?.trendingSeries.orEmpty()).filter { it.id !in ids },
                 newReleases = rows[Slot.Fresh] ?: base?.newReleases.orEmpty(),
@@ -464,11 +498,6 @@ class HomeViewModel(
                     }
                 }
             }
-            if (!pickDone && rows.settled(Slot.Top) && rows.settled(Slot.TopSeries)) {
-                pickDone = true
-                val exclude = hero.orEmpty().mapTo(HashSet()) { it.id }
-                pick = HeroLogic.tonightsPick(rows[Slot.Top].orEmpty(), rows[Slot.TopSeries].orEmpty(), exclude, day, keep = (saved ?: feeds.value).tonightsPick)
-            }
             publish(loading = it < pending.size - 1)
         }
         upgrade?.join()
@@ -494,11 +523,6 @@ class HomeViewModel(
         }.takeIf { it.isNotEmpty() }
     }
 
-    /** A saved copy from another day gets today's pick from its own top rows (the pick changes once a day). */
-    private fun HomeFeeds.withPickFor(day: LocalDate, savedDay: Long): HomeFeeds =
-        if (savedDay == day.toEpochDay()) this
-        else copy(tonightsPick = HeroLogic.tonightsPick(topRated, emptyList(), featured.mapTo(HashSet()) { it.id }, day, keep = null) ?: tonightsPick)
-
     /** Changes the carousel's order each time the app opens; which titles it holds changes once a day. */
     private val openSeed = System.nanoTime()
 
@@ -507,7 +531,7 @@ class HomeViewModel(
     private suspend fun load(feed: Feed): List<Title>? = runCatching { metadata.feed(feed) }.getOrNull()
 }
 
-/** The banner and Tonight's pick, apart from where their titles come from, so they are tested directly. */
+/** The banner, apart from where its titles come from, so it is tested directly. */
 object HeroLogic {
     /**
      * The banner from Cinemeta's popular rows and new films, with TMDB's trending titles first when given ([trendM],
@@ -535,16 +559,6 @@ object HeroLogic {
     fun keepFirst(first: Title?, next: List<Title>, finished: Set<String>): List<Title> =
         if (first == null || first.id in finished || next.isEmpty()) next
         else listOf(first) + next.filter { it.id != first.id }.take(HeroPicker.COUNT - 1)
-
-    /**
-     * Tonight's pick: a highly rated title, changing once a day. [keep] (the one already shown) stays while it is
-     * still among today's choices, so a fresh load doesn't change it (nor rebuild the Journal around it).
-     */
-    fun tonightsPick(top: List<Title>, topSeries: List<Title>, exclude: Set<String>, day: LocalDate, keep: Title?): Title? {
-        val pool = (top.take(40) + topSeries.take(20)).filter { it.id !in exclude }
-        keep?.let { k -> pool.firstOrNull { it.id == k.id }?.let { return it } }
-        return pool.getOrNull(day.dayOfYear % pool.size.coerceAtLeast(1))
-    }
 }
 
 /**

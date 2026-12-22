@@ -112,6 +112,7 @@ internal fun TvJournalHome(
     onYear: (Int, Boolean) -> Unit = { _, _ -> },
     onNeedReady: (String) -> Unit = {},
     onTmdbSettings: () -> Unit = {},
+    onAnother: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val blocks = remember(state, extras, today) { tvJournalBlocks(state, extras, today) }
@@ -153,7 +154,8 @@ internal fun TvJournalHome(
     }
     LaunchedEffect(blocks) {
         val id = spot.id
-        if (!cardGone || !restored || !com.dipash.app.core.data.home.ReadyRows.isReady(id.substringBefore('#'))) return@LaunchedEffect
+        val rowOf = id.substringBefore('#')
+        if (!cardGone || !restored || !(com.dipash.app.core.data.home.ReadyRows.isReady(rowOf) || rowOf == TONIGHT_ROW)) return@LaunchedEffect
         val rowKey = id.substringBefore('#'); val i = id.substringAfterLast('#').toIntOrNull() ?: 0
         val same = blocks.indexOfFirst { it is TvJournalBlock.Cards && it.row.key == rowKey }
         val next = if (same >= 0) {
@@ -219,6 +221,8 @@ internal fun TvJournalHome(
                                 TvCardAction.Organise -> onOrganise()
                                 is TvCardAction.Year -> onYear(a.year, a.open)
                                 is TvCardAction.ReadyNote -> if (a.needsKey) onTmdbSettings()
+                                is TvCardAction.Play -> onWatch?.invoke(a.title) ?: onOpen(a.title)
+                                TvCardAction.Another -> onAnother()
                             }
                         },
                         named = block.named,
@@ -299,8 +303,8 @@ internal sealed interface TvJournalBlock {
 internal fun tvJournalBlocks(state: HomeUiState, extras: JournalExtras?, today: LocalDate): List<TvJournalBlock> {
     val f = state.feeds
     val out = mutableListOf<TvJournalBlock>()
-    val feature = f.tonightsPick ?: f.featured.firstOrNull()
-    val used = HashSet<String>().apply { feature?.let { add(it.id) } }
+    val feature = f.featured.firstOrNull()
+    val used = HashSet<String>().apply { feature?.let { add(it.id) }; state.tonight?.let { add(it.title.id) } }
     out += TvJournalBlock.Top(feature)
     if (feature == null && f.error != null) return out
     extras?.anniversaries?.firstOrNull()?.let { out += TvJournalBlock.Special(it) }
@@ -332,17 +336,19 @@ internal fun tvJournalBlocks(state: HomeUiState, extras: JournalExtras?, today: 
     // The rest of the classic TV Home's rows (the curator's shelf's source row is already above).
     val shelfRow = state.because.firstOrNull()?.let { "because-" + it.heading }
     classic.filter { it.key != "continue" && it.key != "upnext" && it.key != shelfRow }.forEach { r ->
-        val items = r.items.filter { item -> (item.action as? TvCardAction.Open)?.title?.id !in used }
+        // One film tonight's row is kept whole (its film is the one marked used, so it isn't repeated elsewhere).
+        val items = if (r.key == TONIGHT_ROW) r.items else r.items.filter { item -> (item.action as? TvCardAction.Open)?.title?.id !in used }
         if (items.isEmpty()) return@forEach
         val kicker = when {
             r.key == "watchlist" -> "Saved for later"
             r.key == "series" -> "On the small screen"
             r.key == ORGANISE_ROW -> "Your Home"
+            r.key == TONIGHT_ROW -> "Tonight"
             com.dipash.app.core.data.home.ReadyRows.isReady(r.key) -> com.dipash.app.core.data.home.ReadyRows.of(r.key)?.let { "From ${it.source.label}" } ?: "From the collection"
             r.key.startsWith("addon-") -> state.addonRows.firstOrNull { "addon-" + it.catalog.key == r.key }?.let { "From ${it.catalog.addonName}" } ?: "From the collection"
             else -> "From the collection"
         }
-        out += TvJournalBlock.Cards(r.copy(items = items), kicker, r.heading)
+        out += TvJournalBlock.Cards(r.copy(items = items), kicker, r.heading, if (r.key == TONIGHT_ROW) state.tonight?.reason else null)
     }
     if (out.size > 1) out += TvJournalBlock.End
     return out

@@ -110,7 +110,7 @@ class StartupSpeedTest {
     }
 
     private fun vm(meta: MetadataProvider, cache: HomeFeedCache? = null, tmdb: Tmdb? = null, capMs: Long = HomeViewModel.TRENDING_CAP_MS): HomeViewModel {
-        val vm = HomeViewModel(meta, LibraryRepository(db.library()), PlaybackRepository(db.playback()), null, tmdb, cache, capMs) { today }
+        val vm = HomeViewModel(meta, LibraryRepository(db.library()), PlaybackRepository(db.playback()), null, tmdb, cache, capMs, today = { today })
         collectors += CoroutineScope(Dispatchers.Main).launch { vm.state.collect {} }
         return vm
     }
@@ -138,7 +138,7 @@ class StartupSpeedTest {
     @Test fun savedFeedsRoundTripCompactly() {
         var now = 1_000_000L
         val cache = HomeFeedCache(File(tmp, "home/feeds.json")) { now }
-        val f = HomeFeeds(loading = false, featured = list("f", 3), tonightsPick = t("tt9"), trendingMovies = list("m", 70),
+        val f = HomeFeeds(loading = false, featured = list("f", 3), trendingMovies = list("m", 70),
             trendingSeries = list("s", 5, TitleType.Series), newReleases = list("n", 4), topRated = list("t", 6))
         cache.write(f, today.toEpochDay())
         now += 60_000
@@ -146,7 +146,6 @@ class StartupSpeedTest {
         assertEquals(today.toEpochDay(), back.day)
         assertFalse(back.feeds.loading)
         assertEquals(f.featured.map { it.id }, back.feeds.featured.map { it.id })
-        assertEquals("tt9", back.feeds.tonightsPick?.id)
         assertEquals("rows are capped", HomeFeedCache.MAX_PER_ROW, back.feeds.trendingMovies.size)
         assertEquals(TitleType.Series, back.feeds.trendingSeries.first().type)
         val one = back.feeds.topRated.first()
@@ -175,9 +174,8 @@ class StartupSpeedTest {
     @Test fun savedHomeShowsAtOnceThenFreshRowsReplaceIt() {
         val cache = HomeFeedCache(File(tmp, "home/feeds.json"))
         val oldMovies = list("old", 8)
-        val pick = t("ttpick")
-        cache.write(HomeFeeds(loading = false, featured = listOf(t("tthero")) + list("h", 4), tonightsPick = pick,
-            trendingMovies = oldMovies, topRated = listOf(pick) + list("ot", 5)), today.toEpochDay())
+        cache.write(HomeFeeds(loading = false, featured = listOf(t("tthero")) + list("h", 4),
+            trendingMovies = oldMovies, topRated = list("ot", 6)), today.toEpochDay())
         val meta = GatedMetadata()
         val vm = vm(meta, cache)
         waitUntil("saved rows") { feeds(vm).trendingMovies.isNotEmpty() }
@@ -190,16 +188,16 @@ class StartupSpeedTest {
         waitUntil("fresh movies") { feeds(vm).trendingMovies.any { it.id.startsWith("ttnew") } }
         assertFalse(feeds(vm).loading)
         assertEquals("the slide on screen stays", "tthero", feeds(vm).featured.first().id)
-        meta.open("new", list("n", 5)); meta.open("top", listOf(pick) + list("t", 30)); meta.open("topS", list("ts", 5, TitleType.Series))
+        meta.open("new", list("n", 5)); meta.open("top", list("t", 30))
         waitUntil("all rows") { feeds(vm).topRated.any { it.id.startsWith("ttt") } }
-        assertEquals("Tonight's pick kept while still a choice (the Journal isn't rebuilt)", "ttpick", feeds(vm).tonightsPick?.id)
         waitUntil("saved for next time") { cache.read()?.feeds?.trendingMovies?.any { it.id.startsWith("ttnew") } == true }
     }
 
     @Test fun rowsArriveOnTheirOwnAndASlowCatalogueBlocksNothing() {
         val meta = GatedMetadata()
         val vm = vm(meta)
-        waitUntil("all five asked at once") { meta.asked.size == 5 }
+        // Four catalogues (Tonight's pick's top-rated series are no longer asked for).
+        waitUntil("all four asked at once") { meta.asked.size == 4 }
         assertTrue(feeds(vm).loading)
         meta.open("popM", list("m", 12))
         waitUntil("movies row") { feeds(vm).trendingMovies.isNotEmpty() }
@@ -209,12 +207,9 @@ class StartupSpeedTest {
         waitUntil("banner from Cinemeta") { feeds(vm).featured.isNotEmpty() }
         meta.open("top", list("t", 30))
         meta.open("new", null) // a failed catalogue just leaves its row out
-        waitUntil("top row") { feeds(vm).topRated.isNotEmpty() }
-        assertTrue("TopSeries is still out", feeds(vm).loading)
-        meta.open("topS", list("ts", 5, TitleType.Series))
         waitUntil("done") { !feeds(vm).loading }
+        assertTrue(feeds(vm).topRated.isNotEmpty())
         assertTrue(feeds(vm).newReleases.isEmpty())
-        assertNotNull(feeds(vm).tonightsPick)
         assertNull(feeds(vm).error)
     }
 
@@ -251,7 +246,7 @@ class StartupSpeedTest {
         val api = tmdbServer(trendingDelayMs = 5_000)
         val meta = GatedMetadata()
         val vm = vm(meta, tmdb = api, capMs = 300)
-        waitUntil("asked") { meta.asked.size == 5 }
+        waitUntil("asked") { meta.asked.size == 4 }
         val opened = System.currentTimeMillis()
         meta.open("popM", list("m", 12)); meta.open("popS", list("s", 6, TitleType.Series))
         waitUntil("banner", timeoutMs = 2_000) { feeds(vm).featured.isNotEmpty() }
@@ -275,15 +270,12 @@ class StartupSpeedTest {
         assertEquals("https://images.metahub.space/logo/medium/tt0133093/img", feeds(vm).featured.first { it.id == "tt0133093" }.logo)
     }
 
-    @Test fun heroLogicKeepsTheFirstSlideAndTheDaysPick() = runBlocking {
+    @Test fun heroLogicKeepsTheFirstSlide() = runBlocking {
         val next = list("n", 9)
         val kept = HeroLogic.keepFirst(t("ttold"), next, emptySet())
         assertEquals("ttold", kept.first().id)
         assertEquals(7, kept.size)
         assertEquals("a finished film isn't kept", next, HeroLogic.keepFirst(t("ttold"), next, setOf("ttold")))
-        val top = list("t", 30)
-        assertEquals("ttt5", HeroLogic.tonightsPick(top, emptyList(), emptySet(), today, keep = t("ttt5"))?.id)
-        assertEquals(top[today.dayOfYear % 30].id, HeroLogic.tonightsPick(top, emptyList(), emptySet(), today, keep = t("ttgone"))?.id)
         val hero = HeroLogic.pick(list("m", 12), list("s", 4, TitleType.Series), emptyList(), null, null, emptySet(), today, 1L) { _, _ -> null }
         assertEquals(7, hero.size)
     }

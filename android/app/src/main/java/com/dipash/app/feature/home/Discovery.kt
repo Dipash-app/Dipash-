@@ -188,7 +188,7 @@ fun HomeUiState.hiddenByRepeats(id: String, titles: Map<String, List<Title>?>): 
 /** What Home already shows (banner, pick, built-in and add-on rows): ready-made rows leave these out. */
 fun HomeUiState.shownKeys(also: List<Title> = emptyList()): MutableSet<String> {
     val f = feeds
-    val all = f.featured + listOfNotNull(f.tonightsPick) + f.trendingMovies + f.trendingSeries + f.newReleases + f.topRated +
+    val all = f.featured + listOfNotNull(tonight?.title) + f.trendingMovies + f.trendingSeries + f.newReleases + f.topRated +
         watchlist + because.flatMap { it.items } + addonRows.flatMap { it.items } + also
     return all.mapTo(HashSet()) { ReadyRows.sameKey(it) }
 }
@@ -201,28 +201,35 @@ fun HomeUiState.readyTitles(order: List<String>, also: List<Title> = emptyList()
     }
 }
 
-/** One film tonight: a single pick from the user's own lists, with the true reason it was chosen. */
-data class TonightChoice(val title: Title, val reason: String, val runtime: String?, val anotherLeft: Int)
-
+/**
+ * One film tonight (phone, classic and Journal looks): one film with the true reason it was chosen. Play starts it
+ * only when tapped (the normal Play path), Details opens its page, and Another (while any are left) shows the next.
+ * No plot is shown, so Safe Story Mode has nothing to hide; nothing moves on its own.
+ */
 @Composable
-fun OneFilmTonight(p: TonightChoice, onPlay: () -> Unit, onOpen: () -> Unit, onAnother: () -> Unit, edge: Dp, art: YearArt = defaultArt, tv: Boolean = false) {
+fun OneFilmTonight(
+    film: com.dipash.app.core.data.home.TonightFilm, heading: String, onPlay: () -> Unit, onOpen: () -> Unit, onAnother: () -> Unit,
+    edge: Dp, journal: Boolean, art: YearArt = defaultArt,
+) {
     val c = MaterialTheme.colorScheme
-    val ring = if (tv) Modifier.focusRing(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier
-    Column(Modifier.padding(horizontal = edge, vertical = 12.dp).testTag("oneFilmTonight")) {
-        Text("ONE FILM TONIGHT", style = JournalKicker, color = c.primary)
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(if (tv) 2.6f else 16f / 9f).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))) {
-            art(p.title.background, p.title.name, Modifier.matchParentSize())
+    val t = film.title
+    Column(Modifier.padding(horizontal = edge).testTag("oneFilmTonight")) {
+        if (journal) Text(heading.uppercase(), style = JournalKicker, color = c.primary)
+        else Text(heading, style = MaterialTheme.typography.titleLarge, color = c.onBackground)
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(androidx.compose.foundation.shape.RoundedCornerShape(if (journal) 2.dp else 12.dp))
+            .clickable(onClickLabel = "Details", onClick = onOpen)) {
+            art(t.background ?: t.poster, t.name, Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
             Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                Text(p.title.name, style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text(listOfNotNull(p.title.year, p.runtime).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+                Text(t.name, style = MaterialTheme.typography.headlineSmall, color = Color.White, modifier = Modifier.testTag("tonightTitle"))
+                t.year?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f)) }
             }
         }
-        Text(p.reason, style = MaterialTheme.typography.bodyLarge, color = c.onBackground, modifier = Modifier.padding(top = 10.dp).testTag("tonightReason"))
+        Text(film.reason, style = MaterialTheme.typography.bodyLarge, color = c.onBackground, modifier = Modifier.padding(top = 10.dp).testTag("tonightReason"))
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            JournalButton("Play", filled = true, modifier = ring.testTag("tonightPlay"), onClick = onPlay)
-            JournalButton("Details", filled = false, modifier = ring, onClick = onOpen)
-            if (p.anotherLeft > 0) JournalButton("Another (${p.anotherLeft} left)", filled = false, modifier = ring.testTag("tonightAnother"), onClick = onAnother)
+            JournalButton("Play", filled = true, modifier = Modifier.testTag("tonightPlay"), onClick = onPlay)
+            JournalButton("Details", filled = false, modifier = Modifier.testTag("tonightDetails"), onClick = onOpen)
+            if (film.anotherLeft > 0) JournalButton("Another (${film.anotherLeft} left)", filled = false, modifier = Modifier.testTag("tonightAnother"), onClick = onAnother)
         }
     }
 }

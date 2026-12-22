@@ -95,7 +95,7 @@ class TvJournalTest {
     private val fresh = (1..3).map { film(it + 20, 2026).copy(id = "tt0000200$it", name = "New ${it}") }
     private val cw = listOf(PlaybackEntry("tt2000001", "https://x/a.mkv", "James and the Giant Peach", "Comet", 1_800_000, 4_740_000, false, 1))
     private val home = HomeUiState(
-        HomeFeeds(loading = false, tonightsPick = movies[4], trendingMovies = movies, topRated = movies + old, newReleases = fresh,
+        HomeFeeds(loading = false, featured = listOf(movies[4]), trendingMovies = movies, topRated = movies + old, newReleases = fresh,
             trendingSeries = (1..5).map { film(it + 30).copy(id = "tt0000300$it", name = "Series $it", type = TitleType.Series) }),
         watchlist = movies.take(3), continueWatching = cw,
     )

@@ -155,7 +155,9 @@ class ReadyRowsTest {
         val tmdbTwin = film(3, id = "tmdb:movie:77")
         val layout = HomeLayout().addReady(av, comedy.id).addReady(av, "ready:thriller")
         val s = HomeUiState(
-            feeds = HomeFeeds(loading = false, tonightsPick = pick, trendingMovies = trending), layout = layout,
+            // One film tonight is on Home: ready-made rows leave it out too.
+            feeds = HomeFeeds(loading = false, trendingMovies = trending), layout = layout,
+            tonight = com.dipash.app.core.data.home.TonightFilm(pick, "On your watchlist, and not watched yet.", 0),
             ready = mapOf(comedy.id to ReadyState.Loaded(listOf(pick, tmdbTwin) + films(20, 8)), "ready:thriller" to ReadyState.Loaded(films(20, 8) + films(40, 3))),
         )
         val got = s.readyTitles(s.order(false).map { it.id })

@@ -154,31 +154,3 @@ fun PosterRowPlaceholder(modifier: Modifier = Modifier) {
     }
 }
 
-/** Wide 16:9 backdrop card with the title over a gradient. */
-@Composable
-fun BackdropCard(title: Title, label: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(MaterialTheme.shapes.large)
-            .pressable(onClick),
-    ) {
-        Artwork(title.background ?: title.poster, title.name, Modifier.fillMaxSize(), showFallbackText = false, requestWidth = 780)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))),
-        )
-        Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-            if (label != null) Text(label.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp), color = Color(0xFFE6C27A))
-            Spacer(Modifier.height(4.dp))
-            Text(
-                title.name, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = com.dipash.app.core.design.SerifDisplay, fontWeight = FontWeight.Normal),
-                color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            val meta = listOfNotNull(title.year, title.genres.take(2).joinToString(" · ").ifEmpty { null }, title.rating?.let { "★ %.1f".format(it) }).joinToString("  ·  ")
-            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f))
-        }
-    }
-}

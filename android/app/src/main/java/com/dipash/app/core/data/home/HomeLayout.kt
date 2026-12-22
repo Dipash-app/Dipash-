@@ -127,7 +127,7 @@ data class HomeLayout(val rows: List<RowPref> = emptyList()) {
             RowInfo(SCENES, "Your scenes").takeIf { !tv },
             RowInfo(YEAR, "Your Year in Film"),
             RowInfo(UP_NEXT, "Continue Series"),
-            RowInfo(PICK, "Tonight’s pick").takeIf { !tv },
+            RowInfo(PICK, "One film tonight"),
             RowInfo(FEATURED, "Featured").takeIf { tv },
             RowInfo(WATCHLIST, "Your Watchlist").takeIf { tv }, // the TV always showed it before the recommendations
             RowInfo(PICKED, "Picked for you"),

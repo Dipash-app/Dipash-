@@ -111,13 +111,15 @@ fun TvHome(
     onNeedReady: (String) -> Unit = {},
     /** A ready-made row needs a TMDB key: open Settings. */
     onTmdbSettings: () -> Unit = {},
+    /** One film tonight's "Another". */
+    onAnother: () -> Unit = {},
 ) {
     // Cinema Journal on TV (Settings → Appearance): its own Home, read like an edition. Off: this classic Home, unchanged.
     if (com.dipash.app.core.design.LocalTvJournal.current) {
         TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier, onOrganise = onOrganise, onYear = onYear,
-            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings)
+            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings, onAnother = onAnother)
     } else {
-        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise, onYear, onNeedReady, onTmdbSettings)
+        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise, onYear, onNeedReady, onTmdbSettings, onWatch, onAnother)
     }
 }
 
@@ -133,6 +135,8 @@ private fun TvClassicHome(
     onYear: (Int, Boolean) -> Unit = { _, _ -> },
     onNeedReady: (String) -> Unit = {},
     onTmdbSettings: () -> Unit = {},
+    onWatch: ((Title) -> Unit)? = null,
+    onAnother: () -> Unit = {},
 ) {
     val rows = remember(state) { tvRows(state) }
     val bg = MaterialTheme.colorScheme.background
@@ -226,6 +230,8 @@ private fun TvClassicHome(
                                 TvCardAction.Organise -> onOrganise()
                                 is TvCardAction.Year -> onYear(a.year, a.open)
                                 is TvCardAction.ReadyNote -> if (a.needsKey) onTmdbSettings()
+                                is TvCardAction.Play -> onWatch?.invoke(a.title) ?: onOpen(a.title)
+                                TvCardAction.Another -> onAnother()
                             }
                         },
                     )
@@ -271,7 +277,14 @@ sealed interface TvCardAction {
     data class Year(val year: Int, val open: Boolean) : TvCardAction
     /** A ready-made row's note card (loading, offline, or needs a TMDB key: OK opens Settings). */
     data class ReadyNote(val id: String, val needsKey: Boolean) : TvCardAction
+    /** One film tonight's Play card: starts the film only when the user presses OK (the normal Play path). */
+    data class Play(val title: Title) : TvCardAction
+    /** One film tonight's Another card (there only while others are left). */
+    data object Another : TvCardAction
 }
+
+/** One film tonight's row on TV: the film (OK opens its page), Play, and Another while any are left. */
+const val TONIGHT_ROW = "pick"
 
 data class TvRowModel(val key: String, val heading: String, val items: List<TvCardItem>)
 
@@ -316,6 +329,14 @@ fun tvRows(state: HomeUiState): List<TvRowModel> {
                     poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Year(y, open = true)),
                 TvCardItem(key = "year:dismiss", title = "Not now", facts = "Hide this card for $y", story = "It's always in Collection.",
                     poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Year(y, open = false)),
+            )) }
+            HomeLayout.PICK -> state.tonight?.let { t -> out += TvRowModel(TONIGHT_ROW, r.title, listOfNotNull(
+                TvCardItem(key = "$TONIGHT_ROW:${t.title.id}", title = t.title.name, facts = listOfNotNull(t.title.year, "Film").joinToString("  ·  "),
+                    story = t.reason, poster = t.title.poster, backdrop = t.title.background, heroTitle = t.title, action = TvCardAction.Open(t.title)),
+                TvCardItem(key = "$TONIGHT_ROW:play", title = "Play", facts = t.title.name, story = t.reason,
+                    poster = null, backdrop = t.title.background, heroTitle = t.title, action = TvCardAction.Play(t.title)),
+                if (t.anotherLeft > 0) TvCardItem(key = "$TONIGHT_ROW:another", title = "Another", facts = "${t.anotherLeft} left tonight",
+                    story = "Shows a different film from your lists.", poster = null, backdrop = null, heroTitle = null, action = TvCardAction.Another) else null,
             )) }
             HomeLayout.FEATURED -> titles("featured", r.title, f.featured)
             HomeLayout.WATCHLIST -> titles("watchlist", r.title, state.watchlist)
@@ -474,6 +495,12 @@ internal fun TvCardRow(
     // Coming into a row lands on the card last focused in it, or its first card the first time (not whichever card
     // happens to sit below the focus). Only a card on screen can take it; otherwise the usual search decides.
     val requesters = remember(row.key) { HashMap<Int, FocusRequester>() }
+    // When cards go away (a "Loading…" card, One film tonight's Another), their requesters go too: entering the row
+    // must never be sent to a card that's no longer there (that throws). Read when the focus enters, not composed.
+    // A card counts only once it's really on the page (its effect runs after it's attached) and until it leaves.
+    val items = androidx.compose.runtime.rememberUpdatedState(row.items)
+    val attached = remember(row.key) { HashSet<String>() }
+    requesters.keys.retainAll { it < row.items.size }
     var last by rememberSaveable(row.key) { mutableStateOf(restoreAt.coerceAtLeast(0)) }
     val menu = LocalTvMenu.current
     val rowScope = rememberCoroutineScope()
@@ -488,8 +515,11 @@ internal fun TvCardRow(
             modifier = Modifier.fillMaxWidth()
                 .focusProperties {
                     enter = {
-                        val target = last.takeIf { i -> rowState.layoutInfo.visibleItemsInfo.any { it.index == i } } ?: rowState.firstVisibleItemIndex
-                        requesters[target] ?: FocusRequester.Default
+                        val now = items.value
+                        fun ready(i: Int) = now.getOrNull(i)?.key in attached && requesters[i] != null
+                        val target = last.takeIf { i -> ready(i) && rowState.layoutInfo.visibleItemsInfo.any { it.index == i } }
+                            ?: rowState.firstVisibleItemIndex.takeIf { ready(it) }
+                        target?.let { requesters[it] } ?: FocusRequester.Default
                     }
                 }
                 .focusGroup()
@@ -499,6 +529,7 @@ internal fun TvCardRow(
         ) {
             val keys = com.dipash.app.core.design.components.uniqueKeys(row.items) { it.key }
             itemsIndexed(row.items, key = { i, _ -> keys[i] }) { i, item ->
+                androidx.compose.runtime.DisposableEffect(item.key) { attached += item.key; onDispose { attached -= item.key } }
                 TvCard(
                     item,
                     named = named,

@@ -282,6 +282,7 @@ class BatchETest {
         val map = LinkedHashMap<String, PlaybackEntry>()
         override fun continueWatching(): Flow<List<PlaybackEntry>> = flowOf(emptyList())
         override fun recent(): Flow<List<PlaybackEntry>> = flowOf(map.values.toList())
+        override fun finishedFilms(): Flow<List<String>> = flowOf(map.values.filter { it.finished && ':' !in it.key }.map { it.key })
         override fun forShow(prefix: String): Flow<List<PlaybackEntry>> = flowOf(emptyList())
         override fun episodes(): Flow<List<PlaybackEntry>> = flowOf(emptyList())
         override suspend fun get(key: String) = map[key]
