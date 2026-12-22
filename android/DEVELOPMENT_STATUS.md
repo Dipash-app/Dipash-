@@ -64,6 +64,28 @@ update".
   gzipped, Windows-1252 and UTF-16 files, TMDB-only ids, the real OpenSubtitles v3 answer shape, release and frame-rate
   ranking, SideSubtitles timing) and PlayerSideSubtitleTest (a picked subtitle shows and follows the position with no
   reload of the video). The real add-on was checked by the key window: manifest, answers and files as expected.
+- **Auto-sync, speed included** (owner: "auto sync subtitle doesnt work"; key window measured half of the 14 English
+  OpenSubtitles files for one film running 4.27% fast, 25 vs 23.976 fps, about 2.5 s of drift a minute). For added
+  subtitles Dipash draws, the whole file is known, so TimelineAlign tries five speeds (as written, 25↔23.976, 25↔24,
+  each way) with a shift of up to 20 s, against every stretch of dialogue heard since the video opened: stretches before
+  and after seeks count together (a seek no longer starts it again). Fixes speed and shift together ("Moved +1.2 s ·
+  speed fixed (timed for 25 fps, film 23.976)"); Undo puts both back. The speed isn't remembered with the video (the
+  shift is); auto-sync finds it again next time. Stricter than before (five speeds give more chances for a chance
+  match): it answers after about 1.5 to 5 minutes of dialogue.
+  - Always ends: moved, "Checked: in step", "Not enough dialogue heard to tell", "Couldn't match it to the dialogue (it
+    may be for another release)", or "Can't listen to this sound format · use Sync by ear" at once (sound passed to a
+    TV or receiver, or not 16-bit) instead of 8 minutes of "Listening…". Progress shows in Subtitles ("Listening… 1:10
+    of dialogue heard"). New **Sync now** row: answers now if there's enough, else says to keep playing.
+  - Fixed the stuck "Listening…": an audio track or speed change cut the sound with no known start and nothing ever
+    re-anchored it, and the time limit didn't count without one. Now the player's position re-anchors it within 10 s,
+    and the limit always counts. A seek whose sound cut reached the meter before its position no longer loses that
+    stretch.
+  - CD1/CD2 subtitles (half a film) rank after the rest in their language.
+  - Tests (made-up films; no real film audio was available here): TimelineSyncTest (4.27% fast and slow and 25↔24 with
+    offsets, stretches before and after a seek combined, 20 subtitles for other films never matched, every outcome,
+    meter across an audio track switch and an early cut), PlayerSideSubtitleTest (speed and shift move the drawn lines;
+    Undo restores both). Not tried on a phone with real soundtracks. Subtitles added as TTML (the player draws those)
+    keep the old shift-only auto-sync.
 
 ## After 2.13.13 (not built yet): the wrong film from a collection or a sequel a year apart
 
@@ -998,7 +1020,7 @@ Built and signed (by the session with the key, from android-local a65bc85); not 
   speech starts. If the answer is clear and 0.3 s or more off, it moves the subtitle for this video and says "Subtitles
   synced to the dialogue (−2.1 s)"; Subtitles → Undo auto-sync puts it back. No clear answer within 8 minutes: it
   leaves the timing alone ("Couldn't tell · use Sync by ear"). Changing the timing by hand stops it for that subtitle.
-  Not fixed: subtitles made for a different frame rate (they drift; the timing can't fix that). On by default; a switch
+  Subtitles made for another frame rate: see "Auto-sync, speed included" above. On by default; a switch
   in Subtitles and Settings → Player. Tested on made-up films (late, early, in step, wrong film, after a seek):
   SubtitleAutoSyncTest. Not tried on a phone: real soundtracks with music under dialogue are the open question.
 - **When it ends, and a clock** (owner): a tap on the time right of the timeline moves from time left to the total

@@ -52,4 +52,37 @@ class PlayerSideSubtitleTest {
             }
         }
     }
+
+    /** Auto-sync found the file timed for 25 fps and 1.2 s late: speed and shift apply to the drawn lines, and Undo restores both. */
+    @Test fun speedAndShiftFixApplyAndUndo() {
+        val app = ApplicationProvider.getApplicationContext<DipashApp>()
+        val intent = Intent(app, PlayerActivity::class.java).putExtra("uri", "file:///nonexistent.mp4").putExtra("title", "Test")
+        ActivityScenario.launch<PlayerActivity>(intent).use { sc ->
+            repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(50) }
+            fun idle() = repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+            sc.onActivity { a ->
+                // The file says 2000:00.0; the film says that line comes at 2000·25/23.976 + 1.2 ≈ 2086.6 s.
+                a.testPosition = 2_000_000
+                a.showSideSubtitle(listOf(DialogueIndex.Cue(1_999_000, 2_001_000, "Written at 2000 s")), "English", "en")
+            }
+            idle()
+            sc.onActivity { a ->
+                assertEquals(listOf("Written at 2000 s"), a.sideLines())
+                a.applyTimelineFix(25.0 / 23.976, 1_200)
+                assertEquals(emptyList<String>(), a.sideLines()) // at 2000 s of film that line isn't due any more
+                a.testPosition = 2_086_600
+            }
+            idle()
+            sc.onActivity { a ->
+                assertEquals(listOf("Written at 2000 s"), a.sideLines())
+                assertEquals(0, a.subtitleReloads)
+                a.undoAutoSync()
+                assertEquals(1.0, a.sideScale, 0.0)
+                assertEquals(emptyList<String>(), a.sideLines()) // back to the file's own timing
+                a.testPosition = 2_000_000
+            }
+            idle()
+            sc.onActivity { a -> assertEquals(listOf("Written at 2000 s"), a.sideLines()) }
+        }
+    }
 }

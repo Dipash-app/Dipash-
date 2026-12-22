@@ -71,6 +71,7 @@ class SubtitleAddonTest {
         item(5, "eng", "Harry.Potter.and.the.Chamber.of.Secrets.2002.DVDRip.XviD-PAL", fpsMilli = 25000),
         item(6, "eng", "Harry.Potter.2.2002.WEB-DL-NOGRP"),
         item(8, "ces", "Harry.Potter.a.Tajemna.komnata.2002-CZ"),
+        item(9, "eng", "Harry.Potter.and.the.Chamber.of.Secrets.2002.DVDRip.XviD.CD1-ARROW"),
     ).joinToString(",") + ""","""+"""{"id":"7","url":"not-a-link","lang":"eng"}]}"""
 
     private fun finder(addons: AddonRepository) = SubtitleFinder(addons, OpenSubtitles(OkHttpClient(), MemorySecretStore()))
@@ -87,8 +88,8 @@ class SubtitleAddonTest {
                 assertTrue(f.available())
                 val movie = f.search(SubtitleQuery.fromKey("tt0295297")!!, listOf("en", "hi"), extras = SubtitleExtras("Harry Potter 2002 1080p.mkv", 12_345))
                 assertNull(movie.problem)
-                assertEquals(7, movie.results.size) // the one without a link is skipped
-                assertEquals(listOf("en", "en", "en", "en", "hi", "es", "cs"), movie.results.map { it.lang })
+                assertEquals(8, movie.results.size) // the one without a link is skipped
+                assertEquals(listOf("en", "en", "en", "en", "en", "hi", "es", "cs"), movie.results.map { it.lang })
                 assertEquals("Czech", com.dipash.app.core.data.subtitles.SubLang.name(movie.results.last().lang))
                 f.search(SubtitleQuery.fromKey("tt0944947:1:2")!!, listOf("en"))
                 assertEquals("/subtitles/movie/tt0295297/filename=Harry%20Potter%202002%201080p.mkv&videoSize=12345.json", paths[0])
@@ -161,7 +162,7 @@ class SubtitleAddonTest {
         val playing = "Harry.Potter.And.The.Chamber.of.Secrets.2002.PROPER.2160p.BluRay.REMUX.HEVC.DTS-X.7.1-FGT.mkv"
         val ranked = SubtitleFinder.rank(list, listOf("en"), playing, fps = 23.976)
         assertEquals("4", ranked.first().url!!.substringAfterLast('/')) // made for the playing FGT release
-        assertEquals("5", ranked.filter { it.lang == "en" }.last().url!!.substringAfterLast('/')) // timed for 25 fps: last English
+        assertEquals(listOf("5", "9"), ranked.filter { it.lang == "en" }.takeLast(2).map { it.url!!.substringAfterLast('/') }) // 25 fps, then half a film (CD1)
     }
 
     @Test fun sideSubtitlesShowTheLinesDue() {

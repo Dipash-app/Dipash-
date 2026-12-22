@@ -425,6 +425,15 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     private var autoSyncState: String? = null
     /** The last automatic move, for Undo. */
     private var autoSyncMoved: Long? = null
+    /** Added subtitles Dipash draws: the whole file is known, so speed and shift are found together (TimelineSync). */
+    private var timelineSync: TimelineSync? = null
+    /** Playing time since the added subtitle was picked (the give-up clock). */
+    private var timelinePlayedMs = 0L
+    private var timelineBusy = false
+    /** The speed and shift before the last automatic move, for Undo. */
+    private var timelineUndo: Pair<Double, Long>? = null
+    /** Speed of the added subtitle: line f shows at f·scale + delay (1 = as written; 25/23.976 for PAL-timed files). */
+    @androidx.annotation.VisibleForTesting internal var sideScale = 1.0
     /** Subtitle menu: languages outside the preferred ones are listed too. */
     private var showAllSubtitleLanguages = false
     private var speed = 1f
@@ -2263,13 +2272,18 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         section("Adjust")
         val ms = subtitleDelay.us / 1000
         row("Timing", if (ms == 0L) "In sync" else "%+.1f s".format(ms / 1000.0), R.drawable.ic_timer) { panel.push(delayPage()) }
-        toggle("Auto-sync added subtitles", autoSyncState ?: "Lines them up with the dialogue after about 2 minutes", prefs.autoSyncSubtitles) { on ->
+        toggle("Auto-sync added subtitles", autoSyncState ?: "Lines them up with the dialogue, speed included, after about 2 minutes", prefs.autoSyncSubtitles) { on ->
             savePlayerPrefs(prefs.copy(autoSyncSubtitles = on))
             if (!on && autoSyncState?.startsWith("Listening") == true) autoSyncState = null
-            if (on && autoSyncTrack != null && !autoSync.done) autoSyncState = "Listening to the dialogue…"
+            if (on && autoSyncTrack != null && (timelineSync?.done == false || (timelineSync == null && !autoSync.done))) autoSyncState = "Listening to the dialogue…"
             panel.refresh()
         }
-        if (autoSyncMoved != null) row("Undo auto-sync", "Put the timing back", R.drawable.ic_replay, chevron = false) { undoAutoSync(); panel.refresh() }
+        if (side != null) row("Sync now", "Line this subtitle up with the dialogue heard so far", R.drawable.ic_timer, chevron = false) {
+            if (timelineSync?.done != false) timelineSync = TimelineSync(side!!.cues.map { it.startMs to it.endMs }, startedAtMs = timelinePlayedMs)
+            autoSyncState = "Checking…"; panel.refresh()
+            runTimelineSync(force = true)
+        }
+        if (autoSyncMoved != null || timelineUndo != null) row("Undo auto-sync", "Put the timing back", R.drawable.ic_replay, chevron = false) { undoAutoSync(); panel.refresh() }
         row("Style", "${subtitleStyle.size.longLabel} · ${subtitleStyle.font.label}", R.drawable.ic_style) { panel.push(subtitleStylePage()) }
         note("Tip: hold the Subtitles button to repeat the last line.")
     }
@@ -2310,7 +2324,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         player?.let { p -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
         autoSyncTrack = SIDE_SUB
         autoSyncMoved = null
-        autoSync.newTrack(player?.currentPosition ?: 0L)
+        timelineUndo = null
+        sideScale = 1.0
+        timelineSync = TimelineSync(side!!.cues.map { it.startMs to it.endMs }, startedAtMs = 0)
+        timelinePlayedMs = 0
         autoSyncState = if (prefs.autoSyncSubtitles) "Listening to the dialogue…" else null
         lifecycleScope.launch { setDialogue(cues, shifted = true) } // Find a line and Ask the Movie read these lines
         handler.removeCallbacks(sideTick)
@@ -2324,6 +2341,7 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         handler.removeCallbacks(sideTick)
         renderSide(emptyList())
         if (autoSyncTrack == SIDE_SUB) { autoSyncTrack = null; autoSyncState = null; autoSyncMoved = null }
+        timelineSync = null; timelineUndo = null; sideScale = 1.0
     }
 
     /** Ten times a second while playing (three while paused): the lines due now, drawn only when they change. */
@@ -2333,11 +2351,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
             val p = player
             val pos = testPosition ?: p?.currentPosition ?: run { handler.postDelayed(this, 300L); return }
             handler.postDelayed(this, if (p?.isPlaying == true) 100L else 300L)
-            val now = if (sideOff) emptyList() else s.at(pos - subtitleDelay.us / 1000)
+            val now = if (sideOff) emptyList() else s.at(((pos - subtitleDelay.us / 1000) / sideScale).toLong())
             if (now == sideShown) return
             sideShown = now
             renderSide(now)
-            if (autoSyncTrack == SIDE_SUB) autoSync.cues(now.isNotEmpty(), pos)
             if (now.isNotEmpty()) seenCue(now.joinToString(" ") { it.text }, pos)
         }
     }
@@ -2375,7 +2392,16 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         override fun run() {
             handler.postDelayed(this, AUTO_SYNC_EVERY_MS)
             val p = player ?: return
-            if (!prefs.autoSyncSubtitles || autoSyncTrack == null || autoSync.done || !p.isPlaying) return
+            if (!p.isPlaying) return
+            // Sound cut with no known start (an audio track or speed change): count it from the player's position
+            // instead of waiting for a seek that may never come (it used to sit on "Listening…" for good).
+            if (speechMeter.unanchored) speechMeter.reanchor(p.currentPosition)
+            if (timelineSync != null) { timelinePlayedMs += AUTO_SYNC_EVERY_MS; if (prefs.autoSyncSubtitles) runTimelineSync(force = false); return }
+            if (!prefs.autoSyncSubtitles || autoSyncTrack == null || autoSync.done) return
+            if (!soundReadable()) {
+                autoSync.restart(p.currentPosition, manual = true)
+                autoSyncState = TimelineSync.NO_SOUND; refreshPanelSoon(); return
+            }
             val fix = autoSync.decide(speechMeter.snapshot(), p.currentPosition)
             when {
                 fix == null && autoSync.done -> { autoSyncState = "Couldn't tell from the dialogue · use Sync by ear"; refreshPanelSoon() }
@@ -2392,7 +2418,63 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
     }
 
-    private fun undoAutoSync() {
+    /** False when the sound can't be measured: passthrough to a TV or receiver, or a format other than 16-bit. */
+    private fun soundReadable(): Boolean =
+        !speechMeter.unsupportedFormat && !(timelinePlayedMs >= 20_000 && speechMeter.samplesFed == 0L)
+
+    /**
+     * Lines the added subtitle up with every stretch of dialogue heard so far (before and after seeks), off the main
+     * thread. [force]: "Sync now", which answers now when there's enough, else says how much more it needs.
+     */
+    private fun runTimelineSync(force: Boolean) {
+        val sync = timelineSync ?: return
+        if (timelineBusy || sync.done) return
+        timelineBusy = true
+        val stretches = speechMeter.stretches()
+        val readable = soundReadable() || (timelinePlayedMs < 20_000 && !speechMeter.unsupportedFormat)
+        val scale = sideScale; val offset = subtitleDelay.us / 1000; val played = timelinePlayedMs
+        lifecycleScope.launch {
+            val out = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { sync.decide(stretches, played, scale, offset, readable, force) }
+            timelineBusy = false
+            if (timelineSync !== sync) return@launch // another subtitle since
+            when (out) {
+                is TimelineSync.Outcome.Listening -> {
+                    autoSyncState = "Listening… %s of dialogue heard (needs about %s)".format(formatTime(out.heardMs), formatTime(TimelineAlign.MIN_HEARD_MS))
+                    if (force) flashNote("Keep it playing a little longer · ${formatTime(out.heardMs)} of dialogue heard so far")
+                }
+                is TimelineSync.Outcome.InStep -> autoSyncState = "Checked: in step"
+                is TimelineSync.Outcome.GaveUp -> autoSyncState = out.reason
+                is TimelineSync.Outcome.Fixed -> applyTimelineFix(out.scale, out.offsetMs)
+            }
+            if (force && out !is TimelineSync.Outcome.Listening && out !is TimelineSync.Outcome.Fixed) flashNote(autoSyncState ?: "")
+            refreshPanelSoon()
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun applyTimelineFix(scale: Double, offsetMs: Long) {
+        timelineUndo = sideScale to subtitleDelay.us
+        sideScale = scale
+        subtitleDelay.us = offsetMs * 1000
+        delayForFile = true // this file's subtitle, not the whole series
+        saveDelay()
+        val speedNote = PlayerMath.subtitleSpeedLabel(scale)
+        autoSyncState = "Moved %+.1f s".format(offsetMs / 1000.0) + (speedNote?.let { " · $it" } ?: "")
+        flashNote("Subtitles synced to the dialogue (${autoSyncState!!.removePrefix("Moved ")})")
+        sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run()
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun undoAutoSync() {
+        timelineUndo?.let { (scale, us) ->
+            timelineUndo = null
+            sideScale = scale; subtitleDelay.us = us
+            saveDelay()
+            autoSyncState = "Undone"
+            sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run()
+            flashNote("Subtitle timing put back")
+            return
+        }
         val moved = autoSyncMoved ?: return
         autoSyncMoved = null
         autoSyncState = "Undone"
@@ -2413,7 +2495,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
 
     /** [manual]: the user changed it, so auto-sync stops for this subtitle. */
     private fun changeDelay(stepMs: Long?, manual: Boolean = true) {
-        if (manual) { player?.let { autoSync.restart(it.currentPosition, manual = true) }; if (autoSyncState?.startsWith("Listening") == true) autoSyncState = null }
+        if (manual) {
+            player?.let { autoSync.restart(it.currentPosition, manual = true) }
+            if (autoSyncState?.startsWith("Listening") == true) autoSyncState = null
+            if (timelineSync?.done == false) timelineSync = null.also { autoSyncState = null }
+        }
+        if (stepMs == null) sideScale = 1.0
         subtitleDelay.us = if (stepMs == null) 0 else (subtitleDelay.us + stepMs * 1000).coerceIn(-30_000_000, 30_000_000)
         player?.let { it.seekTo(it.currentPosition) } // re-pick cues with the new offset
         saveDelay()

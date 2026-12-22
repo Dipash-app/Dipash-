@@ -45,7 +45,7 @@ class SoundProcessor(private val settings: SoundSettings, private val meter: Spe
     private var release = 0f
 
     override fun onConfigure(input: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (input.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
+        if (input.encoding != C.ENCODING_PCM_16BIT) { meter?.unsupportedFormat = true; return AudioProcessor.AudioFormat.NOT_SET }
         inChannels = input.channelCount
         sampleRate = input.sampleRate
         outChannels = if (settings.downmix && (inChannels == 6 || inChannels == 8)) 2 else inChannels

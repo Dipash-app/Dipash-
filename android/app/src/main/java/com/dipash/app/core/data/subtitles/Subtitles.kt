@@ -260,11 +260,15 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
          * Preferred languages first; within a language, subtitles made for the same release as the playing file
          * (same group, source and resolution: these are usually in sync), then the most downloaded.
          */
+        private val CD_PART = Regex("""(?i)(\b|[._-])(cd ?[1-4]|[12] ?of ?2|disc ?[12])(\b|[._-])""")
+
         fun rank(list: List<SubtitleResult>, languages: List<String>, release: String? = null, fps: Double? = null): List<SubtitleResult> {
             val pref = languages.map { SubLang.norm(it) }
             return list.sortedWith(compareBy<SubtitleResult>(
                 { pref.indexOf(it.lang).let { i -> if (i < 0) pref.size else i } },
                 // Timed for another frame rate (25 vs 23.976): those drift out of step, so they come after.
+                // Half a film (CD1 or CD2 of a two-disc release): its second half is missing or restarts its clock.
+                { if (CD_PART.containsMatchIn(it.label)) 1 else 0 },
                 { if (fps != null && fps > 0 && it.fps != null && kotlin.math.abs(it.fps - fps) > 0.05) 1 else 0 },
                 { -releaseMatch(it.label, release) },
                 { -it.downloads },

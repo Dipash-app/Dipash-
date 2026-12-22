@@ -44,4 +44,14 @@ object PlayerMath {
 
     /** Label for an accumulated double-tap seek, e.g. "+30 s" or "−10 s". */
     fun seekLabel(totalMs: Long): String = (if (totalMs < 0) "−" else "+") + "${kotlin.math.abs(totalMs) / 1000} s"
+
+    /** What an auto-sync speed change means, in frame rates people see on releases; null when unchanged. */
+    fun subtitleSpeedLabel(scale: Double): String? = when {
+        kotlin.math.abs(scale - 1.0) < 1e-6 -> null
+        kotlin.math.abs(scale - 25.0 / 23.976) < 1e-4 -> "speed fixed (timed for 25 fps, film 23.976)"
+        kotlin.math.abs(scale - 23.976 / 25.0) < 1e-4 -> "speed fixed (timed for 23.976 fps, film 25)"
+        kotlin.math.abs(scale - 25.0 / 24.0) < 1e-4 -> "speed fixed (timed for 25 fps, film 24)"
+        kotlin.math.abs(scale - 24.0 / 25.0) < 1e-4 -> "speed fixed (timed for 24 fps, film 25)"
+        else -> "speed fixed (%.2f%%)".format((scale - 1) * 100)
+    }
 }
