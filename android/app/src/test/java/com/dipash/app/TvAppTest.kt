@@ -102,7 +102,8 @@ class TvAppTest {
     }
 
     @Test fun rowsInOrder() {
-        assertEquals(listOf("continue", "featured", "movies", "series"), tvRows(state).map { it.key })
+        // Ends with Organise Home rows, so the remote reaches it from Home.
+        assertEquals(listOf("continue", "featured", "movies", "series", "organise"), tvRows(state).map { it.key })
     }
 
     @Test fun startsOnContinueWatchingAndOkResumes() {

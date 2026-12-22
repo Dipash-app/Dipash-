@@ -31,6 +31,16 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built, not pushed yet: Organise Home rows (phone and TV)
+
+- One screen, **Organise Home rows**, opened from Settings → Appearance and from the end of Home (phone classic and Journal: a link under the last row; TV: a last card, "Your Home", reached with the remote). It lists every row Home can show: the built-in rows, Picked for you, the "Because you watched" group, and each add-on catalogue (with "From <add-on>").
+- Each row has Move up, Move down, Rename (inline, under the row; empty goes back to the row's own name, 40 characters at most) and Hide/Show. **Reset to default** clears it all. Only buttons, no dragging, so the remote does everything. The "Because you watched" rows are named after each film, so that group can be moved and hidden but not renamed.
+- Hidden rows are not fetched: New This Year, All-Time Greats (unless Tonight's pick still needs it), Tonight's pick, Picked for you / Because you watched, and add-on catalogues. Showing one again loads it then. Trending Movies and Series are always fetched, because the banner is built from them. Hiding New or Top also removes the Journal blocks built from them (the Fresh and Archive pages, the shelf).
+- The add-on limit (12) counts **shown** rows in the user's order: hiding some makes room for others, and moving one up loads it first. The screen says when more are shown than load. Moving a row doesn't refetch it.
+- Rows from add-ons installed later go at the end. Rows from a removed add-on vanish but keep their place, so they come back in the same spot if the add-on is reinstalled.
+- One order per device, shared by its phone and TV rows (rows that only one form shows are ignored on the other). It travels in **backups and Send my setup** (as "homeRows", outside "settings"), but **not in the sync file**, which copies "settings" to every device automatically: a phone and a TV are used differently, so each keeps its own once set up. Older backups without it leave the device's order alone.
+- Tests: HomeLayoutTest (4), HomeRowsTest (hidden rows not fetched and fetched when shown again; the add-on limit; backup, setup and not the sync file; TV rows follow the layout), OrganiseRowsShotsTest (the buttons, plus renders in dark, light, Journal and TV). TvAppTest now expects the Organise card last.
+
 ## After 2.13.13 (not built yet): subtitle add-ons in the Subtitles panel
 
 Owner: "It only supports stream add ons, open subtitles addon doesnt work". Subtitle add-ons did work, but only behind

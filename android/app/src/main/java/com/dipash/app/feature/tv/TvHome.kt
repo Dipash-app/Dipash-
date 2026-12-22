@@ -1,5 +1,8 @@
 package com.dipash.app.feature.tv
 
+import com.dipash.app.core.data.home.HomeLayout
+import com.dipash.app.feature.home.HomeViewModel
+
 import com.dipash.app.core.design.components.AmbientGlow
 import com.dipash.app.core.design.components.rememberArtworkGlow
 import androidx.compose.ui.draw.drawWithContent
@@ -100,12 +103,13 @@ fun TvHome(
     /** The Journal's blocks from your own films (Cinema Journal on TV only). */
     extras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
+    onOrganise: () -> Unit = {},
 ) {
     // Cinema Journal on TV (Settings → Appearance): its own Home, read like an edition. Off: this classic Home, unchanged.
     if (com.dipash.app.core.design.LocalTvJournal.current) {
-        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier)
+        TvJournalHome(state, onOpen, onResume, onUpNext, onWatch, onToggleSave, extras, onPerson, modifier, onOrganise = onOrganise)
     } else {
-        TvClassicHome(state, onOpen, onResume, onUpNext, modifier)
+        TvClassicHome(state, onOpen, onResume, onUpNext, modifier, onOrganise)
     }
 }
 
@@ -117,6 +121,7 @@ private fun TvClassicHome(
     onResume: (PlaybackEntry) -> Unit,
     onUpNext: (UpNext) -> Unit,
     modifier: Modifier,
+    onOrganise: () -> Unit = {},
 ) {
     val rows = remember(state) { tvRows(state) }
     val bg = MaterialTheme.colorScheme.background
@@ -180,6 +185,7 @@ private fun TvClassicHome(
                                 is TvCardAction.Open -> onOpen(a.title)
                                 is TvCardAction.Resume -> onResume(a.entry)
                                 is TvCardAction.Next -> onUpNext(a.upNext)
+                                TvCardAction.Organise -> onOrganise()
                             }
                         },
                     )
@@ -219,44 +225,60 @@ sealed interface TvCardAction {
     data class Open(val title: Title) : TvCardAction
     data class Resume(val entry: PlaybackEntry) : TvCardAction
     data class Next(val upNext: UpNext) : TvCardAction
+    /** Opens Organise Home rows (the last card on TV Home). */
+    data object Organise : TvCardAction
 }
 
 data class TvRowModel(val key: String, val heading: String, val items: List<TvCardItem>)
 
-/** The rows in order: Continue Watching, Continue Series, Featured, Your Watchlist, then the catalogues. */
+const val ORGANISE_ROW = "organise"
+
+/** The rows in the user's order (by default: Continue Watching, Continue Series, Featured, Your Watchlist, then the catalogues). */
 fun tvRows(state: HomeUiState): List<TvRowModel> {
     val f = state.feeds
     val out = mutableListOf<TvRowModel>()
     fun titles(key: String, heading: String, list: List<Title>) {
         if (list.isNotEmpty()) out += TvRowModel(key, heading, list.distinctBy { it.id }.map { it.toCard(key) })
     }
-    if (state.continueWatching.isNotEmpty()) out += TvRowModel("continue", "Continue Watching", state.continueWatching.map { e ->
-        val poster = e.imdbId?.let { state.posters[it] } ?: e.poster
-        val left = e.remainingMs / 60_000
-        TvCardItem(
-            key = "continue:" + e.key, title = e.displayName,
-            facts = listOfNotNull(e.episode?.let { (s, n) -> "S$s E$n" }, if (left > 0) "$left min left" else null).joinToString("  ·  "),
-            story = e.episodeLine?.substringAfter(" · ", "")?.ifEmpty { null },
-            poster = poster, backdrop = e.artwork, heroTitle = e.imdbId?.let { Title(it, if (e.episode != null) TitleType.Series else TitleType.Movie, e.displayName) },
-            progress = e.progress, wide = true, action = TvCardAction.Resume(e),
-        )
-    })
-    if (state.upNext.isNotEmpty()) out += TvRowModel("upnext", "Continue Series", state.upNext.map { u ->
-        TvCardItem(
-            key = "upnext:" + u.target.videoId, title = u.show.name,
-            facts = "Next  ·  S${u.episode.season} E${u.episode.number}  ·  ${u.episode.name}",
-            story = u.show.overview, poster = u.show.poster, backdrop = u.show.background, heroTitle = u.show,
-            action = TvCardAction.Next(u),
-        )
-    })
-    titles("featured", "Featured", f.featured)
-    titles("watchlist", "Your Watchlist", state.watchlist)
-    state.because.forEach { titles("because-" + it.heading, it.heading, it.items) }
-    titles("movies", "Trending Movies", f.trendingMovies)
-    titles("series", "Trending Series", f.trendingSeries)
-    titles("new", "New This Year", f.newReleases)
-    titles("top", "All-Time Greats", f.topRated)
-    state.addonRows.forEach { titles("addon-" + it.catalog.key, it.catalog.name, it.items) }
+    // In the order the user chose (Organise Home rows); hidden rows are skipped (and weren't fetched).
+    state.order(tv = true).forEach { r ->
+        when (r.id) {
+            HomeLayout.CONTINUE -> if (state.continueWatching.isNotEmpty()) out += TvRowModel("continue", r.title, state.continueWatching.map { e ->
+                val poster = e.imdbId?.let { state.posters[it] } ?: e.poster
+                val left = e.remainingMs / 60_000
+                TvCardItem(
+                    key = "continue:" + e.key, title = e.displayName,
+                    facts = listOfNotNull(e.episode?.let { (s, n) -> "S$s E$n" }, if (left > 0) "$left min left" else null).joinToString("  ·  "),
+                    story = e.episodeLine?.substringAfter(" · ", "")?.ifEmpty { null },
+                    poster = poster, backdrop = e.artwork, heroTitle = e.imdbId?.let { Title(it, if (e.episode != null) TitleType.Series else TitleType.Movie, e.displayName) },
+                    progress = e.progress, wide = true, action = TvCardAction.Resume(e),
+                )
+            })
+            HomeLayout.UP_NEXT -> if (state.upNext.isNotEmpty()) out += TvRowModel("upnext", r.title, state.upNext.map { u ->
+                TvCardItem(
+                    key = "upnext:" + u.target.videoId, title = u.show.name,
+                    facts = "Next  ·  S${u.episode.season} E${u.episode.number}  ·  ${u.episode.name}",
+                    story = u.show.overview, poster = u.show.poster, backdrop = u.show.background, heroTitle = u.show,
+                    action = TvCardAction.Next(u),
+                )
+            })
+            HomeLayout.FEATURED -> titles("featured", r.title, f.featured)
+            HomeLayout.WATCHLIST -> titles("watchlist", r.title, state.watchlist)
+            HomeLayout.PICKED -> state.because.filter { it.heading == HomeViewModel.PICKED_HEADING }.forEach { titles("because-" + it.heading, r.title, it.items) }
+            HomeLayout.BECAUSE -> state.because.filter { it.heading != HomeViewModel.PICKED_HEADING }.forEach { titles("because-" + it.heading, it.heading, it.items) }
+            HomeLayout.MOVIES -> titles("movies", r.title, f.trendingMovies)
+            HomeLayout.SERIES -> titles("series", r.title, f.trendingSeries)
+            HomeLayout.NEW -> titles("new", r.title, f.newReleases)
+            HomeLayout.TOP -> titles("top", r.title, f.topRated)
+            else -> state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { titles("addon-" + it.catalog.key, r.title, it.items) }
+        }
+    }
+    // Organise Home rows from Home itself (also in Settings → Appearance), reachable with the remote.
+    if (out.isNotEmpty()) out += TvRowModel(ORGANISE_ROW, "Your Home", listOf(TvCardItem(
+        key = "organise", title = "Organise Home rows", facts = "Move, rename or hide these rows",
+        story = "Hidden rows aren't loaded, so Home opens faster.", poster = null, backdrop = null, heroTitle = null,
+        action = TvCardAction.Organise,
+    )))
     return out
 }
 

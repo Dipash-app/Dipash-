@@ -108,6 +108,7 @@ internal fun TvJournalHome(
     onPerson: (Int) -> Unit,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    onOrganise: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val blocks = remember(state, extras, today) { tvJournalBlocks(state, extras, today) }
@@ -170,6 +171,7 @@ internal fun TvJournalHome(
                                 is TvCardAction.Open -> onOpen(a.title)
                                 is TvCardAction.Resume -> onResume(a.entry)
                                 is TvCardAction.Next -> onUpNext(a.upNext)
+                                TvCardAction.Organise -> onOrganise()
                             }
                         },
                         named = block.named,
@@ -262,19 +264,19 @@ internal fun tvJournalBlocks(state: HomeUiState, extras: JournalExtras?, today: 
     if (going.isNotEmpty()) out += TvJournalBlock.Cards(TvRowModel("continue", "Continue your story", going), "Continue your story", "Where you left off", named = false)
 
     val shelfFrom = state.because.firstOrNull()?.let { it.heading to it.items } ?: f.topRated.takeIf { it.isNotEmpty() }?.let { "The art of the essential" to it }
-    val shelf = shelfFrom?.second.orEmpty().filter { it.id !in used }.distinctBy { it.id }.take(10).onEach { used += it.id }
+    val shelf = shelfFrom?.takeIf { state.because.isNotEmpty() || !state.layout.isHidden(com.dipash.app.core.data.home.HomeLayout.TOP) }?.second.orEmpty().filter { it.id !in used }.distinctBy { it.id }.take(10).onEach { used += it.id }
     if (shelfFrom != null && shelf.isNotEmpty()) out += TvJournalBlock.Cards(TvRowModel("shelf", shelfFrom.first, shelf.map { it.toCard("shelf") }), "The curator's shelf", shelfFrom.first)
 
     extras?.doubleFeature?.let { out += TvJournalBlock.Double(it) }
 
     val year = today.year
-    val archive = f.topRated.filter { it.id !in used && (it.year?.take(4)?.toIntOrNull() ?: year) <= year - 15 }.distinctBy { it.id }.take(8).onEach { used += it.id }
+    val archive = (if (state.layout.isHidden(com.dipash.app.core.data.home.HomeLayout.TOP)) emptyList() else f.topRated).filter { it.id !in used && (it.year?.take(4)?.toIntOrNull() ?: year) <= year - 15 }.distinctBy { it.id }.take(8).onEach { used += it.id }
     if (archive.isNotEmpty()) out += TvJournalBlock.Cards(TvRowModel("archive", "From the archive", archive.map { it.toCard("archive") }),
         "From the archive", "Films that have earned their place", "Highly rated, and at least fifteen years old")
 
     extras?.unexpected?.let { out += TvJournalBlock.Unexpected(it) }
 
-    val fresh = f.newReleases.filter { it.id !in used }.distinctBy { it.id }.take(6).onEach { used += it.id }
+    val fresh = (if (state.layout.isHidden(com.dipash.app.core.data.home.HomeLayout.NEW)) emptyList() else f.newReleases).filter { it.id !in used }.distinctBy { it.id }.take(6).onEach { used += it.id }
     if (fresh.isNotEmpty()) out += TvJournalBlock.Fresh(fresh)
 
     extras?.reasons?.let { out += TvJournalBlock.Reasons(it) }
@@ -288,6 +290,7 @@ internal fun tvJournalBlocks(state: HomeUiState, extras: JournalExtras?, today: 
         val kicker = when {
             r.key == "watchlist" -> "Saved for later"
             r.key == "series" -> "On the small screen"
+            r.key == ORGANISE_ROW -> "Your Home"
             r.key.startsWith("addon-") -> state.addonRows.firstOrNull { "addon-" + it.catalog.key == r.key }?.let { "From ${it.catalog.addonName}" } ?: "From the collection"
             else -> "From the collection"
         }

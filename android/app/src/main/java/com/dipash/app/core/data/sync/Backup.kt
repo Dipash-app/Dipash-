@@ -105,6 +105,9 @@ class Backup(
                 put("whoCards", com.dipash.app.core.player.WhoCardsMode.parse(s.player.whoCards).key)
             }
         }
+        // Organise Home rows: in backups and Send my setup, but outside "settings", which the sync file copies to every
+        // device automatically (each device keeps its own order once set up: a phone and a TV are used differently).
+        prefs?.homeLayout?.takeIf { !it.isDefault }?.let { put("homeRows", json.parseToJsonElement(it.encode())) }
         if (includeAddresses) {
             addonRows?.let { list ->
                 putJsonArray("addons") { list.forEach { a -> add(buildJsonObject { put("url", a.entry.manifestUrl); put("enabled", a.entry.enabled) }) } }
@@ -138,6 +141,7 @@ class Backup(
             val key = o.s("key")?.takeIf { it.startsWith("tt") } ?: return@forEach
             playback.import(PlaybackEntry(key, "", o.s("title") ?: key, "Backup", o.l("positionMs"), o.l("durationMs"), o.b("finished"), o.l("updatedAt"))); hist++
         }
+        (root["homeRows"] as? JsonArray)?.let { rows -> settings?.setHomeLayout(com.dipash.app.core.data.home.HomeLayout.decode(rows.toString())) }
         var restoredSettings = false
         (root["settings"] as? JsonObject)?.let { s -> settings?.let { repo ->
             if (s.s("lookMode") != null) repo.setLook(com.dipash.app.core.design.Look.read(s.s("lookMode"), s.s("paletteDark"), s.s("paletteLight"), ThemeMode.parse(s.s("theme"))))

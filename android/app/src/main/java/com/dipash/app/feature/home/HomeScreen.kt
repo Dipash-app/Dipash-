@@ -1,5 +1,7 @@
 package com.dipash.app.feature.home
 
+import com.dipash.app.core.data.home.HomeLayout
+
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import com.dipash.app.core.design.components.initialFocus
@@ -127,10 +129,12 @@ fun HomeContent(
     /** Cinema Journal: blocks made from your own films (null until loaded, or off). */
     journalExtras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
+    /** Organise Home rows, offered at the end of Home. */
+    onOrganise: (() -> Unit)? = null,
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds, visiblePerRow = 6) { JournalRows }
-        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson)
+        JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise)
         return
     }
     val s = Dipash.spacing
@@ -166,56 +170,74 @@ fun HomeContent(
             item("error") { ErrorState(f.error, onRetry) }
             return@LazyColumn
         }
-        if (state.continueWatching.isNotEmpty()) {
-            item("continue") {
-                Column(Modifier.padding(top = s.xl)) {
-                    SectionHeader("Continue Watching")
-                    LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
-                        items(state.continueWatching, key = { it.key }) { e -> ContinueCard(e, { onPlay(e) }, poster = e.imdbId?.let { state.posters[it] } ?: e.poster) }
-                    }
-                }
-            }
-        }
-        if (scenes.moments.isNotEmpty()) {
-            item("scenes") { YourScenesRow(scenes, Modifier.padding(top = if (state.continueWatching.isNotEmpty()) s.section else s.xl)) }
-        }
-        if (state.upNext.isNotEmpty()) {
-            item("upnext") {
-                Column(Modifier.padding(top = s.section)) {
-                    SectionHeader("Continue Series")
-                    LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
-                        items(state.upNext, key = { it.target.videoId }) { u ->
-                            ProgressPosterCard(
-                                u.show.poster, u.show.name, "Next · S${u.episode.season} E${u.episode.number}", null,
-                                u.episode.name, { onUpNext(u) },
-                            )
+        // Rows in the order the user chose (Organise Home rows); hidden ones are skipped (and weren't fetched).
+        var first = true
+        fun top() = (if (first) s.xl else s.section).also { first = false }
+        val loadingRows = f.loading
+        state.order(tv = false).forEach { r ->
+            when (r.id) {
+                HomeLayout.CONTINUE -> if (state.continueWatching.isNotEmpty()) {
+                    val pad = top()
+                    item("continue") {
+                        Column(Modifier.padding(top = pad)) {
+                            SectionHeader(r.title)
+                            LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
+                                items(state.continueWatching, key = { it.key }) { e -> ContinueCard(e, { onPlay(e) }, poster = e.imdbId?.let { state.posters[it] } ?: e.poster) }
+                            }
                         }
                     }
                 }
-            }
-        }
-        f.tonightsPick?.let { pick ->
-            item("pick") {
-                Column(Modifier.padding(top = s.section)) {
-                    BackdropCard(pick, label = "Tonight’s pick", onClick = { onOpen(pick) }, modifier = Modifier.padding(horizontal = s.screen))
+                HomeLayout.SCENES -> if (scenes.moments.isNotEmpty()) { val pad = top(); item("scenes") { YourScenesRow(scenes, Modifier.padding(top = pad)) } }
+                HomeLayout.UP_NEXT -> if (state.upNext.isNotEmpty()) {
+                    val pad = top()
+                    item("upnext") {
+                        Column(Modifier.padding(top = pad)) {
+                            SectionHeader(r.title)
+                            LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = s.screen), horizontalArrangement = Arrangement.spacedBy(s.md)) {
+                                items(state.upNext, key = { it.target.videoId }) { u ->
+                                    ProgressPosterCard(
+                                        u.show.poster, u.show.name, "Next · S${u.episode.season} E${u.episode.number}", null,
+                                        u.episode.name, { onUpNext(u) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                HomeLayout.PICK -> f.tonightsPick?.let { pick ->
+                    val pad = top()
+                    item("pick") {
+                        Column(Modifier.padding(top = pad)) {
+                            BackdropCard(pick, label = r.title, onClick = { onOpen(pick) }, modifier = Modifier.padding(horizontal = s.screen))
+                        }
+                    }
+                }
+                HomeLayout.PICKED -> state.because.filter { it.heading == HomeViewModel.PICKED_HEADING }.forEach { b -> row("because-" + b.heading, r.title, b.items, onOpen, top()) }
+                HomeLayout.BECAUSE -> state.because.filter { it.heading != HomeViewModel.PICKED_HEADING }.forEach { b -> row("because-" + b.heading, b.heading, b.items, onOpen, top()) }
+                HomeLayout.WATCHLIST -> if (state.watchlist.isNotEmpty()) row("watchlist", r.title, state.watchlist, onOpen, top())
+                HomeLayout.MOVIES -> if (f.trendingMovies.isNotEmpty()) row("movies", r.title, f.trendingMovies, onOpen, top())
+                    else if (loadingRows) placeholder("ph-movies", top())
+                HomeLayout.SERIES -> if (f.trendingSeries.isNotEmpty()) row("series", r.title, f.trendingSeries, onOpen, top())
+                    else if (loadingRows) placeholder("ph-series", top())
+                HomeLayout.NEW -> if (f.newReleases.isNotEmpty()) row("new", r.title, f.newReleases, onOpen, top())
+                    else if (loadingRows) placeholder("ph-new", top())
+                HomeLayout.TOP -> if (f.topRated.isNotEmpty()) row("top", r.title, f.topRated, onOpen, top(), "The highest rated films")
+                    else if (loadingRows) placeholder("ph-top", top())
+                else -> state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { a ->
+                    row("addon-" + a.catalog.key, r.title, a.items, onOpen, top(), "From ${a.catalog.addonName}")
                 }
             }
         }
-        state.because.forEach { b -> row("because-" + b.heading, b.heading, b.items, onOpen, s.section) }
-        if (state.watchlist.isNotEmpty()) row("watchlist", "Your Watchlist", state.watchlist, onOpen, s.section)
-        if (f.trendingMovies.isNotEmpty()) row("movies", "Trending Movies", f.trendingMovies, onOpen, s.section)
-        if (f.trendingSeries.isNotEmpty()) row("series", "Trending Series", f.trendingSeries, onOpen, s.section)
-        if (f.newReleases.isNotEmpty()) row("new", "New This Year", f.newReleases, onOpen, s.section)
-        if (f.topRated.isNotEmpty()) row("top", "All-Time Greats", f.topRated, onOpen, s.section, "The highest rated films")
-        // Rows appear as each catalogue arrives; placeholders below them stand for the ones still on their way.
-        if (f.loading) {
-            val missing = listOf(f.trendingMovies, f.trendingSeries, f.newReleases, f.topRated).count { it.isEmpty() }.coerceAtMost(3)
-            repeat(missing) { i -> item("ph$i") { Column(Modifier.padding(top = s.section)) { Shimmer(Modifier.padding(horizontal = s.screen).size(160.dp, 20.dp)); Spacer(Modifier.height(s.md)); PosterRowPlaceholder() } } }
-        }
-        state.addonRows.forEach { r ->
-            row("addon-" + r.catalog.key, r.catalog.name, r.items, onOpen, s.section, "From ${r.catalog.addonName}")
-        }
+        if (onOrganise != null && !f.loading) item("organise") { OrganiseLink(onOrganise, Modifier.padding(top = s.section)) }
     }
+    }
+}
+
+/** Stands for a catalogue still on its way. */
+private fun androidx.compose.foundation.lazy.LazyListScope.placeholder(key: String, top: androidx.compose.ui.unit.Dp) {
+    item(key) {
+        val s = Dipash.spacing
+        Column(Modifier.padding(top = top)) { Shimmer(Modifier.padding(horizontal = s.screen).size(160.dp, 20.dp)); Spacer(Modifier.height(s.md)); PosterRowPlaceholder() }
     }
 }
 
@@ -533,3 +555,13 @@ private fun HeroPlaceholder() {
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun Modifier.enterAt(target: androidx.compose.ui.focus.FocusRequester): Modifier =
     focusProperties { enter = { target } }.focusGroup()
+
+/** "Organise Home rows" at the end of Home (also in Settings → Appearance). */
+@Composable
+internal fun OrganiseLink(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.TextButton(onClick = onClick, modifier = Modifier.testTag("organiseHomeRows")) {
+            Text("Organise Home rows", color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}

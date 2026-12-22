@@ -1,5 +1,7 @@
 package com.dipash.app.navigation
 
+import kotlinx.coroutines.flow.map
+
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -297,7 +299,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             enterTransition = enter, exitTransition = exit, popEnterTransition = enter, popExitTransition = exit,
         ) {
             screen(Tab.Home.route) {
-                val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb, container.homeFeeds) }
+                val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb, container.homeFeeds,
+                    layoutFlow = container.settings.settings.map { it.homeLayout }) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 // Owned by this entry so the stream page (pushed on top) shares it, as from a title page.
                 val streamsVm = viewModel { StreamsViewModel(container.addons, container.debrid, container.settings, container.streamPrefetch, container.downloads) }
@@ -326,6 +329,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onToggleSave = vm::toggleWatchlist,
                         extras = if (tvJournal) journalExtras else null,
                         onPerson = { nav.navigate("person/$it") },
+                        onOrganise = { nav.navigate("home/rows") },
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
@@ -339,6 +343,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         topCards = com.dipash.app.feature.capsules.rememberHomeCards(openExhibit, openCapsule),
                         onBrowse = browse,
                         journalExtras = journalExtras,
+                        onOrganise = { nav.navigate("home/rows") },
                         onPerson = { nav.navigate("person/$it") },
                         scenes = com.dipash.app.feature.home.ScenesUi(
                             moments = homeMoments,
@@ -515,6 +520,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     mdbListConnected = mdbConnected,
                     onMdbList = { nav.navigate("mdblist") },
                     onTmdb = { nav.navigate("tmdb") },
+                    onHomeRows = { nav.navigate("home/rows") },
                     onAudioLanguages = vm::setAudioLanguages,
                     onAutoSubtitles = vm::setAutoSubtitles,
                     openSubtitlesConnected = osConnected,
@@ -699,6 +705,19 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val vm = viewModel { PersonViewModel(container.tmdb, pid, container.wikidata) }
                 val state by vm.state.collectAsStateWithLifecycle()
                 if (tv) com.dipash.app.feature.tv.TvPerson(state, vm::load, open) else PersonContent(state, padding, { nav.popBackStack() }, vm::load, open)
+            }
+            screen("home/rows") {
+                val settings by container.settings.settings.collectAsStateWithLifecycle(null)
+                val catalogs by container.addons.catalogs.collectAsStateWithLifecycle(emptyList())
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                settings?.let { st ->
+                    com.dipash.app.feature.home.OrganiseRowsContent(
+                        st.homeLayout,
+                        com.dipash.app.core.data.home.HomeLayout.builtIn(tv) + catalogs.map { com.dipash.app.feature.home.rowInfoOf(it) },
+                        { l -> scope.launch { container.settings.setHomeLayout(l) } },
+                        padding, onBack = { nav.popBackStack() },
+                    )
+                }
             }
             screen("tmdb") {
                 val vm = viewModel { TmdbViewModel(container.tmdb) }

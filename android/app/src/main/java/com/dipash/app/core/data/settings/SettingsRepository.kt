@@ -133,6 +133,8 @@ data class AppSettings(
     val oneTap4K: Boolean = false,
     /** One-tap Play may pick WEB releases on Real-Debrid (which often refuses them). */
     val oneTapWebOnRd: Boolean = false,
+    /** Organise Home rows: order, names and hidden rows (one layout for this device; travels in backups and setup). */
+    val homeLayout: com.dipash.app.core.data.home.HomeLayout = com.dipash.app.core.data.home.HomeLayout(),
 )
 
 /** Player behaviour the user can change (Settings → Player). */
@@ -226,6 +228,7 @@ class SettingsRepository(private val context: Context) {
     private val oneTapRemuxKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_remux")
     private val oneTap4KKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_4k")
     private val oneTapWebOnRdKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_web_on_rd")
+    private val homeLayoutKey = stringPreferencesKey("home_layout")
     private fun bool(name: String) = androidx.datastore.preferences.core.booleanPreferencesKey(name)
     private val seekStepKey = androidx.datastore.preferences.core.intPreferencesKey("player_seek_step")
     private val swipeSeekKey = bool("player_swipe_seek")
@@ -295,6 +298,7 @@ class SettingsRepository(private val context: Context) {
             oneTapRemux = p[oneTapRemuxKey] ?: false,
             oneTap4K = p[oneTap4KKey] ?: false,
             oneTapWebOnRd = p[oneTapWebOnRdKey] ?: false,
+            homeLayout = com.dipash.app.core.data.home.HomeLayout.decode(p[homeLayoutKey]),
             player = PlayerPrefs(
                 seekStepSec = p[seekStepKey]?.takeIf { it in PlayerPrefs.SEEK_STEPS } ?: 10,
                 swipeSeek = p[swipeSeekKey] ?: true,
@@ -375,6 +379,10 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setOneTapRemux(on: Boolean) { context.dataStore.edit { it[oneTapRemuxKey] = on } }
     suspend fun setOneTap4K(on: Boolean) { context.dataStore.edit { it[oneTap4KKey] = on } }
+    /** The default layout is stored as nothing, so Reset leaves no trace. */
+    suspend fun setHomeLayout(l: com.dipash.app.core.data.home.HomeLayout) {
+        context.dataStore.edit { if (l.isDefault) it.remove(homeLayoutKey) else it[homeLayoutKey] = l.encode() }
+    }
     suspend fun setOneTapWebOnRd(on: Boolean) { context.dataStore.edit { it[oneTapWebOnRdKey] = on } }
 
     /** Subtitle delay remembered per show (or film), in milliseconds. */

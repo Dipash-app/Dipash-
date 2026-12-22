@@ -202,6 +202,8 @@ fun SettingsContent(
     onSubtitles: (SubtitleStyle) -> Unit = {},
     tmdbConnected: Boolean = false,
     onTmdb: () -> Unit = {},
+    /** Organise Home rows (a screen of its own). */
+    onHomeRows: () -> Unit = {},
     mdbListConnected: Boolean = false,
     onMdbList: () -> Unit = {},
     onAudioLanguages: (List<String>) -> Unit = {},
@@ -277,6 +279,12 @@ fun SettingsContent(
         item { if (tvPane) com.dipash.app.feature.tv.TvSettingsHeading(tvSection) else ScreenTitle("Settings") }
         item {
             Section("Appearance", "Theme, accent colour and spoilers") {
+                val hiddenRows = state.homeLayout.rows.count { it.hidden }
+                NavRow(
+                    "Organise Home rows",
+                    if (state.homeLayout.isDefault) "Move, rename or hide Home's rows" else "Your own order" + if (hiddenRows > 0) " · $hiddenRows hidden" else "",
+                    onHomeRows,
+                )
                 // Cinema Journal on phones and TVs (owner): not offered on tablets. Kept on this device only. The TV
                 // gets its own Journal (feature/tv), made for the remote.
                 if (tvPane || androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600) {

@@ -1,5 +1,7 @@
 package com.dipash.app.feature.home
 
+import com.dipash.app.core.data.home.HomeLayout
+
 import com.dipash.app.core.design.components.fadeToBottom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -85,21 +87,22 @@ internal fun JournalHome(
     onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
     extras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
+    onOrganise: (() -> Unit)? = null,
 ) {
     val f = state.feeds
     val c = MaterialTheme.colorScheme
     val feature = f.tonightsPick ?: f.featured.firstOrNull()
     // Films already given a place on the page aren't repeated lower down.
     val used = HashSet<String>().apply { feature?.let { add(it.id) } }
-    val shelf = state.because.firstOrNull()?.let { it.heading to it.items } ?: f.topRated.takeIf { it.isNotEmpty() }?.let { "The art of the essential" to it }
+    val shelf = state.because.firstOrNull()?.let { it.heading to it.items } ?: f.topRated.takeIf { it.isNotEmpty() && !state.layout.isHidden(HomeLayout.TOP) }?.let { "The art of the essential" to it }
     // "Discover more" only where a full page stands behind the shelf: the top-rated catalogue.
     val shelfMore = if (state.because.isEmpty()) com.dipash.app.feature.discover.BrowseSpec(TitleType.Movie, "top", "") else null
     val shelfItems = shelf?.second.orEmpty().filter { it.id !in used }.take(6).also { l -> l.forEach { used += it.id } }
-    val spread = f.trendingMovies.filter { it.id !in used }.take(3).also { l -> l.forEach { used += it.id } }
+    val spread = (if (state.layout.isHidden(HomeLayout.MOVIES)) emptyList() else f.trendingMovies).filter { it.id !in used }.take(3).also { l -> l.forEach { used += it.id } }
     val currentYear = today.year
-    val archive = f.topRated.filter { it.id !in used && (it.year?.take(4)?.toIntOrNull() ?: currentYear) <= currentYear - 15 }.take(6)
+    val archive = (if (state.layout.isHidden(HomeLayout.TOP)) emptyList() else f.topRated).filter { it.id !in used && (it.year?.take(4)?.toIntOrNull() ?: currentYear) <= currentYear - 15 }.take(6)
         .also { l -> l.forEach { used += it.id } }
-    val fresh = f.newReleases.filter { it.id !in used }.take(5)
+    val fresh = (if (state.layout.isHidden(HomeLayout.NEW)) emptyList() else f.newReleases).filter { it.id !in used }.take(5)
     // The page takes a faint colour from the day's feature, behind the masthead only.
     val glow = rememberArtworkGlow(feature?.background?.let { ImageUrls.sized(it, ImageUrls.BACKDROP) })
 
@@ -125,8 +128,13 @@ internal fun JournalHome(
             f.loading -> item("featurePh") { Column(Modifier.padding(horizontal = Edge)) { Shimmer(Modifier.fillMaxWidth().aspectRatio(16f / 10f)); Spacer(Modifier.height(16.dp)); Shimmer(Modifier.size(220.dp, 28.dp)) } }
         }
         extras?.anniversaries?.firstOrNull()?.let { a -> item("anniversary") { SpecialEdition(a, onOpen) } }
-        if (state.continueWatching.isNotEmpty() || state.upNext.isNotEmpty()) item("continue") { ContinueStory(state, onPlay, onUpNext) }
-        if (scenes.moments.isNotEmpty()) item("scenes") { YourScenesRow(scenes, Modifier.padding(top = Gap)) }
+        // Organise Home rows: the edition's pieces leave out what the user hid; the plain rows below follow their order.
+        val story = state.copy(
+            continueWatching = if (state.layout.isHidden(HomeLayout.CONTINUE)) emptyList() else state.continueWatching,
+            upNext = if (state.layout.isHidden(HomeLayout.UP_NEXT)) emptyList() else state.upNext,
+        )
+        if (story.continueWatching.isNotEmpty() || story.upNext.isNotEmpty()) item("continue") { ContinueStory(story, onPlay, onUpNext) }
+        if (scenes.moments.isNotEmpty() && !state.layout.isHidden(HomeLayout.SCENES)) item("scenes") { YourScenesRow(scenes, Modifier.padding(top = Gap)) }
         if (shelf != null && shelfItems.isNotEmpty()) item("shelf") { CuratorsShelf(shelf.first, shelfItems, onOpen, shelfMore?.let { m -> { onBrowse(m) } }) }
         if (spread.size == 3) item("spread") { Spread(spread, onOpen) }
         extras?.doubleFeature?.let { d -> item("double") { DoubleFeatureBlock(d, onOpen, onPerson) } }
@@ -135,11 +143,21 @@ internal fun JournalHome(
         if (fresh.isNotEmpty()) item("fresh") { FreshList(fresh, onOpen) }
         extras?.reasons?.let { r -> item("reasons") { ThreeReasonsBlock(r, onOpen) } }
         extras?.places?.takeIf { it.isNotEmpty() }?.let { p -> item("earth") { SomewhereOnEarth(p, onOpen) } }
-        if (f.trendingSeries.isNotEmpty()) row("series", "On the small screen", "Series people are watching now", f.trendingSeries, onOpen)
-        if (state.watchlist.isNotEmpty()) row("saved", "Saved for later", null, state.watchlist, onOpen)
-        state.because.drop(1).forEach { b -> row("because-" + b.heading, b.heading, null, b.items, onOpen) }
-        state.addonRows.forEach { r -> row("addon-" + r.catalog.key, r.catalog.name, "From ${r.catalog.addonName}", r.items, onOpen) }
+        val shelfRow = state.because.firstOrNull()?.heading
+        state.order(tv = false).forEach { r ->
+            when (r.id) {
+                HomeLayout.SERIES -> if (f.trendingSeries.isNotEmpty()) row("series", state.nameOf(r.id, "On the small screen"), "Series people are watching now", f.trendingSeries, onOpen)
+                HomeLayout.WATCHLIST -> if (state.watchlist.isNotEmpty()) row("saved", state.nameOf(r.id, "Saved for later"), null, state.watchlist, onOpen)
+                HomeLayout.PICKED, HomeLayout.BECAUSE -> state.because
+                    .filter { b -> (b.heading == HomeViewModel.PICKED_HEADING) == (r.id == HomeLayout.PICKED) && b.heading != shelfRow }
+                    .forEach { b -> row("because-" + b.heading, if (r.id == HomeLayout.PICKED) r.title else b.heading, null, b.items, onOpen) }
+                else -> state.addonRows.firstOrNull { HomeLayout.addonId(it.catalog.key) == r.id }?.let { a ->
+                    row("addon-" + a.catalog.key, r.title, "From ${a.catalog.addonName}", a.items, onOpen)
+                }
+            }
+        }
         if (f.loading && feature != null) item("loadingMore") { Column(Modifier.padding(Edge)) { Shimmer(Modifier.size(180.dp, 22.dp)); Spacer(Modifier.height(12.dp)); Shimmer(Modifier.fillMaxWidth().height(160.dp)) } }
+        if (onOrganise != null && !f.loading) item("organise") { OrganiseLink(onOrganise, Modifier.padding(top = Gap)) }
         item("colophon") {
             Text(
                 "— End of today's edition —", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),

@@ -29,8 +29,10 @@ import com.dipash.app.core.model.Episode
 import com.dipash.app.core.model.TitleDetails
 import com.dipash.app.feature.streams.StreamTarget
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import com.dipash.app.core.data.home.HomeLayout
 
 data class HomeFeeds(
     val loading: Boolean = true,
@@ -52,6 +54,11 @@ data class BecauseRow(val seed: String, val items: List<Title>, val heading: Str
 /** A row from an installed add-on's catalog. */
 data class AddonRow(val catalog: AddonCatalog, val items: List<Title>)
 
+private val HIDDEN_ELSEWHERE = emptySet<String>()
+
+fun AddonCatalog.rowInfo() = com.dipash.app.core.data.home.RowInfo(HomeLayout.addonId(key), name, addonName)
+fun rowInfoOf(c: AddonCatalog) = c.rowInfo()
+
 data class HomeUiState(
     val feeds: HomeFeeds = HomeFeeds(),
     val watchlist: List<Title> = emptyList(),
@@ -61,7 +68,21 @@ data class HomeUiState(
     val because: List<BecauseRow> = emptyList(),
     /** Poster artwork for played titles, by IMDb id, taken from their metadata. */
     val posters: Map<String, String> = emptyMap(),
+    /** Organise Home rows: the user's order, names and hidden rows. */
+    val layout: HomeLayout = HomeLayout(),
+    /** Every enabled add-on catalog, loaded or not (Organise Home rows lists hidden ones too). */
+    val catalogs: List<AddonCatalog> = emptyList(),
 ) {
+    /** The rows this Home can show ([tv]: the TV's), in the user's order, hidden ones included. */
+    fun arranged(tv: Boolean): List<com.dipash.app.core.data.home.ArrangedRow> =
+        layout.arrange(HomeLayout.builtIn(tv) + catalogs.filter { it.key !in HIDDEN_ELSEWHERE }.map { it.rowInfo() })
+
+    /** The shown rows, in order. */
+    fun order(tv: Boolean): List<com.dipash.app.core.data.home.ArrangedRow> = arranged(tv).filter { !it.hidden }
+
+    /** A row's name as the user set it. */
+    fun nameOf(id: String, fallback: String): String = layout.rows.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } ?: fallback
+
     val watchlistIds: Set<String> = watchlist.mapTo(HashSet()) { it.id }
 }
 
@@ -75,8 +96,12 @@ class HomeViewModel(
     private val feedCache: HomeFeedCache? = null,
     /** How long the banner may wait for TMDB's trending titles before it settles on Cinemeta's. */
     private val trendingCapMs: Long = TRENDING_CAP_MS,
+    /** Organise Home rows (Settings); hidden rows aren't fetched at all. */
+    private val layoutFlow: kotlinx.coroutines.flow.Flow<HomeLayout> = kotlinx.coroutines.flow.flowOf(HomeLayout()),
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
+    private val layout = MutableStateFlow(HomeLayout())
+    private val catalogs = MutableStateFlow<List<AddonCatalog>>(emptyList())
     private val feeds = MutableStateFlow(HomeFeeds())
     private val addonRows = MutableStateFlow<List<AddonRow>>(emptyList())
     private val upNext = MutableStateFlow<List<UpNext>>(emptyList())
@@ -90,6 +115,12 @@ class HomeViewModel(
         combine(feeds, library.watchlist, playback.continueWatching, addonRows) { f, w, c, a -> HomeUiState(f, w, c, a) },
         upNext, because, ratings, posters,
     ) { s, u, b, r, p -> s.copy(upNext = u, because = b, posters = p).withRatings(r) }
+        .combine(combine(layout, catalogs) { l, c -> l to c }) { s, (l, c) ->
+            // A hidden recommendation row is gone from every look (the Journal's shelf included).
+            s.copy(layout = l, catalogs = c, because = s.because.filter { b ->
+                !l.isHidden(if (b.heading == PICKED_HEADING) HomeLayout.PICKED else HomeLayout.BECAUSE)
+            })
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {
@@ -136,7 +167,7 @@ class HomeViewModel(
         // Because you watched: TMDB recommendations for the latest titles watched or saved (only with a key).
         tmdb?.let { api ->
             viewModelScope.launch {
-                combine(api.connected, playback.recent, library.watchlist) { c, r, w -> Triple(c, r, w) }
+                combine(api.connected, playback.recent, library.watchlist, layout) { c, r, w, l -> Triple(c && !(l.isHidden(HomeLayout.PICKED) && l.isHidden(HomeLayout.BECAUSE)), r, w) }
                     .map { (c, r, w) -> if (!c) emptyList() else seeds(r, w) }
                     .distinctUntilChanged()
                     .collectLatest { seeds ->
@@ -147,7 +178,7 @@ class HomeViewModel(
                         val picks = picksFor(found)
                         val seen = picks.mapTo(HashSet()) { it.id }
                         val rest = found.map { r -> r.copy(items = r.items.filter { seen.add(it.id) }) }.filter { it.items.size >= 4 }
-                        because.value = (if (picks.size >= 4) listOf(BecauseRow("", picks, heading = "Picked for you")) else emptyList()) + rest
+                        because.value = (if (picks.size >= 4) listOf(BecauseRow("", picks, heading = PICKED_HEADING)) else emptyList()) + rest
                     }
             }
         }
@@ -197,7 +228,17 @@ class HomeViewModel(
     }
 
     companion object {
-        private const val MAX_ADDON_ROWS = 12
+        /** Add-on rows loaded at most: the first ones the user shows (Organise Home rows decides which). */
+        const val MAX_ADDON_ROWS = 12
+        const val PICKED_HEADING = "Picked for you"
+        /** Rows whose catalogue isn't fetched while hidden. */
+        private val SLOT_ROWS = listOf(HomeLayout.NEW, HomeLayout.TOP, HomeLayout.PICK)
+
+        /** The add-on catalogs to load: shown ones, in the user's order, up to [MAX_ADDON_ROWS]. Hidden ones never load. */
+        fun catalogsToLoad(all: List<AddonCatalog>, layout: HomeLayout, tv: Boolean = false): List<AddonCatalog> {
+            val byId = all.associateBy { HomeLayout.addonId(it.key) }
+            return layout.shown(HomeLayout.builtIn(tv) + all.map { it.rowInfo() }).mapNotNull { byId[it] }.take(MAX_ADDON_ROWS)
+        }
         private const val MAX_SHOWS = 10
         const val TRENDING_CAP_MS = 1_500L
 
@@ -223,17 +264,34 @@ class HomeViewModel(
         // Add-on rows follow the installed/enabled add-ons; each row loads on its own and empty ones are hidden.
         addons?.let { repo ->
             viewModelScope.launch {
-                repo.catalogs.distinctUntilChanged().collectLatest { catalogs ->
-                    val loaded = coroutineScope {
-                        catalogs.take(MAX_ADDON_ROWS).map { c -> async { runCatching { AddonRow(c, repo.catalogPage(c, 0)) }.getOrNull() } }.awaitAll()
+                // Rows already loaded are kept when only the order or names change (no fetching again).
+                val loadedRows = HashMap<String, AddonRow?>()
+                repo.catalogs.distinctUntilChanged().onEach { catalogs.value = it }
+                    .combine(layout) { all, l -> catalogsToLoad(all, l) }
+                    .distinctUntilChanged()
+                    .collectLatest { wanted ->
+                        val loaded = coroutineScope {
+                            wanted.map { c -> async { if (c.key in loadedRows) loadedRows[c.key] else runCatching { AddonRow(c, repo.catalogPage(c, 0)) }.getOrNull().also { loadedRows[c.key] = it } } }.awaitAll()
+                        }
+                        addonRows.value = loaded.filterNotNull().filter { it.items.isNotEmpty() }
                     }
-                    addonRows.value = loaded.filterNotNull().filter { it.items.isNotEmpty() }
-                }
             }
         }
     }
 
-    init { start() }
+    init {
+        // The layout first (a stored setting, read at once), then Home loads without the rows the user hid.
+        viewModelScope.launch {
+            var first = true
+            layoutFlow.distinctUntilChanged().collect { l ->
+                val before = layout.value
+                layout.value = l
+                if (first) { first = false; start() }
+                // A catalogue that was hidden (and so never fetched) is shown again: load Home again, quietly.
+                else if (SLOT_ROWS.any { row -> before.isHidden(row) && !l.isHidden(row) }) refresh()
+            }
+        }
+    }
 
     /** Home's five catalogues, by where they go. Popular first: they are the top of the page and the banner. */
     private enum class Slot { Movies, Series, Fresh, Top, TopSeries }
@@ -287,7 +345,14 @@ class HomeViewModel(
             Slot.Movies to Feed.Popular(TitleType.Movie), Slot.Series to Feed.Popular(TitleType.Series),
             Slot.Fresh to Feed.Year(TitleType.Movie, day.year), Slot.Top to Feed.TopRated(TitleType.Movie), Slot.TopSeries to Feed.TopRated(TitleType.Series),
         )
-        val pending = feedsFor.mapValues { (_, feed) -> async { load(feed) } }
+        // Rows the user hid aren't fetched (the banner's popular rows always are; Tonight's pick needs the top ones).
+        val l = layout.value
+        val skip = buildSet {
+            if (l.isHidden(HomeLayout.NEW)) add(Slot.Fresh)
+            if (l.isHidden(HomeLayout.TOP) && l.isHidden(HomeLayout.PICK)) add(Slot.Top)
+            if (l.isHidden(HomeLayout.PICK)) add(Slot.TopSeries)
+        }
+        val pending = feedsFor.filterKeys { it !in skip }.mapValues { (_, feed) -> async { load(feed) } }
 
         // The saved copy first, if nothing newer is on screen.
         savedRead?.await()?.let { copy ->
@@ -298,6 +363,7 @@ class HomeViewModel(
         // What stays on screen until each fresh row replaces it: the saved copy, or (a refresh) the rows shown now.
         val base = saved ?: feeds.value.takeIf { it.hasRows }
         val rows = Rows()
+        skip.forEach { rows.got[it] = emptyList() }
         var hero: List<Title>? = null
         var pick: Title? = null
         var pickDone = false
@@ -326,6 +392,7 @@ class HomeViewModel(
         var upgrade: kotlinx.coroutines.Job? = null
         // Rows land in the order they arrive (each catalogue is its own request).
         val order = kotlinx.coroutines.channels.Channel<Slot>(Slot.entries.size)
+
         pending.forEach { (slot, d) -> launch { d.join(); order.send(slot) } }
         repeat(pending.size) {
             val slot = order.receive()
@@ -352,7 +419,7 @@ class HomeViewModel(
         upgrade?.join()
         trending.cancel()
 
-        if (Slot.entries.all { rows[it] == null }) {
+        if (Slot.entries.all { rows[it].isNullOrEmpty() }) {
             // Nothing arrived: keep the saved Home if there is one, or say what's wrong.
             feeds.value = base?.copy(loading = false, error = null)
                 ?: HomeFeeds(loading = false, error = "Check your internet connection and try again.")
