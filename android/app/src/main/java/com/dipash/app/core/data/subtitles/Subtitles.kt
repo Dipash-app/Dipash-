@@ -266,6 +266,9 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
             val pref = languages.map { SubLang.norm(it) }
             return list.sortedWith(compareBy<SubtitleResult>(
                 { pref.indexOf(it.lang).let { i -> if (i < 0) pref.size else i } },
+                // Made for the playing release (its group named): first, whatever its frame-rate label says. Those labels
+                // are often wrong (key window: one marked 23.976 ran at 25, one marked 30 at 23.976).
+                { if (sameGroup(it.label, release)) 0 else 1 },
                 // Timed for another frame rate (25 vs 23.976): those drift out of step, so they come after.
                 // Half a film (CD1 or CD2 of a two-disc release): its second half is missing or restarts its clock.
                 { if (CD_PART.containsMatchIn(it.label)) 1 else 0 },
@@ -279,12 +282,18 @@ class SubtitleFinder(private val addons: AddonRepository, private val os: OpenSu
         private val RES = listOf("2160p", "1080p", "720p", "480p")
 
         /** How closely a subtitle's name matches the playing release: group 3, source 2, resolution 1. */
+        /** The playing file's release group (the "-SPARKS" at the end) is named in [label]. */
+        fun sameGroup(label: String, release: String?): Boolean {
+            if (release.isNullOrBlank()) return false
+            val group = Regex("-([a-z0-9]{2,12})(?:\\.[a-z0-9]{2,4})?$").find(release.lowercase().substringBefore('\n').trim())?.groupValues?.get(1)
+            return group != null && Regex("(?<![a-z0-9])$group(?![a-z0-9])").containsMatchIn(label.lowercase())
+        }
+
         fun releaseMatch(label: String, release: String?): Int {
             if (release.isNullOrBlank()) return 0
             val a = label.lowercase(); val b = release.lowercase()
             var score = 0
-            val group = Regex("-([a-z0-9]{2,12})(?:\\.[a-z0-9]{2,4})?$").find(b.substringBefore('\n').trim())?.groupValues?.get(1)
-            if (group != null && Regex("(?<![a-z0-9])$group(?![a-z0-9])").containsMatchIn(a)) score += 3
+            if (sameGroup(label, release)) score += 3
             SOURCES.firstOrNull { Regex(it).containsMatchIn(b) }?.let { if (Regex(it).containsMatchIn(a)) score += 2 }
             RES.firstOrNull { it in b }?.let { if (it in a) score += 1 }
             return score

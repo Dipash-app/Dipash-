@@ -2502,7 +2502,10 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
         }
         if (stepMs == null) sideScale = 1.0
         subtitleDelay.us = if (stepMs == null) 0 else (subtitleDelay.us + stepMs * 1000).coerceIn(-30_000_000, 30_000_000)
-        player?.let { it.seekTo(it.currentPosition) } // re-pick cues with the new offset
+        // The player's own subtitles re-pick their cues with a seek. An added subtitle Dipash draws reads the timing
+        // live: no seek, which would flush the sound (restarting auto-sync's listening) and can stutter on large files.
+        if (side != null) { sideShown = emptyList(); handler.removeCallbacks(sideTick); sideTick.run() }
+        else player?.let { it.seekTo(it.currentPosition) }
         saveDelay()
         panel.refresh()
     }
@@ -3828,11 +3831,12 @@ class PlayerActivity : ComponentActivity(), GestureLayer.Callbacks {
     override fun onStart() {
         super.onStart()
         com.dipash.app.core.connect.RemoteBus.target = remote
+        if (side != null) { handler.removeCallbacks(sideTick); sideTick.run() }
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode) player?.pause()
+        if (!isInPictureInPictureMode) { player?.pause(); handler.removeCallbacks(sideTick) } // no waking every 300 ms in the background
         if (com.dipash.app.core.connect.RemoteBus.target === remote) com.dipash.app.core.connect.RemoteBus.target = null
     }
 

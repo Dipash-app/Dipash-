@@ -50,6 +50,15 @@ class PlayerSideSubtitleTest {
                 assertEquals(listOf("Later"), a.sideLines()) // the lines follow the position
                 assertEquals(0, a.subtitleReloads)
             }
+            // Out of sight: the tick stops (no waking every 300 ms in the background), and starts again on return.
+            sc.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            sc.onActivity { a -> a.testPosition = 500 }
+            repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+            sc.onActivity { a -> assertEquals(listOf("Later"), a.sideLines()) }
+            sc.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            sc.onActivity { a ->
+                assertEquals(listOf("We followed it."), a.sideLines())
+            }
         }
     }
 

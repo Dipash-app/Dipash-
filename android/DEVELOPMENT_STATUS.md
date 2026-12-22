@@ -57,8 +57,10 @@ update".
   and choosing one of them (or Off) ends it. The Subtitles button hides and shows it. Only TTML still goes to the player
   (a reload). Formatting inside the file (italics, positions) isn't kept.
 - **OpenSubtitles v3's answer:** each row shows the release it was made for (movieReleaseName, else the file name or
-  group), ranked: same release first, and subtitles timed for another frame rate (fpsMilli vs the video's) after the
-  rest in that language. 30 more language codes (Czech, Greek, Serbian, Romanian, Hebrew, Ukrainian…).
+  group), ranked: made for the playing release (its group named) first, whatever its frame-rate label says (those
+  labels are often wrong); then half-film CD1/CD2 files and those labelled for another frame rate after the rest in
+  that language. Changing the timing of an added subtitle no longer seeks the video (no sound flush, no stutter), and
+  its drawing timer stops while the player is out of sight (not in picture-in-picture). 30 more language codes (Czech, Greek, Serbian, Romanian, Hebrew, Ukrainian…).
 - Tests: SubtitleAddonTest (subtitles-only manifests with string and object resources, movie and episode paths with the
   file name, HTTP 500, empty, unreadable, timeout, nothing installed, preferred languages in the panel, extensionless,
   gzipped, Windows-1252 and UTF-16 files, TMDB-only ids, the real OpenSubtitles v3 answer shape, release and frame-rate

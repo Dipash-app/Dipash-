@@ -180,4 +180,13 @@ class SubtitleAddonTest {
         assertEquals(emptyList<String>(), side.at(9_000).map { it.text })
         assertEquals(3, side.cues.size) // zero-length lines dropped
     }
+
+    /** fpsMilli labels are often wrong: a subtitle made for the playing release comes first whatever its label says. */
+    @Test fun releaseMatchBeatsAFrameRateLabel() {
+        val list = AddonRepository(Dao(), OkHttpClient()).parseSubtitles("OpenSubtitles v3", """{"subtitles":[""" +
+            item(1, "eng", "Film.2002.1080p.BluRay.x264-OTHER") + "," +
+            item(2, "eng", "Film.2002.1080p.BluRay.x264-SPARKS", fpsMilli = 30000) + "]}")
+        val ranked = SubtitleFinder.rank(list, listOf("en"), "Film.2002.1080p.BluRay.x264-SPARKS.mkv", fps = 23.976)
+        assertEquals(listOf("2", "1"), ranked.map { it.url!!.substringAfterLast('/') })
+    }
 }
