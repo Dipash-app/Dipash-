@@ -120,7 +120,8 @@ internal fun TvJournalHome(
     // element. Plain fields, never observed: a remote press must not recompose the page.
     val spot = rememberSaveable(saver = TvJournalSpot.Saver) { TvJournalSpot() }
     val firstId = blocks.firstNotNullOfOrNull { it.firstSpot }
-    val target = spot.id.ifEmpty { firstId.orEmpty() }
+    // Read when used, not once per composition: the spot can move (a card going away) without this screen recomposing.
+    fun target() = spot.id.ifEmpty { firstId.orEmpty() }
     var restored by remember { mutableStateOf(false) }
     val restore = remember { FocusRequester() }
     val first = remember { FocusRequester() }
@@ -132,15 +133,27 @@ internal fun TvJournalHome(
         if (list.firstVisibleItemIndex != b || list.firstVisibleItemScrollOffset != 0) scope.launch { list.animateScrollToItem(b) }
     }
     fun Modifier.spot(b: Int, id: String): Modifier = this
-        .then(if (!restored && id == target) Modifier.focusRequester(restore) else Modifier)
+        .then(if (!restored && id == target()) Modifier.focusRequester(restore) else Modifier)
         .then(if (id == firstId) Modifier.focusRequester(first) else Modifier)
         .onFocusChanged { if (it.isFocused) onSpot(b, id) }
-    val restoreIn: (String) -> Int = { prefix -> if (!restored && target.startsWith("$prefix#")) target.substringAfterLast('#').toIntOrNull() ?: -1 else -1 }
+    val restoreIn: (String) -> Int = { prefix -> val t = target(); if (!restored && t.startsWith("$prefix#")) t.substringAfterLast('#').toIntOrNull() ?: -1 else -1 }
     // A ready-made row's focused card can go away (its "Loading…" card replaced by posters, or the row hidden because
     // its titles are already on the page): the remote moves to the same place in that row, or to the next block.
+    // It moves only when the list really held the focus and the very card it was on is gone, both read while composing
+    // the change (before the old card is removed): with the remote in the side menu, or on a "Loading…" card that is
+    // still loading, a background change leaves the focus alone.
+    val inList = remember { TvFocusHeld() }
+    val lastBlocks = remember { arrayOfNulls<List<TvJournalBlock>>(1) }
+    val cardGone = remember(blocks) {
+        val old = lastBlocks[0]; lastBlocks[0] = blocks
+        val id = spot.id
+        val oldKey = (old?.firstOrNull { it is TvJournalBlock.Cards && it.row.key == id.substringBefore('#') } as? TvJournalBlock.Cards)
+            ?.row?.items?.getOrNull(id.substringAfterLast('#').toIntOrNull() ?: -1)?.key
+        inList.held && oldKey != null && blocks.none { b -> b is TvJournalBlock.Cards && b.row.items.any { it.key == oldKey } }
+    }
     LaunchedEffect(blocks) {
         val id = spot.id
-        if (!restored || !com.dipash.app.core.data.home.ReadyRows.isReady(id.substringBefore('#'))) return@LaunchedEffect
+        if (!cardGone || !restored || !com.dipash.app.core.data.home.ReadyRows.isReady(id.substringBefore('#'))) return@LaunchedEffect
         val rowKey = id.substringBefore('#'); val i = id.substringAfterLast('#').toIntOrNull() ?: 0
         val same = blocks.indexOfFirst { it is TvJournalBlock.Cards && it.row.key == rowKey }
         val next = if (same >= 0) {
@@ -148,15 +161,16 @@ internal fun TvJournalHome(
             "$rowKey#${i.coerceAtMost(n - 1)}".takeIf { n > 0 }
         } else blocks.drop(spot.block.coerceAtMost(blocks.size)).firstNotNullOfOrNull { it.firstSpot } ?: blocks.lastOrNull { it.firstSpot != null }?.firstSpot
         if (next == null) return@LaunchedEffect
-        // Only when the card the remote was on is gone (same row, card still there: nothing to do).
-        if (next == id && same >= 0) {
-            val stillThere = (blocks[same] as TvJournalBlock.Cards).row.items.getOrNull(i)?.key
-            if (stillThere != null && !stillThere.endsWith(":note")) return@LaunchedEffect
-        }
         spot.id = next
+        // Its block may be off the screen (not composed): bring it up first, as moving there by remote would.
+        val at = if (same >= 0) same else blocks.indexOfFirst { it.firstSpot == next }
+        if (at >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == at }) list.scrollToItem(at)
         restored = false
-        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-        runCatching { restore.requestFocus() }
+        // Asked each frame until the card is there (a few frames at most: the block was just brought into view).
+        for (f in 0 until 8) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (f >= 1 && runCatching { restore.requestFocus() }.isSuccess) break
+        }
         restored = true
     }
 
@@ -165,7 +179,7 @@ internal fun TvJournalHome(
         AmbientGlow(rememberArtworkGlow(feature?.let { it.background ?: it.poster }), editorial = true, moving = false)
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().testTag("tvJournalList"),
+            modifier = Modifier.fillMaxSize().onFocusChanged { inList.held = it.hasFocus }.testTag("tvJournalList"),
             contentPadding = PaddingValues(bottom = 200.dp),
             verticalArrangement = Arrangement.spacedBy(30.dp),
         ) {

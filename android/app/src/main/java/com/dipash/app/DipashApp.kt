@@ -80,13 +80,14 @@ class AppContainer(context: Context) {
     /** Ready-made rows Home has loaded but isn't showing, because their titles are all on Home already. */
     val readyHiddenNow = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
 
-    /** Counts each time a network becomes available (the first, and every return after being offline). */
+    /**
+     * Counts each return of a working connection: once the default network is validated (it really reaches the
+     * internet), once per return. A network that only connected, or stays validated, doesn't count again.
+     */
     val networkReturns: kotlinx.coroutines.flow.StateFlow<Int> by lazy {
         val count = kotlinx.coroutines.flow.MutableStateFlow(0)
         runCatching {
-            context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) { count.value++ }
-            })
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(com.dipash.app.core.network.NetworkReturns { count.value++ })
         }
         count
     }

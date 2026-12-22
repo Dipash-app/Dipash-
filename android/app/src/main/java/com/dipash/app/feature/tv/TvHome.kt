@@ -158,15 +158,23 @@ private fun TvClassicHome(
     // When the focused card goes away (a "Loading…" card replaced by posters, or a ready-made row hidden because its
     // titles are already on Home), the remote moves to the same place in that row, or to the next row: never nowhere.
     var refocus by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // Only when the rows really held the focus as they changed (read while composing the change, before the old card
+    // is removed): with the remote in the side menu, a row updating in the background must not pull it back.
+    val inRows = remember { TvFocusHeld() }
+    val heldAtChange = remember(rows) { inRows.held }
     LaunchedEffect(rows) {
         val key = focused.value?.key ?: return@LaunchedEffect
-        if (!restored || rows.isEmpty() || rows.any { r -> r.items.any { it.key == key } }) return@LaunchedEffect
+        if (!heldAtChange || !restored || rows.isEmpty() || rows.any { r -> r.items.any { it.key == key } }) return@LaunchedEffect
         val r = spot.row.coerceIn(0, rows.lastIndex)
         val i = spot.item.coerceIn(0, rows[r].items.lastIndex)
         spot.row = r; spot.item = i
         refocus = r to i
-        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-        runCatching { restore.requestFocus() }
+        // The row may be off the screen (not composed): bring it into view first, as moving there by remote would.
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == r }) list.scrollToItem(r)
+        for (f in 0 until 8) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (f >= 1 && runCatching { restore.requestFocus() }.isSuccess) break
+        }
         refocus = null
     }
 
@@ -187,7 +195,7 @@ private fun TvClassicHome(
             }
             LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxWidth().weight(1f).testTag("tvRows"),
+                modifier = Modifier.fillMaxWidth().weight(1f).onFocusChanged { inRows.held = it.hasFocus }.testTag("tvRows"),
                 contentPadding = PaddingValues(bottom = 200.dp),
                 verticalArrangement = Arrangement.spacedBy(TvDims.rowGap),
             ) {
@@ -359,6 +367,9 @@ object TvDims {
 private const val HERO_SETTLE_MS = 380L
 
 /** Where the remote was on Home: plain fields, saved with the screen, never observed. */
+/** Whether a part of the page holds the remote's focus (a plain field: written on focus changes, read when composing). */
+internal class TvFocusHeld { var held = false }
+
 internal class TvSpot(var row: Int = 0, var item: Int = 0) {
     companion object {
         val Saver = androidx.compose.runtime.saveable.listSaver<TvSpot, Int>({ listOf(it.row, it.item) }, { TvSpot(it[0], it[1]) })

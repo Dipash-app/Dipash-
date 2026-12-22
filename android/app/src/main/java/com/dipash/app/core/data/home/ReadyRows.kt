@@ -138,7 +138,8 @@ fun HomeLayout.readyInfos(): List<RowInfo> = readyAdded().mapNotNull { readyRow(
 
 /**
  * Loads a ready-made row on demand and keeps it on the phone for [maxAgeMs] (a day), so Home opens at the same speed
- * and an offline Home still shows what was there. One call to the row's source per day at most.
+ * and an offline Home still shows what was there. At most one load per row per day: one call for a Cinemeta row, up to
+ * three page calls for a TMDB row.
  */
 class ReadyRowsRepository(
     private val dir: File,
@@ -156,9 +157,14 @@ class ReadyRowsRepository(
         if (row.source.needsKey && !hasKey()) return@withContext ReadyState.NeedsKey
         val kept = read(key)
         if (kept != null && now() - kept.first < maxAgeMs) return@withContext ReadyState.Loaded(kept.second)
-        val fetched = runCatching { fetch(row.query, country ?: "US") }.getOrNull()?.filter { it.poster != null }
+        // A later page failing keeps what the earlier pages gave, but it's kept as already old, so the next load asks
+        // again instead of keeping a short row for the whole day (offline, it is still there to show).
+        var partial = false
+        val fetched = runCatching { fetch(row.query, country ?: "US") }
+            .recoverCatching { e -> if (e is Partial) { partial = true; e.titles } else throw e }
+            .getOrNull()?.filter { it.poster != null }
         when {
-            !fetched.isNullOrEmpty() -> fetched.take(MAX).let { runCatching { write(key, it) }; ReadyState.Loaded(it) }
+            !fetched.isNullOrEmpty() -> fetched.take(MAX).let { runCatching { write(key, it, if (partial) now() - maxAgeMs else now()) }; ReadyState.Loaded(it) }
             kept != null -> ReadyState.Loaded(kept.second)
             else -> ReadyState.Unavailable
         }
@@ -182,10 +188,10 @@ class ReadyRowsRepository(
         at to (o["titles"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.toTitle() }.takeIf { it.isNotEmpty() }!!
     }.getOrNull()
 
-    private fun write(id: String, titles: List<Title>) {
+    private fun write(id: String, titles: List<Title>, at: Long) {
         dir.mkdirs()
         val text = buildJsonObject {
-            put("at", now())
+            put("at", at)
             put("titles", buildJsonArray {
                 titles.take(MAX).forEach { t -> add(buildJsonObject {
                     put("id", t.id); put("type", t.type.key); put("name", t.name)
@@ -208,11 +214,14 @@ class ReadyRowsRepository(
             // Three pages (about 60 titles), so a row can still fill after leaving out what Home already shows.
             val out = ArrayList<Title>()
             for (page in 1..PAGES) {
-                val got = when (q) {
+                val got = try { when (q) {
                     is ReadyQuery.TmdbDiscover -> api.discoverWith(q.type, q.params, page)
                     ReadyQuery.TmdbGems -> api.hiddenGems(page).map { it.title }
                     is ReadyQuery.TmdbBestOf -> api.bestOf(TitleType.Movie, q.from, q.to, page)
                     is ReadyQuery.Cinemeta, ReadyQuery.TmdbFromCountry -> emptyList()
+                } } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException || out.isEmpty()) throw e
+                    throw Partial(out)
                 }
                 if (got.isEmpty()) break
                 out += got
@@ -225,4 +234,7 @@ class ReadyRowsRepository(
         const val MAX = 60
         private val json = Json { ignoreUnknownKeys = true }
     }
+
+    /** Some pages loaded, then one failed: [titles] are what came before it. */
+    class Partial(val titles: List<Title>) : Exception("partial")
 }

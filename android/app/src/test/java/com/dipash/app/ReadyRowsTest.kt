@@ -2,6 +2,11 @@ package com.dipash.app
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -325,35 +330,93 @@ class ReadyRowsTest {
         c[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
     }.getOrNull()
 
-    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    @Test fun tvFocusMovesToThePostersWhenTheLoadingCardIsReplaced() {
-        var st by androidx.compose.runtime.mutableStateOf(base.copy(feeds = HomeFeeds(loading = false), layout = HomeLayout().addReady(av, comedy.id)
-            .hide(HomeLayout.builtIn(true), HomeLayout.MOVIES, true), ready = mapOf(comedy.id to ReadyState.Loading)))
-        compose.setContent { DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) { com.dipash.app.feature.tv.TvHome(st, {}, {}, {}) } } }
+    // The TV Home in either look, with a stand-in for the side menu beside it (a focusable box, as the menu is).
+    private fun tvHomeWithMenu(st: () -> HomeUiState, journal: Boolean) = compose.setContent {
+        DipashTheme(tv = true, journal = journal) { CompositionLocalProvider(LocalTv provides true) {
+            androidx.compose.foundation.layout.Row {
+                androidx.compose.foundation.layout.Box(Modifier.size(40.dp).testTag("menu").focusable())
+                com.dipash.app.feature.tv.TvHome(st(), {}, {}, {})
+            }
+        } }
+    }
+    private fun list(journal: Boolean) = if (journal) "tvJournalList" else "tvRows"
+    private fun loadingState() = base.copy(feeds = HomeFeeds(loading = false), layout = HomeLayout().addReady(av, comedy.id)
+        .hide(HomeLayout.builtIn(true), HomeLayout.MOVIES, true), ready = mapOf(comedy.id to ReadyState.Loading))
+
+    private fun loadingCardReplaced(journal: Boolean) {
+        var st by androidx.compose.runtime.mutableStateOf(loadingState())
+        tvHomeWithMenu({ st }, journal)
         compose.waitForIdle()
-        compose.onNodeWithTag("tvRows").performScrollToNode(hasTestTag("tvRow:${comedy.id}"))
+        compose.onNodeWithTag(list(journal)).performScrollToNode(hasTestTag("tvCard:${comedy.id}:note"))
         compose.onNodeWithTag("tvCard:${comedy.id}:note").requestFocus()
+        compose.waitForIdle()
         assertEquals("tvCard:${comedy.id}:note", tvFocused())
         st = st.copy(ready = mapOf(comedy.id to ReadyState.Loaded(films(1))))
         compose.waitForIdle()
         assertEquals("tvCard:${comedy.id}:tt1001", tvFocused())
     }
 
-    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    @Test fun tvFocusMovesToTheNextRowWhenARowIsHidden() {
+    private fun rowHidden(journal: Boolean) {
         val thriller = "ready:thriller"
         var st by androidx.compose.runtime.mutableStateOf(base.copy(feeds = HomeFeeds(loading = false), layout = HomeLayout().addReady(av, comedy.id).addReady(av, thriller)
             .hide(HomeLayout.builtIn(true), HomeLayout.MOVIES, true), ready = mapOf(comedy.id to ReadyState.Loaded(films(1)), thriller to ReadyState.Loaded(films(50)))))
-        compose.setContent { DipashTheme(tv = true) { CompositionLocalProvider(LocalTv provides true) { com.dipash.app.feature.tv.TvHome(st, {}, {}, {}) } } }
+        tvHomeWithMenu({ st }, journal)
         compose.waitForIdle()
-        compose.onNodeWithTag("tvRows").performScrollToNode(hasTestTag("tvRow:${comedy.id}"))
+        compose.onNodeWithTag(list(journal)).performScrollToNode(hasTestTag("tvCard:${comedy.id}:tt1003"))
         compose.onNodeWithTag("tvCard:${comedy.id}:tt1003").requestFocus()
+        compose.waitForIdle()
         // The comedy row's titles all land on Home elsewhere (the watchlist): it's hidden, and the remote moves on.
         st = st.copy(watchlist = films(1))
         compose.waitForIdle()
         val f = tvFocused()
         assertNotNull("focus never vanishes", f)
-        assertTrue("on the next row: $f", f!!.startsWith("tvCard:$thriller:") || f.startsWith("tvCard:watchlist:"))
+        assertTrue("on another row: $f", f!!.startsWith("tvCard:") && !f.startsWith("tvCard:${comedy.id}:"))
+    }
+
+    private fun menuKeepsFocus(journal: Boolean) {
+        var st by androidx.compose.runtime.mutableStateOf(loadingState())
+        tvHomeWithMenu({ st }, journal)
+        compose.waitForIdle()
+        compose.onNodeWithTag(list(journal)).performScrollToNode(hasTestTag("tvCard:${comedy.id}:note"))
+        compose.onNodeWithTag("tvCard:${comedy.id}:note").requestFocus()
+        compose.waitForIdle()
+        // The remote goes to the side menu; then the row behind it finishes loading, and Continue watching changes.
+        compose.onNodeWithTag("menu").requestFocus()
+        compose.waitForIdle()
+        st = st.copy(ready = mapOf(comedy.id to ReadyState.Loaded(films(1))))
+        compose.waitForIdle()
+        st = st.copy(watchlist = films(30, 6))
+        compose.waitForIdle()
+        assertEquals("menu", tvFocused())
+    }
+
+    @Test fun tvFocusMovesToThePostersWhenTheLoadingCardIsReplaced() = loadingCardReplaced(journal = false)
+    @Test fun tvJournalFocusMovesToThePostersWhenTheLoadingCardIsReplaced() = loadingCardReplaced(journal = true)
+    @Test fun tvFocusMovesToTheNextRowWhenARowIsHidden() = rowHidden(journal = false)
+    @Test fun tvJournalFocusMovesToTheNextRowWhenARowIsHidden() = rowHidden(journal = true)
+    @Test fun tvFocusInTheMenuStaysWhenRowsChange() = menuKeepsFocus(journal = false)
+    @Test fun tvJournalFocusInTheMenuStaysWhenRowsChange() = menuKeepsFocus(journal = true)
+
+    @Test fun aNetworkReturnCountsOnceWhenItReallyWorks() {
+        var n = 0
+        val cb = com.dipash.app.core.network.NetworkReturns { n++ }
+        cb.changed(false); assertEquals(0, n)       // connected, not yet reaching the internet
+        cb.changed(true); assertEquals(1, n)        // validated: one return
+        cb.changed(true); assertEquals(1, n)        // details change while working: not again
+        cb.onLost(org.robolectric.shadows.ShadowNetwork.newInstance(1))
+        cb.changed(true); assertEquals(2, n)        // back after losing it
+    }
+
+    @Test fun aLaterPageFailingKeepsWhatCameButAsksAgainNextTime() = runBlocking {
+        var calls = 0
+        var t = 0L
+        val r = ReadyRowsRepository(tmp.root.resolve("p"), null, { true }, { calls++; if (calls == 1) throw ReadyRowsRepository.Partial(films(1, 20)) else films(1, 60) }, { t })
+        val first = r.load(short) as ReadyState.Loaded
+        assertEquals(20, first.titles.size)
+        t = 1000L
+        val second = r.load(short) as ReadyState.Loaded
+        assertEquals("not kept for the whole day", 2, calls)
+        assertEquals(60, second.titles.size); Unit
     }
 
     // ---------- Popular in your country (Discovery c) ----------
