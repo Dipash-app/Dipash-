@@ -1,0 +1,106 @@
+name: iOS to TestFlight
+# Builds the iPhone and iPad app from a branch (main by default), signs it and uploads it to TestFlight.
+# Started by hand only: Actions -> "iOS to TestFlight" -> Run workflow. GitHub's macOS runners are free for this
+# public repository. Workflows started from forks' pull requests never see these secrets, and this one can't be
+# started by a pull request at all.
+#
+# Repository secrets it needs (Settings -> Secrets and variables -> Actions; never put them in a file or a chat):
+#   APP_STORE_CONNECT_ISSUER_ID       App Store Connect -> Users and Access -> Integrations -> App Store Connect API
+#   APP_STORE_CONNECT_KEY_IDENTIFIER  the key's ID (a role of App Manager or Admin)
+#   APP_STORE_CONNECT_PRIVATE_KEY     the whole text of the downloaded AuthKey_XXXX.p8 file
+#   CERTIFICATE_PRIVATE_KEY           an RSA private key (PEM text) for the distribution certificate: the same one as
+#                                     Codemagic's "dipash_signing" group if you have it, else a new one
+# With these, signing works as it did on Codemagic: the certificate and App Store profile are fetched (or created
+# once) from Apple with the API key. Nothing secret is printed.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch with the iOS code
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      BUNDLE_ID: com.dipash.app
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+    steps:
+      - name: Check the secrets are there
+        run: |
+          missing=""
+          for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing"; exit 1; fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+
+      - name: Install tools
+        run: |
+          brew install xcodegen
+          pip3 install --break-system-packages codemagic-cli-tools
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Set the build number (one more than the newest on App Store Connect)
+        working-directory: ios
+        run: |
+          APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+          LAST=$(app-store-connect get-latest-build-number "$APP_ID" --platform IOS 2>/dev/null | tail -1 | tr -dc 0-9)
+          NEXT=$(( ${LAST:-0} + 1 ))
+          echo "Build number $NEXT (newest was ${LAST:-none})"
+          agvtool new-version -all "$NEXT"
+
+      - name: Install VLCKit
+        working-directory: ios
+        run: pod install --repo-update
+
+      - name: Set up signing
+        working-directory: ios
+        run: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --platform IOS \
+            --certificate-key=@env:CERTIFICATE_PRIVATE_KEY --create
+          keychain add-certificates
+          xcode-project use-profiles
+
+      - name: Build the app
+        working-directory: ios
+        run: xcode-project build-ipa --workspace Dipash.xcworkspace --scheme Dipash
+
+      # Upload only: once Apple has processed it (usually 10-30 minutes) it is in TestFlight for internal testers,
+      # with no review. Sending it to external testers (Apple's beta review) stays a choice in App Store Connect.
+      - name: Upload to TestFlight
+        working-directory: ios
+        run: app-store-connect publish --path "$(ls build/ios/ipa/*.ipa | head -1)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-build-logs
+          path: /tmp/xcodebuild_logs/*.log
+          if-no-files-found: ignore
+
+      - name: Clean up the keychain
+        if: always()
+        run: keychain use-login || true

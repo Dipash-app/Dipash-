@@ -1,6 +1,6 @@
 name: iOS compile check
 # Compiles the iPhone/iPad and Apple TV apps for the simulator, unsigned. Ships nothing (no TestFlight, no secrets);
-# started by hand. TestFlight builds stay on Codemagic.
+# started by hand. TestFlight builds: ios-testflight.yml here (free), or Codemagic.
 on:
   workflow_dispatch:
     inputs:
