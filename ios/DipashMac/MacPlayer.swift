@@ -148,7 +148,10 @@ final class MacPlayerModel: ObservableObject {
         v.wantsLayer = true
         v.layer?.backgroundColor = NSColor.black.cgColor
         videoView = v
-        var options = MacPlayerModel.vlc4Options(app.settings.vlcOptions)
+        // VLCKit asks for the "macosx" video output, which this VLCKit 4 build doesn't have (VLC's log on the mac-check
+        // run: "no vout display modules matched with name macosx", so no picture). VLC 4's own macOS outputs instead,
+        // then whatever VLC finds.
+        var options = MacPlayerModel.vlc4Options(app.settings.vlcOptions) + ["--vout=samplebufferdisplay,caopengllayer,any"]
         #if DEBUG
         // Screenshot runs only: VLC's own log, to see which video output it chose.
         if ProcessInfo.processInfo.arguments.contains("-mac-play") {
