@@ -6,7 +6,8 @@ listed about 140 things as missing that the iPhone has had for a while.
 
 **In short:** almost everything up to Android 2.13.13 is on the iPhone. What's missing is mostly what Android got
 after the iPhone's 0.12.0 (2.13.14–2.13.16: Organise Home rows, Stream filters, Smaller file, Memories, Discovery),
-plus a handful of older player and subtitle tools. Batch 1 closed Memories and batch 2 Home and Discovery (sections 1–2).
+plus a handful of older player and subtitle tools. Batch 1 closed Memories, batch 2 Home and Discovery (sections 1–2) and
+batch 3 most of Sources and one-tap (section 3) with Smaller file and Choose another source (section 4).
 
 Status words: **Missing**, **Partly** (what differs is said), **Not possible** (a concrete iOS or VLC limit is named).
 Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS.md.
@@ -48,23 +49,30 @@ switch, Safe Story Mode, PNG through the share sheet); Your Year in Film page, L
 (classic and Journal Home); Favourites and Moments empty states and the Watchlist empty state's Discover button.
 
 ## 3. Sources and one-tap (Android 2.13.14)
+Mostly closed by the iPhone catch-up batch 3 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). What still differs:
+
 | Feature | iPhone | Note |
 |---|---|---|
-| Stream filters: words to hide, words to put first, largest size; applied to the list, one-tap, prepared links, downloads | Missing | iPhone has only a 1–10 GB cap for one-tap |
-| "N sources hidden by your filters" with Show/Hide | Missing | Comes with filters |
-| Subtitles that come with an add-on stream | Missing | Addons.swift doesn't read them |
-| Short "not available" clip counted as a failed source | Missing | |
 | SMB shares | Missing | Licence concern with the SMB library; VLC can play smb:// itself, so it may be possible |
-| Download progress / finished notification | Missing | |
+| Download progress notification | Partly | iOS has no ongoing notification like Android's; the iPhone posts one when a download finishes or stops while Dipash isn't on screen |
+| Stream filters on Apple TV | Missing | The TV's one-tap reads the same settings, but the TV has no screen to set them (each device keeps its own) |
 | Request headers beyond User-Agent and Referer | Not possible | VLCKit can't send them |
+
+Done in batch 3: Stream filters (words to hide, words to put first incl. language flags, largest file Any/2/4/8/15 GB
+with the season-pack rule) applied to one-tap, prepared links, downloads and the source list with "N sources hidden by
+your filters · Show them/Hide them" and the "filters hide every file" line; device-only as on Android; the old one-tap
+Largest file (5/8 GB) folded into it. Subtitles that come with an add-on stream (in the player's subtitle list). A short
+"not available" clip counted as a failed source. Also from 2.13.2: links an add-on doesn't mark ready aren't taken as
+ready, "uncached" isn't read as cached, and a season pack's size over 10 GB no longer hides an episode. From the player
+table (section 4), removed there: Choose another source (Tools → Choose another source; Android has it on the Smaller
+file page and the problem panel) and Smaller file with the "Keeps stopping to load · Smaller file?" prompt (added
+subtitle files go back on after a switch; no subtitle re-sync, as the iPhone has no auto-sync).
 
 ## 4. Player
 | Feature | iPhone | Note |
 |---|---|---|
 | Retry a dropped connection (2–30 s, at once when the network returns) | Missing | iPhone relinks or gives up on any VLC error |
 | Problem panel: Try again / Another source / Other player / Close | Partly | iPhone shows "Can't play this · Close" |
-| Choose another source from inside the player | Missing | |
-| Smaller file (lighter copy at the same moment) and "Keeps stopping · Smaller file?" | Missing | |
 | Open in another player | Missing | Possible with URL schemes |
 | Load a subtitle file from the phone | Missing | Possible (file importer + addSubtitle) |
 | Best online subtitle added quietly when none is in your language | Missing | |

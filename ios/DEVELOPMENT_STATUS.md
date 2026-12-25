@@ -5,6 +5,68 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.12.0 (not built yet): Sources and one-tap on iPhone (catch-up batch 3)
+Ported from Android 2.13.14 (Stream filters and Smaller file) and the related 2.13.2 one-tap fixes. Core tests on
+Linux: 1784/1784 (75 new, `CoreTests/SourcesTests.swift`). Both apps compile on GitHub's Macs; nothing was run on a
+phone, so none of the player parts (switching files, the stall prompt, the clip check, add-on subtitles in VLC) have
+been seen working yet.
+- **Stream filters** (Settings → Streaming → Stream filters, with Android's wording): words to hide (CAM, HDTS), words
+  to put first (Hindi, AMZN) and Largest file (Any size, 2, 4, 8 or 15 GB). Whole words or phrases of whole words in
+  the add-on's name, description and file name, with the title's own words taken out first (hiding "Hindi" keeps
+  "Hindi Medium"); a word put first also matches a language the add-on lists (a flag or a language name; the 20
+  languages Dipash reads). Files with no size are kept. Season packs: a pack's size within the limit counts as within
+  it; only a pack-listed size over it (no exact size from the add-on) counts as unknown and is kept. Applied, as on
+  Android, to one-tap Play (hidden files never picked; a put-first file beats the usual order and needn't be in your
+  audio language; with words put first, only such a file is taken at once), prepared links, downloads (the ↓ button's
+  pick) and the source list: "N sources hidden by your filters" with Show them / Hide them, in red when they hide
+  every source found, put-first files first in each add-on. One-tap's "why nothing played" line names the filters
+  when they hid everything. Differs: Android opens the editor inline in Settings; the iPhone opens a page (iOS forms).
+- **Device only, as Android**: Android keeps the filters out of backups, the sync file and Send my setup (checked in
+  Backup.kt: no stream_filter keys), so the iPhone does too; restoring leaves them alone. They live in settings.json
+  (`streamFilterHide`, `streamFilterPrefer`, `streamFilterMaxGb`).
+- **The old one-tap Largest file (5, 8 or 10 GB in One-tap order) is gone**, folded into the filters' Largest file,
+  which Android has instead: a saved 8 GB becomes 8 GB, a saved 5 GB becomes 4 GB (the nearest that isn't larger),
+  once. One-tap's own rule stays "never over 10 GB". The difference to know: the filters' limit also hides the large
+  files in the source list (with Show them), where the old one only steered one-tap.
+- **Also from Android's one-tap (2.13.2 and the 2.13.14 review)**: an add-on that marks its ready links (⚡, +) leaves
+  its unmarked ones not ready; "uncached", "not cached", ⏳ and ⬇ mean not ready; "uncached" is no longer read as
+  cached. A season pack shown over 10 GB is no longer skipped by one-tap: it comes after files known to be within the
+  limit and is never taken at once.
+- **Choose another source** (player → Tools, and on the Smaller file page): saves the place, closes the player and
+  opens this title's source list with the answers already in; the stream picked there starts where you were. Differs:
+  Android offers it on the Smaller file page and its problem panel; the iPhone also has it in Tools (the owner asked
+  for it there), shown only for videos from a title's sources.
+- **Smaller file** (Tools → Picture and sound, only when there is something to offer): up to 3 lighter files of the
+  same film or episode, ready to play now, at least a quarter smaller than the file playing (whose size must be known;
+  a pack's size is unknown here), naming the title, passing the title check, not 4K or REMUX, not hidden by the
+  filters, same request headers; same audio language first, then the largest. Rows show quality, size, source and
+  service, and the language when it differs. Worked out from the add-ons' latest answers when Tools opens (no new
+  request). Choosing one gets its link while the film keeps playing (45 s at most), then the same VLC player opens it
+  at the same moment; if it fails, ends at once or hasn't got going within 20 s, the old file comes back where it had
+  got to (paused if it was paused) with "The smaller file didn't start, so this one carries on", and that file isn't
+  offered again. **"Keeps stopping to load · Smaller file?"**: after 3 stalls within 2 minutes (not within 3 s of a
+  seek), top right for 20 s, once per file, only when there is something to offer and no panel, lock or picture in
+  picture is up; it never switches by itself. Differs: Android re-checks an added subtitle's timing after a switch
+  (auto-sync); the iPhone has no auto-sync, so it only puts the subtitle files you added back on (with your timing).
+- **Subtitles that come with an add-on stream** (`subtitles: [{url, lang}]`, web links, at most 30) go into VLC's
+  subtitle list (not switched on by themselves), also after a Smaller file switch. Differs: VLC names these tracks
+  itself (Android labels them "eng 1"), so one may show as "Track 3" and, naming no language, it is listed with the
+  preferred ones rather than behind "Other languages". Untested with a real add-on that sends them.
+- **A short "not available" clip counts as a failed source** (Android 2.13.2): when one-tap's link plays a video under
+  a minute long (once playing, the length known) and a film or episode was expected, the player closes it and the next
+  best source plays with "<add-on> sent a short "not available" clip instead of the video · playing …"; with nothing
+  else, the list opens saying so. The clip's place is never saved, so the real video's saved place stays. As on Android
+  the expected length is unknown for ordinary plays (only moments know it, and the iPhone doesn't pass it yet), so any
+  clip under a minute from one-tap counts. Hand-picked streams are never switched.
+- **Download notice** (Android has a progress notification, asking permission on the first Download): iOS has no
+  ongoing notification, so the iPhone posts one when a download finishes ("Downloaded") or stops ("Download stopped")
+  while Dipash isn't on screen. Permission is asked when you start a download (iOS shows the question only the first
+  time); saying no just means no notices. iPhone and iPad only.
+- **Apple TV** compiles with the shared changes (PlayFlow, PlayerModel, VLCController, AppModel, DownloadManager, Core).
+  The TV's one-tap reads the same filter settings, but the TV has no screen to set them, so they're off there (its
+  source list doesn't count hidden sources); the TV has no Smaller file or Choose another source (no Tools rows), and the stall prompt is iPhone-only.
+  Add-on stream subtitles and the clip rule apply on the TV too.
+
 ## After 0.12.0 (not built yet): Home and Discovery on iPhone (catch-up batch 2)
 Ported from Android 2.13.14 (Organise Home rows) and 2.13.16 (Discovery a, b, c). Core tests on Linux: 1709/1709 (103
 new, `CoreTests/HomeDiscoveryTests.swift`). Both apps compile on GitHub's Macs; nothing was run on a phone.
