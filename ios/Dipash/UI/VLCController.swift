@@ -46,6 +46,10 @@ final class VLCController: ObservableObject {
     private var volumeSet = false
     /// VLC reported Opening/Playing/Paused at least once (before play() takes effect VLC 4 says Stopped).
     private var started = false
+    /// The saved place, sought once playback has started. VLC 4's ":start-time" makes VLC count time and length from
+    /// the start point (checked on the iPhone, Apple TV and Mac simulators: started at 20 s, 5 s later it says 5 s of
+    /// a length 20 s short), which would save wrong resume places, so the place is sought instead.
+    private var pendingStartMs: Int64 = 0
     private var stopping = false
     private let events = VLCEvents()
     private var pipWindow: VLCPictureInPictureWindowControlling?
@@ -76,7 +80,8 @@ final class VLCController: ObservableObject {
         media.addOption(":network-caching=\(cachingMs)")
         // The add-on's request headers: VLC can send a User-Agent and a Referer (nothing else).
         for o in PlayerHeaders.vlcOptions(headers) { media.addOption(o) }
-        if startMs > 0 { media.addOption(":start-time=\(Double(startMs) / 1000.0)") }
+        pendingStartMs = max(0, startMs)
+        if startMs > 0 { timeMs = startMs }
         player.media = media
         player.play()
         startPolling()
@@ -128,13 +133,27 @@ final class VLCController: ObservableObject {
         case .stopped, .stopping:
             // Played and then stopped by itself = the end of the file; never got going = it couldn't be played.
             if started && !stopping && !ended && !failed && Date().timeIntervalSince(replacedAt) > 3 {
-                if events.sawError || timeMs <= 0 { failed = true } else { ended = true }
+                if events.sawError || timeMs <= 0 || pendingStartMs > 0 { failed = true } else { ended = true }
             }
         default:
             buffering = stalled
         }
         if events.sawError && !ended { failed = true }
-        if t > 0 { timeMs = t }
+        if pendingStartMs > 0 && started && t > 0 && (player.isSeekable || t > 4000) {
+            let at = pendingStartMs
+            pendingStartMs = 0
+            // A live stream can't be sought (still not after 4 s of play): it plays from where it is.
+            if player.isSeekable {
+                player.time = VLCTime(int: Int32(clamping: at))
+                lastSeek = Date()
+                lastAdvance = Date()
+                lastTime = at
+                timeMs = at
+                onTick?()
+                return
+            }
+        }
+        if t > 0 && pendingStartMs == 0 { timeMs = t }
         lastTime = t
         if playing && !volumeSet {
             volumeSet = true
