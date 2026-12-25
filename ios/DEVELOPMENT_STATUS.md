@@ -105,7 +105,7 @@ Remote but unchecked on a real screen. Nothing new is fetched beyond what the iP
   down and up; Back from title pages, Beyond the Frame, the reader and the Rabbit Hole; Paper's light page with the
   system tab bar; text sizes from the sofa; the passport's grids.
 
-## After 0.12.0 (not built yet): the wrong film from a collection or a sequel a year apart
+## 0.12.0 (in build 29): the wrong film from a collection or a sequel a year apart
 
 Same fix as Android after 2.13.13 (owner: "Wrong results, infact it played wrong file only"; Sorcerer's Stone, 2001, was
 listed and played for Chamber of Secrets, 2002).
@@ -125,7 +125,7 @@ listed and played for Chamber of Secrets, 2002).
 - Core tests: runWrongFilmTests (the screenshot names, all Harry Potter and Lord of the Rings films against each other,
   false alarms, a collection pack).
 
-## After 0.12.0 (not built yet): themes and the dice
+## 0.12.0 (in build 29): themes and the dice
 
 Android 2.13.12 and 2.13.13's themes, on iPhone and iPad. Not compiled yet (there is no Mac here) and not tried on a
 phone. The logic is in Core and tested on Linux: Core tests 1384, all passing (133 new, CoreTests/ThemesTests.swift,
@@ -165,7 +165,7 @@ mirroring Android's ThemesTest, JournalFollowsThemeTest and GlowAndRatingInkTest
   Appearance screen, so it gets no new controls; it draws whatever look a sync brings, as before. The palettes' muted
   accent, error and success tones aren't ported (the iPhone draws nothing with them).
 
-## After 0.12.0 (not built yet): Moment button, swipe in the Journal, regex check, Home from the last launch
+## 0.12.0 (in build 29): Moment button, swipe in the Journal, regex check, Home from the last launch
 
 - **Covers (added after the merge):** a cover already saved on the phone (the HTTP disk cache) appears at once without the fade; a cover that keeps failing is tried 4 times while on screen, then waits until it next appears (it used to retry every 15 s for as long as it stayed on screen). Android does the same since 2.13.12.
 
