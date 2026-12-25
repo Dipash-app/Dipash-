@@ -4,6 +4,19 @@
 Codemagic refused builds (billing not enabled), so TestFlight uploads now run on GitHub's free macOS machines: `.github/workflows/ios-testflight.yml`, started by hand, with a choice of iPhone and iPad, Apple TV, or both. Signing uses four repository secrets the owner added (App Store Connect API key and the certificate's private key). The signing name and team ID are kept out of the public logs, and build logs are saved only when a build fails.
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
+- 0.13.0 build 31 (iPhone/iPad) and Apple TV build 15: the iPhone catch-up with the Android phone app.
+- Apple TV 0.14.0 build 16: the Apple TV catch-up with the iPhone app (the "Apple TV 0.14.0" sections below).
+
+## 0.14.1 (owner said "Fix and build"): resume places after a resumed start
+- The bug: with VLCKit 4.0.0a26, the ":start-time" option makes VLC report time and length from the start point.
+  Checked on the iPhone and Apple TV simulators (branch vlc-starttime-probe): started at 20 s, after 5 s VLC said 5 s,
+  with a length 20 s short. So every resume place saved after a resumed start came out early by the resume point,
+  and the length, the 90 % watched mark and the chapter ticks were off. It was in every earlier iPhone and Apple TV build.
+- The fix (VLCController, shared by iPhone, iPad and Apple TV): the film opens at the start and the player seeks to the
+  saved place as soon as playback has begun (the place shown and saved meanwhile is the saved place). A stream that
+  stops before the seek counts as failed (retry / problem panel), never as finished. A live stream that still can't be
+  sought after 4 s plays on from where it is. The very first second of the film may show or sound before the jump.
+- Compile-checked on both apps (ios-check run 51823715543); not tried on a real device yet.
 
 ## Apple TV 0.14.0 (owner said "Build"): Apple TV settings
 The Apple TV catches up with the iPhone's older settings. Every page reads and writes the iPhone's own settings and
