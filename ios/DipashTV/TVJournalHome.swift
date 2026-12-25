@@ -18,6 +18,8 @@ struct TVJournalHome: View {
     @FocusState private var focus: String?
     /// The block the remote was last in, so its heading is brought up once per entry (never on every move).
     @State private var lastBlock: String?
+    /// "Not now" on the Year card (read here so the edition drops the block at once).
+    @AppStorage(tvYearDismissedKey) private var yearDismissed = ""
 
     private var feature: Title? { TVJournalPlan.feature(pick: nil, featured: home.featured) }
 
@@ -101,7 +103,8 @@ struct TVJournalHome: View {
         i.slots = TVJournalPlan.slots(order: order, layout: layout, movies: i.movies, series: i.series, watchlist: i.watchlist,
                                       newThisYear: i.newThisYear, topRated: i.topRated, because: i.because, pickedHeading: HomeModel.pickedHeading,
                                       addonRows: home.addonRows.map { (rowId: $0.row.rowId, addonName: $0.row.addonName, items: home.filled($0.items)) },
-                                      tonight: home.tonight != nil, ready: home.ready, readyTitles: readyTitles.mapValues { home.filled($0) })
+                                      tonight: home.tonight != nil, ready: home.ready, readyTitles: readyTitles.mapValues { home.filled($0) },
+                                      yearCard: TVYearCard.offered(app, dismissed: yearDismissed) != nil)
         return i
     }
 
@@ -164,6 +167,8 @@ struct TVJournalHome: View {
             if let t = home.tonight { TVJTonight(film: t, heading: title, focus: $focus) { home.anotherTonight(app) } }
         case .note(let key, let kicker, let title):
             TVJReadyNote(model: home, id: key, kicker: kicker, title: title, focus: $focus)
+        case .year(let title):
+            TVJYear(heading: title, focus: $focus)
         case .organise:
             TVJOrganise(focus: $focus)
         case .end:

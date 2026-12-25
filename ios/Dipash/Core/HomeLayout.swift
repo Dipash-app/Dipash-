@@ -180,10 +180,10 @@ struct HomeLayout: Equatable {
     }
 
     /// The Apple TV's built-in rows, in its default order: Android's TV rows, with Your scenes (the Apple TV Home has
-    /// always had it) and without Featured (on Apple TV those titles are the banner at the top of Home, not a row) or
-    /// Your Year in Film (no Year card on Apple TV yet). Rows left out keep their stored place for other devices.
+    /// always had it) and without Featured (on Apple TV those titles are the banner at the top of Home, not a row).
+    /// Rows left out keep their stored place for other devices.
     static func appleTV() -> [RowInfo] {
-        var out = builtIn(tv: true).filter { $0.id != featured && $0.id != year }
+        var out = builtIn(tv: true).filter { $0.id != featured }
         out.insert(RowInfo(id: scenes, defaultName: "Your scenes"), at: min(1, out.count))
         return out
     }

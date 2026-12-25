@@ -32,6 +32,8 @@ enum TVJournalBlock: Hashable {
     case tonight(title: String)
     /// A ready-made row with no titles to show yet: loading, needing a TMDB key, or couldn't load.
     case note(key: String, kicker: String, title: String)
+    /// Your Year in Film's card (December and January), where its row stands in Organise Home rows.
+    case year(title: String)
     /// "Organise Home rows", reachable with the remote at the end of the page.
     case organise
     case end
@@ -53,6 +55,7 @@ enum TVJournalBlock: Hashable {
         case .row(let r): return "row-" + r.key
         case .tonight: return "tonight"
         case .note(let k, _, _): return "note-" + k
+        case .year: return "year"
         case .organise: return "organise"
         case .end: return "end"
         }
@@ -75,6 +78,8 @@ enum TVJournalSlot: Hashable {
     case tonight(title: String)
     /// A ready-made row with nothing to show yet (loading, needs a key, couldn't load).
     case note(key: String, kicker: String, title: String)
+    /// Your Year in Film's card, under this heading (only while Home offers it).
+    case year(title: String)
 }
 
 enum TVJournalPlan {
@@ -153,6 +158,8 @@ enum TVJournalPlan {
                 if i.tonightId != nil, keys.insert("tonight").inserted { out.append(.tonight(title: title)) }
             case .note(let key, let kicker, let title):
                 if keys.insert(key).inserted { out.append(.note(key: key, kicker: kicker, title: title)) }
+            case .year(let title):
+                if keys.insert("year").inserted { out.append(.year(title: title)) }
             }
         }
         if i.organise && out.count > 1 { out.append(.organise) }
@@ -167,15 +174,18 @@ enum TVJournalPlan {
     static func slots(order: [ArrangedRow], layout: HomeLayout, movies: [Title], series: [Title], watchlist: [Title],
                       newThisYear: [Title], topRated: [Title], because: [BecauseRow], pickedHeading: String,
                       addonRows: [(rowId: String, addonName: String, items: [Title])], tonight: Bool,
-                      ready: [String: ReadyState], readyTitles: [String: [Title]]) -> [TVJournalSlot] {
+                      ready: [String: ReadyState], readyTitles: [String: [Title]], yearCard: Bool = false) -> [TVJournalSlot] {
         var out: [TVJournalSlot] = []
         func titles(_ key: String, _ kicker: String, _ title: String, _ items: [Title], sub: String? = nil) {
             out.append(.titles(TVJournalRowInput(key: key, kicker: kicker, title: title, items: items, sub: sub)))
         }
         for r in order {
             switch r.id {
-            case HomeLayout.continueRow, HomeLayout.upNext, HomeLayout.scenes, HomeLayout.year, HomeLayout.featured:
+            case HomeLayout.continueRow, HomeLayout.upNext, HomeLayout.scenes, HomeLayout.featured:
                 continue
+            case HomeLayout.year:
+                // In the user's order, as Android TV's Journal (only in December and January, until "Not now").
+                if yearCard { out.append(.year(title: r.title)) }
             case HomeLayout.pick:
                 if tonight { out.append(.tonight(title: r.title)) }
             case HomeLayout.movies: titles("movies", "From the collection", layout.nameOf(r.id, "Popular films"), movies)

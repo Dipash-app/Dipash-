@@ -49,7 +49,7 @@ struct TVSearchView: View {
     }
 }
 
-/// Watchlist, favourites and what's in progress.
+/// Your Year in Film, what's in progress, the watchlist, favourites, moments and the Museum.
 struct TVLibraryView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
@@ -79,6 +79,8 @@ struct TVLibraryView: View {
                     .padding(.horizontal, 58)
                     .focusSection()
                 }
+                // Your Year in Film, all year (both looks).
+                TVYearEntry()
                 let progress = app.library.continueWatching
                 if !progress.isEmpty {
                     TVRow(heading: "Continue Watching") {
@@ -89,19 +91,26 @@ struct TVLibraryView: View {
                         }
                     }
                 }
+                // Each shelf says what it's for when it's empty (Android TV's Library, the iPhone's ShelfEmpty).
                 if !app.library.watchlist.isEmpty {
                     TVRow(heading: "Watchlist") { ForEach(app.library.watchlist) { TVPosterLink(title: $0) } }
+                } else {
+                    TVShelfEmpty(heading: "Watchlist", title: "Your watchlist is empty",
+                                 line: Theme.journal ? "Choose Save on any title's page to keep it here." : "Choose Watchlist on any title's page to keep it here.",
+                                 discover: true)
                 }
                 if !app.library.favourites.isEmpty {
                     TVRow(heading: "Favourites") { ForEach(app.library.favourites) { TVPosterLink(title: $0) } }
+                } else {
+                    // The heart is on the phone's title pages; favourites come to this TV with its setup.
+                    TVShelfEmpty(heading: "Favourites", title: "No favourites yet",
+                                 line: "Tap the heart on a title you love on your phone; it comes here when you set this TV up from it (Settings → Set up from your phone).")
                 }
-                if progress.isEmpty && app.library.watchlist.isEmpty && app.library.favourites.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Nothing here yet").font(.title3.bold())
-                        Text("Add titles to your Watchlist from their page, or bring your library from your phone in Settings → Set up from your phone.")
-                            .foregroundStyle(Theme.secondary).frame(maxWidth: 1000, alignment: .leading)
-                    }
-                    .padding(.horizontal, 80)
+                if !app.momentList.isEmpty {
+                    TVScenesRow(moments: Array(app.momentList.prefix(20)), heading: "Moments")
+                } else {
+                    TVShelfEmpty(heading: "Moments", title: "No moments yet",
+                                 line: "While watching, open Tools → Time Machine → Save this moment: a line you love, a beautiful shot, something to show someone.")
                 }
                 // Batch F: the Cinema Museum (read-only here; capsules are made on iPhone or iPad).
                 TVMuseumShelf()

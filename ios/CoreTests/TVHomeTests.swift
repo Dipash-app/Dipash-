@@ -7,8 +7,8 @@ func runTVHomeTests() {
 
     // ---------- The Apple TV's rows ----------
     let tv = HomeLayout.appleTV().map(\.id)
-    check(tv == ["continue", "scenes", "upnext", "pick", "watchlist", "picked", "because", "movies", "series", "new", "top"],
-          "Apple TV rows: Android's TV rows with Your scenes, without Featured and the Year card")
+    check(tv == ["continue", "scenes", "year", "upnext", "pick", "watchlist", "picked", "because", "movies", "series", "new", "top"],
+          "Apple TV rows: Android's TV rows with Your scenes, without Featured")
     check(HomeLayout.appleTV().first { $0.id == "scenes" }?.defaultName == "Your scenes", "Your scenes keeps its name on TV")
     // A layout saved on a phone (with phone-only rows) keeps those rows' places when the TV moves its own rows.
     let phone = HomeLayout.builtIn(tv: false)
@@ -16,7 +16,8 @@ func runTVHomeTests() {
     let tvAvail = HomeLayout.appleTV()
     l = l.move(tvAvail, "movies", by: -100)
     check(l.shown(tvAvail).first == "movies", "TV move puts Trending Movies first on the TV")
-    check(l.rows.contains { $0.id == "year" }, "a row the TV doesn't show keeps its stored place")
+    let withPhoneRow = HomeLayout(rows: [RowPref(id: "featured", hidden: true)]).move(tvAvail, "movies", by: -100)
+    check(withPhoneRow.rows.contains { $0.id == "featured" && $0.hidden }, "a row the TV doesn't show keeps its stored place")
     check(l.hide(tvAvail, "scenes", true).isHidden("scenes"), "Your scenes can be hidden on TV")
 
     // ---------- TV Journal rows in the user's order ----------
@@ -33,6 +34,7 @@ func runTVHomeTests() {
         case .titles(let r): return r.key
         case .tonight: return "tonight"
         case .note(let k, _, _): return "note:" + k
+        case .year: return "year"
         }
     }
     check(slots.map(key) == ["top", "tonight", "watchlist", "because-Picked for you", "because-Because you watched Heat", "movies", "new", "addon-addon:A"],

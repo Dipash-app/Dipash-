@@ -91,6 +91,8 @@ targets:
       - path: Dipash/UI/StartLabel.swift
       - path: Dipash/UI/CrashLog.swift
       - path: Dipash/UI/CapsuleCard.swift
+      - path: Dipash/UI/YearPageModel.swift
+      - path: Dipash/UI/MomentCardView.swift
       - path: DipashTV
     settings:
       base:

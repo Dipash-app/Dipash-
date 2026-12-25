@@ -86,6 +86,9 @@ struct TVHomeView: View {
                     }
                 }
             }
+        case HomeLayout.year:
+            // Your Year in Film (December and January, until Not now for that year).
+            TVYearRow(heading: r.title)
         case HomeLayout.pick:
             if let t = home.tonight { TVTonightRow(film: t, heading: r.title) { home.anotherTonight(app) } }
         case HomeLayout.watchlist:
@@ -277,7 +280,7 @@ struct TVLogo: View {
 }
 
 /// Batch G: "Your scenes" on the TV's Home — saved moments, newest first, up to 20. Select plays from that place;
-/// a long select offers Play from here, Show the scene and Delete. "See all" opens every moment.
+/// a long select offers Play from here, Show the scene, Show as a card and Delete. "See all" opens every moment.
 struct TVScenesRow: View {
     let moments: [Moment]
     var heading = "Your scenes"
@@ -312,6 +315,7 @@ struct TVSceneCard: View {
     @EnvironmentObject var play: PlayCoordinator
     let moment: Moment
     @State private var showScene = false
+    @State private var showCard = false
     @State private var confirmDelete = false
     @FocusState private var focused: Bool
 
@@ -335,6 +339,7 @@ struct TVSceneCard: View {
                 if !moment.scene.isEmpty {
                     Button { showScene = true } label: { Label("Show the scene", systemImage: "text.quote") }
                 }
+                Button { showCard = true } label: { Label("Show as a card", systemImage: "rectangle.portrait.on.rectangle.portrait") }
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
             }
             Text(moment.cardTitle).font(.callout.weight(.semibold)).foregroundStyle(focused ? Theme.text : Theme.secondary).lineLimit(2)
@@ -342,6 +347,7 @@ struct TVSceneCard: View {
         }
         .frame(width: 440, alignment: .leading)
         .sheet(isPresented: $showScene) { TVSceneSheet(moment: moment) }
+        .fullScreenCover(isPresented: $showCard) { TVMomentCardScreen(moment: moment) }
         .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
             Button("Cancel", role: .cancel) {}

@@ -51,6 +51,8 @@ struct TVRootView: View {
         // Turning the Cinema Journal on or off, or changing its colours, redraws every screen (as on the iPhone);
         // with it off the identity never changes, as before.
         .id(Theme.journal ? Theme.key : "classic")
+        // Library's "Find something" opens Discover.
+        .environment(\.tvOpenTab) { tab = $0 }
         // Always dark, except the Cinema Journal's light Paper colours (TV Settings → Appearance).
         .preferredColorScheme(Theme.journal && !Theme.isDark ? .light : .dark)
         .background(Theme.background.ignoresSafeArea())
@@ -115,6 +117,7 @@ struct TVDestinations: ViewModifier {
             .navigationDestination(for: Person.self) { TVPersonView(person: $0) }
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
+            .navigationDestination(for: YearLink.self) { TVYearInFilmPage(year: $0.year) }
             .navigationDestination(for: ScenesLink.self) { _ in TVScenesPage() }
             .navigationDestination(for: TVOrganiseLink.self) { _ in TVOrganiseRowsView() }
             .navigationDestination(for: TVTmdbLink.self) { _ in TVTmdbAccountView() }
