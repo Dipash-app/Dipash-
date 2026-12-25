@@ -71,6 +71,7 @@ final class PlayCoordinator: ObservableObject {
     func play(_ target: PlayTarget, app: AppModel) {
         // Downloaded: play the file on this device at once (works with no internet). "All sources" still streams.
         if let file = app.downloads.localFile(target.key) {
+            sameFile[target.key] = nil
             cancel()
             let d = app.downloads.item(target.key)
             var item = PlayerItem(target: target, url: file, line: ["Downloaded", d?.line].compactMap { $0 }.joined(separator: " · "),
@@ -80,7 +81,7 @@ final class PlayCoordinator: ObservableObject {
             return
         }
         // One-tap Play off in Settings: always choose by hand.
-        if !app.settings.oneTap { showSources(target, app: app); return }
+        if !app.settings.oneTap { sameFile[target.key] = nil; showSources(target, app: app); return }
         cancel()
         finding = target
         status = ""
@@ -146,6 +147,9 @@ final class PlayCoordinator: ObservableObject {
     /// Sources that failed for each video, so a retry never picks them again.
     private var failedSources: [String: Set<String>] = [:]
     private var resumeAt = ResumePoint()
+    /// A saved moment's file (release name), per video: one-tap first waits up to 8 s for an add-on to list it.
+    private var sameFile: [String: String] = [:]
+    private let sameFileWait: TimeInterval = 8
 
     /// The link stopped working or was refused. First a fresh link for the same source (add-ons are asked again,
     /// torrents resolved again); if that fails too, the next good source plays by itself; else the list opens.
@@ -432,6 +436,22 @@ final class PlayCoordinator: ObservableObject {
         let like = self.like(target)
         var chosen: StreamPicker.Choice?
         var seen = -1
+        // A saved moment: the very file it was saved in, when an add-on still lists it (waits for all add-ons, up to 8 s).
+        if pick, let saved = sameFile.removeValue(forKey: target.key) {
+            while !Task.isCancelled {
+                if l.version != seen { seen = l.version; groups = l.groups; cached = l.cached }
+                if let s = MomentFile.find(l.groups, saved) {
+                    var timing = StartTiming()
+                    timing.streams = Date().timeIntervalSince(tapped)
+                    timing.addons = StartTiming.sortedAddons(l.times)
+                    await start(s, info: s.info, target: target, app: app, timing: timing, watchdog: true, note: "The same file as your saved scene")
+                    return
+                }
+                if l.done || Date().timeIntervalSince(tapped) >= sameFileWait { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            seen = -1
+        }
         while !Task.isCancelled {
             if l.version != seen { seen = l.version; groups = l.groups; cached = l.cached }
             if pick {
@@ -618,11 +638,15 @@ extension PlayCoordinator {
         let start = ms ?? moment.positionMs
         if let imdb = moment.imdbId {
             let ep = moment.episode
+            // The year (when the moment kept it) helps one-tap avoid a sequel or remake; the release aims for the same file.
             let t = Title(id: imdb, type: ep == nil ? .movie : .series, name: moment.displayName,
                           poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
-                          background: "https://images.metahub.space/background/medium/\(imdb)/img")
+                          background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                          year: moment.year.isEmpty ? nil : moment.year)
             let e = ep.map { Episode(id: moment.key, season: $0.0, number: $0.1, name: moment.episodeLine ?? "Episode \($0.1)") }
-            play(PlayTarget(title: t, episode: e), app: app, startMs: start)
+            let target = PlayTarget(title: t, episode: e)
+            if !moment.release.isEmpty { sameFile[target.key] = moment.release } else { sameFile[target.key] = nil }
+            play(target, app: app, startMs: start)
         } else if let u = URL(string: moment.uri), !moment.uri.isEmpty {
             let t = Title(id: moment.key, type: .movie, name: moment.displayName)
             playing = PlayerItem(target: PlayTarget(title: t, episode: nil), url: u, line: moment.origin, startMs: start)

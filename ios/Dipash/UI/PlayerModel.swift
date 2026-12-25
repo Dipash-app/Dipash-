@@ -1052,8 +1052,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         let words = SceneText.momentWords(lines.cues, positionMs: pos, shiftMs: Int64(subDelayMs))
         fresh.line = words.line
         fresh.scene = words.scene
+        // The file it was saved in and the title's year, so playing it again aims for the same file (as Android).
+        fresh.release = item.stream.flatMap(MomentFile.release) ?? ""
+        fresh.year = item.target.title.year ?? ""
         let m = app.addMoment(fresh)
         vlc.snapshot(to: app.moments.picture(m.id))
+        app.momentPictureTaken(m.id)
         flash(Moment.savedNote(pos))
     }
 
