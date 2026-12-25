@@ -67,10 +67,22 @@ jobs:
           shot 1-setup -mac-page setup
           shot 2-settings -mac-page settings
           shot 3-search -mac-page search
-          # Blender's Big Buck Bunny (CC BY), a public test video; no account.
-          open -n "$APP" --args -mac-play "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"
-          sleep 25
+          # A public test video, no account: Blender's open films (CC BY) or Apple's HLS test stream; the first that answers.
+          VIDEO=""
+          for u in "https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4" \
+                   "https://download.blender.org/peach/trailer/trailer_480p.mov" \
+                   "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -r 0-0 --max-time 15 "$u" || true)
+            echo "$code $u"
+            if [ "$code" = "200" ] || [ "$code" = "206" ]; then VIDEO="$u"; break; fi
+          done
+          echo "Test video: ${VIDEO:-none}"
+          open -n "$APP" --args -mac-play "${VIDEO:-https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4}"
+          # Shortly after it opens (controls showing), then once they have hidden by themselves.
+          sleep 8
           screencapture -x /tmp/shots/4-player.png || true
+          sleep 12
+          screencapture -x /tmp/shots/5-player-playing.png || true
           pkill -x Dipash || true
           for f in /tmp/shots/*.png; do
             sips -Z 1200 "$f" >/dev/null

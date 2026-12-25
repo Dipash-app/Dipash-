@@ -22,7 +22,8 @@ final class MacPlayerWindows: NSObject, NSWindowDelegate {
         let w = window ?? makeWindow()
         window = w
         w.title = DesktopTitle.line(title: item.target.title.name, episodeLine: item.target.episodeLine)
-        w.contentView = NSHostingView(rootView: MacPlayerView(model: m, toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) }))
+        w.contentView = NSHostingView(rootView: MacPlayerView(model: m, toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) },
+                                                     close: { [weak w] in w?.close() }))
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         m.start()
@@ -490,6 +491,7 @@ struct MacVideoSurface: NSViewRepresentable {
 struct MacPlayerView: View {
     @ObservedObject var model: MacPlayerModel
     let toggleFullScreen: () -> Void
+    let close: () -> Void
     @State private var controls = true
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubbing: Double?
@@ -594,6 +596,7 @@ struct MacPlayerView: View {
             HStack(spacing: 12) {
                 Button("Try again") { model.tryAgain() }.keyboardShortcut(.defaultAction)
                 if model.canSwitch { Button("Other sources") { model.otherSources() } }
+                Button("Close") { close() }.keyboardShortcut(.cancelAction)
             }
         }
         .foregroundStyle(.white)
