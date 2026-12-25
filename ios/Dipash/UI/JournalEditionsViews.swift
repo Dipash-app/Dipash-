@@ -1,10 +1,11 @@
 import SwiftUI
 
 /*
- * Cinema Journal phase 2 blocks for the Journal's Home (iPhone, while Theme.journal is on): the special edition,
+ * Cinema Journal phase 2 blocks for the Journal's Home (iPhone and iPad, while Theme.journal is on): the special edition,
  * the double feature, the unexpected pick, one film with three reasons and Somewhere on Earth. Each shows only real
  * facts with where they come from, and JournalHomeView leaves it out when there's nothing. Every link opens
  * something real: a title page, a person's page, Maps or Wikipedia. Android: feature/home/JournalEditionsUi.kt.
+ * iPad: JournalHomeView keeps most of these to a column; Somewhere on Earth sets its photo beside the places.
  */
 
 /// A link's face inside a NavigationLink (warm brass words and an arrow, like JournalLink).
@@ -223,23 +224,38 @@ struct JournalThreeReasons: View {
 struct JournalSomewhereOnEarth: View {
     let spots: [PlaceSpot]
     @Environment(\.openURL) private var openURL
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         if let lead = spots.first {
             VStack(alignment: .leading, spacing: 0) {
                 JournalHeading(kicker: "Somewhere on Earth", title: "Where your films were made")
-                EditionPicture(url: lead.place.image, name: "", ratio: 4.0 / 3.0, requestWidth: 1000)
-                VStack(alignment: .leading, spacing: 0) {
-                    leadText(lead)
-                    ForEach(Array(spots.dropFirst().enumerated()), id: \.offset) { _, s in
-                        Rectangle().fill(Theme.divider).frame(height: 0.5).padding(.top, 10)
-                        other(s)
+                if wide {
+                    // iPad: the photo on the left, the place and the other places beside it.
+                    HStack(alignment: .top, spacing: 28) {
+                        EditionPicture(url: lead.place.image, name: "", ratio: 4.0 / 3.0, requestWidth: 1000)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .frame(maxWidth: .infinity)
+                        words(lead).frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    EditionCredit(text: "Places: Wikidata · Photos: Wikimedia Commons, under each file's own licence")
-                        .padding(.top, 8)
+                    .padding(.horizontal, JournalEdge)
+                } else {
+                    EditionPicture(url: lead.place.image, name: "", ratio: 4.0 / 3.0, requestWidth: 1000)
+                    words(lead).padding(.horizontal, JournalEdge).padding(.top, 14)
                 }
-                .padding(.horizontal, JournalEdge).padding(.top, 14)
             }
+        }
+    }
+
+    private func words(_ lead: PlaceSpot) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            leadText(lead)
+            ForEach(Array(spots.dropFirst().enumerated()), id: \.offset) { _, s in
+                Rectangle().fill(Theme.divider).frame(height: 0.5).padding(.top, 10)
+                other(s)
+            }
+            EditionCredit(text: "Places: Wikidata · Photos: Wikimedia Commons, under each file's own licence")
+                .padding(.top, 8)
         }
     }
 

@@ -14,7 +14,7 @@ struct RootView: View {
         let _ = Theme.apply(app.settings, systemDark: scheme == .dark)
         Group {
             if Theme.journal {
-                // Cinema Journal (iPhone): four sections, Journal · Discover · Collection · Settings, as small-capital
+                // Cinema Journal (iPhone and iPad): four sections, Journal · Discover · Collection · Settings, as small-capital
                 // words; the Watch page lives inside Collection. Each section keeps its place while another shows.
                 JournalRoot(section: $journalSection)
             } else {
@@ -51,8 +51,10 @@ struct RootView: View {
     }
 }
 
-/// The Cinema Journal's sections (iPhone). The pages stay alive underneath, so switching back keeps their place.
-/// A sideways swipe on a section moves to the next one, and through Collection's tabs (JournalSwipeView.swift).
+/// The Cinema Journal's sections (iPhone and iPad). The pages stay alive underneath, so switching back keeps their
+/// place. A sideways swipe on a section moves to the next one, and through Collection's tabs (JournalSwipeView.swift).
+/// With an iPad's room (regular width and height) every page below gets `journalWide` and lays itself out wider;
+/// narrow Split View and Slide Over keep the iPhone layouts.
 struct JournalRoot: View {
     @Binding var section: Int
     @State private var collection: CollectionTab = .library
@@ -70,6 +72,7 @@ struct JournalRoot: View {
         }
         .background(JournalSwipeCatcher(stop: { JournalStop.at(section: section, collection: collection) }, onGo: go))
         .background(Theme.background.ignoresSafeArea())
+        .modifier(JournalWideReader())
     }
 
     /// A finished swipe: the section (and Collection's tab) it lands on, with a short cross-fade.
@@ -98,7 +101,7 @@ struct TitleDestinations: ViewModifier {
             .navigationDestination(for: GenreLink.self) { GenreView(link: $0) }
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
-            // Cinema Journal (iPhone).
+            // Cinema Journal.
             .navigationDestination(for: FrameLink.self) { BeyondTheFrameView(link: $0) }
             .navigationDestination(for: RabbitLink.self) { RabbitHoleView(link: $0) }
     }

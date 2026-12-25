@@ -27,6 +27,8 @@ struct DiscoverView: View {
     @State private var searchError: String?
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// Cinema Journal with an iPad's room (JournalRoot sets it; always false on the classic page).
+    @Environment(\.journalWide) private var journalWide
     private var cardWidth: CGFloat { isPad ? 128 : 104 }
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: cardWidth), spacing: 12)] }
     private var region: String { Browse.region(saved: app.settings.watchRegion, localeRegion: Locale.current.region?.identifier) }
@@ -46,6 +48,7 @@ struct DiscoverView: View {
                     if trimmedQuery.count < 2 { browse } else { searchResults }
                 }
                 .padding(.top, 8).padding(.bottom, 32)
+                .journalPageCap(Theme.journal && journalWide)
             }
             .background(Theme.background)
             .navigationTitle("Discover")
@@ -80,10 +83,12 @@ struct DiscoverView: View {
                 Menu { yearMenu } label: { FilterPill(text: bestKey ?? "Year", active: bestKey != nil) }
             }
             .padding(.horizontal, 20)
+            // iPad Journal: the four pills keep a phone's spacing instead of stretching across the page.
+            .journalColumn(Theme.journal && journalWide, 640)
 
             if Theme.journal {
                 // Cinema Journal: the list name in serif, the results as a gallery of mixed sizes.
-                Text(spec.title).font(Theme.display(24)).foregroundStyle(Theme.text).padding(.horizontal, 20).padding(.top, 6)
+                Text(spec.title).font(Theme.display(journalWide ? 30 : 24)).foregroundStyle(Theme.text).padding(.horizontal, 20).padding(.top, 6)
                 JournalGallery(items: items, loading: loading) { loadMore() }
             } else {
                 Text(spec.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 20)

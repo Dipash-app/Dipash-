@@ -20,7 +20,7 @@ struct DipashApp: App {
                 .environmentObject(app)
                 .environmentObject(play)
                 .environmentObject(app.downloads)
-                .preferredColorScheme(app.settings.forcedDark(phone: Theme.isPhone).map { $0 ? ColorScheme.dark : ColorScheme.light })
+                .preferredColorScheme(app.settings.forcedDark(phone: Theme.journalDevice).map { $0 ? ColorScheme.dark : ColorScheme.light })
                 .tint(Theme.gold)
                 .onChange(of: phase) { _, p in
                     if p == .active { Task { await app.syncIfDue() } }

@@ -1,9 +1,10 @@
 import SwiftUI
 
 /*
- * The Rabbit Hole (Cinema Journal phase 2, iPhone; part of the Universe Navigator): from one film, follow real
+ * The Rabbit Hole (Cinema Journal phase 2, iPhone and iPad; part of the Universe Navigator): from one film, follow real
  * connections as far as you like. The chain reads top to bottom, each link saying why; the doors at the bottom are
  * where you can go next. Nothing is looked up until a door is tapped. Android: feature/universe/RabbitHole.kt.
+ * iPad (`journalWide`): the chain on the left and the doors beside it, so the next step is always in view.
  */
 
 /// Opens the Rabbit Hole from a film (Journal title page under the Universe Navigator, end of Beyond the Frame).
@@ -72,20 +73,12 @@ struct RabbitHoleView: View {
     let link: RabbitLink
     @EnvironmentObject var app: AppModel
     @StateObject private var model = RabbitHoleModel()
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                RabbitHead(start: link.title.name)
-                ForEach(Array(model.steps.enumerated()), id: \.element.node.key) { i, step in
-                    RabbitChainStep(step: step, index: i, last: i == model.steps.count - 1) { model.backTo(i) }
-                }
-                RabbitNextHead()
-                doorList
-                Text(RabbitDoors.credit)
-                    .font(Theme.ui(11)).foregroundStyle(Theme.secondary.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, JournalEdge).padding(.top, 28)
+            Group {
+                if wide { twoColumns } else { oneColumn }
             }
             .padding(.bottom, 40)
         }
@@ -93,6 +86,48 @@ struct RabbitHoleView: View {
         .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
         .onAppear { model.start(link.title, app: app) }
+    }
+
+    /// The phone page: the head, the chain, then the doors, top to bottom.
+    private var oneColumn: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            RabbitHead(start: link.title.name)
+            chain
+            RabbitNextHead()
+            doorList
+            credit
+        }
+    }
+
+    /// iPad: the head over the chain (left) and the doors (right).
+    private var twoColumns: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RabbitHead(start: link.title.name).journalColumn(true, 760)
+            HStack(alignment: .top, spacing: 36) {
+                VStack(alignment: .leading, spacing: 0) { chain }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    RabbitNextHead()
+                    doorList
+                    credit
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .journalPageCap(true)
+    }
+
+    @ViewBuilder private var chain: some View {
+        ForEach(Array(model.steps.enumerated()), id: \.element.node.key) { i, step in
+            RabbitChainStep(step: step, index: i, last: i == model.steps.count - 1) { model.backTo(i) }
+        }
+    }
+
+    private var credit: some View {
+        Text(RabbitDoors.credit)
+            .font(Theme.ui(11)).foregroundStyle(Theme.secondary.opacity(0.75))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, JournalEdge).padding(.top, 28)
     }
 
     @ViewBuilder private var doorList: some View {

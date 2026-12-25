@@ -1,13 +1,29 @@
 import SwiftUI
 
 /*
- * Beyond the Frame building blocks (Cinema Journal, iPhone). Android: feature/frame/BeyondTheFrame.kt.
+ * Beyond the Frame building blocks (Cinema Journal, iPhone and iPad). Android: feature/frame/BeyondTheFrame.kt.
  * Everything that looks tappable opens something real: a Wikipedia section, a person's page, a film's page, Apple
  * Maps, YouTube, MusicBrainz, Open Library, the music apps, or a TMDB list.
  */
 
 /// Space between the page's blocks (Android `Gap`, 44 dp).
 let FrameGap: CGFloat = 44
+
+/// iPad: Beyond the Frame's chapters sit in a centred column this wide (plus their JournalEdge margins); the text in
+/// them keeps to JournalPage.column.
+let FrameColumnWidth: CGFloat = 960
+
+/// iPad: puts a chapter in the page's centred column (`on` false: unchanged, as on a phone).
+struct FrameColumn: ViewModifier {
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on {
+            content.frame(maxWidth: FrameColumnWidth + JournalEdge * 2, alignment: .leading).frame(maxWidth: .infinity)
+        } else {
+            content
+        }
+    }
+}
 
 /// Opens an address given as text (nothing for nil or a bad address).
 @MainActor
@@ -94,6 +110,7 @@ struct StoryText: View {
     var dropCap = false
     var big = false
     @State private var open = false
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -115,6 +132,8 @@ struct StoryText: View {
             }
             .padding(.top, 6)
         }
+        // iPad: a readable measure, however wide the column.
+        .frame(maxWidth: wide ? JournalPage.column : .infinity, alignment: .leading)
     }
 
     private var rest: String {
@@ -149,9 +168,11 @@ struct FullBleed: View {
 struct FrameHero: View {
     let name: String
     let still: String?
+    @Environment(\.journalWide) private var wide
     var body: some View {
         Color.clear
-            .aspectRatio(4.0 / 5.0, contentMode: .fit)
+            // iPad: a wide opening picture (a phone's 4:5 would be taller than the screen).
+            .aspectRatio(wide ? 16.0 / 9.0 : 4.0 / 5.0, contentMode: .fit)
             .overlay {
                 Artwork(url: still, fallback: "", requestWidth: ImageUrls.backdrop)
                     .fadeToBottom([(0.3, 1), (0.72, 0.25), (1, 0)])
@@ -160,10 +181,11 @@ struct FrameHero: View {
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 8) {
                     JournalKicker("Beyond the Frame")
-                    Text(name).font(Theme.display(38)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-                    Text("Every film has another story.").font(Theme.display(20)).foregroundStyle(Theme.secondary)
+                    Text(name).font(Theme.display(wide ? 54 : 38)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                    Text("Every film has another story.").font(Theme.display(wide ? 24 : 20)).foregroundStyle(Theme.secondary)
                 }
-                .padding(.horizontal, JournalEdge).padding(.bottom, 8)
+                .frame(maxWidth: wide ? 760 : nil, alignment: .leading)
+                .padding(.horizontal, wide ? JournalEdge * 2 : JournalEdge).padding(.bottom, wide ? 20 : 8)
             }
     }
 }
@@ -318,7 +340,31 @@ struct FramePeopleBlock: View {
     let crew: [Person]
     let url: String?
     let chapter: Int?
+    @Environment(\.journalWide) private var wide
     var body: some View {
+        if wide && !crew.isEmpty && story != nil {
+            // iPad: the faces on the left, the casting story beside them.
+            VStack(alignment: .leading, spacing: 0) {
+                FrameHead(kicker: FrameCategory.people.kicker, title: FrameCategory.people.title, chapter: chapter)
+                HStack(alignment: .top, spacing: 32) {
+                    FrameFlow(spacing: 4) {
+                        ForEach(crew, id: \.id) { p in
+                            FrameFace(name: p.name, role: FramePeopleBlock.role(p.role), photo: p.photo, personId: p.id)
+                        }
+                    }
+                    .frame(width: 360, alignment: .leading)
+                    .padding(.leading, -8)
+                    if let s = story { StoryText(story: s, url: url).frame(maxWidth: .infinity, alignment: .leading) }
+                }
+                .padding(.horizontal, JournalEdge).padding(.top, 16)
+            }
+            .padding(.top, FrameGap)
+        } else {
+            phone
+        }
+    }
+
+    private var phone: some View {
         VStack(alignment: .leading, spacing: 0) {
             FrameHead(kicker: FrameCategory.people.kicker, title: FrameCategory.people.title, chapter: chapter)
             if !crew.isEmpty {
@@ -352,7 +398,34 @@ struct FrameSoundBlock: View {
     let chapter: Int?
     @Environment(\.openURL) private var openURL
 
+    @Environment(\.journalWide) private var wide
+
     var body: some View {
+        if wide && (composer != nil || album != nil) {
+            // iPad: the composer and album cards on the left; where to listen and the story beside them.
+            VStack(alignment: .leading, spacing: 0) {
+                FrameHead(kicker: FrameCategory.soundAndVision.kicker, title: FrameCategory.soundAndVision.title, chapter: chapter)
+                HStack(alignment: .top, spacing: 32) {
+                    HStack(alignment: .top, spacing: 14) {
+                        if let c = composer { composerCard(c) }
+                        if let a = album { albumCard(a) }
+                    }
+                    .frame(width: composer != nil && album != nil ? 400 : 210)
+                    VStack(alignment: .leading, spacing: 10) {
+                        listenRow
+                        if let s = story { StoryText(story: s, url: url) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, JournalEdge).padding(.top, 16)
+            }
+            .padding(.top, FrameGap)
+        } else {
+            phone
+        }
+    }
+
+    private var phone: some View {
         VStack(alignment: .leading, spacing: 0) {
             FrameHead(kicker: FrameCategory.soundAndVision.kicker, title: FrameCategory.soundAndVision.title, chapter: chapter)
             if composer != nil || album != nil {
@@ -892,6 +965,9 @@ struct FrameDiscoverList: View {
     @EnvironmentObject var app: AppModel
     @State private var titles: [Title]?
     @State private var error: String?
+    @Environment(\.journalWide) private var wide
+    /// Larger posters on an iPad with room.
+    private var card: CGFloat { wide ? 140 : 104 }
 
     var body: some View {
         ScrollView {
@@ -902,6 +978,7 @@ struct FrameDiscoverList: View {
                 FrameCaption(text: "This product uses the TMDB API but is not endorsed or certified by TMDB.").padding(.horizontal, JournalEdge).padding(.top, 24)
             }
             .padding(.bottom, 40)
+            .journalPageCap(wide)
         }
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle(kind.title)
@@ -916,8 +993,8 @@ struct FrameDiscoverList: View {
             if list.isEmpty {
                 Text("TMDB lists nothing here yet.").font(Theme.ui(14)).foregroundStyle(Theme.secondary).padding(.horizontal, JournalEdge)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)], spacing: 16) {
-                    ForEach(list) { t in TitleLink(title: t) { PosterCard(title: t, width: 104) } }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: card), spacing: wide ? 18 : 12, alignment: .top)], spacing: wide ? 22 : 16) {
+                    ForEach(list) { t in TitleLink(title: t) { PosterCard(title: t, width: card) } }
                 }
                 .padding(.horizontal, JournalEdge)
             }

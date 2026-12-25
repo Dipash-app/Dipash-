@@ -13,6 +13,9 @@ struct PersonView: View {
     /// Batch E: a Wikidata photo already looked up on a title page (no request here).
     @State private var wikiPhoto: String?
 
+    /// Cinema Journal with an iPad's room (JournalRoot sets it; false on the classic page).
+    @Environment(\.journalWide) private var journalWide
+
     private var thisYear: Int { Calendar(identifier: .gregorian).component(.year, from: Date()) }
 
     var body: some View {
@@ -91,9 +94,11 @@ struct PersonView: View {
 
             if let bio = d.biography, !bio.isEmpty, Theme.journal {
                 // Cinema Journal: the biography opens in place, with the link only when it is cut off.
-                JournalExpandableText(text: bio, lines: 5, font: Theme.ui(15), color: Theme.text.opacity(0.9), more: "Show complete biography")
+                JournalExpandableText(text: bio, lines: journalWide ? 7 : 5, font: Theme.ui(journalWide ? 16 : 15), color: Theme.text.opacity(0.9), more: "Show complete biography")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
+                    // iPad: a readable column rather than a line across the whole screen.
+                    .journalColumn(journalWide, 720)
             } else if let bio = d.biography, !bio.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(bio).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(bioOpen ? nil : 4)

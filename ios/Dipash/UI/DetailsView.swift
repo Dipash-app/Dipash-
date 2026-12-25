@@ -32,7 +32,16 @@ struct DetailsView: View {
     @State private var showCapsule = false
 
     private var t: Title { details?.title ?? title }
-    private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
+    /// Cinema Journal with an iPad's room (JournalRoot sets it; false on the classic page and in narrow Split View).
+    @Environment(\.journalWide) private var journalWide
+    /// The phone layout: on a phone; in the Journal, also an iPad in narrow Split View or Slide Over (size classes, not
+    /// the device, so the Journal follows the room it has). The classic page keeps its device rule.
+    private var phone: Bool {
+        if Theme.journal { return !journalWide }
+        return UIDevice.current.userInterfaceIdiom != .pad
+    }
+    /// Journal on an iPad with room: the title, actions and story keep to a readable column with wider margins.
+    private var journalPad: Bool { Theme.journal && journalWide }
 
     var body: some View {
         // No system top bar here (it left a dark band above the picture); a round back button floats instead.
@@ -191,7 +200,9 @@ struct DetailsView: View {
                 Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10)
             }
         }
+        .frame(maxWidth: journalPad ? 720 : .infinity, alignment: .leading)
         .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The logo with the genres under it, centred (the classic page).
@@ -359,7 +370,8 @@ struct DetailsView: View {
             }
             .frame(maxWidth: phone ? .infinity : 520)
         }
-        .frame(maxWidth: .infinity)
+        // The Journal on an iPad sets its column to the left, like the title above it.
+        .frame(maxWidth: .infinity, alignment: journalPad ? .leading : .center)
     }
 
     // ---------- Memory capsule (Batch F) ----------
@@ -543,38 +555,50 @@ struct DetailsView: View {
             }
             Text("Tap to play · list button for all files · hold to mark watched.").font(.caption).foregroundStyle(Theme.secondary)
                 .padding(.horizontal, 20).padding(.top, 4)
-            LazyVStack(spacing: 4) {
-                ForEach(list) { e in
-                    let key = "\(t.id):\(e.season):\(e.number)"
-                    let target = PlayTarget(title: t, episode: e)
-                    let starting = play.finding?.key == key
-                    let seen = watchedKeys.contains(key)
-                    let isHidden = hidden.contains(EpisodeKey(season: e.season, number: e.number))
-                    Group {
-                        if Theme.journal {
-                            JournalEpisodeRow(episode: e, watched: seen, progress: app.library.progress[key]?.fraction, hidden: isHidden, starting: starting,
-                                              onPlay: { if starting { play.cancel() } else { play.play(target, app: app) } },
-                                              onFiles: { play.showSources(target, app: app) })
-                        } else {
-                            classicEpisode(e, target: target, seen: seen, hidden: isHidden, starting: starting)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .contextMenu {
-                        Button { play.showSources(target, app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
-                        Button { play.play(target, app: app) } label: { Label("Play", systemImage: "play.fill") }
-                        if let d = app.downloads.item(key) {
-                            Label(Downloads.status(d), systemImage: "arrow.down.circle")
-                        } else {
-                            Button { play.download(target, app: app) } label: { Label("Download", systemImage: "arrow.down.circle") }
-                        }
-                        Button { app.setWatched(key: key, title: t, episodeLine: "\(e.label) · \(e.name)", watched: !seen) } label: {
-                            Label(seen ? "Mark as not watched" : "Mark as watched", systemImage: seen ? "eye.slash" : "checkmark.circle")
-                        }
-                    }
+            if journalPad {
+                // Journal on an iPad with room: the episodes in two columns.
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 28, alignment: .top), GridItem(.flexible(), alignment: .top)],
+                          alignment: .leading, spacing: 4) {
+                    ForEach(list) { e in episodeItem(e, watchedKeys: watchedKeys, hidden: hidden) }
                 }
+                .padding(.horizontal, 20)
+            } else {
+                LazyVStack(spacing: 4) {
+                    ForEach(list) { e in episodeItem(e, watchedKeys: watchedKeys, hidden: hidden) }
+                }
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 20)
+        }
+    }
+
+    /// One episode: the Journal's row or the classic one, with the hold menu (source, play, download, watched).
+    @ViewBuilder private func episodeItem(_ e: Episode, watchedKeys: Set<String>, hidden: Set<EpisodeKey>) -> some View {
+        let key = "\(t.id):\(e.season):\(e.number)"
+        let target = PlayTarget(title: t, episode: e)
+        let starting = play.finding?.key == key
+        let seen = watchedKeys.contains(key)
+        let isHidden = hidden.contains(EpisodeKey(season: e.season, number: e.number))
+        Group {
+            if Theme.journal {
+                JournalEpisodeRow(episode: e, watched: seen, progress: app.library.progress[key]?.fraction, hidden: isHidden, starting: starting,
+                                  onPlay: { if starting { play.cancel() } else { play.play(target, app: app) } },
+                                  onFiles: { play.showSources(target, app: app) })
+            } else {
+                classicEpisode(e, target: target, seen: seen, hidden: isHidden, starting: starting)
+            }
+        }
+        .padding(.vertical, 4)
+        .contextMenu {
+            Button { play.showSources(target, app: app) } label: { Label("Choose a source", systemImage: "list.bullet") }
+            Button { play.play(target, app: app) } label: { Label("Play", systemImage: "play.fill") }
+            if let d = app.downloads.item(key) {
+                Label(Downloads.status(d), systemImage: "arrow.down.circle")
+            } else {
+                Button { play.download(target, app: app) } label: { Label("Download", systemImage: "arrow.down.circle") }
+            }
+            Button { app.setWatched(key: key, title: t, episodeLine: "\(e.label) · \(e.name)", watched: !seen) } label: {
+                Label(seen ? "Mark as not watched" : "Mark as watched", systemImage: seen ? "eye.slash" : "checkmark.circle")
+            }
         }
     }
 

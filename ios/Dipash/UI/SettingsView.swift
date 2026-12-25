@@ -45,7 +45,7 @@ struct SettingsView: View {
     /// What's on screen: the Journal's own colours, or the palette (and the accent when it isn't the palette's own).
     private var appearanceLine: String {
         let s = app.settings
-        if s.journalOwnColours(phone: Theme.isPhone) { return "Journal \(s.journalPalette.label)" }
+        if s.journalOwnColours(phone: Theme.journalDevice) { return "Journal \(s.journalPalette.label)" }
         let p = s.look.active(systemDark: Theme.isDark)
         let mode = s.look.mode == .black ? " black" : (s.look.mode == .auto ? " (Auto)" : "")
         return s.accent == .signature || p.keepsOwnAccent || p.ownAccent == s.accent ? "\(p.label)\(mode)" : "\(p.label)\(mode) · \(s.accent.label)"
@@ -104,19 +104,19 @@ struct AppearanceSettings: View {
     private var journalCaption: String {
         let s = app.settings
         guard s.journal else {
-            return "An editorial film journal instead of the usual streaming layout. Turn it off to come back to this look. Kept on this iPhone only."
+            return "An editorial film journal instead of the usual streaming layout. Turn it off to come back to this look. Kept on this \(Theme.isPhone ? "iPhone" : "iPad") only."
         }
         let colours = s.journalPalette == .yours
             ? "The Journal uses the theme and accent below."
             : "\(s.journalPalette.line). Pick a theme, accent or mode below, or roll the dice, and the Journal takes it (“Your theme”)."
-        return colours + " An editorial film journal instead of the usual streaming layout: Journal, Discover, Collection and Settings. Kept on this iPhone only."
+        return colours + " An editorial film journal instead of the usual streaming layout: Journal, Discover, Collection and Settings. Kept on this \(Theme.isPhone ? "iPhone" : "iPad") only."
     }
     var body: some View {
         // A look change redraws every screen and this page with it; it then scrolls back to the part last used.
         ScrollViewReader { proxy in
         SettingsPage(title: "Appearance") {
-            // Cinema Journal: iPhone only (as Android phones); on iPad and Apple TV it isn't offered and does nothing.
-            if Theme.isPhone {
+            // Cinema Journal: iPhone and iPad (an iPad gets its own wider layouts); on Apple TV it isn't offered here.
+            if Theme.journalDevice {
                 Section {
                     Toggle("Cinema Journal design", isOn: $app.settings.journal)
                     if app.settings.journal {
@@ -141,7 +141,7 @@ struct AppearanceSettings: View {
             }
             // Under Ink, Paper or Noir no theme is in use, so none shows as chosen until one is picked (which switches
             // the Journal to "Your theme").
-            AppearanceLooks(inUse: !app.settings.journalOwnColours(phone: Theme.isPhone))
+            AppearanceLooks(inUse: !app.settings.journalOwnColours(phone: Theme.journalDevice))
             Section {
                 Toggle("Safe Story Mode", isOn: $app.settings.safeStory)
             } footer: { Text("Hides the names, descriptions and pictures of episodes past where you are.") }

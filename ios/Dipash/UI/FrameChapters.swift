@@ -1,7 +1,7 @@
 import SwiftUI
 
 /*
- * Cinema Journal phase 1 chapters of Beyond the Frame: the photo moment, Director's Signature, the timeline, After
+ * Cinema Journal phase 1 chapters of Beyond the Frame (iPhone and iPad): the photo moment, Director's Signature, the timeline, After
  * the Credits, and the reading line. Android: feature/frame/FrameChapters.kt.
  */
 
@@ -12,6 +12,7 @@ struct FramePhotoMoment: View {
     let quote: FrameStory
     let url: String?
     var height: CGFloat = 640
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         Color.clear
@@ -29,7 +30,9 @@ struct FramePhotoMoment: View {
                     Text(quote.text).font(Theme.display(28)).foregroundStyle(.white).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     SourceLink(label: "— Quoted in Wikipedia · “\(quote.heading)”", url: url, light: true).padding(.top, 12)
                 }
-                .padding(.horizontal, JournalEdge).padding(.vertical, 30)
+                // iPad: the headline keeps a readable measure across the wide photo.
+                .frame(maxWidth: wide ? 760 : nil, alignment: .leading)
+                .padding(.horizontal, wide ? JournalEdge * 2 : JournalEdge).padding(.vertical, wide ? 44 : 30)
             }
             .padding(.top, FrameGap)
     }
@@ -41,6 +44,7 @@ struct FrameSignatureSpread: View {
     let sig: DirectorSignature
     let currentTmdbId: Int?
     let chapter: Int?
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,7 +55,7 @@ struct FrameSignatureSpread: View {
             }
             numerals.padding(.horizontal, JournalEdge).padding(.top, 18)
             if !sig.stills.isEmpty { stills.padding(.top, 22) }
-            if !sig.genres.isEmpty { genres.padding(.horizontal, JournalEdge).padding(.top, 22) }
+            if !sig.genres.isEmpty { genres.frame(maxWidth: wide ? 620 : .infinity, alignment: .leading).padding(.horizontal, JournalEdge).padding(.top, 22) }
             if !sig.keywords.isEmpty {
                 FrameLabel(text: "Ideas they return to").padding(.horizontal, JournalEdge).padding(.top, 22)
                 Text(sig.keywords.prefix(6).map(\.name).joined(separator: "  ·  ")).font(Theme.display(18)).italic().foregroundStyle(Theme.text)
@@ -252,6 +256,7 @@ struct FrameAfterTheCredits: View {
     let selfTmdbId: Int?
     let chapter: Int?
     @State private var revealed = false
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -266,6 +271,8 @@ struct FrameAfterTheCredits: View {
                     content
                 }
             }
+            // iPad: a readable measure.
+            .frame(maxWidth: wide ? JournalPage.column : .infinity, alignment: .leading)
             .padding(.horizontal, JournalEdge)
         }
         .padding(.top, FrameGap)

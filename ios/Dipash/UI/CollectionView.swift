@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Journal's Collection section (iPhone): the Library and the Watch page as one place, with four small-capital
+/// The Journal's Collection section (iPhone and iPad): the Library and the Watch page as one place, with four small-capital
 /// tabs on top. Library: the shelves without the passport card; Watching: Continue Watching and Recently Played;
 /// Passport: the cinema passport itself (no back arrow); Sources: Open a video, Play a link, your servers and Playlists.
 /// Android: navigation/DipashNav.kt `CollectionFrame`, navigation/JournalNav.kt `JournalCollectionTabs`.
