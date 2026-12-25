@@ -32,7 +32,7 @@ enum Theme {
     /// Changes whenever the look changes (RootView redraws everything with it).
     private(set) static var key = "Obsidian|Signature|dark"
 
-    /// True while the Cinema Journal design is on (iPhone only; never on iPad or Apple TV).
+    /// True while the Cinema Journal design is on (iPhone, and Apple TV with its own TV screens; not iPad).
     private(set) static var journal = false
     /// True while the Journal shows "Your theme": its glow also carries the palette's own colour (Glow.deep).
     private(set) static var journalYours = false
