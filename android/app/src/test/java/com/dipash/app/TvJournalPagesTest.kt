@@ -589,4 +589,33 @@ class TvJournalPagesTest {
     @Test fun picturesFramePaper() = frameShots(JournalPalette.Paper, "paper")
     @Test fun picturesRabbitInk() = rabbitShots(JournalPalette.Ink, "ink")
     @Test fun picturesRabbitPaper() = rabbitShots(JournalPalette.Paper, "paper")
+
+    // ---------- moving up always brings the top of the page back ----------
+    /** Where an element's top is, or null once it has scrolled off (no longer on the page). */
+    private fun topOf(tag: String): Float? = runCatching { compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top }.getOrNull()
+
+    private fun upAndBack(tag: String, downs: Int, ups: Int) {
+        settle()
+        val start = topOf(tag)
+        repeat(downs) { press(Key.DirectionDown); settle() }
+        assertTrue("went down", topOf(tag) != start)
+        repeat(ups) { press(Key.DirectionUp); settle() }
+        assertEquals("the top of the page is back where it started", start!!, topOf(tag) ?: -1f, 1f)
+    }
+
+    @Test fun upBringsBeyondTheFramesCoverBack() {
+        frame(watched = true)
+        upAndBack("tvFrameChapter:0", 10, 20)
+        compose.onNodeWithTag("tvFrameChapter:0").assertIsFocused()
+    }
+
+    @Test fun upBringsTheTitlePagesTopBack() {
+        title(movieState, journal = true)
+        upAndBack("tvJournalTitle", 8, 14)
+    }
+
+    @Test fun upBringsASeriesPagesTopBack() {
+        title(showState, journal = true)
+        upAndBack("tvJournalTitle", 8, 14)
+    }
 }

@@ -173,7 +173,7 @@ fun TvBeyondTheFrame(
                 }
                 else -> frameIssue(a, state, title, name, stills, keyed, read, onOpen, onPerson, onBrowse, onRabbitHole, chapters, { index }, { index++ }) { c2 ->
                     // "In this issue": the chapters this film actually has; each takes the remote to its chapter.
-                    FrameContents(c2, keyed) { (_, i, anchor) ->
+                    FrameContents(c2, keyed, Modifier.tvTopWhenFocused { if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) list.animateScrollToItem(0) }) { (_, i, anchor) ->
                         scope.launch {
                             list.scrollToItem(i)
                             delay(80)
@@ -368,9 +368,9 @@ private fun FrameHero(name: String, still: String?) {
 }
 
 @Composable
-private fun FrameContents(chapters: List<Triple<String, Int, String>>, keyed: (String) -> Modifier, onGo: (Triple<String, Int, String>) -> Unit) {
+private fun FrameContents(chapters: List<Triple<String, Int, String>>, keyed: (String) -> Modifier, modifier: Modifier, onGo: (Triple<String, Int, String>) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(start = Edge, end = Edge, top = 18.dp).testTag("tvFrameContents")) {
+    Column(modifier.padding(start = Edge, end = Edge, top = 18.dp).testTag("tvFrameContents")) {
         HorizontalDivider(color = c.outline, thickness = 0.5.dp)
         Text("IN THIS ISSUE", style = Kicker, color = c.primary, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
         TvFocusRow(chapters, key = { it.third }, tag = "tvFrameChapters", edge = 0.dp, spacing = 6.dp) { i, ch, m ->

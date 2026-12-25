@@ -122,7 +122,9 @@ fun TvLibrary(
             }
         }
         // Right: what's on the shelf.
+        val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         LazyVerticalGrid(
+            state = grid,
             columns = GridCells.Fixed(6),
             modifier = Modifier.weight(1f).fillMaxHeight().testTag("tvShelfGrid"),
             contentPadding = PaddingValues(start = 32.dp, end = 40.dp, top = 32.dp, bottom = 60.dp),
@@ -146,7 +148,9 @@ fun TvLibrary(
                 }
                 Shelf.Watchlist, Shelf.Favourites -> {
                     item("filters", span = full) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Up to the filters brings the shelf's heading back too.
+                        Row(Modifier.tvTopWhenFocused { if (grid.firstVisibleItemIndex != 0 || grid.firstVisibleItemScrollOffset != 0) grid.animateScrollToItem(0) },
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TvChip("All", state.filter == null, Modifier.testTag("tvShelfFilter:All")) { onFilter(null) }
                             TitleType.entries.forEach { t -> TvChip(t.label, state.filter == t, Modifier.testTag("tvShelfFilter:${t.label}")) { onFilter(t) } }
                         }

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dipash.app.core.data.journal.Anniversary
 import com.dipash.app.core.data.journal.DoubleFeature
@@ -361,4 +362,21 @@ class TvJournalTest {
 
     @Test fun picturesInk() = shots(JournalPalette.Ink, "ink")
     @Test fun picturesPaper() = shots(JournalPalette.Paper, "paper")
+
+    // ---------- the day's feature can always be reached again ----------
+    private fun topOf(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    @Test fun upFromDeepDownBringsTheWholeFeatureBack() {
+        shell(journal = true)
+        settle()
+        compose.onNodeWithTag("tvJournalWatch").assertIsFocused()
+        val featureTop = topOf("tvJournalFeature")
+        repeat(8) { press(Key.DirectionDown); settle() }
+        assertTrue("went down (${focusedTag()})", focusedTag() != "tvJournalWatch")
+        repeat(12) { press(Key.DirectionUp); settle() }
+        assertTrue("the remote is back on the feature (${focusedTag()})", focusedTag() in setOf("tvJournalWatch", "tvJournalSave", "tvJournalStory"))
+        compose.onNodeWithTag("tvJournalFeature").assertIsDisplayed()
+        assertEquals("the feature is where it started, not cut off", featureTop, topOf("tvJournalFeature"), 1f)
+        compose.onNodeWithText("THE DAILY EDITION · Nº", substring = true).assertIsDisplayed()
+    }
 }

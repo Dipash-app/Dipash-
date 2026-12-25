@@ -31,6 +31,12 @@ _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the ve
   uploaded, then it goes in ~/.gradle/gradle.properties as SIGNING_*). CI uses it once the four SIGNING_* secrets
   are added to this repository; until then CI builds use a throwaway key and won't install over these.
 
+## Not built yet: TV, the top of a page comes back when you go up
+- **Owner (Google TV, Journal on):** after scrolling down, the top cover couldn't be brought back; only what is under it showed.
+- **Cause:** a page whose top (a cover picture or a heading) can't take the remote. Going up stopped at the first row of buttons, the page scrolled just enough to show them, and the top stayed above the screen. Seen on Beyond the Frame: its cover never came back once you had gone down the chapters.
+- **Fix:** when the remote lands on a page's first row of buttons, the page goes back to its very top. That's Beyond the Frame's "In this issue" chapters, Watch's tiles, and the Collection shelf's filters. Journal Home and title pages already did this; tests now hold them to it too.
+- Tests: `TvJournalPagesTest` (Beyond the Frame, a film's and a series' title page) and `TvJournalTest` (Journal Home): down the page, back up, and the top is where it started.
+
 ## 2.13.16 (versionCode 73; owner said "Build"): Discovery
 Built by the key window from bf7e8cc: 948 tests, 0 failures, 0 errors, 0 skipped. Both APKs (full and -noai) are signed with the permanent certificate, and the -noai APK has no ML Kit. Contents are in the three sections below: ready-made Home rows, One film tonight, and Popular films from your country.
 

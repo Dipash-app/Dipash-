@@ -391,6 +391,18 @@ private const val HERO_SETTLE_MS = 380L
 /** Whether a part of the page holds the remote's focus (a plain field: written on focus changes, read when composing). */
 internal class TvFocusHeld { var held = false }
 
+/**
+ * For the first row of buttons on a page whose top (a cover picture or a heading) can't take the remote: when the
+ * remote lands here, the page goes back to its very top, so moving up always brings the whole top back instead of
+ * stopping with it cut off. A moment after the focus move, so the list's own "bring it into view" doesn't undo it.
+ */
+@Composable
+internal fun Modifier.tvTopWhenFocused(toTop: suspend () -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val go = androidx.compose.runtime.rememberUpdatedState(toTop)
+    return onFocusChanged { if (it.hasFocus) scope.launch { delay(40); go.value() } }
+}
+
 internal class TvSpot(var row: Int = 0, var item: Int = 0) {
     companion object {
         val Saver = androidx.compose.runtime.saveable.listSaver<TvSpot, Int>({ listOf(it.row, it.item) }, { TvSpot(it[0], it[1]) })

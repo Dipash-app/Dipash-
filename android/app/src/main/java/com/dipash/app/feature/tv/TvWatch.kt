@@ -101,8 +101,10 @@ fun TvWatch(
     // Cinema Journal on TV: the page's heading as kicker and serif line, rows headed in small capitals. Off: classic.
     val journal = com.dipash.app.core.design.LocalTvJournal.current
 
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
         modifier.fillMaxSize().background(c.background).testTag("tvWatch"),
+        state = list,
         contentPadding = PaddingValues(top = 32.dp, bottom = 60.dp),
         verticalArrangement = Arrangement.spacedBy(TvDims.rowGap),
     ) {
@@ -111,8 +113,11 @@ fun TvWatch(
             else Text("Watch", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onBackground, modifier = Modifier.padding(start = TvDims.edge))
         }
         item("tiles") {
+            // Up to the tiles brings the page's heading back too.
+            Box(Modifier.tvTopWhenFocused { if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) list.animateScrollToItem(0) }) {
             TvFocusRow(tiles, key = { it.key }, tag = "tvWatchTiles") { i, t, m ->
                 TvTile(t.icon, t.title, t.sub, (if (i == 0) m.focusRequester(firstTile) else m).testTag("tvTile:${t.key}"), t.onClick)
+            }
             }
         }
         fun entries(key: String, heading: String, list: List<PlaybackEntry>, sub: String? = null) {
