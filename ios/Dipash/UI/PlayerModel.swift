@@ -413,8 +413,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             refreshAge()
             // From a title's streams: remember how long this add-on took (link + video), for Playback info.
             if let s = item.stream { StartMemory.record(s.addonName, (timing.link ?? 0) + (timing.video ?? 0)) }
-            #if os(iOS)
             // Subtitle add-ons are asked once the picture is up, so the start never waits for them (Android 1.5 s).
+            // iPhone, iPad and Apple TV alike.
             if online == nil, onlineTask == nil {
                 onlineTask = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -423,7 +423,6 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
                     if self.online == nil { self.searchOnline(auto: true) }
                 }
             }
-            #endif
         }
         if playingLine == nil, pictureUp, vlc.tracksReady { refreshPlayingLine() }
         if item.watchdog, !watchdogDone, item.stream != nil, let app,
@@ -445,9 +444,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
                 return
             }
         }
-        #if os(iOS)
+        // The "Keeps stopping to load" prompt: iPhone, iPad and Apple TV alike (a few comparisons per tick, no timer of
+        // its own until the prompt shows).
         stallTick()
-        #endif
         if let target = ab.loopTarget(t) { vlc.seek(target) }
         checkCredits(t)
         tickSleep()
@@ -657,10 +656,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         case .person(let id): loadPerson(id)
         case .info: stats = statsText()
         case .findLine, .askMovie: lines.prepare()
-        #if os(iOS)
         // Asked when the panel opens first, if not yet asked after the start.
         case .subtitles, .onlineSubtitles: if online == nil && onlineTask == nil { searchOnline() }
-        #endif
         default: break
         }
     }

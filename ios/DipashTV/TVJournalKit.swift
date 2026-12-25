@@ -190,7 +190,11 @@ struct TVSectionHeading: View {
             }
             .padding(.horizontal, TVJ.edge)
         } else {
-            Text(text).font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text).padding(.horizontal, TVJ.edge)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text).font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text)
+                if let s = sub { Text(s).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1) }
+            }
+            .padding(.horizontal, TVJ.edge)
         }
     }
 }

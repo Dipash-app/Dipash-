@@ -18,8 +18,11 @@ struct TVSettingsView: View {
                 NavigationLink { TVReceiveSetupView(connect: app.connect) } label: {
                     Label("Set up from your phone", systemImage: "iphone.and.arrow.forward")
                 }
+                NavigationLink { TVSendSetupView(connect: app.connect) } label: {
+                    Label("Send my setup to another device", systemImage: "arrow.up.forward.app")
+                }
             } footer: {
-                Text("Brings your add-ons, debrid accounts, settings, library and history from Dipash on iPhone, iPad or Android, over this Wi-Fi.")
+                Text("Brings your add-ons, debrid accounts, settings, library and history from Dipash on iPhone, iPad or Android, over this Wi-Fi, or sends this TV's to another device.")
             }
             Section("Add-ons") {
                 ForEach(app.addons) { a in
@@ -42,18 +45,50 @@ struct TVSettingsView: View {
                     }
                 }
                 NavigationLink { TVTmdbAccountView() } label: { status("TMDB", app.tmdbConnected) }
+                NavigationLink { TVOpenSubtitlesView() } label: { status("OpenSubtitles", app.openSubtitlesConnected) }
+                NavigationLink { TVMdbListView() } label: { status("MDBList", app.mdbListConnected) }
+                NavigationLink { TVTraktView() } label: {
+                    LabeledContent("Trakt", value: app.traktUser != nil ? "Signed in" : "Not signed in")
+                }
             } header: { Text("Accounts") } footer: {
-                Text("Enter a key with the TV keyboard or your iPhone's keyboard, or sign in with a code. TMDB adds cast photos, person pages and streaming services in Discover.")
+                Text("Enter a key with the TV keyboard or your iPhone's keyboard, or sign in with a code. TMDB adds cast photos, person pages and streaming services in Discover; OpenSubtitles adds subtitles in the player; MDBList adds scores in Beyond the Frame; Trakt keeps your history and watchlist in step.")
             }
             Section {
                 Toggle("One-tap Play", isOn: binding(\.oneTap))
+                if app.settings.oneTap {
+                    NavigationLink { TVOneTapOrderView() } label: {
+                        LabeledContent("One-tap order", value: app.settings.oneTapOrder.isEmpty ? "Default" : "Your own")
+                    }
+                }
                 Toggle("Resume where you left off", isOn: binding(\.resume))
                 Picker("Who's who on screen", selection: Binding(get: { app.settings.whoCards }, set: { app.settings.whoCards = $0 })) {
                     ForEach(WhoCards.allCases) { Text($0.label).tag($0) }
                 }
             } header: { Text("Playback") } footer: {
-                Text("One-tap Play picks the best source for you; off, the source list opens every time. Who's who: " + app.settings.whoCards.line.lowercased() + ". " + WhoCardsNote.text)
+                Text(playbackNote)
             }
+            Section {
+                NavigationLink { TVStreamFiltersView() } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Stream filters")
+                        Text(app.settings.streamFilter.summary).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
+                    }
+                }
+            } header: { Text("Streaming") } footer: {
+                Text("Hide sources by their words, put some first, or cap the file size. Kept on this Apple TV only.")
+            }
+            Section {
+                NavigationLink { TVLanguageView() } label: {
+                    LabeledContent("Language", value: Languages.name(app.settings.preferredAudio))
+                }
+            } header: { Text("Language") } footer: {
+                Text("Audio and subtitle languages, and subtitles that come on by themselves.")
+            }
+            Section {
+                NavigationLink { TVNetworkView() } label: {
+                    LabeledContent("Encrypted DNS", value: app.settings.dns.tvLabel)
+                }
+            } header: { Text("Network") }
             Section {
                 Toggle("Dipash Connect", isOn: binding(\.connectOn))
                 if app.settings.connectOn {
@@ -67,6 +102,11 @@ struct TVSettingsView: View {
             }
         }
         .navigationTitle(Theme.journal ? "" : "Settings")
+        .navigationDestination(for: TVSettingsPage.self) { page in
+            switch page {
+            case .theme: TVLooksView()
+            }
+        }
     }
 
     /// Cinema Journal on TV: the switch and its colours. Kept on this Apple TV only (not in backups, setup transfer
@@ -79,6 +119,10 @@ struct TVSettingsView: View {
                     ForEach(JournalPalette.allCases) { p in Text(p.label).tag(p) }
                 }
             }
+            NavigationLink(value: TVSettingsPage.theme) {
+                LabeledContent("Theme", value: themeSummary)
+            }
+            NavigationLink { TVOrganiseRowsView() } label: { Text("Organise Home rows") }
         } header: {
             if Theme.journal {
                 TVJPaneHeading(kicker: "Preferences", title: "Settings").padding(.bottom, 20).textCase(nil)
@@ -92,6 +136,26 @@ struct TVSettingsView: View {
         }
     }
 
+    /// Under Playback: what Play does (with the one-tap order, as the iPhone's Play button note) and Who's who.
+    private var playbackNote: String {
+        let s = app.settings
+        let play: String
+        if s.oneTap {
+            let order = StreamPicker.order(from: s.oneTapOrder).map(\.label).joined(separator: ", then ")
+            play = "One-tap Play picks a stream for you: \(order). Change the order and the rules in One-tap order."
+        } else {
+            play = "Play always opens the list of sources so you choose."
+        }
+        return "\(play) Who's who: \(s.whoCards.line.lowercased()). \(WhoCardsNote.text)"
+    }
+
+    /// The look in a few words: the palette on screen and the accent ("Obsidian · Signature").
+    private var themeSummary: String {
+        let s = app.settings
+        let palette = s.look.active(systemDark: true).label
+        return s.journalOwnColours(phone: Theme.journalDevice) ? "Journal colours" : "\(palette) · \(s.accent.label)"
+    }
+
     /// Connected debrid services in menu order, and the one that plays torrents (as the iPhone's "Use for torrents").
     private var usableDebrid: [String] { DebridChoice.menuOrder.filter { app.connectedDebrid.contains($0) } }
     private var chosenDebrid: String { DebridChoice.active(preferred: app.settings.preferredDebrid, connected: app.connectedDebrid) ?? "" }
@@ -102,6 +166,69 @@ struct TVSettingsView: View {
 
     private func binding(_ key: WritableKeyPath<AppSettings, Bool>) -> Binding<Bool> {
         Binding(get: { app.settings[keyPath: key] }, set: { app.settings[keyPath: key] = $0 })
+    }
+}
+
+/// Stream filters (Android 2.13.14, Settings → Streaming, phone and TV): words to hide, words to put first and a
+/// largest file size, the same setting and rules as the iPhone's (AppSettings.streamFilter, Core StreamFilter). Kept on
+/// this Apple TV only: a setup sent from a phone leaves it alone, because what plays well differs between devices.
+/// The words are typed with the TV keyboard (or the iPhone's, which can paste); the size is a list.
+struct TVStreamFiltersView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var hide = ""
+    @State private var prefer = ""
+    @State private var loaded = false
+
+    private var f: StreamFilter { app.settings.streamFilter }
+    private var changed: Bool { StreamFilter.parseWords(hide) != f.hide || StreamFilter.parseWords(prefer) != f.prefer }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("CAM, HDTS, HDCAM", text: $hide)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("Hide sources with") }
+            Section {
+                TextField("Hindi, AMZN", text: $prefer)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("Put first") } footer: {
+                Text("Separate words with commas. Whole words only, in the release name, never the film's own title: hiding “Hindi” keeps “Hindi Medium”. A word put first also matches the add-on's language flags.")
+            }
+            Section {
+                Button(changed ? "Save words" : "Words saved") {
+                    let n = StreamFilter(hide: StreamFilter.parseWords(hide), prefer: StreamFilter.parseWords(prefer), maxGb: f.maxGb)
+                    app.settings.streamFilter = n
+                    hide = n.hide.joined(separator: ", ")
+                    prefer = n.prefer.joined(separator: ", ")
+                }
+                .disabled(!changed)
+            }
+            Section {
+                Picker("Largest file", selection: Binding(get: { f.maxGb ?? 0 }, set: { v in
+                    app.settings.streamFilter = StreamFilter(hide: f.hide, prefer: f.prefer, maxGb: v > 0 ? v : nil)
+                })) {
+                    ForEach(StreamFilter.sizes, id: \.self) { gb in Text(gb.map { StreamFilter.gb($0) } ?? "Any size").tag(gb ?? 0) }
+                }
+            } footer: {
+                Text("Applies to one-tap Play, prepared links and the source list, which says how many it hides and can show them. Kept on this Apple TV only: a setup sent from your phone leaves it alone. Files with no size shown are kept.")
+            }
+            if !f.isEmpty {
+                Section {
+                    Button("Turn filters off", role: .destructive) {
+                        app.settings.streamFilter = StreamFilter()
+                        hide = ""
+                        prefer = ""
+                    }
+                }
+            }
+        }
+        .navigationTitle("Stream filters")
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            hide = f.hide.joined(separator: ", ")
+            prefer = f.prefer.joined(separator: ", ")
+        }
     }
 }
 

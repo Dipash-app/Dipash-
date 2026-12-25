@@ -11,7 +11,7 @@ batch 3 most of Sources and one-tap (section 3) with Smaller file and Choose ano
 the player when things go wrong and the subtitle tools (section 4).
 
 Status words: **Missing**, **Partly** (what differs is said), **Not possible** (a concrete iOS or VLC limit is named).
-Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS.md.
+Phones only, except the "iPhone → Apple TV" section near the end; see also the Apple TV sections of DEVELOPMENT_STATUS.md.
 
 ## 1. Home and Discovery (Android 2.13.14–2.13.16)
 Mostly closed by the iPhone catch-up batch 2 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). What still differs:
@@ -23,7 +23,6 @@ Mostly closed by the iPhone catch-up batch 2 (after 0.12.0, not built yet; see D
 | "Save a memory of …?" card on Home | Partly | iPhone shows it on the title page only |
 | Poster "flies" to the title page | Missing | Cosmetic |
 | Rating badges shrink to fit before scrolling | Partly | iPhone scrolls at once |
-| Apple TV: Organise card, One film tonight and ready-made rows on the TV Home | Missing | TV Home keeps its fixed rows (the shared model already loads by the layout) |
 
 Done in batch 2: Organise Home rows (move, rename, hide/show, reset; link at the end of Home and in Appearance); hidden
 rows not fetched and the add-on limit counting shown rows; `homeRows` in backups and Send my setup both ways (unknown
@@ -32,7 +31,7 @@ repeats, needs-key card) and Popular films from your country; One film tonight r
 between banner, tonight and rows, the Journal's day feature as the first banner title; Journal Home following the
 order with the One film tonight and ready-made blocks; TMDB-only titles opening from TMDB's details (title pages,
 person pages, Discover); rows appearing one by one with the 1.5 s TMDB-trending limit; logo tinted when it's too dark
-(or light) for the page.
+(or light) for the page. Apple TV: done in the TV Home batch (see "iPhone → Apple TV").
 
 ## 2. Memories (Android 2.13.x Memories 1–3)
 Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
@@ -47,7 +46,8 @@ Done in batch 1: saved moments in Back up to a file (optional pictures with the 
 setup (pictures up to 4 MB), both directions, Android's merge rules; the `finishes` record (recorded when playback
 finishes, carried in backups, setup and the sync file); moments keep release and year; Moment cards (Tall/Square, words
 switch, Safe Story Mode, PNG through the share sheet); Your Year in Film page, Library entry and the Dec/Jan Home card
-(classic and Journal Home); Favourites and Moments empty states and the Watchlist empty state's Discover button.
+(classic and Journal Home); Favourites and Moments empty states and the Watchlist empty state's Discover button. Apple TV:
+done in the TV memories batch (see "iPhone → Apple TV").
 
 ## 3. Sources and one-tap (Android 2.13.14)
 Mostly closed by the iPhone catch-up batch 3 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). What still differs:
@@ -56,7 +56,6 @@ Mostly closed by the iPhone catch-up batch 3 (after 0.12.0, not built yet; see D
 |---|---|---|
 | SMB shares | Missing | Licence concern with the SMB library; VLC can play smb:// itself, so it may be possible |
 | Download progress notification | Partly | iOS has no ongoing notification like Android's; the iPhone posts one when a download finishes or stops while Dipash isn't on screen |
-| Stream filters on Apple TV | Missing | The TV's one-tap reads the same settings, but the TV has no screen to set them (each device keeps its own) |
 | Request headers beyond User-Agent and Referer | Not possible | VLCKit can't send them |
 
 Done in batch 3: Stream filters (words to hide, words to put first incl. language flags, largest file Any/2/4/8/15 GB
@@ -67,7 +66,9 @@ Largest file (5/8 GB) folded into it. Subtitles that come with an add-on stream 
 ready, "uncached" isn't read as cached, and a season pack's size over 10 GB no longer hides an episode. From the player
 table (section 4), removed there: Choose another source (Tools → Choose another source; Android has it on the Smaller
 file page and the problem panel) and Smaller file with the "Keeps stopping to load · Smaller file?" prompt (added
-subtitle files go back on after a switch; no subtitle re-sync, as the iPhone has no auto-sync).
+subtitle files go back on after a switch; no subtitle re-sync, as the iPhone has no auto-sync). Apple TV: Stream filters (Settings →
+Streaming), the source list's "hidden by your filters" line, Smaller file and the prompt done in the TV sources batch
+(see "iPhone → Apple TV").
 
 ## 4. Player
 | Feature | iPhone | Note |
@@ -105,6 +106,44 @@ line; "Resuming at"; Playback info "Chosen"; Night mode in the player (Apply now
 | Handoff starts by itself ("Starting here in 4…") | Partly | iPhone asks with an alert |
 | Restore: `moments`, `finishes`, `homeRows`; 64 MB cap | Done | Batch 1 and 2 |
 | Frame meter; "what this device can play"; provider line | Missing/Partly | Minor |
+
+## iPhone → Apple TV
+The final list after the five Apple TV catch-up batches (player, Home, sources, memories, settings; checked 25
+December 2026; details in the Apple TV sections of DEVELOPMENT_STATUS.md). **Done:** Night mode with Apply now, chapter
+ticks, the stream and "playing" line, Playback info with "Chosen" and Stats on screen, Repeat last line, online
+subtitles inside the panel with the quiet auto-add, Choose another source, Who's in this with person pages; Organise
+Home rows (both TV Homes follow it), the ready-made rows and country list, One film tonight, TMDB-only titles,
+ready-made rows loading as they near the screen, logo contrast; Stream filters and the "hidden by your filters" line,
+Smaller file and the "Keeps stopping to load" prompt; Your Year in Film page, Home card, Organise row and Library entry,
+the Library shelves' empty states and Moments row, a moment as its card; Theme (modes, palettes, accents, the dice;
+every theme drawn on every TV screen), Language (and the player follows it), OpenSubtitles, MDBList and Trakt sign-in,
+One-tap order, Encrypted DNS, Send my setup from the TV, and the favourite heart on title pages (both looks).
+
+**Still missing on Apple TV** (could be done):
+
+| Feature | Apple TV | Note |
+|---|---|---|
+| Subtitle look settings (size, colour, box, bold, font, edge, position) | Partly | Size in the player's Tools; the rest follow the phone's setup, with no TV page to change them |
+| Sound and Player settings pages (boost, dialogue, surround, EQ, seek step, next-episode countdown, clock, time label, remember speed and tracks) | Partly | Most are in the player's Tools on TV; the rest follow the phone's setup |
+| Safe Story Mode and the Home carousel switch | Missing | Follow the phone's setup; no TV switch |
+| Privacy (clear history, library, caches), Diagnostics, Device page | Missing | |
+| Sync file and key vault (WebDAV, Dropbox) | Missing | Sign-in flows made for a phone; the TV gets the same data with Set up from your phone |
+| Theme: Auto by day and night | Partly | The TV app is kept dark by the system, so Auto shows the dark palette and says so |
+| MDBList scores on classic TV title pages | Partly | Shown in Beyond the Frame (Cinema Journal design) only |
+| Repeat last line by holding a remote button | Partly | A row in Subtitles and Tools |
+| Your Year in Film cover: scrim tuned to the picture, poster glow | Partly | As on the iPhone: always Android's strong scrim |
+
+**Not on Apple TV, and why:**
+
+| Feature | Apple TV | Why |
+|---|---|---|
+| Featured as a row in Organise Home rows | Not on TV | Those titles are the banner at the top of TV Home, not a row |
+| Moment cards as a picture to share | Not possible | No share sheet on tvOS; the card is shown large on the screen instead |
+| Open in another player | Not possible | No dependable way on tvOS to hand a link to another app |
+| Load a subtitle file; Back up to a file and restore from one | Not possible | No file picker or Files on tvOS |
+| Downloads and the download-finished notification | Not possible | The TV has no downloads (and little storage to keep films) |
+| Frame Explorer, Ask the Movie, the player's Controls page and gestures | Not on TV | Touch and on-device-model features of the iPhone player; the Siri Remote has its own controls |
+| Saving a frame to Photos; lock-screen controls | Not possible | Apps can't save to Photos on tvOS, and there is no lock screen (Now Playing on the TV is handled) |
 
 ## What is already the same (checked)
 Search and browse filters, moods, decades, languages, best of; the Watch tab; the whole sources screen with badges,

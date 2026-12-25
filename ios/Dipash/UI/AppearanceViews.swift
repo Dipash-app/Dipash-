@@ -66,14 +66,7 @@ struct AppearanceLooks: View {
     }
 
     private func accentNote(look: Look, shown: PaletteValues) -> String? {
-        if shown.ownAccentOnly {
-            return "\(look.active(systemDark: systemDark).label) keeps its own accent; your accent returns with the other palettes."
-        }
-        if !shown.dark {
-            return "On light palettes the accents take a deeper tone, so text stays readable. The greyed ones are for dark palettes"
-                + (app.settings.accent.offeredOn(shown) ? "." : "; until then the palette's own accent is used.")
-        }
-        return nil
+        Look.accentNote(look: look, accent: app.settings.accent, systemDark: systemDark)
     }
 }
 

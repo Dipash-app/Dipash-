@@ -144,8 +144,8 @@ struct ToolsPanel: View {
         row("Picture", model.picture.label, icon: "aspectratio") { model.push(.picture) }
         row("Colour", model.settings.color.summary, icon: "circle.lefthalf.filled") { model.push(.colour) }
         row("Sound", soundSummary, icon: "slider.vertical.3") { model.push(.sound) }
-        if let least = model.lighter.map(\.gb).min() {
-            row("Smaller file", "\(model.lighter.count) lighter · from " + String(format: "%.1f GB", least), icon: "arrow.down.right.and.arrow.up.left") { model.push(.smaller) }
+        if let line = LighterFile.toolsLine(model.lighter) {
+            row("Smaller file", line, icon: "arrow.down.right.and.arrow.up.left") { model.push(.smaller) }
         }
         if model.canSwitch {
             row("Choose another source", "Carries on from here", icon: "list.bullet.rectangle", chevron: false) { model.chooseAnotherSource() }
@@ -200,7 +200,7 @@ struct ToolsPanel: View {
         } else {
             note("Playing now: \(model.currentFileLabel). A lighter file of the same \(model.titleKind) starts where you are; this one keeps playing until it's ready, and stays if the new one doesn't start.")
             ForEach(Array(model.lighter.enumerated()), id: \.offset) { _, opt in
-                row([opt.label, opt.detail].filter { !$0.isEmpty }.joined(separator: " · "), opt.languageNote, icon: "arrow.down.right.and.arrow.up.left", chevron: false) {
+                row(LighterFile.rowTitle(opt), opt.languageNote, icon: "arrow.down.right.and.arrow.up.left", chevron: false) {
                     model.switchToLighter(opt)
                 }
             }

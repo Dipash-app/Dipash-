@@ -14,12 +14,27 @@ struct TVHomeView: View {
         }
         .tvDestinations()
         .task { await home.load(app) }
-        .task(id: app.library.progress.count) { await home.refreshUpNext(app); await home.refreshBecause(app) }
-        .task(id: app.addons.map(\.url)) { await home.refreshAddons(app) }
+        // The same follow-ups as the iPhone's Home: what's watched, a key, the recommendations' rows shown or hidden,
+        // add-ons and Organise Home rows (moving a row doesn't fetch it again).
+        .task(id: progressKey) { await home.refreshUpNext(app) }
+        .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)|\(app.homeLayout.fetchRecommendations)") { await home.refreshBecause(app) }
+        .task(id: "\(app.addons.map(\.url).joined(separator: ","))|\(app.homeLayout.encode())") { await home.refreshAddons(app) }
+        .modifier(HomeFollows(model: home))
+    }
+
+    /// Changes when something is watched, so Continue Series and the recommendations follow.
+    private var progressKey: String {
+        let p = app.library.progress.values
+        return "\(p.count)|\(p.filter(\.finished).count)|\(p.map(\.updatedAt).max()?.timeIntervalSince1970 ?? 0)"
     }
 
     private var classic: some View {
-        ScrollView(.vertical) {
+        let layout = app.homeLayout
+        // Rows in the order the user chose (Organise Home rows); hidden ones are skipped (and weren't fetched).
+        let order = layout.arrange(HomeModel.availableTV(app)).filter { !$0.hidden }
+        let readyTitles = ReadyRows.titles(order: order.map(\.id), ready: home.ready, shown: home.shownKeys(app))
+        return ScrollView(.vertical) {
+            // Lazy, so a ready-made row is asked for only once it comes near the screen.
             LazyVStack(alignment: .leading, spacing: 48) {
                 if let hero = home.featured[safe: heroIndex] ?? home.featured.first {
                     TVHero(title: home.filled(hero), count: home.featured.count, index: heroIndex) { heroIndex = ($0 + home.featured.count) % max(1, home.featured.count) }
@@ -36,42 +51,74 @@ struct TVHomeView: View {
                 if !app.onThisDayHiddenToday, let otd = MuseumMath.onThisDay(Array(app.library.progress.values)) {
                     TVOnThisDayCard(day: otd) { app.hideOnThisDay() }.padding(.horizontal, 80).focusSection()
                 }
-                let progress = app.library.continueWatching
-                if !progress.isEmpty {
-                    TVRow(heading: "Continue Watching") {
-                        ForEach(progress) { p in
-                            TVWideCard(image: p.title.background ?? p.title.poster, name: p.title.name, line: p.episodeLine, fraction: p.fraction) {
-                                play.play(TVFormat.target(p), app: app)
-                            }
-                        }
-                    }
-                }
-                // Batch G: saved moments, newest first, only when there are any.
-                if !app.momentList.isEmpty { TVScenesRow(moments: Array(app.momentList.prefix(20))) }
-                if !home.upNext.isEmpty {
-                    TVRow(heading: "Up Next") {
-                        ForEach(home.upNext) { u in
-                            TVWideCard(image: u.episode.thumbnail ?? u.show.background, name: u.show.name, line: "\(u.episode.label) · \(u.episode.name)", fraction: nil) {
-                                play.play(u.target, app: app)
-                            }
-                        }
-                    }
-                }
-                posterRow("Popular films", home.movies)
-                posterRow("Popular series", home.series)
-                ForEach(home.because) { r in posterRow(r.heading, r.items) }
-                posterRow("New this year", home.newThisYear)
-                posterRow("Top rated", home.topRated)
-                ForEach(home.addonRows) { r in posterRow("\(r.row.name) · \(r.row.addonName)", r.items) }
+                ForEach(order) { r in row(r, readyTitles: readyTitles) }
+                // Organise Home rows from Home itself (also in Settings → Appearance), reachable with the remote.
+                if !home.featured.isEmpty || !home.loading { TVOrganiseRow() }
             }
             .padding(.bottom, 60)
         }
         .scrollClipDisabled()
     }
 
-    @ViewBuilder private func posterRow(_ heading: String, _ items: [Title]) -> some View {
+    @ViewBuilder private func row(_ r: ArrangedRow, readyTitles: [String: [Title]]) -> some View {
+        switch r.id {
+        case HomeLayout.continueRow:
+            let progress = app.library.continueWatching
+            if !progress.isEmpty {
+                TVRow(heading: r.title) {
+                    ForEach(progress) { p in
+                        TVWideCard(image: p.title.background ?? p.title.poster, name: p.title.name, line: p.episodeLine, fraction: p.fraction) {
+                            play.play(TVFormat.target(p), app: app)
+                        }
+                    }
+                }
+            }
+        case HomeLayout.scenes:
+            // Batch G: saved moments, newest first, only when there are any.
+            if !app.momentList.isEmpty { TVScenesRow(moments: Array(app.momentList.prefix(20)), heading: r.title) }
+        case HomeLayout.upNext:
+            if !home.upNext.isEmpty {
+                TVRow(heading: r.title) {
+                    ForEach(home.upNext) { u in
+                        TVWideCard(image: u.episode.thumbnail ?? u.show.background, name: u.show.name, line: "\(u.episode.label) · \(u.episode.name)", fraction: nil) {
+                            play.play(u.target, app: app)
+                        }
+                    }
+                }
+            }
+        case HomeLayout.year:
+            // Your Year in Film (December and January, until Not now for that year).
+            TVYearRow(heading: r.title)
+        case HomeLayout.pick:
+            if let t = home.tonight { TVTonightRow(film: t, heading: r.title) { home.anotherTonight(app) } }
+        case HomeLayout.watchlist:
+            posterRow(r.title, app.library.watchlist)
+        case HomeLayout.picked:
+            ForEach(home.becauseRows(picked: true)) { b in posterRow(r.title, b.items) }
+        case HomeLayout.because:
+            ForEach(home.becauseRows(picked: false)) { b in posterRow(b.heading, b.items) }
+        case HomeLayout.movies:
+            posterRow(r.title, home.movies)
+        case HomeLayout.series:
+            posterRow(r.title, home.series)
+        case HomeLayout.new:
+            posterRow(r.title, home.newThisYear)
+        case HomeLayout.top:
+            posterRow(r.title, home.topRated, sub: "The highest rated films")
+        default:
+            if ReadyRows.isReady(r.id) {
+                if !ReadyRows.hiddenByRepeats(r.id, ready: home.ready, titles: readyTitles) {
+                    TVReadyRowPlace(model: home, id: r.id, title: r.title, titles: readyTitles[r.id])
+                }
+            } else if let a = home.addonRows.first(where: { $0.row.rowId == r.id }) {
+                posterRow(r.title, a.items, sub: "From \(a.row.addonName)")
+            }
+        }
+    }
+
+    @ViewBuilder private func posterRow(_ heading: String, _ items: [Title], sub: String? = nil) -> some View {
         if !items.isEmpty {
-            TVRow(heading: heading) {
+            TVRow(heading: heading, sub: sub) {
                 ForEach(home.filled(items)) { t in TVPosterLink(title: t) }
             }
         }
@@ -126,12 +173,14 @@ struct TVHero: View {
 /// A heading and a horizontal row of cards; the row is its own focus section so up/down jumps between rows.
 struct TVRow<Content: View>: View {
     let heading: String
+    /// A line under the heading (where an add-on or ready-made row comes from).
+    var sub: String? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             // The classic bold line; with the Cinema Journal on, brass small capitals.
-            TVSectionHeading(text: heading)
+            TVSectionHeading(text: heading, sub: sub)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 40) { content }
                     .padding(.horizontal, 80)
@@ -214,7 +263,9 @@ struct TVLogo: View {
     var body: some View {
         Group {
             if let logo = title.logo {
-                RemoteImage(url: logo, contentMode: .fit, alignment: .leading, maxPixels: 1200, keepPlaceholder: false) { name }
+                // Tinted in the page's ink when the logo is too dark (or light) for the page (Android's LogoContrast).
+                RemoteImage(url: logo, contentMode: .fit, alignment: .leading, maxPixels: 1200, keepPlaceholder: false,
+                            contrastInk: Theme.text) { name }
             } else {
                 name
             }
@@ -229,14 +280,15 @@ struct TVLogo: View {
 }
 
 /// Batch G: "Your scenes" on the TV's Home — saved moments, newest first, up to 20. Select plays from that place;
-/// a long select offers Play from here, Show the scene and Delete. "See all" opens every moment.
+/// a long select offers Play from here, Show the scene, Show as a card and Delete. "See all" opens every moment.
 struct TVScenesRow: View {
     let moments: [Moment]
+    var heading = "Your scenes"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline, spacing: 30) {
-                Text("Your scenes").font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text)
+                Text(heading).font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text)
                 NavigationLink(value: ScenesLink()) { Text("See all").font(.callout) }
             }
             .padding(.horizontal, 80)
@@ -263,6 +315,7 @@ struct TVSceneCard: View {
     @EnvironmentObject var play: PlayCoordinator
     let moment: Moment
     @State private var showScene = false
+    @State private var showCard = false
     @State private var confirmDelete = false
     @FocusState private var focused: Bool
 
@@ -286,6 +339,7 @@ struct TVSceneCard: View {
                 if !moment.scene.isEmpty {
                     Button { showScene = true } label: { Label("Show the scene", systemImage: "text.quote") }
                 }
+                Button { showCard = true } label: { Label("Show as a card", systemImage: "rectangle.portrait.on.rectangle.portrait") }
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
             }
             Text(moment.cardTitle).font(.callout.weight(.semibold)).foregroundStyle(focused ? Theme.text : Theme.secondary).lineLimit(2)
@@ -293,6 +347,7 @@ struct TVSceneCard: View {
         }
         .frame(width: 440, alignment: .leading)
         .sheet(isPresented: $showScene) { TVSceneSheet(moment: moment) }
+        .fullScreenCover(isPresented: $showCard) { TVMomentCardScreen(moment: moment) }
         .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
             Button("Cancel", role: .cancel) {}

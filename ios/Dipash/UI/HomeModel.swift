@@ -66,6 +66,11 @@ final class HomeModel: ObservableObject {
         HomeLayout.builtIn(tv: tv) + AddonCatalogs.all(app.addons).map(\.rowInfo) + app.homeLayout.readyInfos
     }
 
+    /// Every row the Apple TV's Home can show, in its default order (HomeLayout.appleTV, add-on catalogues, ready-made rows).
+    static func availableTV(_ app: AppModel) -> [RowInfo] {
+        HomeLayout.appleTV() + AddonCatalogs.all(app.addons).map(\.rowInfo) + app.homeLayout.readyInfos
+    }
+
     // ---------- Loading ----------
 
     private enum Slot: Hashable { case movies, series, fresh, top }
@@ -429,4 +434,26 @@ final class HomeModel: ObservableObject {
     }
 
     func filled(_ t: Title) -> Title { filled([t])[0] }
+}
+
+/// What every Home look (iPhone, iPad and both Apple TV Homes) follows besides loading: Organise Home rows changes,
+/// One film tonight's facts (the lists, what's watched), a key added, and Home coming back to the front (a new evening
+/// may have begun; rows that couldn't load ask again).
+struct HomeFollows: ViewModifier {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var model: HomeModel
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.homeLayout) { before, after in Task { await model.layoutChanged(from: before, to: after, app: app) } }
+            .onChange(of: tonightKey) { _, _ in model.updateTonight(app) }
+            .onChange(of: app.tmdbConnected) { _, _ in model.retryReady() }
+            .onChange(of: phase) { _, p in if p == .active { model.updateTonight(app); model.retryReady() } }
+    }
+
+    private var tonightKey: String {
+        let l = app.library
+        return "\(l.watchlist.count)|\(l.favourites.count)|\(l.finishes.count)|\(l.progress.count)|\(l.progress.values.filter(\.finished).count)|\(l.continueWatching.count)|\(model.topRated.count)"
+    }
 }

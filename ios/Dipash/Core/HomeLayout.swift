@@ -179,6 +179,15 @@ struct HomeLayout: Equatable {
         return out
     }
 
+    /// The Apple TV's built-in rows, in its default order: Android's TV rows, with Your scenes (the Apple TV Home has
+    /// always had it) and without Featured (on Apple TV those titles are the banner at the top of Home, not a row).
+    /// Rows left out keep their stored place for other devices.
+    static func appleTV() -> [RowInfo] {
+        var out = builtIn(tv: true).filter { $0.id != featured }
+        out.insert(RowInfo(id: scenes, defaultName: "Your scenes"), at: min(1, out.count))
+        return out
+    }
+
     /// Add-on rows loaded at most: the first ones the user shows, in the user's order (Android MAX_ADDON_ROWS).
     static let maxAddonRows = 12
 

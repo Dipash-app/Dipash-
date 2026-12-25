@@ -36,8 +36,11 @@ struct TVPlayerScreen: View {
                         .onAppear { model.viewSize = g.size }
                         .onChange(of: g.size) { _, s in model.viewSize = s }
                 })
-            // Takes the remote while the controls are hidden.
-            Button { model.toggleControls() } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            // Takes the remote while the controls are hidden. While "Keeps stopping to load · Smaller file?" shows, a
+            // click opens Smaller file and left and right still seek (Android's TV prompt).
+            Button {
+                if model.lighterPill && !panelOpen { model.openSmallerFromPill() } else { model.toggleControls() }
+            } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
                 .buttonStyle(TVBareButton())
                 .focused($focus, equals: .surface)
                 .onMoveCommand { d in
@@ -52,6 +55,7 @@ struct TVPlayerScreen: View {
             // Batch G: Who's who on screen; never takes the remote.
             WhoCardOverlay(model: model, tv: true)
             if model.showControls && !panelOpen { controls.transition(.opacity) }
+            if model.lighterPill && !panelOpen { lighterPrompt.transition(.opacity) }
             cornerButton
                 .opacity(panelOpen ? 0 : 1)
                 .disabled(panelOpen)
@@ -96,13 +100,16 @@ struct TVPlayerScreen: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(model.heading).font(.title2.bold())
                         if let s = model.subline { Text(s).foregroundStyle(.white.opacity(0.75)) }
-                        Text(item.line).font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        // The file as chosen and what VLC actually decodes (Android's stream line, in gold as on iPhone).
+                        if let line = model.streamLine {
+                            Text(line).font(.caption).foregroundStyle(Theme.gold).lineLimit(1)
+                        }
                     }
                     .padding(.horizontal, 80).padding(.top, 50)
                 }
             Spacer()
             VStack(alignment: .leading, spacing: 26) {
-                TVScrubBar(vlc: model.vlc, focused: focus == .bar)
+                TVScrubBar(vlc: model.vlc, focused: focus == .bar, chapters: model.markers.chapters)
                     .focusable()
                     .focused($focus, equals: .bar)
                     .onMoveCommand { d in
@@ -138,6 +145,25 @@ struct TVPlayerScreen: View {
     private func control(_ i: Int, _ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button { lastControl = i; action(); model.scheduleHide() } label: { Label(label, systemImage: icon) }
             .focused($focus, equals: .control(i))
+    }
+
+    /// After several stalls (3 within 2 minutes, not after a seek), offered quietly for 20 s, once per file; it never
+    /// switches by itself (PlayerModel.stallTick). With the controls hidden, a click anywhere presses it; with them
+    /// showing, it is a button the remote can move up to.
+    private var lighterPrompt: some View {
+        Button { model.openSmallerFromPill() } label: {
+            Text("Keeps stopping to load · Smaller file?  ›")
+                .font(.headline).foregroundStyle(.white)
+                .padding(.horizontal, 30).padding(.vertical, 16)
+                .background(.black.opacity(0.75), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.3), lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Try a smaller file")
+        .disabled(!model.showControls)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        // Below Stats on screen when that box is on (it sits top right too).
+        .padding(.top, model.statsOverlay ? 340 : 50).padding(.trailing, 60)
     }
 
     /// Bottom right: the next-episode countdown with Stay, "Next episode", or the skip button for the part playing now.
@@ -200,6 +226,8 @@ struct TVPlayerScreen: View {
 struct TVScrubBar: View {
     @ObservedObject var vlc: VLCController
     let focused: Bool
+    /// Chapter marks on the line (Android's chapter ticks), at each chapter's start.
+    var chapters: [Chapter] = []
 
     var body: some View {
         VStack(spacing: 12) {
@@ -208,6 +236,10 @@ struct TVScrubBar: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.25))
                     Capsule().fill(focused ? Theme.gold : .white).frame(width: g.size.width * f)
+                    ForEach(Array(ChapterTicks.fractions(chapters, durationMs: vlc.lengthMs).enumerated()), id: \.offset) { _, t in
+                        Capsule().fill(Color.black.opacity(0.6)).frame(width: 4, height: g.size.height + 8)
+                            .position(x: g.size.width * t, y: g.size.height / 2)
+                    }
                 }
             }
             .frame(height: focused ? 14 : 8)
@@ -269,6 +301,15 @@ struct TVPlayerOverlays: View {
             }
             StartLabel(text: vlc.failed ? nil : model.startText, large: true)
                 .offset(y: 110)
+            // Playback info → Stats on screen: a small live box in the corner (TVPlayerOverlays never takes the remote).
+            if model.statsOverlay {
+                Text(model.stats).font(.system(size: 22, design: .monospaced)).foregroundStyle(Color(white: 0.91))
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
+                    // Top right, clear of the title and the age rating on the left.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 50).padding(.trailing, 60)
+            }
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: model.indicator ?? model.note)

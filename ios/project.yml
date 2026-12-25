@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.13.0"
+    MARKETING_VERSION: "0.14.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -92,6 +92,8 @@ targets:
       - path: Dipash/UI/StartLabel.swift
       - path: Dipash/UI/CrashLog.swift
       - path: Dipash/UI/CapsuleCard.swift
+      - path: Dipash/UI/YearPageModel.swift
+      - path: Dipash/UI/MomentCardView.swift
       - path: DipashTV
     settings:
       base:

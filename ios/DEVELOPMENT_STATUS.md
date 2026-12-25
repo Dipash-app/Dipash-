@@ -5,6 +5,223 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## Apple TV 0.14.0 (owner said "Build"): Apple TV settings
+The Apple TV catches up with the iPhone's older settings. Every page reads and writes the iPhone's own settings and
+Keychain names (AppSettings, AppModel.openSubtitles / .mdbList / .trakt, ConnectService), so backups and Send my setup
+carry the same keys both ways and nothing new is added to their formats. Only the TV screens are new
+(`DipashTV/TVLooks.swift`, `DipashTV/TVMoreSettings.swift`). Core tests on Linux: 1941/1941 (27 new,
+`CoreTests/TVSettingsTests.swift`). Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of
+this has been seen with the Siri Remote (focus coming back to the tile after a look change, the light palettes on a
+real TV, the pairing code typed with the remote, a Trakt sign-in, sending a setup to a phone).
+- **Theme on TV** (Settings → Appearance → Theme): the iPhone's modes (Light, Dark, Black, Auto) as pictures, the dark
+  and light palettes as tiles in rows that move sideways (the side on screen first), the accents (greyed ones can't be
+  pressed), the accent notes (now one shared text, `Look.accentNote`, which the iPhone uses too), and the theme dice:
+  select rolls, the message with Undo stays six seconds, press and hold goes back (the iPhone's long press). With the
+  Cinema Journal on, a choice switches it to "Your theme", as on the iPhone. **Every theme now draws on the TV:**
+  before, a theme brought over from a phone was only partly drawn on the classic TV look (the screens weren't
+  drawn again on a change, the system's parts stayed dark under a light palette, and the tint lagged one change behind). Now a look change
+  draws every screen again (as the iPhone, `.id(Theme.key)`), light palettes draw the system's parts light, the tint
+  follows at once, and the player stays dark whatever the theme. Home's place, the selected tab and the open Theme
+  page are kept, and the remote's focus goes back to the tile last pressed. **Differs:** the TV app is kept dark by the
+  system (its Info.plist), so Auto has no day and night to follow: it shows the dark palette and says so.
+- **Language** (Settings → Language): Preferred audio, Dubbed fallback, Subtitle language and Turn on automatically, the
+  iPhone's words. Checked that the TV player follows them: the shared PlayerModel picks the audio track (remembered
+  language, the Invisible Assistant's, preferred, fallback) and turns subtitles on by themselves (`applyTracks`, no
+  platform guard), the quiet online subtitle uses the same languages and switch, and one-tap Play puts streams in those
+  languages first. They apply from the next video, as on the iPhone.
+- **Accounts:** OpenSubtitles (the player's Subtitles → Online and Search by name ask it), MDBList (with Test key; the TV
+  shows its scores in Beyond the Frame, Cinema Journal design) and Trakt (the user's own Trakt app ID and secret, then
+  Trakt's device code shown large on the TV; the shared AppModel already scrobbles what plays on the TV, imports history
+  and watchlist when Dipash opens and sends watchlist changes, so the TV only lacked the sign-in). Same look as the TV's
+  TMDB key screen. The player's "no subtitle add-on" message (and the subtitle search's) now names the TV's places,
+  Settings → Add-ons and Settings → Accounts → OpenSubtitles, instead of the iPhone's "Settings → Subtitles"
+  (`SubtitleFinder.onTV`).
+- **One-tap order** (Settings → Playback, under One-tap Play): the iPhone's order, Add a step, the three rules and Back
+  to the default order. **Differs:** the TV can't drag or swipe, so selecting a step offers Move up, Move down and Remove
+  (the moves are Core `StreamPicker.moved` / `removing`, tested). The Playback note now says the order, as the iPhone's.
+- **Encrypted DNS** (Settings → Network): the four choices with "In use now" and the fallback note. The TV target already
+  compiled `EncryptedDns` and applied the setting at start and on change (TVApp); only the page was missing. The words
+  say "This TV's own" for the system's DNS.
+- **Send my setup from the TV** (Settings, under Set up from your phone): the shared ConnectService could already send;
+  the TV now lists devices on this Wi-Fi, asks before sending, and for a device not yet paired asks for the code it
+  shows (the remote's number pad or the iPhone's keyboard). File backup and restore stay iPhone and iPad only (no Files
+  on tvOS).
+- **A favourite heart on TV title pages:** classic "Add to favourites" / "Favourite" with the heart (Android TV's
+  words), Journal FAVOURITE ♡ / ♥ beside SAVE; the same favourites store as the iPhone (in backups, Send my setup and
+  sync). The TV Library's empty Favourites shelf now says Android TV's "Press the heart on a title you love." with Find
+  something, instead of pointing to the phone.
+- Not done: subtitle look (size, colour, box, font, edge, position) and the other Sound and Player settings pages
+  (they are set in the player's Tools on TV, or follow the phone's setup); Safe Story Mode and the carousel switch;
+  Privacy, Diagnostics and the sync file on TV. Listed in PARITY.md.
+- Shared files touched: new `Dipash/Core/TVSettingsText.swift` (Look.accentNote and tvModeLine, StreamPicker.stored,
+  moved, removing, canAdd, SubtitleFinder.noSourcesTV and onTV, DnsChoice.tvLabel, tvLine and onTV); iPhone-only
+  `Dipash/UI/AppearanceViews.swift` and `Dipash/UI/SettingsView.swift` now call `Look.accentNote` and
+  `StreamPicker.stored` (same texts and behaviour). TV files: `DipashTV/TVLooks.swift` and `DipashTV/TVMoreSettings.swift`
+  (new), `TVSettings.swift`, `TVApp.swift`, `TVDetails.swift`, `TVBrowse.swift`, `TVCinemaTools.swift`,
+  `TVPlayerSubtitleSearch.swift`.
+
+## Apple TV 0.14.0 (owner said "Build"): Apple TV memories
+The Apple TV catches up with the iPhone's Memories (Android 2.13.x Memories 1–3; Android TV's Year page, Year row and
+Library are followed where Android has them). The year is worked out by the iPhone's own code: `YearPageModel` moved
+out of the iPhone page into a shared file (`Dipash/UI/YearPageModel.swift`) and Core `YearReview`, so the counts,
+chapters, lookups (Cinemeta, and TMDB people with the user's key) and the facts cache are the same; only the TV screens
+are new (`DipashTV/TVMemories.swift`). Core tests on Linux: 1914/1914 (16 new, `CoreTests/TVMemoriesTests.swift`).
+Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of this has been seen with the Siri
+Remote (reading the year page to its end by moving down, focus after choosing an earlier year, the card sizes).
+- **Your Year in Film page on TV**, as Android's TV page: the cover with the year and headline on the left and the
+  picture clear on the right (Android's strong scrim, as on the iPhone: no brightness-tuned scrim or poster glow), the
+  numbers, then the same chapters as the iPhone (Still to come, The short list as wide pictures across the page,
+  Bookends, The calendar, What you reached for, Familiar faces up to 6, The long haul, Kept close 6 to a row, Moments,
+  Earlier years, the notes). Posters, wide pictures and people open their pages; chapters with nothing to press still
+  take focus with a brass line at their left, so the remote reads the page to the end (tvOS scrolls only by moving
+  focus). Earlier years go back to the top of the page. The older Museum year gallery stays as it was.
+- **The Home card on both TV Homes**, December (this year) and January (the year just ended) while that year has a
+  finished title, until "Not now" for that year (kept on this TV under the iPhone's setting name). Classic Home: Android
+  TV's row of two cards, "Open your 2026" and "Not now" ("Hide this card for 2026. It's always in Library."). Journal:
+  the iPhone card's words ("2026, looked back"), OPEN YOUR 2026 and NOT NOW. Both say "Made on this TV".
+- **Your Year in Film in Organise Home rows on TV**: the row the TV Home batch left out is back in the TV's list, with
+  the iPhone's and Android's id (`year`) and place (after Your scenes), so a layout from a phone puts it where the phone
+  had it, with its name; moving, renaming or hiding it on the TV writes the same `homeRows` entry. Both TV Homes show the
+  card where the row stands (Android TV's Journal does the same; the iPhone's Journal keeps it near the top).
+- **Library**: a "Your Year in Film" entry at the top in both looks (in January the year just ended, otherwise this
+  one); each shelf now says what it's for when empty, instead of one "Nothing here yet": Watchlist ("Choose Watchlist
+  on any title's page", "Save" in the Journal, with Find something opening Discover), Favourites and Moments. A Moments
+  row is new in the TV Library (the same cards as Your scenes on Home: play, show the scene, delete). **Differs:** the
+  TV has no heart on title pages, so the Favourites text says favourites come from the phone with Set up from your
+  phone rather than Android TV's "Press the heart"; the Moments text names Tools → Time Machine → Save this moment, where
+  the TV saves moments.
+- **A moment as its card**: a long select on a moment (Home's Your scenes, See all, Library) offers "Show as a card": the
+  iPhone's card, same design (its drawing is now shared, `Dipash/UI/MomentCardView.swift`), large on the screen, with
+  Tall/Square and the line and note shown or left out (Safe Story Mode as on the iPhone). **Differs:** tvOS has no share
+  sheet, so the TV only shows it; the screen says so and that sharing is on the iPhone or iPad.
+- Shared files touched: `Dipash/Core/HomeLayout.swift` (the Year row in `appleTV()`), `Dipash/Core/TVJournalPlan.swift`
+  (a Year slot and block), new `Dipash/UI/YearPageModel.swift` and `Dipash/UI/MomentCardView.swift` (moved from the
+  iPhone-only `YearInFilmPage.swift` and `MomentCardSheet.swift`, unchanged apart from the card's kicker written out in
+  place of the iPhone's JournalKicker, same face), `project.yml` (the two files added to the TV target). TV files:
+  `DipashTV/TVMemories.swift` (new), `TVApp.swift`, `TVHome.swift`, `TVJournalHome.swift`, `TVBrowse.swift`.
+
+## Apple TV 0.14.0 (owner said "Build"): Apple TV sources
+The Apple TV catches up with the iPhone's Stream filters, Smaller file and "Keeps stopping to load" prompt (Android
+2.13.14, phone and TV). The rules are the shared ones (Core StreamFilter and LighterFile, PlayFlow, PlayerModel); only
+the TV screens are new. Core tests on Linux: 1898/1898 (10 new, `CoreTests/TVSourcesTests.swift`, for two small
+helpers now shared by the iPhone and the TV: the "filters hide every source" check and the Smaller file row texts; the
+iPhone's texts are unchanged). Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of this
+has been seen with the Siri Remote (the TV keyboard in the filter words, the prompt with a real slow connection).
+- **Stream filters on TV**: Settings → Streaming → Stream filters, with the iPhone's three settings and words: Hide
+  sources with, Put first (typed with the TV keyboard or the iPhone's), Save words, Largest file as a list (Any size,
+  2, 4, 8, 15 GB) and Turn filters off. The same setting the TV's one-tap and prepared links already read, now one the
+  TV can change. Kept on this Apple TV only, as on Android and iPhone: a setup sent from a phone leaves it alone. The
+  note leaves out downloads (the TV has none).
+- **The TV source list follows the filters**: hidden sources are left out and words put first come first in each
+  add-on; at the top "3 sources hidden by your filters · Show them" (one focusable row; a click shows them, "Hide
+  them" hides them again), or "Your stream filters hide every source found (N). Change them in Settings → Streaming,
+  or show them here." once no add-on is still searching. Before, the TV's list showed everything.
+- **Smaller file** in Tools → Picture and sound, only when there is something to offer ("2 lighter · from 1.4 GB"):
+  up to 3 lighter files of the same film or episode, ready now, with the language when it differs; the film keeps
+  playing while the chosen file's link is fetched ("Getting the 720p file…") and goes back to the old file if the new
+  one doesn't start; Choose another source at the bottom. This replaces the TV's "This page is on iPhone only" for
+  Smaller file.
+- **"Keeps stopping to load · Smaller file?"**: after 3 stalls within 2 minutes (not after a seek), shown for 20 s at
+  the top right, once per file, never switching by itself. As on Android TV, while it shows a click on the remote opens
+  Smaller file and left and right still seek; with the controls showing it is also a button the remote can move to.
+  The PlayerModel `#if os(iOS)` guard around the stall check is gone; it is the same few comparisons on the player's
+  existing twice-a-second poll (no timer of its own until the prompt shows), and the iPhone path is unchanged.
+- Not on Apple TV: the download-finished notification (the TV has no downloads).
+- Shared files touched: `Dipash/UI/PlayerModel.swift` (the stall guard), `Dipash/Core/StreamFilter.swift`
+  (`LighterFile.toolsLine`, `rowTitle`), `Dipash/Core/StreamList.swift` (`filtersHideAll`); iPhone-only files
+  `Dipash/UI/SourcesList.swift` and `Dipash/UI/PlayerTools.swift` now call those helpers (same texts). TV files:
+  `DipashTV/TVSettings.swift`, `DipashTV/TVBrowse.swift`, `DipashTV/TVCinemaTools.swift`, `DipashTV/TVPlayer.swift`.
+
+## Apple TV 0.14.0 (owner said "Build"): Apple TV Home
+Both Apple TV Homes (classic and Cinema Journal) catch up with the iPhone's 0.13.0 Home (Android 2.13.14 Organise Home
+rows and 2.13.16 Discovery, whose TV rules are followed where Android has them). Everything uses the shared HomeModel
+and Core (HomeLayout, ReadyRows, Tonight), so the loading, caching and no-repeat rules are the iPhone's; only the TV
+screens are new (`DipashTV/TVHomeRows.swift`). Core tests on Linux: 1888/1888 (24 new, `CoreTests/TVHomeTests.swift`).
+Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of this has been seen with the Siri
+Remote (moving between a row's buttons, the rename keyboard, the country list opening on the country in use, focus
+when a "Loading…" card turns into posters).
+- **Organise Home rows on TV**, from Settings → Appearance and from a last card on Home ("Your Home", in both looks):
+  every row the TV Home can show with Move up, Move down, Rename (the TV keyboard, in a small dialog; empty goes back
+  to the row's own name, 40 characters at most) and Hide/Show; the "Because you watched" group can't be renamed, as on
+  Android; Reset to default; the add-on limit note. Buttons only. The order is the same `homeRows` layout as before
+  (backups and Send my setup, not the sync file), so a layout sent from a phone arrives with it. Hidden rows aren't
+  fetched (the shared model already skipped them); both TV Homes now also refetch recommendations and add-on rows when
+  the layout changes, as the iPhone does.
+- **The TV's rows**: Android's TV list (Continue Watching, Continue Series, One film tonight, Your Watchlist, Picked
+  for you, Because you watched, Trending Movies and Series, New This Year, All-Time Greats, add-on rows, ready-made
+  rows) plus **Your scenes**, which the Apple TV Home already had. Headings are now the layout's names (Android's), so
+  "Popular films" reads "Trending Movies", "Up Next" reads "Continue Series" and "Top rated" reads "All-Time Greats";
+  Your Watchlist is a new row on the classic TV Home (the Journal already had it). **Differs:** Featured isn't in the
+  TV's list: on Apple TV those titles are the banner at the top of Home, not a row of cards as on Android TV. Your
+  Year in Film wasn't either until the TV had its Year card (added since: Apple TV memories). Rows only another device shows keep their
+  stored place.
+- **The Journal follows the order**: its rows after the edition's pieces come in the user's order with the user's
+  names (else the Journal's own headings); hiding Continue Watching or Continue Series takes them out of "Continue
+  your story", hiding Your scenes its block, hiding All-Time Greats the curator's shelf (from top-rated) and the
+  archive, hiding New This Year the "New this year" entries (as Android's TV Journal).
+- **One film tonight** on both TV Homes, where its row stands: the film's picture (select opens its page), the reason,
+  Play (only when selected; "Starting…" cancels) and "Another (2 left)" while any are left; when the last Another goes
+  the remote moves to Play. The film isn't repeated in the banner, the rows or the Journal's blocks. A film only TMDB
+  knows shows Details/OPEN instead of Play.
+- **Ready-made rows and Popular films from your country**: the 16 rows to add and remove in the TV organiser, with
+  "Add, needs key"; the country row's country from a TV list (this Apple TV's region first, then every country by
+  name; it opens on the country in use, select picks; "this TV's region" where the phone says "this phone's"). On Home
+  a row asks for its titles only when it comes near the screen (both Homes are lazy) and is kept a day as on iPhone.
+  Until then a "Loading…" card (not focusable); with no key a card that opens the TMDB key screen; offline a card that
+  tries again when selected (Android's card says it will try again when back online; it also does, on refresh, a key
+  added or Home coming back to the front, with no network watcher, as on iPhone). Titles already on Home are left
+  out; a row left with fewer than 6 isn't shown.
+- **Rows load one by one**: the TV already used the shared model, which shows each catalogue as it answers (and the
+  last launch's rows first); ready-made rows now load one by one as they come near the screen.
+- **TMDB-only titles open**: a title page with a "tmdb:" id first looks up its IMDb id (playable as before); when TMDB
+  has none, the page now opens from TMDB's own details (story, running time, cast and recommendations with a key) and
+  says "TMDB has no IMDb id for this title, so your add-ons can't look up streams for it." instead of "isn't in the
+  catalog yet". Android does the same (IMDb id first, else TMDB details only).
+- **Logo contrast**: title logos on the TV banner and title pages are drawn in the page's ink when they're too dark (or
+  light) for the page, the same check as the iPhone (Android LogoContrast).
+- Shared files touched: `Dipash/UI/HomeModel.swift` (HomeFollows moved here from HomeView.swift unchanged, and
+  `availableTV`), `Dipash/UI/HomeView.swift` (HomeFollows removed), `Dipash/Core/HomeLayout.swift` (`appleTV()`),
+  `Dipash/Core/TVJournalPlan.swift` (layout order, tonight, notes, Organise; without a layout the old fixed order).
+  The iPhone's behaviour is unchanged. TV files: `TVHome.swift`, `TVHomeRows.swift` (new), `TVJournalHome.swift`,
+  `TVJournalKit.swift`, `TVSettings.swift`, `TVApp.swift`, `TVDetails.swift`.
+
+## Apple TV 0.14.0 (owner said "Build"): Apple TV player
+The Apple TV player catches up with the iPhone's 0.13.0 player (Android's PlayerActivity is still the reference for
+wording). Everything uses the shared PlayerModel, so the logic is the iPhone's; only the TV's side panel and controls
+are new. Core tests on Linux: 1864/1864 (no new Core logic, so no new tests). Both apps compile on GitHub's Macs.
+Nothing was tried on a real Apple TV: none of this has been seen with the Siri Remote.
+- **Night mode** on Tools → Sound (and Audio → Sound and timing), with "Apply now" (reopens the video at this moment,
+  as on iPhone and Android). The note leaves out "Surround for headphones is in Settings → Sound": the TV has no such
+  setting.
+- **Chapter ticks** on the TV's progress line, from the same chapter list as Tools → Chapters.
+- **The stream and "playing" line** under the title, in gold, instead of the bare file line (the file as chosen plus
+  what VLC decodes once it knows), the same line the iPhone shows.
+- **Playback info** (Tools → Expert): Start (time to start, why, add-ons, usually starts), Video, Audio and Stream
+  with "Chosen", the same rows as iPhone, live while the page is open; and **Stats on screen**, a small live box at
+  the top right (top left on iPhone; on TV that is where the title and the age rating are). Every row takes the remote
+  so the page scrolls; the rows do nothing when clicked.
+- **Repeat last line**: a row at the top of Subtitles (as on Android) and in Tools → Find your place. Exact with a
+  subtitle file added here, otherwise back 5 s (VLC can't hand over a built-in track's lines, as on iPhone).
+  **Differs:** no long press on the remote for it (Android and iPhone: hold Subtitles). SwiftUI on tvOS has no
+  dependable way to tell a long click from a click on a button without a device to try it, so it is a row only.
+- **Online subtitles inside the panel** (Subtitles → Online): the subtitle add-ons and OpenSubtitles (with your key)
+  are asked 1.5 s after the picture is up, or when Subtitles opens first, the same as iPhone; up to 3 per preferred
+  language, "More" for all (same release first), "Ask again" when an add-on didn't answer. The best one in your
+  language is added quietly when subtitles are on by preference and no track is in that language (Android
+  autoAddOnline). The PlayerModel `#if os(iOS)` guards around this are gone; the iPhone path is unchanged. The TV's
+  older full-screen search stays under Add as **Search again** (a fresh search in a full-screen list; it searches by
+  the same IMDb id, not by name, so it isn't called "Search by name").
+- **Choose another source** is now a Tools row too (from a title's sources only), not only in the problem alert; it
+  keeps your place and opens the title's source list.
+- **Who's in this** (Tools → Find your place, for catalogue titles): the cast with photos (with a TMDB key, character
+  names and, for an episode, its guests); with a TMDB key each person opens a page in the panel (role, born, place,
+  known for, the start of the biography, ten titles). Without a key, the names from the catalogue.
+- Not on Apple TV (and why): Open in another player (tvOS has no dependable hand-off of a link to another app),
+  Load a subtitle file (no file picker on tvOS). Frame Explorer, Controls and Ask the Movie stay iPhone-only.
+  Smaller file and the stall prompt came in the next batch (Apple TV sources, above).
+- Shared files touched: `Dipash/UI/PlayerModel.swift` only (three `#if os(iOS)` lines removed). TV files:
+  `DipashTV/TVCinemaTools.swift`, `DipashTV/TVPlayer.swift`.
+
 ## 0.13.0 (owner said "Build"): the player when things go wrong, and subtitle tools (catch-up batch 4)
 Ported from Android's PlayerActivity (handleError, showProblem, openExternally, onlineSection/autoAddOnline,
 repeatLine, HoldSeek, showPlaying, the resume note), PlayerErrors and StreamPicker.why. Core tests on Linux: 1864/1864

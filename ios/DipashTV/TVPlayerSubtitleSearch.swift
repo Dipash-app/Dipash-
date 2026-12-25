@@ -20,7 +20,7 @@ struct TVSubtitleSearchView: View {
                     if r.isEmpty {
                         Text(app.openSubtitlesConnected || app.addons.contains { $0.manifest.resources.contains { $0.name == "subtitles" } }
                              ? "No subtitles found for this video."
-                             : "Add a subtitle add-on or your OpenSubtitles key on your phone or in Settings, then search again.")
+                             : "Add a subtitle add-on in Settings → Add-ons, or your OpenSubtitles key in Settings → Accounts → OpenSubtitles, then search again.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(r) { s in
@@ -61,6 +61,6 @@ struct TVSubtitleSearchView: View {
             let file = try await SubtitleFetch.download(s, os: app.openSubtitles)
             add(file)
             dismiss()
-        } catch { message = error.localizedDescription }
+        } catch { message = SubtitleFinder.onTV(error.localizedDescription) }
     }
 }

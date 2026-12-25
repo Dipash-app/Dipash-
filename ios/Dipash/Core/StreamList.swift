@@ -52,6 +52,12 @@ enum StreamList {
         return "\(hidden) \(what) hidden by your filters"
     }
 
+    /// The stream filters hide every playable source found (`shown` is what they leave), once no add-on is still
+    /// searching: the source list then says so plainly instead of "N sources hidden".
+    static func filtersHideAll(shown: [AddonStreams], all: [AddonStreams]) -> Bool {
+        !shown.contains { g in g.streams.contains { !$0.isAction } } && !all.contains { $0.loading }
+    }
+
     /// Action entries of an add-on ("Sync library"), shown as buttons above its streams.
     static func actions(_ streams: [AddonStream]) -> [AddonStream] { streams.filter { $0.isAction } }
 
