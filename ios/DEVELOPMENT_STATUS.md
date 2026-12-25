@@ -5,6 +5,46 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.13.0 (not built yet): Apple TV memories
+The Apple TV catches up with the iPhone's Memories (Android 2.13.x Memories 1–3; Android TV's Year page, Year row and
+Library are followed where Android has them). The year is worked out by the iPhone's own code: `YearPageModel` moved
+out of the iPhone page into a shared file (`Dipash/UI/YearPageModel.swift`) and Core `YearReview`, so the counts,
+chapters, lookups (Cinemeta, and TMDB people with the user's key) and the facts cache are the same; only the TV screens
+are new (`DipashTV/TVMemories.swift`). Core tests on Linux: 1914/1914 (16 new, `CoreTests/TVMemoriesTests.swift`).
+Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of this has been seen with the Siri
+Remote (reading the year page to its end by moving down, focus after choosing an earlier year, the card sizes).
+- **Your Year in Film page on TV**, as Android's TV page: the cover with the year and headline on the left and the
+  picture clear on the right (Android's strong scrim, as on the iPhone: no brightness-tuned scrim or poster glow), the
+  numbers, then the same chapters as the iPhone (Still to come, The short list as wide pictures across the page,
+  Bookends, The calendar, What you reached for, Familiar faces up to 6, The long haul, Kept close 6 to a row, Moments,
+  Earlier years, the notes). Posters, wide pictures and people open their pages; chapters with nothing to press still
+  take focus with a brass line at their left, so the remote reads the page to the end (tvOS scrolls only by moving
+  focus). Earlier years go back to the top of the page. The older Museum year gallery stays as it was.
+- **The Home card on both TV Homes**, December (this year) and January (the year just ended) while that year has a
+  finished title, until "Not now" for that year (kept on this TV under the iPhone's setting name). Classic Home: Android
+  TV's row of two cards, "Open your 2026" and "Not now" ("Hide this card for 2026. It's always in Library."). Journal:
+  the iPhone card's words ("2026, looked back"), OPEN YOUR 2026 and NOT NOW. Both say "Made on this TV".
+- **Your Year in Film in Organise Home rows on TV**: the row the TV Home batch left out is back in the TV's list, with
+  the iPhone's and Android's id (`year`) and place (after Your scenes), so a layout from a phone puts it where the phone
+  had it, with its name; moving, renaming or hiding it on the TV writes the same `homeRows` entry. Both TV Homes show the
+  card where the row stands (Android TV's Journal does the same; the iPhone's Journal keeps it near the top).
+- **Library**: a "Your Year in Film" entry at the top in both looks (in January the year just ended, otherwise this
+  one); each shelf now says what it's for when empty, instead of one "Nothing here yet": Watchlist ("Choose Watchlist
+  on any title's page", "Save" in the Journal, with Find something opening Discover), Favourites and Moments. A Moments
+  row is new in the TV Library (the same cards as Your scenes on Home: play, show the scene, delete). **Differs:** the
+  TV has no heart on title pages, so the Favourites text says favourites come from the phone with Set up from your
+  phone rather than Android TV's "Press the heart"; the Moments text names Tools → Time Machine → Save this moment, where
+  the TV saves moments.
+- **A moment as its card**: a long select on a moment (Home's Your scenes, See all, Library) offers "Show as a card": the
+  iPhone's card, same design (its drawing is now shared, `Dipash/UI/MomentCardView.swift`), large on the screen, with
+  Tall/Square and the line and note shown or left out (Safe Story Mode as on the iPhone). **Differs:** tvOS has no share
+  sheet, so the TV only shows it; the screen says so and that sharing is on the iPhone or iPad.
+- Shared files touched: `Dipash/Core/HomeLayout.swift` (the Year row in `appleTV()`), `Dipash/Core/TVJournalPlan.swift`
+  (a Year slot and block), new `Dipash/UI/YearPageModel.swift` and `Dipash/UI/MomentCardView.swift` (moved from the
+  iPhone-only `YearInFilmPage.swift` and `MomentCardSheet.swift`, unchanged apart from the card's kicker written out in
+  place of the iPhone's JournalKicker, same face), `project.yml` (the two files added to the TV target). TV files:
+  `DipashTV/TVMemories.swift` (new), `TVApp.swift`, `TVHome.swift`, `TVJournalHome.swift`, `TVBrowse.swift`.
+
 ## After 0.13.0 (not built yet): Apple TV sources
 The Apple TV catches up with the iPhone's Stream filters, Smaller file and "Keeps stopping to load" prompt (Android
 2.13.14, phone and TV). The rules are the shared ones (Core StreamFilter and LighterFile, PlayFlow, PlayerModel); only
@@ -58,7 +98,7 @@ when a "Loading…" card turns into posters).
   "Popular films" reads "Trending Movies", "Up Next" reads "Continue Series" and "Top rated" reads "All-Time Greats";
   Your Watchlist is a new row on the classic TV Home (the Journal already had it). **Differs:** Featured isn't in the
   TV's list: on Apple TV those titles are the banner at the top of Home, not a row of cards as on Android TV. Your
-  Year in Film isn't either until the TV has its Year card (Memories batch). Rows only another device shows keep their
+  Year in Film wasn't either until the TV had its Year card (added since: Apple TV memories). Rows only another device shows keep their
   stored place.
 - **The Journal follows the order**: its rows after the edition's pieces come in the user's order with the user's
   names (else the Journal's own headings); hiding Continue Watching or Continue Series takes them out of "Continue

@@ -46,7 +46,8 @@ Done in batch 1: saved moments in Back up to a file (optional pictures with the 
 setup (pictures up to 4 MB), both directions, Android's merge rules; the `finishes` record (recorded when playback
 finishes, carried in backups, setup and the sync file); moments keep release and year; Moment cards (Tall/Square, words
 switch, Safe Story Mode, PNG through the share sheet); Your Year in Film page, Library entry and the Dec/Jan Home card
-(classic and Journal Home); Favourites and Moments empty states and the Watchlist empty state's Discover button.
+(classic and Journal Home); Favourites and Moments empty states and the Watchlist empty state's Discover button. Apple TV:
+done in the TV memories batch (see "iPhone → Apple TV").
 
 ## 3. Sources and one-tap (Android 2.13.14)
 Mostly closed by the iPhone catch-up batch 3 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). What still differs:
@@ -115,16 +116,18 @@ another source as a Tools row, Who's in this with person pages. **Done in the TV
 list, One film tonight, TMDB-only titles opening from TMDB's details, ready-made rows loading as they come near the
 screen, logo contrast. **Done in the TV sources batch:** Stream filters (Settings → Streaming) and the "N sources hidden by
 your filters · Show them" line in the TV source list, Smaller file in Tools, the "Keeps stopping to load · Smaller
-file?" prompt (a click presses it while it shows, as on Android TV).
+file?" prompt (a click presses it while it shows, as on Android TV). **Done in the TV memories batch:** Your Year in
+Film page, its Home card on both TV Homes and its row in Organise Home rows (same `year` id as the phone), the Library
+entry, each Library shelf's empty state (and a Moments row), a moment shown as its card.
 
 | Feature | Apple TV | Note |
 |---|---|---|
 | Featured as a row in Organise Home rows | Not on TV | On Apple TV those titles are the banner at the top of Home, not a row |
-| Your Year in Film in Organise Home rows | Missing | Comes with the TV's Year card (Memories batch) |
-| Your Year in Film page and Home card; Library empty states | Missing | Memories batch |
+| Your Year in Film cover: scrim tuned to the picture, poster glow | Partly | As on the iPhone: always Android's strong scrim |
+| Favourites: a heart on title pages | Missing | Favourites come from the phone with Set up from your phone; the empty shelf says so |
 | Themes, looks and dice; language settings; OpenSubtitles, Trakt, MDBList keys; One-tap order; Send my setup | Missing | Older settings batch |
 | Repeat last line by holding a remote button | Partly | A row in Subtitles and Tools |
-| Moment cards | Partly | No share sheet on tvOS (Memories batch decides) |
+| Moment cards | Partly | Shown large on the screen ("Show as a card"); tvOS has no share sheet, so no PNG is made or shared |
 | Open in another player | Not possible | No dependable way on tvOS to hand a link to another app |
 | Load a subtitle file | Not possible | No file picker on tvOS |
 | Frame Explorer, Ask the Movie, Controls page | Not on TV | Touch and on-device-model features of the iPhone player |
