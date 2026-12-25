@@ -46,13 +46,18 @@ struct TVCinemaPanel: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(page.title).font(.title3.bold())
+                Text(title).font(.title3.bold())
                 Spacer()
                 Text(model.panel.count > 1 ? "Menu: back" : "Menu: close").font(.caption2).foregroundStyle(.secondary)
             }
             if let h = headline { Text(h).font(.title2.monospacedDigit()).foregroundStyle(Theme.gold) }
         }
         .padding(.horizontal, 40).padding(.top, 60).padding(.bottom, 10)
+    }
+
+    private var title: String {
+        if case .person(let id) = page { return model.person(id)?.name ?? "Person" }
+        return page.title
     }
 
     /// The value the page is about, large under its title.
@@ -84,6 +89,10 @@ struct TVCinemaPanel: View {
         case .ab: abPage
         case .timeMachine: timeMachinePage
         case .findLine: TVFindLinePage(model: model, lines: model.lines, focus: $top)
+        case .onlineSubtitles: onlinePage
+        case .people: peoplePage
+        case .person(let id): personPage(id)
+        case .info: infoPage
         default: note("This page is on iPhone only.")
         }
     }
@@ -96,13 +105,18 @@ struct TVCinemaPanel: View {
             nav("Colour", model.settings.color.summary, icon: "circle.lefthalf.filled", .colour)
             nav("Subtitles", model.settings.subSize.label + " · " + (model.subDelayMs == 0 ? "in sync" : PlayerMath.delayLabel(model.subDelayMs)),
                 icon: "captions.bubble", .subtitles)
+            if model.canSwitch {
+                action("Choose another source", "Carries on from here", icon: "list.bullet.rectangle") { model.chooseAnotherSource() }
+            }
         }
         Section("Find your place") {
+            if model.hasCast { nav("Who's in this", nil, icon: "person.2", .people) }
             nav("Time Machine", model.bookmarks.isEmpty ? nil : "\(model.bookmarks.count) bookmark\(model.bookmarks.count == 1 ? "" : "s")",
                 icon: "clock.arrow.circlepath", .timeMachine)
             if !model.markers.chapters.isEmpty {
                 nav("Chapters", model.chapterTitle(at: vlc.timeMs) ?? "\(model.markers.chapters.count)", icon: "list.bullet", .chapters)
             }
+            action("Repeat last line", nil, icon: "gobackward") { model.closePanel(); model.repeatLine() }
             nav("Find a line", nil, icon: "text.magnifyingglass", .findLine)
             nav("A-B repeat", abSummary, icon: "repeat", .ab)
         }
@@ -116,6 +130,9 @@ struct TVCinemaPanel: View {
             if let e = model.nextEpisode {
                 action("Next episode", e.label, icon: "forward.end") { model.closePanel(); model.startNext() }
             }
+        }
+        Section("Expert") {
+            nav("Playback info", nil, icon: "chart.bar.xaxis", .info)
         }
     }
 
@@ -209,6 +226,14 @@ struct TVCinemaPanel: View {
             action("Half a second earlier", nil) { model.changeAudioDelay(-500) }
             action("Half a second later", nil) { model.changeAudioDelay(500) }
         } header: { Text("Audio timing") } footer: { Text("Left and right: 0.1 s at a time. Click: back in sync.") }
+        Section {
+            toggle("Night mode", "Loud scenes softer, whispers clearer", model.settings.nightMode) { model.setNightMode($0) }
+            if model.soundPending {
+                action("Apply now", "Reopens the video at this moment (about a second)", icon: "arrow.clockwise") { model.applySoundNow() }
+            }
+        } header: { Text("Night mode") } footer: {
+            Text("Night mode is set when the video opens, so a change here applies when it reopens (or from the next video).")
+        }
     }
 
     @ViewBuilder private var audioPage: some View {
@@ -228,8 +253,11 @@ struct TVCinemaPanel: View {
     @ViewBuilder private var subtitlesPage: some View {
         let tracks = vlc.subtitleTracks.filter { $0.id >= 0 }
         let shown = tracks.filter { model.showAllSubLanguages || $0.id == vlc.currentSubtitle || SubtitleLanguages.preferred($0.name, model.subtitleLanguages) }
+        Section {
+            action("Repeat last line", nil, icon: "gobackward", first: true) { model.closePanel(); model.repeatLine() }
+        }
         Section("Track") {
-            choice("Off", nil, selected: vlc.currentSubtitle < 0, first: true) { model.pickSubtitle(-1); model.closePanel() }
+            choice("Off", nil, selected: vlc.currentSubtitle < 0) { model.pickSubtitle(-1); model.closePanel() }
             ForEach(shown) { t in
                 choice(t.name, nil, selected: t.id == vlc.currentSubtitle) { model.pickSubtitle(t.id); model.closePanel() }
             }
@@ -237,10 +265,11 @@ struct TVCinemaPanel: View {
                 action("Other languages", "\(tracks.count - shown.count) more", icon: "captions.bubble") { model.showAllSubLanguages = true }
             }
         }
+        onlineSection
         if SubtitleQuery.from(key: model.item.target.key) != nil {
             Section("Add") {
-                // The same search as iPhone's Find online (TVSubtitleSearchView, shown by TVPlayerScreen).
-                action("Search subtitles online", "Subtitle add-ons, and OpenSubtitles with your key", icon: "magnifyingglass") {
+                // A fresh search shown full screen (TVSubtitleSearchView, shown by TVPlayerScreen).
+                action("Search again", "A new search of your subtitle add-ons, in a full-screen list", icon: "magnifyingglass") {
                     model.closePanel(); model.findSubs = true
                 }
             }
@@ -337,7 +366,148 @@ struct TVCinemaPanel: View {
         }
     }
 
+    /// Subtitles from the user's subtitle add-ons (and OpenSubtitles with their key), right in the panel: a few per
+    /// preferred language, the rest behind "More". Nothing is downloaded until one is picked (Android onlineSection).
+    @ViewBuilder private var onlineSection: some View {
+        Section("Online") {
+            if let found = model.online {
+                if found.results.isEmpty {
+                    note(found.problem ?? SubtitleFinder.noSources)
+                    if found.problem != SubtitleFinder.noSources && found.problem != SubtitleFinder.noImdb {
+                        action("Ask again", nil, icon: "arrow.clockwise") { model.searchOnline() }
+                    }
+                } else {
+                    let langs = model.onlineLanguages
+                    let panel = SubtitleFinder.forPanel(found.results, languages: langs)
+                    if panel.shown.isEmpty { note("None in your languages (\(langs.map { SubLang.name($0) }.joined(separator: ", ").") }
+                    ForEach(panel.shown) { r in onlineChoice(r) }
+                    if panel.more > 0 { nav("More", "\(panel.more) more", icon: "captions.bubble", .onlineSubtitles) }
+                }
+            } else {
+                busy("Asking your subtitle add-ons…")
+            }
+        }
+    }
+
+    @ViewBuilder private var onlinePage: some View {
+        if let found = model.online {
+            if found.results.isEmpty { note(found.problem ?? SubtitleFinder.noSources) }
+            else {
+                note("Made for the same release as this file comes first: those are usually in sync.")
+                ForEach(Array(found.results.enumerated()), id: \.element.id) { i, r in onlineChoice(r, first: i == 0) }
+            }
+        } else {
+            busy("Asking your subtitle add-ons…")
+        }
+    }
+
+    private func onlineChoice(_ r: SubtitleResult, first: Bool = false) -> some View {
+        let lang = SubLang.name(r.lang)
+        let same = SubtitleFinder.releaseMatch(r.label, model.item.stream?.filename ?? model.item.line) >= 3
+        let detail = model.onlineLoading == r.id ? "Loading…" : (r.label != lang ? r.label : nil)
+        return choice("\(lang) · \(r.source)" + (same ? " · same release" : ""), detail, selected: model.onlineAdded == r.id, first: first) {
+            if model.onlineLoading == nil { model.loadOnline(r) }
+        }
+    }
+
+    /// Who's in this: the cast (with a TMDB key, character names and a page for each person).
+    @ViewBuilder private var peoplePage: some View {
+        if let list = model.cast {
+            if list.isEmpty { note("No cast details for this title.") }
+            else {
+                Section(model.castIsEpisode ? "In this episode" : "Cast") {
+                    ForEach(Array(list.enumerated()), id: \.offset) { i, p in
+                        let opens = p.id > 0 && model.tmdbConnected
+                        if opens {
+                            Button { model.push(.person(p.id)) } label: { personRow(p, chevron: true) }
+                                .modifier(TVFirstRow(on: i == 0, focus: $top))
+                        } else {
+                            // Not a button (nothing to open), but it takes the remote so a long cast scrolls.
+                            personRow(p, chevron: false)
+                                .focusable()
+                                .modifier(TVFirstRow(on: i == 0, focus: $top))
+                        }
+                    }
+                }
+            }
+        } else {
+            busy("Loading the cast…")
+        }
+        if !model.tmdbConnected { note("Add your TMDB key in Settings for character names and filmographies.") }
+    }
+
+    private func personRow(_ p: Person, chevron: Bool) -> some View {
+        HStack(spacing: 20) {
+            Artwork(url: p.photo, fallback: p.name, requestWidth: 160, maxPixels: 200).frame(width: 64, height: 64).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(p.name).lineLimit(1)
+                if let r = p.role, !r.isEmpty { Text(r).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+            if chevron { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder private func personPage(_ id: Int) -> some View {
+        if let d = model.people[id] {
+            Section {
+                HStack(alignment: .top, spacing: 24) {
+                    Artwork(url: d.person.photo, fallback: d.person.name, requestWidth: 300, maxPixels: 400)
+                        .frame(width: 120, height: 170).clipShape(RoundedRectangle(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let p = model.person(id), let r = p.role, !r.isEmpty { Text("Plays \(r)").font(.callout) }
+                        if let b = d.born { Text("Born \(b)").font(.callout) }
+                        if let pl = d.place { Text(pl).font(.caption).foregroundStyle(.secondary) }
+                        if let k = d.knownFor { Text(k).font(.caption).foregroundStyle(Theme.gold) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .focusable()
+                .modifier(TVFirstRow(on: true, focus: $top))
+                if let bio = d.biography, !bio.isEmpty {
+                    Text(String(bio.prefix(420)) + (bio.count > 420 ? "…" : "")).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .focusable()
+                }
+            }
+            if !d.credits.isEmpty {
+                Section("Known for") {
+                    ForEach(d.credits.prefix(10)) { t in stat(t.name, t.year ?? "") }
+                }
+            }
+        } else {
+            busy("Loading…")
+        }
+    }
+
+    /// Playback info: how the start went, the picture, the sound and where the stream comes from (live).
+    @ViewBuilder private var infoPage: some View {
+        Section {
+            toggle("Stats on screen", "A small live box in the corner", model.statsOverlay, first: true) { model.setStatsOverlay($0) }
+        }
+        ForEach(Array(model.infoRows().enumerated()), id: \.offset) { _, s in
+            Section(s.section) {
+                ForEach(Array(s.rows.enumerated()), id: \.offset) { _, r in stat(r.0, r.1) }
+            }
+        }
+    }
+
     // ---------- Rows ----------
+
+    /// A label and its value; takes the remote (without doing anything) so a long page scrolls.
+    private func stat(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 20) {
+            Text(label).foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            Text(value).multilineTextAlignment(.trailing).lineLimit(3)
+        }
+        .font(.callout)
+        .focusable()
+    }
+
+    private func busy(_ text: String) -> some View {
+        HStack(spacing: 20) { ProgressView(); Text(text).foregroundStyle(.secondary) }
+    }
 
     private func note(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

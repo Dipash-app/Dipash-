@@ -11,7 +11,7 @@ batch 3 most of Sources and one-tap (section 3) with Smaller file and Choose ano
 the player when things go wrong and the subtitle tools (section 4).
 
 Status words: **Missing**, **Partly** (what differs is said), **Not possible** (a concrete iOS or VLC limit is named).
-Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS.md.
+Phones only, except the "iPhone → Apple TV" section near the end; see also the Apple TV sections of DEVELOPMENT_STATUS.md.
 
 ## 1. Home and Discovery (Android 2.13.14–2.13.16)
 Mostly closed by the iPhone catch-up batch 2 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). What still differs:
@@ -105,6 +105,25 @@ line; "Resuming at"; Playback info "Chosen"; Night mode in the player (Apply now
 | Handoff starts by itself ("Starting here in 4…") | Partly | iPhone asks with an alert |
 | Restore: `moments`, `finishes`, `homeRows`; 64 MB cap | Done | Batch 1 and 2 |
 | Frame meter; "what this device can play"; provider line | Missing/Partly | Minor |
+
+## iPhone → Apple TV
+What the Apple TV app still lacks next to the iPhone, by batch (checked 25 December 2026). **Done in the TV player
+batch:** Night mode with Apply now, chapter ticks, the stream and "playing" line, Playback info with "Chosen" and Stats
+on screen, Repeat last line (a row; no long press), online subtitles inside the panel with the quiet auto-add, Choose
+another source as a Tools row, Who's in this with person pages.
+
+| Feature | Apple TV | Note |
+|---|---|---|
+| Organise Home rows, ready-made rows and country row, One film tonight, TMDB-only titles, rows loading one by one, logo contrast | Missing | Home batch |
+| Stream filters screen and "hidden by your filters"; Smaller file page; stall prompt | Missing | Sources batch |
+| Your Year in Film page and Home card; Library empty states | Missing | Memories batch |
+| Themes, looks and dice; language settings; OpenSubtitles, Trakt, MDBList keys; One-tap order; Send my setup | Missing | Older settings batch |
+| Repeat last line by holding a remote button | Partly | A row in Subtitles and Tools |
+| Moment cards | Partly | No share sheet on tvOS (Memories batch decides) |
+| Open in another player | Not possible | No dependable way on tvOS to hand a link to another app |
+| Load a subtitle file | Not possible | No file picker on tvOS |
+| Frame Explorer, Ask the Movie, Controls page | Not on TV | Touch and on-device-model features of the iPhone player |
+| Download-finished notification, file backup | Not possible | No downloads or Files on the TV |
 
 ## What is already the same (checked)
 Search and browse filters, moods, decades, languages, best of; the Watch tab; the whole sources screen with badges,

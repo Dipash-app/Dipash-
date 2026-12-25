@@ -96,13 +96,16 @@ struct TVPlayerScreen: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(model.heading).font(.title2.bold())
                         if let s = model.subline { Text(s).foregroundStyle(.white.opacity(0.75)) }
-                        Text(item.line).font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        // The file as chosen and what VLC actually decodes (Android's stream line, in gold as on iPhone).
+                        if let line = model.streamLine {
+                            Text(line).font(.caption).foregroundStyle(Theme.gold).lineLimit(1)
+                        }
                     }
                     .padding(.horizontal, 80).padding(.top, 50)
                 }
             Spacer()
             VStack(alignment: .leading, spacing: 26) {
-                TVScrubBar(vlc: model.vlc, focused: focus == .bar)
+                TVScrubBar(vlc: model.vlc, focused: focus == .bar, chapters: model.markers.chapters)
                     .focusable()
                     .focused($focus, equals: .bar)
                     .onMoveCommand { d in
@@ -200,6 +203,8 @@ struct TVPlayerScreen: View {
 struct TVScrubBar: View {
     @ObservedObject var vlc: VLCController
     let focused: Bool
+    /// Chapter marks on the line (Android's chapter ticks), at each chapter's start.
+    var chapters: [Chapter] = []
 
     var body: some View {
         VStack(spacing: 12) {
@@ -208,6 +213,10 @@ struct TVScrubBar: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.25))
                     Capsule().fill(focused ? Theme.gold : .white).frame(width: g.size.width * f)
+                    ForEach(Array(ChapterTicks.fractions(chapters, durationMs: vlc.lengthMs).enumerated()), id: \.offset) { _, t in
+                        Capsule().fill(Color.black.opacity(0.6)).frame(width: 4, height: g.size.height + 8)
+                            .position(x: g.size.width * t, y: g.size.height / 2)
+                    }
                 }
             }
             .frame(height: focused ? 14 : 8)
@@ -269,6 +278,15 @@ struct TVPlayerOverlays: View {
             }
             StartLabel(text: vlc.failed ? nil : model.startText, large: true)
                 .offset(y: 110)
+            // Playback info → Stats on screen: a small live box in the corner (TVPlayerOverlays never takes the remote).
+            if model.statsOverlay {
+                Text(model.stats).font(.system(size: 22, design: .monospaced)).foregroundStyle(Color(white: 0.91))
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
+                    // Top right, clear of the title and the age rating on the left.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 50).padding(.trailing, 60)
+            }
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: model.indicator ?? model.note)

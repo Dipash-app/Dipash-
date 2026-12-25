@@ -5,6 +5,43 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.13.0 (not built yet): Apple TV player
+The Apple TV player catches up with the iPhone's 0.13.0 player (Android's PlayerActivity is still the reference for
+wording). Everything uses the shared PlayerModel, so the logic is the iPhone's; only the TV's side panel and controls
+are new. Core tests on Linux: 1864/1864 (no new Core logic, so no new tests). Both apps compile on GitHub's Macs.
+Nothing was tried on a real Apple TV: none of this has been seen with the Siri Remote.
+- **Night mode** on Tools → Sound (and Audio → Sound and timing), with "Apply now" (reopens the video at this moment,
+  as on iPhone and Android). The note leaves out "Surround for headphones is in Settings → Sound": the TV has no such
+  setting.
+- **Chapter ticks** on the TV's progress line, from the same chapter list as Tools → Chapters.
+- **The stream and "playing" line** under the title, in gold, instead of the bare file line (the file as chosen plus
+  what VLC decodes once it knows), the same line the iPhone shows.
+- **Playback info** (Tools → Expert): Start (time to start, why, add-ons, usually starts), Video, Audio and Stream
+  with "Chosen", the same rows as iPhone, live while the page is open; and **Stats on screen**, a small live box at
+  the top right (top left on iPhone; on TV that is where the title and the age rating are). Every row takes the remote
+  so the page scrolls; the rows do nothing when clicked.
+- **Repeat last line**: a row at the top of Subtitles (as on Android) and in Tools → Find your place. Exact with a
+  subtitle file added here, otherwise back 5 s (VLC can't hand over a built-in track's lines, as on iPhone).
+  **Differs:** no long press on the remote for it (Android and iPhone: hold Subtitles). SwiftUI on tvOS has no
+  dependable way to tell a long click from a click on a button without a device to try it, so it is a row only.
+- **Online subtitles inside the panel** (Subtitles → Online): the subtitle add-ons and OpenSubtitles (with your key)
+  are asked 1.5 s after the picture is up, or when Subtitles opens first, the same as iPhone; up to 3 per preferred
+  language, "More" for all (same release first), "Ask again" when an add-on didn't answer. The best one in your
+  language is added quietly when subtitles are on by preference and no track is in that language (Android
+  autoAddOnline). The PlayerModel `#if os(iOS)` guards around this are gone; the iPhone path is unchanged. The TV's
+  older full-screen search stays under Add as **Search again** (a fresh search in a full-screen list; it searches by
+  the same IMDb id, not by name, so it isn't called "Search by name").
+- **Choose another source** is now a Tools row too (from a title's sources only), not only in the problem alert; it
+  keeps your place and opens the title's source list.
+- **Who's in this** (Tools → Find your place, for catalogue titles): the cast with photos (with a TMDB key, character
+  names and, for an episode, its guests); with a TMDB key each person opens a page in the panel (role, born, place,
+  known for, the start of the biography, ten titles). Without a key, the names from the catalogue.
+- Not on Apple TV (and why): Open in another player (tvOS has no dependable hand-off of a link to another app),
+  Load a subtitle file (no file picker on tvOS). Frame Explorer, Controls and Ask the Movie stay iPhone-only.
+  Smaller file and the stall prompt are the next batch (Sources).
+- Shared files touched: `Dipash/UI/PlayerModel.swift` only (three `#if os(iOS)` lines removed). TV files:
+  `DipashTV/TVCinemaTools.swift`, `DipashTV/TVPlayer.swift`.
+
 ## 0.13.0 (owner said "Build"): the player when things go wrong, and subtitle tools (catch-up batch 4)
 Ported from Android's PlayerActivity (handleError, showProblem, openExternally, onlineSection/autoAddOnline,
 repeatLine, HoldSeek, showPlaying, the resume note), PlayerErrors and StreamPicker.why. Core tests on Linux: 1864/1864
