@@ -13,6 +13,7 @@ struct TVSettingsView: View {
                     NavigationLink { TVLastCrashView() } label: { Label("Last crash", systemImage: "exclamationmark.triangle") }
                 } footer: { Text("Dipash closed unexpectedly. This shows where, to fix it.") }
             }
+            appearance
             Section {
                 NavigationLink { TVReceiveSetupView(connect: app.connect) } label: {
                     Label("Set up from your phone", systemImage: "iphone.and.arrow.forward")
@@ -65,7 +66,30 @@ struct TVSettingsView: View {
                 LabeledContent("Version", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "")
             }
         }
-        .navigationTitle("Settings")
+        .navigationTitle(Theme.journal ? "" : "Settings")
+    }
+
+    /// Cinema Journal on TV: the switch and its colours. Kept on this Apple TV only (not in backups, setup transfer
+    /// or sync), as on the phone. With it on, the list opens with the Journal's heading.
+    @ViewBuilder private var appearance: some View {
+        Section {
+            Toggle("Cinema Journal design", isOn: binding(\.journal))
+            if app.settings.journal {
+                Picker("Journal colours", selection: Binding(get: { app.settings.journalPalette }, set: { app.settings.journalPalette = $0 })) {
+                    ForEach(JournalPalette.allCases) { p in Text(p.label).tag(p) }
+                }
+            }
+        } header: {
+            if Theme.journal {
+                TVJPaneHeading(kicker: "Preferences", title: "Settings").padding(.bottom, 20).textCase(nil)
+            } else {
+                Text("Appearance")
+            }
+        } footer: {
+            Text(app.settings.journal
+                 ? "\(app.settings.journalPalette.label): \(app.settings.journalPalette.line.lowercased()). Home, title pages, Search, Library and the side menu are set like a film journal. Kept on this Apple TV only."
+                 : "Sets Home, title pages, Search and Library like a film journal: the day's feature, Beyond the Frame, the Rabbit Hole and your passport. Kept on this Apple TV only.")
+        }
     }
 
     /// Connected debrid services in menu order, and the one that plays torrents (as the iPhone's "Use for torrents").

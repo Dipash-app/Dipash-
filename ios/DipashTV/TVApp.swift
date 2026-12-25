@@ -20,7 +20,6 @@ struct DipashTVApp: App {
             TVRootView()
                 .environmentObject(app)
                 .environmentObject(play)
-                .preferredColorScheme(.dark)
                 .tint(Theme.gold)
                 .onChange(of: phase) { _, p in
                     if p == .active { Task { await app.syncIfDue() } }
@@ -42,13 +41,18 @@ struct TVRootView: View {
     var body: some View {
         let _ = Theme.apply(app.settings, systemDark: true)
         TabView(selection: $tab) {
-            NavigationStack(path: $homePath) { TVHomeView() }.tabItem { Text("Home") }.tag(0)
-            NavigationStack { TVDiscoverView() }.tabItem { Text("Discover") }.tag(1)
-            NavigationStack { TVSearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
-            NavigationStack { TVWatchView() }.tabItem { Text("Watch") }.tag(3)
-            NavigationStack { TVLibraryView() }.tabItem { Text("Library") }.tag(4)
-            NavigationStack { TVSettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(5)
+            NavigationStack(path: $homePath) { TVHomeView() }.tabItem { Text(label("Home")) }.tag(0)
+            NavigationStack { TVDiscoverView() }.tabItem { Text(label("Discover")) }.tag(1)
+            NavigationStack { TVSearchView() }.tabItem { Label(label("Search"), systemImage: "magnifyingglass") }.tag(2)
+            NavigationStack { TVWatchView() }.tabItem { Text(label("Watch")) }.tag(3)
+            NavigationStack { TVLibraryView() }.tabItem { Text(label("Library")) }.tag(4)
+            NavigationStack { TVSettingsView() }.tabItem { Label(label("Settings"), systemImage: "gearshape") }.tag(5)
         }
+        // Turning the Cinema Journal on or off, or changing its colours, redraws every screen (as on the iPhone);
+        // with it off the identity never changes, as before.
+        .id(Theme.journal ? Theme.key : "classic")
+        // Always dark, except the Cinema Journal's light Paper colours (TV Settings → Appearance).
+        .preferredColorScheme(Theme.journal && !Theme.isDark ? .light : .dark)
         .background(Theme.background.ignoresSafeArea())
         .overlay {
             if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
@@ -69,6 +73,11 @@ struct TVRootView: View {
             Button("OK", role: .cancel) { app.alert = nil }
         } message: { Text(app.alert ?? "") }
     }
+}
+
+extension TVRootView {
+    /// The tabs' names: the classic ones, or in the Cinema Journal the Journal's words in small capitals.
+    func label(_ classic: String) -> String { Theme.journal ? TVJournalPlan.tabLabel(classic) : classic }
 }
 
 /// Another device moved what it was playing here: offer to carry on (the same as the iPhone's prompt).
@@ -107,6 +116,11 @@ struct TVDestinations: ViewModifier {
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
             .navigationDestination(for: ScenesLink.self) { _ in TVScenesPage() }
+            // Cinema Journal on TV (only reached with the Journal on).
+            .navigationDestination(for: TVFrameLink.self) { TVFrameView(link: $0) }
+            .navigationDestination(for: TVFrameListLink.self) { TVFrameListView(link: $0) }
+            .navigationDestination(for: TVRabbitLink.self) { TVRabbitHoleView(link: $0) }
+            .navigationDestination(for: TVPassportLink.self) { _ in TVPassportView() }
     }
 }
 

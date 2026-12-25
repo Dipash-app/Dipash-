@@ -42,7 +42,7 @@ enum Theme {
         #if os(iOS)
         return UIDevice.current.userInterfaceIdiom == .phone
         #else
-        return false
+        return true   // Apple TV: the Journal has its own TV screens (DipashTV/TVJournal*.swift), as on Google TV.
         #endif
     }
 

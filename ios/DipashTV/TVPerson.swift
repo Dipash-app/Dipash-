@@ -45,7 +45,11 @@ struct TVPersonView: View {
         .background(Theme.background.ignoresSafeArea())
         .task { await load() }
         .sheet(isPresented: $reading) {
-            TVLongTextView(title: details?.name ?? person.name, text: details?.biography ?? "")
+            if Theme.journal {
+                TVJReader(kicker: "Biography", title: details?.name ?? person.name, text: details?.biography ?? "", credit: "Biography: TMDB")
+            } else {
+                TVLongTextView(title: details?.name ?? person.name, text: details?.biography ?? "")
+            }
         }
     }
 
@@ -61,8 +65,10 @@ struct TVPersonView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 16) {
+                // Cinema Journal on TV: the job in brass small capitals over the name.
+                if Theme.journal, let j = PersonFacts.job(details?.department) { TVJKicker(j) }
                 Text(details?.name ?? person.name).font(Theme.display(64)).foregroundStyle(Theme.text).lineLimit(2)
-                if let j = PersonFacts.job(details?.department) {
+                if !Theme.journal, let j = PersonFacts.job(details?.department) {
                     Text(j.uppercased()).font(.callout.weight(.semibold)).tracking(1.5).foregroundStyle(Theme.gold)
                 }
                 if let d = details, let l = PersonFacts.lifeLine(d.birthday, d.deathday, today: NextUp.today()) {
@@ -73,14 +79,39 @@ struct TVPersonView: View {
                 }
                 if let d = details { Text(facts(d)).font(.callout).foregroundStyle(Theme.text.opacity(0.85)) }
                 if let bio = details?.biography, !bio.isEmpty {
-                    Text(bio).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(6).frame(maxWidth: 1100, alignment: .leading)
-                    if bio.count > 300 {
-                        Button("Read more") { reading = true }
+                    if Theme.journal {
+                        journalBio(bio)
+                    } else {
+                        Text(bio).font(.callout).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(6).frame(maxWidth: 1100, alignment: .leading)
+                        if bio.count > 300 {
+                            Button("Read more") { reading = true }
+                        }
                     }
                 }
             }
         }
         .focusSection()
+    }
+
+    /// Cinema Journal: BIOGRAPHY, the first sentence as a serif pull quote beside a brass rule, a few lines of the
+    /// rest, and FULL STORY (with more than shows) opening the whole text in the reader.
+    private func journalBio(_ bio: String) -> some View {
+        let parts = tvjSplit(bio)
+        return VStack(alignment: .leading, spacing: 12) {
+            TVJKicker("Biography").padding(.top, 6)
+            Text(parts.quote).font(Theme.display(30)).foregroundStyle(Theme.text).lineLimit(3)
+                .padding(.leading, 20)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.gold).frame(width: 3) }
+            if !parts.rest.isEmpty {
+                Text(parts.rest).font(Theme.ui(24)).foregroundStyle(Theme.text.opacity(0.84)).lineLimit(3)
+            }
+            if bio.count > 300 {
+                Button { reading = true } label: { Text("FULL STORY  →") }
+                    .buttonStyle(TVJButtonStyle(kind: .link))
+                    .padding(.leading, -30)
+            }
+        }
+        .frame(maxWidth: 1100, alignment: .leading)
     }
 
     private func facts(_ d: PersonFull) -> String {

@@ -68,6 +68,10 @@ struct TVWatchView: View {
         let recent = WatchShelf.recentlyPlayed(app.library.recent, excluding: Set(cont.map(\.key)), openableFiles: false)
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 48) {
+                if Theme.journal {
+                    TVJPaneHeading(kicker: "The collection", title: "Watch", sub: "Your own servers, folders, playlists and links")
+                        .padding(.horizontal, 80)
+                }
                 TVRow(heading: "Your sources") {
                     ForEach(tiles) { t in
                         NavigationLink(value: t.route) { TVWatchTile(icon: t.icon, title: t.title, line: t.line) }
