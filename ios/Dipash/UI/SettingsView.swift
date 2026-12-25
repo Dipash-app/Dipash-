@@ -833,9 +833,8 @@ struct OneTapOrderView: View {
     private var steps: [StreamPicker.Step] { StreamPicker.order(from: app.settings.oneTapOrder) }
 
     private func save(_ new: [StreamPicker.Step]) {
-        let codes = new.map(\.code)
         // The default order is stored as empty, so a later change to the default reaches people who never changed it.
-        app.settings.oneTapOrder = codes == StreamPicker.defaultOrder.map(\.code) ? [] : codes
+        app.settings.oneTapOrder = StreamPicker.stored(new)
     }
 
     var body: some View {

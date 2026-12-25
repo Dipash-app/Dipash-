@@ -96,6 +96,10 @@ struct TVDetailsView: View {
                 if t.tmdbRef == nil {
                     Button { app.toggleWatchlist(t) } label: { Text(app.inWatchlist(t) ? "SAVED ✓" : "SAVE") }
                         .buttonStyle(TVJButtonStyle(kind: .plain))
+                    // Favourites (Android TV's heart; the same store as the iPhone's, in backups and Send my setup).
+                    Button { app.toggleFavourite(t) } label: { Text(app.isFavourite(t) ? "FAVOURITE ♥" : "FAVOURITE ♡") }
+                        .buttonStyle(TVJButtonStyle(kind: .plain))
+                        .accessibilityLabel(app.isFavourite(t) ? "Favourite" : "Add to favourites")
                 }
             }
             .padding(.top, 30)
@@ -192,6 +196,10 @@ struct TVDetailsView: View {
                 if t.tmdbRef == nil {
                     Button { app.toggleWatchlist(t) } label: {
                         Label(app.inWatchlist(t) ? "In Watchlist" : "Watchlist", systemImage: app.inWatchlist(t) ? "checkmark" : "plus")
+                    }
+                    // Favourites: Android TV's heart and words, the same store as the iPhone's.
+                    Button { app.toggleFavourite(t) } label: {
+                        Label(app.isFavourite(t) ? "Favourite" : "Add to favourites", systemImage: app.isFavourite(t) ? "heart.fill" : "heart")
                     }
                 }
             }

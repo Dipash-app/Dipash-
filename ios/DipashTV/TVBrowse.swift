@@ -102,9 +102,10 @@ struct TVLibraryView: View {
                 if !app.library.favourites.isEmpty {
                     TVRow(heading: "Favourites") { ForEach(app.library.favourites) { TVPosterLink(title: $0) } }
                 } else {
-                    // The heart is on the phone's title pages; favourites come to this TV with its setup.
+                    // Android TV's words: the heart is on every title page (Favourite in the Journal).
                     TVShelfEmpty(heading: "Favourites", title: "No favourites yet",
-                                 line: "Tap the heart on a title you love on your phone; it comes here when you set this TV up from it (Settings → Set up from your phone).")
+                                 line: Theme.journal ? "Choose Favourite on a title you love." : "Press the heart on a title you love.",
+                                 discover: true)
                 }
                 if !app.momentList.isEmpty {
                     TVScenesRow(moments: Array(app.momentList.prefix(20)), heading: "Moments")

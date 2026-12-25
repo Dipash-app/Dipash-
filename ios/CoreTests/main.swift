@@ -213,6 +213,7 @@ runBatch4PlayerTests()
 runTVHomeTests()
 runTVSourcesTests()
 runTVMemoriesTests()
+runTVSettingsTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")
 exit(Tally.failures == 0 ? 0 : 1)

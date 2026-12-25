@@ -379,7 +379,7 @@ struct TVCinemaPanel: View {
         Section("Online") {
             if let found = model.online {
                 if found.results.isEmpty {
-                    note(found.problem ?? SubtitleFinder.noSources)
+                    note(SubtitleFinder.onTV(found.problem ?? SubtitleFinder.noSources))
                     if found.problem != SubtitleFinder.noSources && found.problem != SubtitleFinder.noImdb {
                         action("Ask again", nil, icon: "arrow.clockwise") { model.searchOnline() }
                     }
@@ -398,7 +398,7 @@ struct TVCinemaPanel: View {
 
     @ViewBuilder private var onlinePage: some View {
         if let found = model.online {
-            if found.results.isEmpty { note(found.problem ?? SubtitleFinder.noSources) }
+            if found.results.isEmpty { note(SubtitleFinder.onTV(found.problem ?? SubtitleFinder.noSources)) }
             else {
                 note("Made for the same release as this file comes first: those are usually in sync.")
                 ForEach(Array(found.results.enumerated()), id: \.element.id) { i, r in onlineChoice(r, first: i == 0) }

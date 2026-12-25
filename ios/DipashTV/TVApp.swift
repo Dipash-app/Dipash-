@@ -20,7 +20,6 @@ struct DipashTVApp: App {
             TVRootView()
                 .environmentObject(app)
                 .environmentObject(play)
-                .tint(Theme.gold)
                 .onChange(of: phase) { _, p in
                     if p == .active { Task { await app.syncIfDue() } }
                     else if p == .background { app.connect.appBackground() }
@@ -37,6 +36,8 @@ struct TVRootView: View {
     @EnvironmentObject var play: PlayCoordinator
     @State private var tab = 0
     @State private var homePath = NavigationPath()
+    /// Kept here, outside the tabs that a look change draws again, so Settings → Theme stays open while choosing.
+    @State private var settingsPath = NavigationPath()
 
     var body: some View {
         let _ = Theme.apply(app.settings, systemDark: true)
@@ -46,15 +47,18 @@ struct TVRootView: View {
             NavigationStack { TVSearchView() }.tabItem { Label(label("Search"), systemImage: "magnifyingglass") }.tag(2)
             NavigationStack { TVWatchView() }.tabItem { Text(label("Watch")) }.tag(3)
             NavigationStack { TVLibraryView() }.tabItem { Text(label("Library")) }.tag(4)
-            NavigationStack { TVSettingsView() }.tabItem { Label(label("Settings"), systemImage: "gearshape") }.tag(5)
+            NavigationStack(path: $settingsPath) { TVSettingsView() }.tabItem { Label(label("Settings"), systemImage: "gearshape") }.tag(5)
         }
-        // Turning the Cinema Journal on or off, or changing its colours, redraws every screen (as on the iPhone);
-        // with it off the identity never changes, as before.
-        .id(Theme.journal ? Theme.key : "classic")
+        // A new theme, accent or mode (Settings → Appearance → Theme), or the Cinema Journal turned on or off or its
+        // colours changed, redraws every screen in it (as on the iPhone). The selected tab, Home's place and an open
+        // Settings → Theme page are kept above, so they stay.
+        .id(Theme.key)
+        .tint(Theme.gold)
         // Library's "Find something" opens Discover.
         .environment(\.tvOpenTab) { tab = $0 }
-        // Always dark, except the Cinema Journal's light Paper colours (TV Settings → Appearance).
-        .preferredColorScheme(Theme.journal && !Theme.isDark ? .light : .dark)
+        // Light palettes (Settings → Appearance → Theme, or the Journal's Paper) draw the system's parts light too;
+        // everything else dark, as before.
+        .preferredColorScheme(Theme.isDark ? .dark : .light)
         .background(Theme.background.ignoresSafeArea())
         .overlay {
             if let f = play.finding, play.showProgress { FindingOverlay(target: f) }
@@ -63,7 +67,8 @@ struct TVRootView: View {
                 .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 90)
         }
         .fullScreenCover(item: $play.sourcesFor) { t in TVSourcesView(target: t) }
-        .fullScreenCover(item: $play.playing) { item in TVPlayerScreen(item: item, settings: app.settings) }
+        // The player stays dark whatever the theme (as the iPhone's).
+        .fullScreenCover(item: $play.playing) { item in TVPlayerScreen(item: item, settings: app.settings).environment(\.colorScheme, .dark) }
         .modifier(TVHandoffPrompt(connect: app.connect))
         .task {
             if CrashLog.crashedLastTime { app.alert = "Dipash closed unexpectedly last time. Settings → Last crash shows where; a photo of it helps fix it." }
