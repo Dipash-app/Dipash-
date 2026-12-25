@@ -193,6 +193,15 @@ enum LighterFile {
         }
     }
 
+    /// The Tools row's line, "2 lighter · from 1.4 GB"; nil when there is nothing to offer (no empty row).
+    static func toolsLine(_ options: [Option]) -> String? {
+        guard let least = options.map(\.gb).min() else { return nil }
+        return "\(options.count) lighter · from " + String(format: "%.1f GB", least)
+    }
+
+    /// One option's row: "720p · 1.4 GB · WEB · TorBox".
+    static func rowTitle(_ o: Option) -> String { [o.label, o.detail].filter { !$0.isEmpty }.joined(separator: " · ") }
+
     /// At least this much smaller (by size) to count as lighter.
     static let ratio = 0.75
     static let maxOptions = 3

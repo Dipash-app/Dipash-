@@ -444,9 +444,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
                 return
             }
         }
-        #if os(iOS)
+        // The "Keeps stopping to load" prompt: iPhone, iPad and Apple TV alike (a few comparisons per tick, no timer of
+        // its own until the prompt shows).
         stallTick()
-        #endif
         if let target = ab.loopTarget(t) { vlc.seek(target) }
         checkCredits(t)
         tickSleep()

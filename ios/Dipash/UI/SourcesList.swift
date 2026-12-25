@@ -128,7 +128,7 @@ struct SourcesView: View {
 
     /// "3 sources hidden by your filters · Show them", or that the filters hide every source found.
     private func filteredLine(_ f: (groups: [AddonStreams], hidden: Int)) -> some View {
-        let all = !f.groups.contains { g in g.streams.contains { !$0.isAction } } && !play.groups.contains { $0.loading }
+        let all = StreamList.filtersHideAll(shown: f.groups, all: play.groups)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(StreamList.filteredLine(hidden: f.hidden, all: all, showing: showFiltered))
                 .font(.footnote).foregroundStyle(all && !showFiltered ? errorColor : Theme.secondary)

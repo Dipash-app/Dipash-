@@ -55,7 +55,6 @@ Mostly closed by the iPhone catch-up batch 3 (after 0.12.0, not built yet; see D
 |---|---|---|
 | SMB shares | Missing | Licence concern with the SMB library; VLC can play smb:// itself, so it may be possible |
 | Download progress notification | Partly | iOS has no ongoing notification like Android's; the iPhone posts one when a download finishes or stops while Dipash isn't on screen |
-| Stream filters on Apple TV | Missing | The TV's one-tap reads the same settings, but the TV has no screen to set them (each device keeps its own) |
 | Request headers beyond User-Agent and Referer | Not possible | VLCKit can't send them |
 
 Done in batch 3: Stream filters (words to hide, words to put first incl. language flags, largest file Any/2/4/8/15 GB
@@ -66,7 +65,9 @@ Largest file (5/8 GB) folded into it. Subtitles that come with an add-on stream 
 ready, "uncached" isn't read as cached, and a season pack's size over 10 GB no longer hides an episode. From the player
 table (section 4), removed there: Choose another source (Tools → Choose another source; Android has it on the Smaller
 file page and the problem panel) and Smaller file with the "Keeps stopping to load · Smaller file?" prompt (added
-subtitle files go back on after a switch; no subtitle re-sync, as the iPhone has no auto-sync).
+subtitle files go back on after a switch; no subtitle re-sync, as the iPhone has no auto-sync). Apple TV: Stream filters (Settings →
+Streaming), the source list's "hidden by your filters" line, Smaller file and the prompt done in the TV sources batch
+(see "iPhone → Apple TV").
 
 ## 4. Player
 | Feature | iPhone | Note |
@@ -112,13 +113,14 @@ on screen, Repeat last line (a row; no long press), online subtitles inside the 
 another source as a Tools row, Who's in this with person pages. **Done in the TV Home batch:** Organise Home rows
 (Settings → Appearance and the "Your Home" card, both TV Homes follow the order), the ready-made rows and the country
 list, One film tonight, TMDB-only titles opening from TMDB's details, ready-made rows loading as they come near the
-screen, logo contrast.
+screen, logo contrast. **Done in the TV sources batch:** Stream filters (Settings → Streaming) and the "N sources hidden by
+your filters · Show them" line in the TV source list, Smaller file in Tools, the "Keeps stopping to load · Smaller
+file?" prompt (a click presses it while it shows, as on Android TV).
 
 | Feature | Apple TV | Note |
 |---|---|---|
 | Featured as a row in Organise Home rows | Not on TV | On Apple TV those titles are the banner at the top of Home, not a row |
 | Your Year in Film in Organise Home rows | Missing | Comes with the TV's Year card (Memories batch) |
-| Stream filters screen and "hidden by your filters"; Smaller file page; stall prompt | Missing | Sources batch |
 | Your Year in Film page and Home card; Library empty states | Missing | Memories batch |
 | Themes, looks and dice; language settings; OpenSubtitles, Trakt, MDBList keys; One-tap order; Send my setup | Missing | Older settings batch |
 | Repeat last line by holding a remote button | Partly | A row in Subtitles and Tools |

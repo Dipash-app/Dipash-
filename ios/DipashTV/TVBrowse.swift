@@ -118,21 +118,26 @@ struct TVSourcesView: View {
     @EnvironmentObject var play: PlayCoordinator
     @Environment(\.dismiss) private var dismiss
     let target: PlayTarget
+    /// Stream filters: "Show them" brings the hidden sources back for this list (as on iPhone and Android).
+    @State private var showFiltered = false
 
     var body: some View {
         let langs = [app.settings.preferredAudio, app.settings.fallbackAudio].filter { !$0.isEmpty }
         let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
         let noStreamAddons = app.streamAddons(type: target.title.type, videoId: target.videoId).isEmpty
+        let filter = app.settings.streamFilter
+        let filtered = filter.apply(play.groups, title: target.title.name)
         NavigationStack {
             if noStreamAddons { noSources } else {
             List {
                 if let n = play.listNotice { Section { Text(n).foregroundStyle(Theme.secondary) } }
+                if filtered.hidden > 0 { filteredLine(filtered) }
                 if play.groups.isEmpty {
                     Section { HStack(spacing: 16) { ProgressView(); Text("Asking your add-ons…").foregroundStyle(Theme.secondary) } }
                 }
-                ForEach(play.groups) { g in
+                ForEach(showFiltered ? play.groups : filtered.groups) { g in
                     Section {
-                        let playable = StreamList.ordered(g.streams, languages: langs).filter { !$0.isAction }
+                        let playable = StreamList.ordered(g.streams, languages: langs, filter: filter, title: target.title.name).filter { !$0.isAction }
                             .enumerated()
                             .sorted { ((StreamMatch.mismatch($0.element, match) == nil ? 0 : 1), $0.offset) < ((StreamMatch.mismatch($1.element, match) == nil ? 0 : 1), $1.offset) }
                             .map(\.element)
@@ -149,6 +154,22 @@ struct TVSourcesView: View {
         // Opaque: a full-screen cover is see-through on tvOS, which drew the list over the page underneath.
         .background(Theme.background.ignoresSafeArea())
         .onExitCommand { play.sourcesFor = nil; play.cancel() }
+    }
+
+    /// "3 sources hidden by your filters · Show them", or that the filters hide every source found (Settings →
+    /// Streaming → Stream filters on this TV).
+    private func filteredLine(_ f: (groups: [AddonStreams], hidden: Int)) -> some View {
+        let all = StreamList.filtersHideAll(shown: f.groups, all: play.groups)
+        return Section {
+            Button { showFiltered.toggle() } label: {
+                HStack(spacing: 24) {
+                    Text(StreamList.filteredLine(hidden: f.hidden, all: all, showing: showFiltered))
+                        .foregroundStyle(all && !showFiltered ? Color.orange : Theme.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(showFiltered ? "Hide them" : "Show them").fontWeight(.semibold).foregroundStyle(Theme.gold)
+                }
+            }
+        }
     }
 
     /// No add-on gives streams for this (none at all, or only catalogue add-ons like Cinemeta): one clear message

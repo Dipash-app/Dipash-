@@ -35,6 +35,8 @@ struct TVCinemaPanel: View {
         .ignoresSafeArea()
         .onAppear { focusTop() }
         .onChange(of: page) { _, _ in focusTop() }
+        // Smaller file: the "Getting the file…" row goes when the link comes (or doesn't); the next row takes the remote.
+        .onChange(of: model.switching) { _, _ in if page == .smaller { focusTop() } }
     }
 
     /// The first row of each page takes the remote (after the page's rows exist).
@@ -93,6 +95,7 @@ struct TVCinemaPanel: View {
         case .people: peoplePage
         case .person(let id): personPage(id)
         case .info: infoPage
+        case .smaller: smallerPage
         default: note("This page is on iPhone only.")
         }
     }
@@ -105,6 +108,10 @@ struct TVCinemaPanel: View {
             nav("Colour", model.settings.color.summary, icon: "circle.lefthalf.filled", .colour)
             nav("Subtitles", model.settings.subSize.label + " · " + (model.subDelayMs == 0 ? "in sync" : PlayerMath.delayLabel(model.subDelayMs)),
                 icon: "captions.bubble", .subtitles)
+            // Only when there is something to offer (no empty row), as on iPhone and Android.
+            if let line = LighterFile.toolsLine(model.lighter) {
+                nav("Smaller file", line, icon: "arrow.down.right.and.arrow.up.left", .smaller)
+            }
             if model.canSwitch {
                 action("Choose another source", "Carries on from here", icon: "list.bullet.rectangle") { model.chooseAnotherSource() }
             }
@@ -407,6 +414,35 @@ struct TVCinemaPanel: View {
         let detail = model.onlineLoading == r.id ? "Loading…" : (r.label != lang ? r.label : nil)
         return choice("\(lang) · \(r.source)" + (same ? " · same release" : ""), detail, selected: model.onlineAdded == r.id, first: first) {
             if model.onlineLoading == nil { model.loadOnline(r) }
+        }
+    }
+
+    /// Smaller file (Android 2.13.14): up to 3 lighter files of the same title, ready now; the film keeps playing while
+    /// the chosen one's link is fetched, and stays if the new file doesn't start (PlayerModel.switchToLighter).
+    @ViewBuilder private var smallerPage: some View {
+        if let s = model.switching {
+            // Takes the remote so the panel keeps it while the link is fetched.
+            busy(s).focusable().modifier(TVFirstRow(on: true, focus: $top))
+        } else if let p = model.switchProblem {
+            note(p)
+        } else if model.lighter.isEmpty {
+            note("No lighter file of this \(model.titleKind) is ready right now.")
+        } else {
+            Section {
+                ForEach(Array(model.lighter.enumerated()), id: \.offset) { i, opt in
+                    action(LighterFile.rowTitle(opt), opt.languageNote, icon: "arrow.down.right.and.arrow.up.left", first: i == 0) {
+                        model.switchToLighter(opt)
+                    }
+                }
+            } header: {
+                Text("Playing now: \(model.currentFileLabel). A lighter file of the same \(model.titleKind) starts where you are; this one keeps playing until it's ready, and stays if the new one doesn't start.")
+                    .font(.caption).textCase(nil).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if model.canSwitch && model.switching == nil {
+            action("Choose another source", nil, icon: "list.bullet.rectangle", first: model.lighter.isEmpty || model.switchProblem != nil) {
+                model.chooseAnotherSource()
+            }
         }
     }
 

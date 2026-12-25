@@ -5,6 +5,38 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.13.0 (not built yet): Apple TV sources
+The Apple TV catches up with the iPhone's Stream filters, Smaller file and "Keeps stopping to load" prompt (Android
+2.13.14, phone and TV). The rules are the shared ones (Core StreamFilter and LighterFile, PlayFlow, PlayerModel); only
+the TV screens are new. Core tests on Linux: 1898/1898 (10 new, `CoreTests/TVSourcesTests.swift`, for two small
+helpers now shared by the iPhone and the TV: the "filters hide every source" check and the Smaller file row texts; the
+iPhone's texts are unchanged). Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of this
+has been seen with the Siri Remote (the TV keyboard in the filter words, the prompt with a real slow connection).
+- **Stream filters on TV**: Settings → Streaming → Stream filters, with the iPhone's three settings and words: Hide
+  sources with, Put first (typed with the TV keyboard or the iPhone's), Save words, Largest file as a list (Any size,
+  2, 4, 8, 15 GB) and Turn filters off. The same setting the TV's one-tap and prepared links already read, now one the
+  TV can change. Kept on this Apple TV only, as on Android and iPhone: a setup sent from a phone leaves it alone. The
+  note leaves out downloads (the TV has none).
+- **The TV source list follows the filters**: hidden sources are left out and words put first come first in each
+  add-on; at the top "3 sources hidden by your filters · Show them" (one focusable row; a click shows them, "Hide
+  them" hides them again), or "Your stream filters hide every source found (N). Change them in Settings → Streaming,
+  or show them here." once no add-on is still searching. Before, the TV's list showed everything.
+- **Smaller file** in Tools → Picture and sound, only when there is something to offer ("2 lighter · from 1.4 GB"):
+  up to 3 lighter files of the same film or episode, ready now, with the language when it differs; the film keeps
+  playing while the chosen file's link is fetched ("Getting the 720p file…") and goes back to the old file if the new
+  one doesn't start; Choose another source at the bottom. This replaces the TV's "This page is on iPhone only" for
+  Smaller file.
+- **"Keeps stopping to load · Smaller file?"**: after 3 stalls within 2 minutes (not after a seek), shown for 20 s at
+  the top right, once per file, never switching by itself. As on Android TV, while it shows a click on the remote opens
+  Smaller file and left and right still seek; with the controls showing it is also a button the remote can move to.
+  The PlayerModel `#if os(iOS)` guard around the stall check is gone; it is the same few comparisons on the player's
+  existing twice-a-second poll (no timer of its own until the prompt shows), and the iPhone path is unchanged.
+- Not on Apple TV: the download-finished notification (the TV has no downloads).
+- Shared files touched: `Dipash/UI/PlayerModel.swift` (the stall guard), `Dipash/Core/StreamFilter.swift`
+  (`LighterFile.toolsLine`, `rowTitle`), `Dipash/Core/StreamList.swift` (`filtersHideAll`); iPhone-only files
+  `Dipash/UI/SourcesList.swift` and `Dipash/UI/PlayerTools.swift` now call those helpers (same texts). TV files:
+  `DipashTV/TVSettings.swift`, `DipashTV/TVBrowse.swift`, `DipashTV/TVCinemaTools.swift`, `DipashTV/TVPlayer.swift`.
+
 ## After 0.13.0 (not built yet): Apple TV Home
 Both Apple TV Homes (classic and Cinema Journal) catch up with the iPhone's 0.13.0 Home (Android 2.13.14 Organise Home
 rows and 2.13.16 Discovery, whose TV rules are followed where Android has them). Everything uses the shared HomeModel
@@ -91,7 +123,7 @@ Nothing was tried on a real Apple TV: none of this has been seen with the Siri R
   known for, the start of the biography, ten titles). Without a key, the names from the catalogue.
 - Not on Apple TV (and why): Open in another player (tvOS has no dependable hand-off of a link to another app),
   Load a subtitle file (no file picker on tvOS). Frame Explorer, Controls and Ask the Movie stay iPhone-only.
-  Smaller file and the stall prompt are the next batch (Sources).
+  Smaller file and the stall prompt came in the next batch (Apple TV sources, above).
 - Shared files touched: `Dipash/UI/PlayerModel.swift` only (three `#if os(iOS)` lines removed). TV files:
   `DipashTV/TVCinemaTools.swift`, `DipashTV/TVPlayer.swift`.
 

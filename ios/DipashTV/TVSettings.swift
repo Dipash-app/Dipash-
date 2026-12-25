@@ -55,6 +55,16 @@ struct TVSettingsView: View {
                 Text("One-tap Play picks the best source for you; off, the source list opens every time. Who's who: " + app.settings.whoCards.line.lowercased() + ". " + WhoCardsNote.text)
             }
             Section {
+                NavigationLink { TVStreamFiltersView() } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Stream filters")
+                        Text(app.settings.streamFilter.summary).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
+                    }
+                }
+            } header: { Text("Streaming") } footer: {
+                Text("Hide sources by their words, put some first, or cap the file size. Kept on this Apple TV only.")
+            }
+            Section {
                 Toggle("Dipash Connect", isOn: binding(\.connectOn))
                 if app.settings.connectOn {
                     NavigationLink { TVPairView(connect: app.connect) } label: { Text("Pair a phone") }
@@ -103,6 +113,69 @@ struct TVSettingsView: View {
 
     private func binding(_ key: WritableKeyPath<AppSettings, Bool>) -> Binding<Bool> {
         Binding(get: { app.settings[keyPath: key] }, set: { app.settings[keyPath: key] = $0 })
+    }
+}
+
+/// Stream filters (Android 2.13.14, Settings → Streaming, phone and TV): words to hide, words to put first and a
+/// largest file size, the same setting and rules as the iPhone's (AppSettings.streamFilter, Core StreamFilter). Kept on
+/// this Apple TV only: a setup sent from a phone leaves it alone, because what plays well differs between devices.
+/// The words are typed with the TV keyboard (or the iPhone's, which can paste); the size is a list.
+struct TVStreamFiltersView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var hide = ""
+    @State private var prefer = ""
+    @State private var loaded = false
+
+    private var f: StreamFilter { app.settings.streamFilter }
+    private var changed: Bool { StreamFilter.parseWords(hide) != f.hide || StreamFilter.parseWords(prefer) != f.prefer }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("CAM, HDTS, HDCAM", text: $hide)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("Hide sources with") }
+            Section {
+                TextField("Hindi, AMZN", text: $prefer)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("Put first") } footer: {
+                Text("Separate words with commas. Whole words only, in the release name, never the film's own title: hiding “Hindi” keeps “Hindi Medium”. A word put first also matches the add-on's language flags.")
+            }
+            Section {
+                Button(changed ? "Save words" : "Words saved") {
+                    let n = StreamFilter(hide: StreamFilter.parseWords(hide), prefer: StreamFilter.parseWords(prefer), maxGb: f.maxGb)
+                    app.settings.streamFilter = n
+                    hide = n.hide.joined(separator: ", ")
+                    prefer = n.prefer.joined(separator: ", ")
+                }
+                .disabled(!changed)
+            }
+            Section {
+                Picker("Largest file", selection: Binding(get: { f.maxGb ?? 0 }, set: { v in
+                    app.settings.streamFilter = StreamFilter(hide: f.hide, prefer: f.prefer, maxGb: v > 0 ? v : nil)
+                })) {
+                    ForEach(StreamFilter.sizes, id: \.self) { gb in Text(gb.map { StreamFilter.gb($0) } ?? "Any size").tag(gb ?? 0) }
+                }
+            } footer: {
+                Text("Applies to one-tap Play, prepared links and the source list, which says how many it hides and can show them. Kept on this Apple TV only: a setup sent from your phone leaves it alone. Files with no size shown are kept.")
+            }
+            if !f.isEmpty {
+                Section {
+                    Button("Turn filters off", role: .destructive) {
+                        app.settings.streamFilter = StreamFilter()
+                        hide = ""
+                        prefer = ""
+                    }
+                }
+            }
+        }
+        .navigationTitle("Stream filters")
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            hide = f.hide.joined(separator: ", ")
+            prefer = f.prefer.joined(separator: ", ")
+        }
     }
 }
 
