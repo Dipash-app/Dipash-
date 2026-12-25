@@ -57,15 +57,24 @@ jobs:
       - name: Run probe
         run: |
           APP=$(ls -d /tmp/dd/Build/Products/Debug-${{ matrix.sdk }}/Probe.app)
-          xcrun simctl install "$UDID" "$APP"
+          date; xcrun simctl install "$UDID" "$APP"; date
           xcrun simctl spawn "$UDID" log stream --style compact --predicate 'eventMessage CONTAINS "PROBE"' > /tmp/syslog.txt 2>&1 &
           sleep 3
-          perl -e 'alarm 120; exec @ARGV' xcrun simctl launch --console-pty "$UDID" app.dipash.vlcprobe 2>&1 | tee /tmp/console.txt || true
-          sleep 2
-          echo "===== console PROBE lines"
-          grep "PROBE" /tmp/console.txt || true
+          (perl -e 'alarm 75; exec @ARGV' xcrun simctl launch --console-pty "$UDID" app.dipash.vlcprobe > /tmp/console.txt 2>&1; echo "launch exit $?" >> /tmp/console.txt) &
+          sleep 70
+          date
+          echo "===== console"; cat /tmp/console.txt || true
+          echo "===== app file"
+          DATA=$(xcrun simctl get_app_container "$UDID" app.dipash.vlcprobe data || true)
+          cat "$DATA/Documents/probe.txt" || true
           echo "===== log stream PROBE lines"
           grep "PROBE" /tmp/syslog.txt | head -100 || true
+          echo "===== running?"; xcrun simctl spawn "$UDID" launchctl list | grep -i probe || true
+          echo "===== crash reports"; ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i probe || true
+          for f in ~/Library/Logs/DiagnosticReports/Probe*; do [ -f "$f" ] && head -80 "$f"; done
+          echo "===== recent Probe system log"
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "Probe"' 2>&1 | tail -60 || true
+          sleep 6
       - uses: actions/upload-artifact@v4
         if: always()
         with:

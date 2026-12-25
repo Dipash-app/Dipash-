@@ -5,6 +5,10 @@ func log(_ s: String) {
     print("PROBE " + s)
     fflush(stdout)
     NSLog("PROBE %@", s)
+    let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("probe.txt")
+    let data = ("PROBE " + s + "\n").data(using: .utf8)!
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(data); try? h.close() }
+    else { try? data.write(to: url) }
 }
 
 @main
@@ -23,6 +27,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let drawable = UIView(frame: vc.view.bounds)
         drawable.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         vc.view.addSubview(drawable)
+        log("launched")
         Task { @MainActor in
             await self.run(label: "START20", drawable: drawable, startTime: true, seek: false)
             await self.run(label: "CONTROL_SEEK20", drawable: drawable, startTime: false, seek: true)
