@@ -379,7 +379,7 @@ struct TVCinemaPanel: View {
                 } else {
                     let langs = model.onlineLanguages
                     let panel = SubtitleFinder.forPanel(found.results, languages: langs)
-                    if panel.shown.isEmpty { note("None in your languages (\(langs.map { SubLang.name($0) }.joined(separator: ", ").") }
+                    if panel.shown.isEmpty { note("None in your languages (\(langs.map { SubLang.name($0) }.joined(separator: ", "))).") }
                     ForEach(panel.shown) { r in onlineChoice(r) }
                     if panel.more > 0 { nav("More", "\(panel.more) more", icon: "captions.bubble", .onlineSubtitles) }
                 }
