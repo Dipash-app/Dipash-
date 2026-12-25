@@ -7,7 +7,8 @@ listed about 140 things as missing that the iPhone has had for a while.
 **In short:** almost everything up to Android 2.13.13 is on the iPhone. What's missing is mostly what Android got
 after the iPhone's 0.12.0 (2.13.14–2.13.16: Organise Home rows, Stream filters, Smaller file, Memories, Discovery),
 plus a handful of older player and subtitle tools. Batch 1 closed Memories, batch 2 Home and Discovery (sections 1–2) and
-batch 3 most of Sources and one-tap (section 3) with Smaller file and Choose another source (section 4).
+batch 3 most of Sources and one-tap (section 3) with Smaller file and Choose another source (section 4), and batch 4
+the player when things go wrong and the subtitle tools (section 4).
 
 Status words: **Missing**, **Partly** (what differs is said), **Not possible** (a concrete iOS or VLC limit is named).
 Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS.md.
@@ -71,31 +72,29 @@ subtitle files go back on after a switch; no subtitle re-sync, as the iPhone has
 ## 4. Player
 | Feature | iPhone | Note |
 |---|---|---|
-| Retry a dropped connection (2–30 s, at once when the network returns) | Missing | iPhone relinks or gives up on any VLC error |
-| Problem panel: Try again / Another source / Other player / Close | Partly | iPhone shows "Can't play this · Close" |
-| Open in another player | Missing | Possible with URL schemes |
-| Load a subtitle file from the phone | Missing | Possible (file importer + addSubtitle) |
-| Best online subtitle added quietly when none is in your language | Missing | |
-| Online subtitles inside the panel, asked 1.5 s after start, plain reasons | Partly | iPhone uses a separate sheet |
 | Subtitle auto-sync to the dialogue, Sync now, Undo | Missing | Hard with VLC (no access to decoded audio); Sync by ear is there |
-| Repeat last line | Missing | |
-| Subtitles move up while controls show | Missing | VLC fixes the margin at start |
 | Live subtitle style beyond size | Partly | Colour, edge, box, position need "Apply now" (reopens the video) |
-| Hold back/forward to keep seeking; chapter ticks on the timeline | Missing | |
-| Source and "playing 1080p HDR…" line on screen; "Resuming at 12:34" note | Missing | Only in Playback info |
-| Playback info "Chosen" (who picked the stream and why) | Missing | |
+| Subtitles move up while controls show | Not possible (now) | VLCKit sets the margin only when a video opens |
+| Repeat last line with a subtitle inside the video | Partly | VLC can't hand over built-in lines: back 5 s there; exact with an added file |
+| "playing …" line: HDR and Mbps | Partly | VLCKit gives no colour transfer; its input rate is download speed |
+| Online subtitles: TMDB-only titles, file name sent for release matching | Missing | |
 | Volume swipe changes the system volume | Partly | iPhone changes VLC's volume |
 | Swipe down: Lock rotation / PiP | Partly | iPhone offers Hide or Close |
-| Night mode switched in the player | Partly | Settings only |
 | Surround to stereo with clear dialogue; loudness with a limiter | Partly | Headphone virtualiser; plain volume boost |
 | Skip silence | Not possible (now) | VLC has no such filter |
 | Decoder switch; Dolby Vision "sound only" panel | Missing | DV-only files are already kept out |
 | Frame Explorer "Save frame" to Photos | Partly | Share sheet only |
 | Who's in this → open their page in the app | Partly | Shown inside the player |
 | Second screen shows only the video | Partly | iPhone mirrors |
-| Watched at 90 % | Partly | iPhone needs 95 % (or the last 5 %, at most 10 min) |
 | PiP on/off setting | Partly | Always on |
 | Line spacing | Not possible | VLC's text renderer |
+
+Done in batch 4: retry a dropped connection (2–30 s, at once when the network returns; a dead link is told apart by
+asking the server once, since VLC doesn't say why); the problem panel (Try again / Choose another source / Open in
+another player / Close, Android's reasons); Open in another player (VLC, Infuse, Outplayer, nPlayer, installed ones
+only, plain web links only); Load a subtitle file; online subtitles inside the panel with "Ask again" and plain reasons;
+the best online subtitle added quietly; Repeat last line; hold to keep seeking; chapter ticks; the stream and "playing"
+line; "Resuming at"; Playback info "Chosen"; Night mode in the player (Apply now); watched at 90 %.
 
 ## 5. Settings, sync, devices
 | Feature | iPhone | Note |

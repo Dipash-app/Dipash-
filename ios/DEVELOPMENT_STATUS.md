@@ -5,6 +5,73 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.12.0 (not built yet): the player when things go wrong, and subtitle tools (catch-up batch 4)
+Ported from Android's PlayerActivity (handleError, showProblem, openExternally, onlineSection/autoAddOnline,
+repeatLine, HoldSeek, showPlaying, the resume note), PlayerErrors and StreamPicker.why. Core tests on Linux: 1864/1864
+(80 new, `CoreTests/Batch4PlayerTests.swift`). Both apps compile on GitHub's Macs. Nothing was run on a phone: none of
+this has been seen working with a real dropped connection, a real VLC error or another player installed.
+- **A dropped connection is tried again** on Android's schedule (2, 4, 8, 16, 30 s; "Connection lost · trying again"
+  in the middle of the screen), and at once when the network comes back (NWPathMonitor, started only after a failure),
+  reopening the same link at the same second; "Back on" once it has played on for 5 s. **Differs, because of VLC:**
+  Android's player says why it stopped (an HTTP code, a timeout); VLC on iPhone only says "error". So after VLC gives
+  up, Dipash asks the server once for the first byte of the same link (the same headers, nothing downloaded beyond the
+  answer) and decides from that: no answer = connection lost (retried); 403/404/410/400 = the link is dead (only then
+  a fresh link from the source, which moves to another source only if the fresh one fails too); 429/5xx = retried;
+  401 = sign-in needed; a link that answers fine = a drop if the video had shown a picture, otherwise "Can't read this
+  file". Before, every VLC error went straight to a relink, which marked the source as failed. VLC sometimes reports a
+  drop as the end of the file: stopping more than a minute before the known length is now treated as a drop (the
+  film isn't marked watched and the player stays). Live streams (no length) still close at their end.
+- **Problem panel** instead of the bare "Can't play this · Close": Android's title and plain reason (The link has
+  expired, Connection lost, Can't read this file, Sign-in needed, Too many requests, The server had a problem…) with
+  Try again, Choose another source (from a title's sources), Open in another player and Close the player. Apple TV
+  gets the same reasons and choices in its alert, without other players. While the panel is up, one-tap's slow-start
+  switch waits for your choice. Android's decoder rows ("Try the software decoder") aren't there: VLC picks its own.
+- **Open in another player**: iPhone has no "Open with" chooser for links, so Dipash offers the installed ones of a
+  short list by their own address schemes: VLC, Infuse, Outplayer and nPlayer (declared in the app's Info so iOS lets
+  Dipash check which are installed). Only a plain web link goes, the one the video plays from: never a file only
+  Dipash can read, never your own Jellyfin/Emby/Plex/WebDAV server (its sign-in would have to go with it), never a
+  link that needs a sign-in header. Headers like User-Agent can't go with it, so some add-on links may not play there.
+  The player closes once the other app opens, as on Android.
+- **Subtitles → Load a file**: .srt, .vtt, .ass, .ssa from Files, copied into the app's temporary folder and added
+  with VLC's addPlaybackSlave, without reopening the video (max 8 MB).
+- **Subtitles → Online** inside the panel (Android 2.13.14): the user's subtitle add-ons and OpenSubtitles (with
+  their key) are asked 1.5 s after the picture is up, or when the panel opens first; up to 3 per preferred language,
+  the rest behind "More" (a page that lists all, same release first); "same release" marked; nothing downloaded until
+  one is picked. Plain reasons when nothing comes back: no subtitle add-on, "<add-on> didn't answer within 15 s",
+  "answered with an error (500)", "sent an answer Dipash couldn't read", "<add-on> has no subtitles for this title",
+  or no IMDb id; "Ask again" retries. The separate "Find online" sheet is no longer on iPhone's subtitle page (Apple TV
+  keeps its search). **Differs:** titles only TMDB knows aren't looked up by their IMDb id yet, and the file name isn't
+  sent to the add-ons for release matching (Android does both).
+- **Best online subtitle added quietly**, once, with Android's rules: subtitles on by preference (this title's last
+  choice, else Settings → Subtitles on by themselves) and no track (in the file or from the add-on) in a preferred
+  language: the best one in the first such language goes on ("Subtitles: English (from OpenSubtitles v3)"), and is
+  remembered for the title when Remember tracks is on. A failed quiet download says nothing.
+- **Repeat last line**: hold the Subtitles button, or Subtitles → Repeat last line. Goes back to where the last line
+  started (again within 4 s: one more line back), using the lines of a subtitle file added in the player while it's the
+  one on screen; otherwise back 5 s ("Back 5 s · subtitles are off" when they're off). **Differs:** VLC can't hand over
+  the text of subtitles inside the video, so with a built-in track it's always back 5 s (Android knows every line).
+- **Hold back/forward to keep seeking** (Android HoldSeek): after about half a second the target runs at 2, then 6
+  (after 2 s), then 18 (after 5 s) seek steps a second, shown in the middle; one seek on release. A tap is one step.
+- **Chapter ticks on the timeline** where each chapter after the first starts (the file's chapters, or the server's).
+- **The line under the title**: the file as chosen ("1080p · WEB-DL · 4.2 GB · TorBox") and, once VLC knows,
+  "playing 1080p HEVC", in gold, as on Android. **Differs:** no HDR and no Mbps: VLCKit's track details don't give the
+  colour transfer, and VLC's input rate is the download speed, not the file's bitrate.
+- **"Resuming at 12:34"** as a video opens from a saved place (not in Immersive mode; a "why this source" note wins).
+- **Playback info → Chosen**: "Chosen by Dipash · Torrentio · link marked ready · …" or "Picked by you · …" (one-tap,
+  and Dipash moving to another source, count as chosen by Dipash; the source list and Smaller file as picked by you).
+- **Night mode in the player** (Sound page, Android's wording). VLC sets its compressor when a video opens, so a change
+  shows "Apply now", which reopens the video at this moment (as the subtitle look already did).
+- **Watched at 90 %**, exactly Android's WATCHED_FRACTION (position ≥ 90 % of the length). Before, the iPhone needed
+  95 % or the last 5 % (at most 10 minutes). This rule marks items watched in Continue watching and adds a finish;
+  Trakt is unchanged (its stop scrobble sends the percentage and Trakt applies its own 80 % rule).
+- **Not done, and why:** subtitles moving up while the controls show: VLCKit sets the subtitle margin only when a
+  video opens (no live setting), so it would mean reopening the video every time the controls appear. Who's in this →
+  the person's page in the app: the player's own person page (photo, life, credits) stays; the app has no route to
+  open a page from inside the player across tabs without closing the film.
+- **Shared with Apple TV** (compiled for both): PlayerModel.swift (retry, link check, network watch, subtitle search,
+  repeat, hold seek), PlayerScreen.swift (the problem panel and file picker are iPhone-only), PlayFlow.swift ("Chosen"),
+  and Core. Apple TV's alert changed in TVPlayer.swift.
+
 ## After 0.12.0 (not built yet): Sources and one-tap on iPhone (catch-up batch 3)
 Ported from Android 2.13.14 (Stream filters and Smaller file) and the related 2.13.2 one-tap fixes. Core tests on
 Linux: 1784/1784 (75 new, `CoreTests/SourcesTests.swift`). Both apps compile on GitHub's Macs; nothing was run on a
