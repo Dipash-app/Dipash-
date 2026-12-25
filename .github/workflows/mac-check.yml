@@ -1,0 +1,88 @@
+name: Mac check
+# The Mac test version (branch mac-test): builds the native macOS app (DipashMac) unsigned for Intel and Apple
+# silicon, shows the architectures and minimum macOS, then opens a Debug build and takes screenshots. Ships nothing:
+# no signing, no secrets, no uploads.
+on:
+  push:
+    branches: [mac-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Install pods
+        working-directory: ios
+        run: pod install --repo-update
+      - name: Build (Release, Intel + Apple silicon, unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme DipashMac -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath /tmp/dd ARCHS="x86_64 arm64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee /tmp/build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -200
+      - name: Errors
+        if: always()
+        run: grep -E "error:" /tmp/build.log | sort -u | head -300 || true
+      - name: Architectures and minimum macOS
+        run: |
+          APP=/tmp/dd/Build/Products/Release/Dipash.app
+          BIN="$APP/Contents/MacOS/Dipash"
+          lipo -info "$BIN"
+          vtool -show-build "$BIN" | grep -E "architecture|minos|platform" || true
+          VLC=$(find "$APP/Contents/Frameworks" -maxdepth 1 -name "VLCKit.framework" | head -1)
+          if [ -n "$VLC" ]; then lipo -info "$VLC/VLCKit" || lipo -info "$VLC/Versions/A/VLCKit"; fi
+          ls "$APP/Contents/Frameworks" || true
+      - name: Build for screenshots (Debug, this Mac's architecture)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Dipash.xcworkspace -scheme DipashMac -configuration Debug -destination 'platform=macOS' \
+            -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/build-debug.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -100
+      - name: Screenshots
+        run: |
+          APP=/tmp/dd/Build/Products/Debug/Dipash.app
+          codesign -s - --force --deep "$APP"
+          mkdir -p /tmp/shots
+          shot() {
+            name=$1; shift
+            open -n "$APP" --args "$@"
+            sleep 12
+            screencapture -x "/tmp/shots/$name.png" || true
+            pkill -x Dipash || true
+            sleep 3
+          }
+          shot 1-setup -mac-page setup
+          shot 2-settings -mac-page settings
+          shot 3-search -mac-page search
+          # Blender's Big Buck Bunny (CC BY), a public test video; no account.
+          open -n "$APP" --args -mac-play "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"
+          sleep 25
+          screencapture -x /tmp/shots/4-player.png || true
+          pkill -x Dipash || true
+          for f in /tmp/shots/*.png; do
+            sips -Z 1200 "$f" >/dev/null
+            echo "===SHOT-BEGIN $(basename "$f")==="
+            base64 -i "$f" | tr -d '\n' | fold -w 4000
+            echo
+            echo "===SHOT-END $(basename "$f")==="
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-build-log
+          path: |
+            /tmp/build.log
+            /tmp/build-debug.log
