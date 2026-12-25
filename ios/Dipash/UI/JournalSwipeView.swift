@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Journal design, iPhone (Android `Modifier.journalSwipe`, owner: "cant go swiping from journal to discover to
+/// Journal design, iPhone and iPad (Android `Modifier.journalSwipe`, owner: "cant go swiping from journal to discover to
 /// collection and settings"): a sideways swipe on a section page moves to the neighbouring section, and on Collection
 /// to the neighbouring tab. The rules are in Core/JournalSwipe.swift; this is the touch handling.
 ///

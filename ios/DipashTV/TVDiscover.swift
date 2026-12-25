@@ -17,7 +17,12 @@ struct TVDiscoverView: View {
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 48) {
+                if Theme.journal {
+                    TVJPaneHeading(kicker: "Discover", title: "Find your next obsession.", sub: "Begin with a mood, or browse by service, genre and decade.")
+                        .padding(.horizontal, 80)
+                }
                 controls
+                if Theme.journal { TVJMoods(spec: { spec($0) }) }
                 TVDiscoverShelf(heading: type == .movie ? "Popular films" : "Popular series", spec: spec(.popular(type)))
                 TVDiscoverShelf(heading: "Top rated", spec: spec(.topRated(type)))
                 TVDiscoverShelf(heading: "New this year", spec: spec(.newThisYear))
@@ -37,9 +42,11 @@ struct TVDiscoverView: View {
                         ForEach(fromAddons) { c in TVChipLink(label: c.label, spec: spec(c)) }
                     }
                 }
-                TVRow(heading: "Moods") {
-                    ForEach(Mood.allCases, id: \.self) { m in
-                        TVChipLink(label: m.title, line: m.line, spec: spec(CatalogChoice(source: .mood(m), label: m.title, genres: [])))
+                if !Theme.journal {
+                    TVRow(heading: "Moods") {
+                        ForEach(Mood.allCases, id: \.self) { m in
+                            TVChipLink(label: m.title, line: m.line, spec: spec(CatalogChoice(source: .mood(m), label: m.title, genres: [])))
+                        }
                     }
                 }
                 TVRow(heading: "Decades") {
@@ -242,5 +249,42 @@ struct TVBrowseGridView: View {
                 loading = false
             }
         }
+    }
+}
+
+/// Cinema Journal on TV: the moods as the Journal's numbered list ("Tonight I want"), in two columns of three. Each
+/// opens the same mood list as the classic Moods row.
+struct TVJMoods: View {
+    let spec: (CatalogChoice) -> BrowseSpec
+
+    var body: some View {
+        let moods = Array(Mood.allCases)
+        VStack(alignment: .leading, spacing: 10) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            TVJKicker("Tonight I want").padding(.top, 10).padding(.bottom, 6)
+            HStack(alignment: .top, spacing: 40) {
+                ForEach(0..<2, id: \.self) { col in
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(moods.enumerated()).filter { $0.offset / 3 == col }, id: \.offset) { i, m in
+                            NavigationLink(value: TVBrowseRoute(spec: spec(CatalogChoice(source: .mood(m), label: m.title, genres: [])))) {
+                                HStack(alignment: .center, spacing: 20) {
+                                    Text(String(format: "%02d", i + 1)).font(Theme.display(36)).foregroundStyle(Theme.gold).frame(width: 64, alignment: .leading)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(m.title).font(Theme.display(32)).foregroundStyle(Theme.text).lineLimit(1)
+                                        Text(m.line).font(Theme.ui(20)).foregroundStyle(Theme.secondary).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                            }
+                            .buttonStyle(TVJBlockStyle())
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.horizontal, 80)
+        .focusSection()
     }
 }

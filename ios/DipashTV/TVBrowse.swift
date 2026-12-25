@@ -10,9 +10,19 @@ struct TVSearchView: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 40) {
+                if Theme.journal {
+                    TVJPaneHeading(kicker: "Search", title: "Find your next obsession.", sub: "A film or a series by its name; or begin with a mood in Discover.")
+                        .padding(.horizontal, 80)
+                }
                 if searching && movies.isEmpty && series.isEmpty { ProgressView().frame(maxWidth: .infinity) }
-                if !movies.isEmpty { TVRow(heading: "Films") { ForEach(movies) { TVPosterLink(title: $0) } } }
-                if !series.isEmpty { TVRow(heading: "Series") { ForEach(series) { TVPosterLink(title: $0) } } }
+                if Theme.journal {
+                    // Cinema Journal: the results as an editorial list, each under its heading with the number of matches.
+                    TVJResults(heading: "Films", titles: movies)
+                    TVJResults(heading: "Series", titles: series)
+                } else {
+                    if !movies.isEmpty { TVRow(heading: "Films") { ForEach(movies) { TVPosterLink(title: $0) } } }
+                    if !series.isEmpty { TVRow(heading: "Series") { ForEach(series) { TVPosterLink(title: $0) } } }
+                }
                 if !searching && movies.isEmpty && series.isEmpty && query.count >= 2 {
                     Text("Nothing found for \u{201C}\(query)\u{201D}").foregroundStyle(Theme.secondary).padding(.horizontal, 80)
                 }
@@ -47,6 +57,28 @@ struct TVLibraryView: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 40) {
+                if Theme.journal {
+                    TVJPaneHeading(kicker: "The collection", title: "Library", sub: "What you're watching, what you saved, what you loved")
+                        .padding(.horizontal, 80)
+                    // The cinema passport (Cinema Journal on TV): countries, languages, decades and stamps.
+                    NavigationLink(value: TVPassportLink()) {
+                        HStack(spacing: 24) {
+                            Image(systemName: "globe.europe.africa").font(.system(size: 44)).foregroundStyle(Theme.gold)
+                            VStack(alignment: .leading, spacing: 4) {
+                                TVJKicker("Your travels")
+                                Text("Cinema passport").font(Theme.display(36)).foregroundStyle(Theme.text)
+                                Text("\(app.finishedTitles.count) watched · countries, languages, decades and stamps").font(Theme.ui(20)).foregroundStyle(Theme.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Text("→").font(Theme.ui(30)).foregroundStyle(Theme.gold)
+                        }
+                        .padding(.horizontal, 22).padding(.vertical, 18)
+                        .frame(maxWidth: 900, alignment: .leading)
+                    }
+                    .buttonStyle(TVJBlockStyle())
+                    .padding(.horizontal, 58)
+                    .focusSection()
+                }
                 let progress = app.library.continueWatching
                 if !progress.isEmpty {
                     TVRow(heading: "Continue Watching") {
@@ -154,5 +186,45 @@ struct TVSourcesView: View {
             }
             .padding(.vertical, 6)
         }
+    }
+}
+
+/// Cinema Journal on TV: search results as the Journal prints them, in two columns: a small poster, the name in the
+/// display face, the year and genres in small capitals and the first lines of its own story. Each entry opens its page.
+struct TVJResults: View {
+    let heading: String
+    let titles: [Title]
+    private let columns = [GridItem(.flexible(), spacing: 30, alignment: .top), GridItem(.flexible(), spacing: 30, alignment: .top)]
+
+    var body: some View {
+        if !titles.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                TVJHeading(kicker: heading, title: JournalText.matches(titles.count))
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                    ForEach(titles) { t in entry(t) }
+                }
+                .padding(.horizontal, 68)
+            }
+            .focusSection()
+        }
+    }
+
+    private func entry(_ t: Title) -> some View {
+        NavigationLink(value: t) {
+            HStack(alignment: .top, spacing: 22) {
+                Artwork(url: t.poster, fallback: t.name, requestWidth: ImageUrls.poster, maxPixels: 400)
+                    .frame(width: 120, height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(t.name).font(Theme.display(34)).foregroundStyle(Theme.text).lineLimit(2)
+                    if let m = TVJ.meta(t) { TVJKicker(m, color: Theme.secondary, size: 16) }
+                    if let o = t.overview, !o.isEmpty { Text(o).font(Theme.ui(20)).foregroundStyle(Theme.text.opacity(0.78)).lineLimit(2) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(TVJBlockStyle())
     }
 }

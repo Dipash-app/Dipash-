@@ -1,5 +1,105 @@
 # Dipash for iPhone and iPad — development status
 
+## After 0.12.0 (not built yet): Cinema Journal on iPad
+
+Owner: "Do iPad and Apple TV Journal both." The Cinema Journal was iPhone only because its pages were laid out for a
+phone's width; this brings it to iPad with layouts of its own (Android has no tablet Journal to copy, so the iPad
+design follows the iPhone Journal). Compiled by the iOS check workflow; not tried on a real iPad yet.
+- **Turning it on:** Settings → Appearance shows "Cinema Journal design" and the Journal colours on iPad too (the
+  caption says "Kept on this iPad only"). Apple TV is unchanged by this (its own Journal work is separate).
+- **When the iPad layouts apply:** by size classes, not by device: regular width and regular height (an iPad full
+  screen, or a wide Split View pane). Narrow Split View and Slide Over get the iPhone layouts. Every iPhone, portrait
+  or landscape (compact height), keeps exactly the iPhone layouts; the phone code paths are unchanged.
+- **Page measures (iPad):** content centred up to 1180 pt wide with 20 pt more margin each side; running text kept to
+  a column of about 680–720 pt.
+- **Section bar and swiping:** the four words stay together in the middle (640 pt) instead of spreading across the
+  screen. The sideways swipe between sections and Collection's tabs is the same code as on iPhone.
+- **Journal (Home):** bigger masthead; the day's feature with its picture on the left and its words beside it when
+  the page is at least 900 pt wide (landscape, or a 12.9/13-inch iPad upright), else the picture across the page and
+  the words in a column; the curator's shelf with its numbered contents beside the posters; "Three films" with the
+  wide picture and the two posters side by side; the archive in four staggered columns (three under 900 pt); "New
+  this year" in two columns; larger cards in Continue, Your scenes and the rows; the special edition, double feature,
+  unexpected pick and three reasons kept to a column; Somewhere on Earth with its photo beside the places. Top Rated
+  ("Discover more") has larger posters.
+- **Discover:** heading and search field in a column; the six moods in two columns; the gallery goes one wide picture
+  beside its story, then three posters, then four; search results (Films, Series) in two columns; the filter pills
+  keep a phone's spacing.
+- **Title page:** the title, actions, story, Before You Watch, the Beyond the Frame teaser and "Directed by" keep to a
+  720 pt column set to the left; the tall iPad picture stays; episodes in two columns. In narrow Split View the
+  Journal title page now uses the phone picture and layout (the classic page keeps its old device rule).
+- **Person page:** the Journal biography keeps to a 720 pt column.
+- **Beyond the Frame:** a 16:9 opening picture (a phone's 4:5 would be taller than the screen) with a larger title;
+  chapters in a centred 960 pt column with their text kept to 680 pt; Casting and crew with the faces on the left and
+  the story beside them; Sound and vision with the composer and album cards on the left, where to listen and the
+  story beside them; stills and photo moments across the whole screen (the moment's quote kept to a readable
+  measure); After the Credits and the director's genre bars kept narrower. TMDB lists opened from it have larger
+  posters.
+- **Rabbit Hole:** the chain on the left and "Pick a door" beside it.
+- **Unchanged on iPad:** Collection (Library, Watching, Passport, Sources) and Settings use the same lists as the
+  classic iPad app.
+- **Shared code touched:** `UI/Theme.swift` gains `Theme.journalDevice` (true on iOS, false on tvOS) and passes it
+  where it passed `isPhone`; tvOS behaviour is the same as before. Core is unchanged (its `phone:` parameter now
+  means "the Journal is offered on this device").
+- **Still to check on a real iPad:** every Journal page in portrait and landscape on an 11-inch and a 13-inch iPad;
+  Split View at 1/2 and 2/3 and Slide Over (the switch between iPad and iPhone layouts as the pane is resized);
+  that swiping between sections doesn't fight horizontal rows or the system's edge gestures; the feature picture's
+  crop beside its words; the glow behind the wider Home; Stage Manager window sizes.
+
+## After 0.12.0 (not built yet): Cinema Journal on Apple TV
+
+Owner: "Do iPad and Apple TV Journal both". The Google TV Journal (Android 2.13.12) ported to the Apple TV app. Compiles
+in the iOS compile check (both apps); **not tried on an Apple TV yet**, so focus and layout are written for the Siri
+Remote but unchecked on a real screen. Nothing new is fetched beyond what the iPhone Journal already asks for.
+- **Switch:** TV Settings → Appearance → Cinema Journal design, then Journal colours (Ink, Paper, Noir, Your theme).
+  The same `journal` / `journalPalette` settings as the iPhone, kept on this Apple TV only (not in backups, the setup
+  transfer or sync: Portable leaves them out). With it off, every TV screen is as before (the TV's only visible change
+  is the new Appearance section in Settings). Paper is a light page, so the TV asks for the light system style only
+  while the Journal shows Paper; otherwise it stays dark as before.
+- **Side menu (top tabs):** JOURNAL, DISCOVER, SEARCH, WATCH, LIBRARY, SETTINGS in capitals. Apple TV keeps Discover and
+  Search as separate tabs (Google TV folds them into one).
+- **Journal Home:** the masthead (Dipash., today's date, THE DAILY EDITION · Nº day of the year), the day's feature
+  (Tonight's pick, else the first banner title) with WATCH FILM (RESUME FILM, or SEE EPISODES for a series), SAVE /
+  SAVED ✓ and FULL STORY → (the title page); then the anniversary special edition, Continue your story (in progress and
+  next episodes), Your scenes (Apple TV's classic Home has them, so they stay), The curator's shelf, The double feature
+  (with the director's page), From the archive, The unexpected pick, Recently released, One film three reasons,
+  Somewhere on Earth (places open their films: no maps or web pages on TV), then the classic TV rows (popular films and
+  series, your watchlist, more "Because you watched", new this year, top rated, add-on catalogues) with no film
+  repeated, and "— End of today's edition —". Blocks come from `Core/TVJournalPlan.swift`; the extras are the iPhone
+  Journal's (`JournalEditions`, once a day, cached).
+- **Focus on Home:** each block's heading is brought to the top when the remote enters the block, and moving up into
+  the feature always scrolls the page right back to its top, so the masthead and the whole feature are in view (the
+  Google TV report: the top cover stayed cut off after scrolling down and up). The first focus is WATCH FILM. Needs
+  checking on a real Apple TV: that the scroll after each move doesn't fight the system's own focus scrolling, and that
+  Back from a title page returns to the same card.
+- **No idle animation:** the page tint is one still wash from the feature's colours (`TVJStillTint`); no carousel.
+- **Title page:** with the Journal on, the kicker (THE FEATURE PRESENTATION / SERIES), the title in the serif face (no
+  logo), genres, the facts and certificate, brass WATCH FILM / RESUME / PLAY S1 E3, SOURCES and SAVE (the same play,
+  sources and watchlist actions); the story as a pull quote with FULL STORY ↓ (only when the text is cut off),
+  DIRECTED BY (names open person pages when TMDB knows them), Before You Watch (films not watched yet), the Beyond the
+  Frame entry (only with enough material), DOWN THE RABBIT HOLE →, THE EPISODES heading. Safe Story Mode hides later
+  episodes' pictures and names on the Journal page (the classic TV page is unchanged). Row headings on every TV screen
+  turn into brass small capitals.
+- **Beyond the Frame on TV:** the phone's material and chapters (`FramePlan`), renumbered without the YouTube clips:
+  "In this issue" jumps to a chapter; each story's opening line large, OK opens the whole passage in a full-screen
+  reader; the money (and the year's biggest earners), people, Director's Signature, sound, the book, places, the
+  timeline, quotes, the verdict, honours, After the Credits (locked until watched, then a spoiler warning, then
+  REVEAL), the collection, studios and keywords (open TMDB lists), where to go next, the Rabbit Hole and the sources.
+  Text and pictures without an action are reading stops (a brass line when focused, no button look) so the remote can
+  scroll through. Left out on TV: Wikipedia, YouTube, Spotify, Apple Music, MusicBrainz, Open Library and maps links,
+  the reading-progress line and the glow animation.
+- **Rabbit Hole on TV:** the chain on the left, the doors on the right with their why. OK goes through a door (focus
+  returns to the new doors), Back steps back up the chain and leaves from the first step, OPEN THE FILM / THEIR PAGE.
+- **Search, Discover, Library, Watch, person, Settings:** "Find your next obsession." headings; search results as an
+  editorial list in two columns with the number of matches; Discover's moods as the numbered "Tonight I want" list;
+  Library and Watch under THE COLLECTION, with the cinema passport (countries, languages, decades, stamps and
+  collected stamps, every line reachable by the remote) opened from Library; the person page's job kicker and
+  biography pull quote with FULL STORY → (the reader); the Settings list headed PREFERENCES / Settings.
+- **Shared files touched:** `UI/Theme.swift` (`isPhone` is true on tvOS, so the Journal's palette and switch apply on
+  Apple TV; the iPhone and iPad are unaffected) and a new `Core/TVJournalPlan.swift` (pure, no UI).
+- **To check on a real Apple TV:** every button and card reachable; the masthead fully back in view after scrolling
+  down and up; Back from title pages, Beyond the Frame, the reader and the Rabbit Hole; Paper's light page with the
+  system tab bar; text sizes from the sofa; the passport's grids.
+
 ## After 0.12.0 (not built yet): the wrong film from a collection or a sequel a year apart
 
 Same fix as Android after 2.13.13 (owner: "Wrong results, infact it played wrong file only"; Sorcerer's Stone, 2001, was

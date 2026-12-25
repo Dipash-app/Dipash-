@@ -2,12 +2,16 @@ import SwiftUI
 import UIKit
 
 /*
- * Home in the Cinema Journal design (iPhone only, while Theme.journal is on): read like an edition of a film journal
+ * Home in the Cinema Journal design (iPhone and iPad, while Theme.journal is on): read like an edition of a film journal
  * rather than rows of posters. A masthead with today's date, the day's one feature, your stories in progress, your
  * scenes, a curated shelf, three films laid out like a magazine spread, older greats, this year's films as an
  * editorial list, and plain rows only where a row is the natural shape. Same data as the classic Home (HomeModel):
  * no invented reviews or ratings; the headings are the journal's voice, the words under films are their own stories.
  * Android: feature/home/JournalHome.kt and YourScenes.kt.
+ *
+ * iPad (`journalWide`): the same blocks on a page centred at JournalPage.width, with text kept to a readable column,
+ * the day's feature beside its picture, the shelf's contents beside its posters, the spread side by side, the archive
+ * in four columns, the year's films in two, and larger cards in the rows. The phone path is unchanged.
  */
 
 /// Space above each section (Android `Gap`, 44 dp).
@@ -25,7 +29,7 @@ struct JournalHomeView: View {
         let plan = currentPlan
         GeometryReader { geo in
             ScrollView {
-                JHPage(model: model, plan: plan, width: geo.size.width, extras: extras)
+                JHPage(model: model, plan: plan, screen: geo.size.width, extras: extras)
             }
             .background {
                 ZStack {
@@ -76,10 +80,15 @@ struct JournalHomeView: View {
 /// The page itself, top to bottom.
 private struct JHPage: View {
     @EnvironmentObject var app: AppModel
+    @Environment(\.journalWide) private var wide
     @ObservedObject var model: HomeModel
     let plan: JournalHomePlan
-    let width: CGFloat
+    /// The screen's (or Split View pane's) width.
+    let screen: CGFloat
     var extras: JournalExtras? = nil
+
+    /// The page's content width: the whole screen on a phone, centred and capped on an iPad.
+    private var width: CGFloat { JournalPage.width(screen, wide: wide) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -94,6 +103,7 @@ private struct JHPage: View {
                 colophon
             }
         }
+        .journalPage(wide, width: screen)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 32)
     }
@@ -103,6 +113,7 @@ private struct JHPage: View {
         if !app.onThisDayHiddenToday, let otd = MuseumMath.onThisDay(Array(app.library.progress.values)) {
             OnThisDayCard(day: otd) { app.hideOnThisDay() }
                 .padding(.horizontal, JournalEdge).padding(.top, 8).padding(.bottom, 22)
+                .journalColumn(wide)
         }
     }
 
@@ -114,7 +125,7 @@ private struct JHPage: View {
         }
         // PHASE2: anniversary
         if let a = extras?.anniversaries.first {
-            JournalSpecialEdition(anniversary: a).padding(.top, jhGap)
+            JournalSpecialEdition(anniversary: a).journalColumn(wide, 620, centred: true).padding(.top, jhGap)
         }
         let cont = app.library.continueWatching
         if !cont.isEmpty || !model.upNext.isEmpty {
@@ -135,21 +146,21 @@ private struct JHPage: View {
         }
         // PHASE2: double
         if let d = extras?.doubleFeature {
-            JournalDoubleFeature(feature: d).padding(.top, jhGap)
+            JournalDoubleFeature(feature: d).journalColumn(wide, 720).padding(.top, jhGap)
         }
         if !plan.archive.isEmpty {
             JHArchive(films: model.filled(plan.archive), width: width).padding(.top, jhGap)
         }
         // PHASE2: unexpected
         if let g = extras?.unexpected {
-            JournalUnexpectedPick(gem: g).padding(.top, jhGap)
+            JournalUnexpectedPick(gem: g).journalColumn(wide, 820).padding(.top, jhGap)
         }
         if !plan.fresh.isEmpty {
-            JHFresh(films: model.filled(plan.fresh)).padding(.top, jhGap)
+            JHFresh(films: model.filled(plan.fresh), width: width).padding(.top, jhGap)
         }
         // PHASE2: reasons
         if let r = extras?.reasons {
-            JournalThreeReasons(reasons: r).padding(.top, jhGap)
+            JournalThreeReasons(reasons: r).journalColumn(wide).padding(.top, jhGap)
         }
         // PHASE2: earth
         if let p = extras?.places, !p.isEmpty {
@@ -190,6 +201,7 @@ private struct JHPage: View {
             Shimmer(corner: 4).frame(width: 220, height: 28)
         }
         .padding(.horizontal, JournalEdge)
+        .journalColumn(wide, 900)
     }
 
     private var colophon: some View {
@@ -206,12 +218,13 @@ private struct JHPage: View {
 
 /// "Dipash." with today's date, the edition number (the day of the year) and the line under it.
 private struct JHMasthead: View {
+    @Environment(\.journalWide) private var wide
     var body: some View {
         let now = Date()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
-                Text("Dipash").font(Theme.display(34)).foregroundStyle(Theme.text)
-                Text(".").font(Theme.display(34)).foregroundStyle(Theme.gold)
+                Text("Dipash").font(Theme.display(wide ? 42 : 34)).foregroundStyle(Theme.text)
+                Text(".").font(Theme.display(wide ? 42 : 34)).foregroundStyle(Theme.gold)
                 Spacer(minLength: 8)
                 JournalKicker(JournalMasthead.date(now), color: Theme.secondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -219,13 +232,13 @@ private struct JHMasthead: View {
             Rectangle().fill(Theme.divider).frame(height: 0.5).padding(.top, 12)
             JournalKicker(JournalMasthead.edition(now)).padding(.top, 12)
             Text("Tonight deserves\na good story.")
-                .font(Theme.display(32)).foregroundStyle(Theme.text)
+                .font(Theme.display(wide ? 46 : 32)).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 10)
         }
         .padding(.horizontal, JournalEdge)
-        .padding(.top, 18)
-        .padding(.bottom, 22)
+        .padding(.top, wide ? 28 : 18)
+        .padding(.bottom, wide ? 30 : 22)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -238,16 +251,42 @@ private struct JHMasthead: View {
 private struct JHFeature: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
+    @Environment(\.journalWide) private var wide
     let title: Title
     let width: CGFloat
 
+    /// iPad with room (landscape, or a big iPad upright): the picture on the left, its words beside it.
+    private var sideBySide: Bool { wide && width >= 900 }
+    private var inner: CGFloat { max(0, width - JournalEdge * 2) }
+    private var sidePicture: CGFloat { (inner - 32) * 0.6 }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            TitleLink(title: title) { picture }
-            words.padding(.horizontal, JournalEdge)
+        Group {
+            if sideBySide {
+                HStack(alignment: .center, spacing: 32) {
+                    TitleLink(title: title) { sidePictureView }
+                    words.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, JournalEdge)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    TitleLink(title: title) { picture }
+                    words.padding(.horizontal, JournalEdge).journalColumn(wide)
+                }
+            }
         }
         // As the classic Home's first banner: streams for the film are looked up ahead (never played or downloaded).
         .onAppear(perform: prefetch)
+    }
+
+    /// iPad: the whole picture at 16:10 with softly rounded corners, beside the words.
+    private var sidePictureView: some View {
+        Artwork(url: title.background ?? title.poster, alt: title.poster, fallback: title.name,
+                requestWidth: ImageUrls.backdrop, maxPixels: 1600)
+            .frame(width: sidePicture, height: sidePicture * 10 / 16)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+            .accessibilityLabel(title.name)
     }
 
     private var picture: some View {
@@ -262,7 +301,7 @@ private struct JHFeature: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalKicker(title.type == .series ? "The feature series" : "The feature presentation")
-            Text(title.name).font(Theme.display(38)).foregroundStyle(Theme.text)
+            Text(title.name).font(Theme.display(wide ? 46 : 38)).foregroundStyle(Theme.text)
                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)
@@ -270,8 +309,8 @@ private struct JHFeature: View {
                 Text(m).font(Theme.kicker).tracking(1.2).foregroundStyle(Theme.secondary).padding(.top, 10)
             }
             if let o = story {
-                Text(o).font(Theme.ui(16)).foregroundStyle(Theme.text.opacity(0.86))
-                    .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                Text(o).font(Theme.ui(wide ? 17 : 16)).foregroundStyle(Theme.text.opacity(0.86))
+                    .lineLimit(wide ? 6 : 4).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 14)
             }
             actions.padding(.top, 18)
@@ -417,7 +456,8 @@ private struct JHLandscape: View {
     let kicker: String
     let progress: Double?
     var starting = false
-    private let width: CGFloat = 250
+    @Environment(\.journalWide) private var wide
+    private var width: CGFloat { wide ? 320 : 250 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -492,7 +532,8 @@ private struct JHSceneCard: View {
     @State private var confirmDelete = false
     @State private var editing = false
     @State private var note = ""
-    private let width: CGFloat = 280
+    @Environment(\.journalWide) private var wide
+    private var width: CGFloat { wide ? 340 : 280 }
 
     var body: some View {
         Button { play.play(moment: moment, app: app) } label: { face }
@@ -513,7 +554,7 @@ private struct JHSceneCard: View {
 
     private var face: some View {
         VStack(alignment: .leading, spacing: 0) {
-            JHSplitCover(moment: moment, picture: app.moments.picture(moment.id).absoluteString, width: width, height: 150)
+            JHSplitCover(moment: moment, picture: app.moments.picture(moment.id).absoluteString, width: width, height: wide ? 182 : 150)
             Text(moment.cardTitle).font(Theme.ui(14, .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(2).multilineTextAlignment(.leading)
                 .padding(.top, 10)
@@ -584,6 +625,7 @@ private struct JHSplitCover: View {
 
 /// One large poster with two beside it (offset), then the rest of the shelf as numbered lines, like a contents page.
 private struct JHShelf: View {
+    @Environment(\.journalWide) private var wide
     let heading: String
     let items: [Title]
     let width: CGFloat
@@ -591,25 +633,50 @@ private struct JHShelf: View {
     let topRated: Bool
 
     private var inner: CGFloat { max(0, width - JournalEdge * 2) }
-    private var leftWidth: CGFloat { max(0, (inner - 12) * 1.35 / 2.35) }
-    private var rightWidth: CGFloat { max(0, inner - 12 - leftWidth) }
+    /// iPad: the contents list sits beside the posters, which take a little over half the page.
+    private var hasList: Bool { items.count > 3 || topRated }
+    private var postersWidth: CGFloat {
+        guard wide else { return inner }
+        return hasList ? min(inner * 0.56, 620) : min(inner, 720)
+    }
+    private var leftWidth: CGFloat { max(0, (postersWidth - 12) * 1.35 / 2.35) }
+    private var rightWidth: CGFloat { max(0, postersWidth - 12 - leftWidth) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalHeading(kicker: "The curator's shelf", title: heading)
-            HStack(alignment: .top, spacing: 12) {
-                leftColumn
-                rightColumn
+            if wide {
+                HStack(alignment: .top, spacing: 36) {
+                    posters
+                    if hasList {
+                        VStack(alignment: .leading, spacing: 0) { list(edge: 0) }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, JournalEdge)
+            } else {
+                posters.padding(.horizontal, JournalEdge)
+                list(edge: JournalEdge)
             }
-            .padding(.horizontal, JournalEdge)
-            ForEach(Array(items.dropFirst(3).enumerated()), id: \.offset) { i, t in
-                numbered(i + 4, t)
-            }
-            if topRated {
-                NavigationLink { JHTopRatedPage() } label: { JHLinkLabel(text: "Discover more") }
-                    .buttonStyle(.plain)
-                    .padding(.leading, JournalEdge).padding(.top, 4)
-            }
+        }
+    }
+
+    private var posters: some View {
+        HStack(alignment: .top, spacing: 12) {
+            leftColumn
+            rightColumn
+        }
+    }
+
+    /// The rest of the shelf as numbered lines, then "Discover more" for the top-rated shelf.
+    @ViewBuilder private func list(edge: CGFloat) -> some View {
+        ForEach(Array(items.dropFirst(3).enumerated()), id: \.offset) { i, t in
+            numbered(i + 4, t, edge: edge)
+        }
+        if topRated {
+            NavigationLink { JHTopRatedPage() } label: { JHLinkLabel(text: "Discover more") }
+                .buttonStyle(.plain)
+                .padding(.leading, edge).padding(.top, 4)
         }
     }
 
@@ -635,7 +702,7 @@ private struct JHShelf: View {
         .frame(width: rightWidth, alignment: .leading)
     }
 
-    private func numbered(_ n: Int, _ t: Title) -> some View {
+    private func numbered(_ n: Int, _ t: Title, edge: CGFloat) -> some View {
         TitleLink(title: t) {
             HStack(alignment: .top, spacing: 0) {
                 Text(String(format: "%02d", n)).font(Theme.display(22)).foregroundStyle(Theme.gold)
@@ -649,7 +716,7 @@ private struct JHShelf: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, JournalEdge)
+            .padding(.horizontal, edge)
             .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
@@ -680,21 +747,23 @@ private struct JHPoster: View {
 
 /// "Discover more" under the top-rated shelf: the whole Top Rated Movies catalogue, page by page as it scrolls.
 private struct JHTopRatedPage: View {
+    @Environment(\.journalWide) private var wide
     @State private var items: [Title] = []
     @State private var loading = false
     @State private var more = true
     @State private var error: String?
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 12)]
+    private var card: CGFloat { wide ? 140 : 108 }
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: card), spacing: wide ? 18 : 12)] }
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(items) { t in
-                    TitleLink(title: t) { PosterCard(title: t, width: 108) }
+                    TitleLink(title: t) { PosterCard(title: t, width: card) }
                         .onAppear { if t.id == items.last?.id { Task { await load() } } }
                 }
             }
-            .padding(20)
+            .padding(wide ? 40 : 20)
             if loading { ProgressView().padding() }
             if let e = error, items.isEmpty {
                 ErrorState(message: e) { error = nil; more = true; Task { await load() } }
@@ -729,26 +798,42 @@ private struct JHTopRatedPage: View {
 
 /// Three films: one wide picture across the page with its story, two posters under it, off-centre.
 private struct JHSpread: View {
+    @Environment(\.journalWide) private var wide
     let films: [Title]
     let width: CGFloat
 
     private var inner: CGFloat { max(0, width - JournalEdge * 2) }
+    /// iPad with room: the wide picture on the left, the two posters beside it.
+    private var sideBySide: Bool { wide && width >= 900 }
+    private var leftWidth: CGFloat { max(0, (inner - 28) * 0.58) }
+    private var posterWidth: CGFloat { max(0, (inner - 28 - leftWidth - 14) / 2) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalHeading(kicker: "A world worth exploring", title: "Three films. Three different worlds.")
-            TitleLink(title: films[0]) { wide(films[0]) }
+            if sideBySide {
+                HStack(alignment: .top, spacing: 28) {
+                    TitleLink(title: films[0]) { widePicture(films[0], width: leftWidth) }
+                    HStack(alignment: .top, spacing: 14) {
+                        JHPoster(title: films[1], width: posterWidth)
+                        JHPoster(title: films[2], width: posterWidth).padding(.top, 36)
+                    }
+                }
                 .padding(.horizontal, JournalEdge)
-            HStack(alignment: .top, spacing: 14) {
-                JHPoster(title: films[1], width: max(0, (inner - 14) / 2))
-                JHPoster(title: films[2], width: max(0, (inner - 14) / 2)).padding(.top, 36)
+            } else {
+                TitleLink(title: films[0]) { widePicture(films[0], width: wide ? min(inner, 760) : inner) }
+                    .padding(.horizontal, JournalEdge)
+                HStack(alignment: .top, spacing: 14) {
+                    JHPoster(title: films[1], width: max(0, (inner - 14) / 2))
+                    JHPoster(title: films[2], width: max(0, (inner - 14) / 2)).padding(.top, 36)
+                }
+                .padding(.horizontal, JournalEdge)
+                .padding(.top, 18)
             }
-            .padding(.horizontal, JournalEdge)
-            .padding(.top, 18)
         }
     }
 
-    private func wide(_ t: Title) -> some View {
+    private func widePicture(_ t: Title, width inner: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Artwork(url: t.background ?? t.poster, alt: t.poster, fallback: t.name, requestWidth: ImageUrls.backdrop, maxPixels: 1200)
                 .frame(width: inner, height: inner * 9 / 16)
@@ -757,7 +842,7 @@ private struct JHSpread: View {
                 .multilineTextAlignment(.leading).padding(.top, 10)
             if let o = t.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !o.isEmpty {
                 Text(o).font(Theme.ui(14)).foregroundStyle(Theme.secondary)
-                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .lineLimit(sideBySide ? 3 : 2).multilineTextAlignment(.leading)
                     .padding(.top, 4)
             }
         }
@@ -770,20 +855,25 @@ private struct JHSpread: View {
 
 /// Older greats in two staggered columns, the right one set lower, like a gallery wall.
 private struct JHArchive: View {
+    @Environment(\.journalWide) private var wide
     let films: [Title]
     let width: CGFloat
 
-    private var column: CGFloat { max(0, (width - JournalEdge * 2 - 14) / 2) }
-    private var left: [Title] { films.enumerated().filter { $0.offset % 2 == 0 }.map { $0.element } }
-    private var right: [Title] { films.enumerated().filter { $0.offset % 2 == 1 }.map { $0.element } }
+    /// Two columns on a phone; on an iPad three, or four with room, every other one set lower.
+    private var count: Int { wide ? (width >= 900 ? 4 : 3) : 2 }
+    private var column: CGFloat { max(0, (width - JournalEdge * 2 - 14 * CGFloat(count - 1)) / CGFloat(count)) }
+    private func columnFilms(_ c: Int) -> [Title] {
+        films.enumerated().filter { $0.offset % count == c }.map { $0.element }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalHeading(kicker: "From the archive", title: "Films that have earned their place",
                            sub: "Highly rated, and at least fifteen years old")
             HStack(alignment: .top, spacing: 14) {
-                columnView(left)
-                columnView(right).padding(.top, 48)
+                ForEach(0..<count, id: \.self) { c in
+                    columnView(columnFilms(c)).padding(.top, c % 2 == 1 ? 48 : 0)
+                }
             }
             .padding(.horizontal, JournalEdge)
         }
@@ -803,13 +893,25 @@ private struct JHArchive: View {
 
 /// This year's films as an editorial list: a small poster, the name, the first lines of its story.
 private struct JHFresh: View {
+    @Environment(\.journalWide) private var wide
     let films: [Title]
+    let width: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalHeading(kicker: "Recently released", title: "New this year")
-            ForEach(Array(films.enumerated()), id: \.offset) { _, t in
-                TitleLink(title: t) { line(t) }
+            if wide && width >= 760 {
+                // iPad: the list in two columns, read across.
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 0, alignment: .top), GridItem(.flexible(), spacing: 0, alignment: .top)],
+                          alignment: .leading, spacing: 4) {
+                    ForEach(Array(films.enumerated()), id: \.offset) { _, t in
+                        TitleLink(title: t) { line(t) }
+                    }
+                }
+            } else {
+                ForEach(Array(films.enumerated()), id: \.offset) { _, t in
+                    TitleLink(title: t) { line(t) }
+                }
             }
         }
     }
@@ -844,6 +946,7 @@ private struct JHFresh: View {
 
 /// Where a row is the natural shape: posters, quietly, under a journal heading.
 private struct JHRow: View {
+    @Environment(\.journalWide) private var wide
     let kicker: String
     let title: String
     let titles: [Title]
@@ -853,7 +956,7 @@ private struct JHRow: View {
             JournalHeading(kicker: kicker, title: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(titles) { t in TitleLink(title: t) { PosterCard(title: t, width: 116) } }
+                    ForEach(titles) { t in TitleLink(title: t) { PosterCard(title: t, width: wide ? 148 : 116) } }
                 }
                 .padding(.horizontal, JournalEdge)
             }

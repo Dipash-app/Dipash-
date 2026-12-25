@@ -1,7 +1,7 @@
 import SwiftUI
 
 /*
- * Cinema Journal title page (iPhone; only while Theme.journal is on). The same page and functions as the classic one,
+ * Cinema Journal title page (iPhone and iPad; only while Theme.journal is on). The same page and functions as the classic one,
  * set like a film journal: a brass kicker, the title in the display face, a brass square-cornered Play, the story as
  * an article, "DIRECTED BY", and the episodes with small-capital seasons. Android: feature/details/Details.kt
  * (JournalTitleBlock, JournalIntro, JournalDirector, Episodes and EpisodeRow with journal = true).

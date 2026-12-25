@@ -1,13 +1,86 @@
 import SwiftUI
 
 /*
- * Small pieces shared by the Cinema Journal screens (Settings → Appearance; iPhone only, as Android phones):
- * the brass small-caps kicker, the square-cornered buttons, a section heading, a title's one-line meta, the
- * "more" links and the picture fade. Android: core/design/components/JournalParts.kt.
+ * Small pieces shared by the Cinema Journal screens (Settings → Appearance; iPhone and iPad): the brass small-caps
+ * kicker, the square-cornered buttons, a section heading, a title's one-line meta, the "more" links, the picture fade
+ * and the iPad page measures. Android: core/design/components/JournalParts.kt.
  */
 
 /// Side margin of the journal pages (Android `JournalEdge`, 22 dp).
 let JournalEdge: CGFloat = 22
+
+// ---------- iPad ----------
+
+private struct JournalWideKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True when the Journal has an iPad's room: regular width and regular height (an iPad full screen or in a wide
+    /// Split View). False on every iPhone (portrait or landscape, whose height is compact) and in narrow Split View or
+    /// Slide Over, which then get the iPhone layouts unchanged. Set once by JournalRoot.
+    var journalWide: Bool {
+        get { self[JournalWideKey.self] }
+        set { self[JournalWideKey.self] = newValue }
+    }
+}
+
+/// Reads the size classes and tells the Journal's pages whether they have an iPad's room (`journalWide`).
+struct JournalWideReader: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var h
+    @Environment(\.verticalSizeClass) private var v
+    func body(content: Content) -> some View {
+        content.environment(\.journalWide, h == .regular && v == .regular)
+    }
+}
+
+/// The measures of a Journal page with an iPad's room. Phone pages never use these.
+enum JournalPage {
+    /// The widest a page's content gets; beyond it the page stays centred with wider margins.
+    static let maxWidth: CGFloat = 1180
+    /// The extra margin each side of an iPad page (on top of JournalEdge inside it).
+    static let margin: CGFloat = 20
+    /// A readable column of text (about 70 characters of the body face).
+    static let column: CGFloat = 680
+    /// The width of a page's content for a screen (or Split View pane) `width` wide: the whole width on a phone.
+    static func width(_ width: CGFloat, wide: Bool) -> CGFloat {
+        guard wide else { return width }
+        return max(0, min(width - margin * 2, maxWidth))
+    }
+}
+
+extension View {
+    /// iPad: keeps a block to a readable column (plus its own JournalEdge margins), set to the left of the page like a
+    /// journal's text (or centred, for a card). Does nothing on a phone, so the phone layouts stay exactly as they are.
+    @ViewBuilder func journalColumn(_ wide: Bool, _ max: CGFloat = JournalPage.column, centred: Bool = false) -> some View {
+        if wide {
+            frame(maxWidth: max + JournalEdge * 2, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
+        } else {
+            self
+        }
+    }
+
+    /// iPad: centres a page's content at `JournalPage.width` without needing the screen's width (the same measure as
+    /// `journalPage`). Nothing on a phone.
+    @ViewBuilder func journalPageCap(_ wide: Bool) -> some View {
+        if wide {
+            frame(maxWidth: JournalPage.maxWidth, alignment: .leading)
+                .padding(.horizontal, JournalPage.margin)
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+        }
+    }
+
+    /// iPad: centres the page's content at `JournalPage.width` (wider margins on a big screen). Nothing on a phone.
+    @ViewBuilder func journalPage(_ wide: Bool, width: CGFloat) -> some View {
+        if wide {
+            frame(width: JournalPage.width(width, wide: true), alignment: .leading)
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+        }
+    }
+}
 
 extension Theme {
     /// Muted wine, for highlights (Android `mutedAccent`).
@@ -155,6 +228,7 @@ extension View {
 /// (Android: Journal, Discover, Collection, Settings).
 struct JournalSectionBar: View {
     @Binding var selected: Int
+    @Environment(\.journalWide) private var wide
     static let sections = ["Journal", "Discover", "Collection", "Settings"]
 
     var body: some View {
@@ -182,6 +256,9 @@ struct JournalSectionBar: View {
                     .accessibilityAddTraits(selected == i ? [.isButton, .isSelected] : .isButton)
                 }
             }
+            // iPad: the four words stay together in the middle rather than spreading across the screen.
+            .frame(maxWidth: wide ? 640 : .infinity)
+            .padding(.top, wide ? 4 : 0)
         }
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
     }

@@ -8,6 +8,17 @@ struct TVHomeView: View {
     @State private var heroIndex = 0
 
     var body: some View {
+        Group {
+            // Cinema Journal on TV (TV Settings → Appearance): the same data, set as a film journal's edition.
+            if Theme.journal { TVJournalHome(home: home) } else { classic }
+        }
+        .tvDestinations()
+        .task { await home.load(app) }
+        .task(id: app.library.progress.count) { await home.refreshUpNext(app); await home.refreshBecause(app) }
+        .task(id: app.addons.map(\.url)) { await home.refreshAddons(app) }
+    }
+
+    private var classic: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 48) {
                 if let hero = home.featured[safe: heroIndex] ?? home.featured.first {
@@ -56,10 +67,6 @@ struct TVHomeView: View {
             .padding(.bottom, 60)
         }
         .scrollClipDisabled()
-        .tvDestinations()
-        .task { await home.load(app) }
-        .task(id: app.library.progress.count) { await home.refreshUpNext(app); await home.refreshBecause(app) }
-        .task(id: app.addons.map(\.url)) { await home.refreshAddons(app) }
     }
 
     @ViewBuilder private func posterRow(_ heading: String, _ items: [Title]) -> some View {
@@ -123,7 +130,8 @@ struct TVRow<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(heading).font(Theme.ui(34, .semibold)).foregroundStyle(Theme.text).padding(.horizontal, 80)
+            // The classic bold line; with the Cinema Journal on, brass small capitals.
+            TVSectionHeading(text: heading)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 40) { content }
                     .padding(.horizontal, 80)
