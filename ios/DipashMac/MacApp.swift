@@ -263,7 +263,9 @@ enum MacAutotest {
             play.playLocal(key: "link:autotest", name: "Test video", url: url, origin: "Public test video", app: app, startMs: 20_000)
             // Paused with the controls showing for the first screenshot, what VLC reports written for the log, then
             // full screen and playing for the second.
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            MacPlayerWindows.shared.autotestSnapshot("/tmp/dipash-snapshot.png")
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             MacPlayerWindows.shared.autotestPause()
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             try? MacPlayerWindows.shared.autotestFacts().write(toFile: "/tmp/dipash-autotest.txt", atomically: true, encoding: .utf8)

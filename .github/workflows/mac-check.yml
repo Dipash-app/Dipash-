@@ -84,6 +84,10 @@ jobs:
           sleep 10
           screencapture -x /tmp/shots/5-player-full-screen.png || true
           echo "Player facts: $(cat /tmp/dipash-autotest.txt 2>/dev/null || echo none)"
+          # VLC's own frame (to tell a black picture from a screen-capture limit) and its video output choice.
+          if [ -f /tmp/dipash-snapshot.png ]; then cp /tmp/dipash-snapshot.png /tmp/shots/6-vlc-snapshot.png; else echo "No VLC snapshot"; fi
+          echo "VLC log, video output lines:"
+          grep -iE "vout|video output|display|window|opengl|metal|samplebuffer|videotoolbox|decoder" /tmp/dipash-vlc.log 2>/dev/null | cut -c1-220 | head -60 || echo "no VLC log"
           pkill -x Dipash || true
           for f in /tmp/shots/*.png; do
             sips -Z 1200 "$f" >/dev/null

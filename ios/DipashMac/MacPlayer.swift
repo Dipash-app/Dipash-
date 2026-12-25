@@ -68,6 +68,7 @@ final class MacPlayerWindows: NSObject, NSWindowDelegate {
         if model?.playing == false { model?.toggle() }
     }
     func autotestFacts() -> String { model?.autotestFacts ?? "no player" }
+    func autotestSnapshot(_ path: String) { model?.autotestSnapshot(path) }
     #endif
 
     func windowWillClose(_ notification: Notification) {
@@ -147,7 +148,14 @@ final class MacPlayerModel: ObservableObject {
         v.wantsLayer = true
         v.layer?.backgroundColor = NSColor.black.cgColor
         videoView = v
-        player = VLCMediaPlayer(options: MacPlayerModel.vlc4Options(app.settings.vlcOptions))
+        var options = MacPlayerModel.vlc4Options(app.settings.vlcOptions)
+        #if DEBUG
+        // Screenshot runs only: VLC's own log, to see which video output it chose.
+        if ProcessInfo.processInfo.arguments.contains("-mac-play") {
+            options += ["--file-logging", "--logfile=/tmp/dipash-vlc.log", "--log-verbose=2"]
+        }
+        #endif
+        player = VLCMediaPlayer(options: options)
         player.delegate = events
         player.drawable = v
     }
@@ -220,11 +228,23 @@ final class MacPlayerModel: ObservableObject {
     }
 
     #if DEBUG
+    /// VLC's own copy of the frame it is showing (written shortly after, as PNG).
+    func autotestSnapshot(_ path: String) {
+        guard player.hasVideoOut else { return }
+        player.saveVideoSnapshot(at: path, withWidth: 0, andHeight: 0)
+    }
+
+    private static func layers(_ l: CALayer?, depth: Int = 0) -> String {
+        guard let l, depth < 4 else { return "" }
+        let kids = (l.sublayers ?? []).map { layers($0, depth: depth + 1) }.joined(separator: ", ")
+        return "\(type(of: l)) \(l.frame.size)" + (kids.isEmpty ? "" : " [\(kids)]")
+    }
+
     var autotestFacts: String {
         let size = player.videoSize
         return "time \(timeMs) ms, length \(lengthMs) ms, playing \(playing), buffering \(buffering), state \(player.state.rawValue), "
             + "video out \(player.hasVideoOut), video \(Int(size.width))x\(Int(size.height)), audio tracks \(audioTracks.count), "
-            + "view \(videoView.bounds.size), subviews \(videoView.subviews.map { "\(type(of: $0)) \($0.frame)" }), problem \(problem?.title ?? "none")"
+            + "view \(videoView.bounds.size), layers \(MacPlayerModel.layers(videoView.layer)), subviews \(videoView.subviews.map { "\(type(of: $0)) \($0.frame)" }), problem \(problem?.title ?? "none")"
     }
     #endif
 
