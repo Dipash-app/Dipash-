@@ -22,6 +22,8 @@ struct TVDetailsView: View {
     @State private var behind: FilmFacts?
     @State private var behindLoading = false
     @State private var behindError: String?
+    /// Cinema Journal on TV: Beyond the Frame material and Before You Watch's facts (the phone Journal's requests).
+    @StateObject private var frame = TVFrameModel()
 
     private var t: Title { details?.title ?? resolved ?? title }
 
@@ -34,7 +36,13 @@ struct TVDetailsView: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 40) {
                     Group {
-                        header
+                        if Theme.journal {
+                            // Cinema Journal on TV: the same page, buttons and rows, set like a film journal.
+                            journalHeader
+                            if let d = details { journalArticle(d) }
+                        } else {
+                            header
+                        }
                         if let d = details, t.type == .series, !d.episodes.isEmpty { episodes(d) }
                         if let e = error, details == nil { Text(e).foregroundStyle(Theme.secondary) }
                         if t.isImdb, details != nil { behindTheFilm }
@@ -46,7 +54,117 @@ struct TVDetailsView: View {
             }
         }
         .task { await load() }
+        .task(id: "\(Theme.journal)|\(t.id)") {
+            if Theme.journal && t.isImdb { await frame.load(t, app: app, full: false) }
+        }
         .onAppear { playFocused = true }
+    }
+
+    // ---------- Cinema Journal on TV ----------
+
+    /// The kicker, the title in the display face (no logo), genres in small capitals, the facts and the brass buttons.
+    private var journalHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TVJKicker(TVJ.kicker(series: t.type == .series))
+            Text(t.name).font(Theme.display(80)).foregroundStyle(Theme.text).lineLimit(2).minimumScaleFactor(0.6)
+                .frame(maxWidth: 1300, alignment: .leading).padding(.top, 10)
+            let genres = t.genres.prefix(3).joined(separator: " · ")
+            if !genres.isEmpty { TVJKicker(genres, color: Theme.secondary, size: 18).padding(.top, 14) }
+            HStack(spacing: 18) {
+                if !journalFacts.isEmpty { Text(journalFacts).font(Theme.ui(24, .medium)).foregroundStyle(Theme.text.opacity(0.85)) }
+                if let c = frame.tmdb?.rating?.code ?? extras?.rating?.code {
+                    Text(c).font(Theme.ui(20, .bold)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.text.opacity(0.6), lineWidth: 1.5))
+                }
+            }
+            .padding(.top, 12)
+            HStack(spacing: 22) {
+                if let target = playTarget {
+                    let resume = app.resumeMs(target.key)
+                    Button { play.play(target, app: app) } label: {
+                        Text(TVJournalPlan.playLabel(movie: t.type == .movie, episode: target.episode, resume: resume > 0))
+                    }
+                    .buttonStyle(TVJButtonStyle(kind: .filled))
+                    .focused($playFocused)
+                    Button { play.showSources(target, app: app) } label: { Text("SOURCES") }
+                        .buttonStyle(TVJButtonStyle(kind: .plain))
+                }
+                if t.tmdbRef == nil {
+                    Button { app.toggleWatchlist(t) } label: { Text(app.inWatchlist(t) ? "SAVED ✓" : "SAVE") }
+                        .buttonStyle(TVJButtonStyle(kind: .plain))
+                }
+            }
+            .padding(.top, 30)
+            .focusSection()
+        }
+        .padding(.top, 60)
+    }
+
+    private var journalFacts: String {
+        let seasons = details?.seasons.filter { $0 > 0 }.count ?? 0
+        return [t.year, details?.runtime, t.type == .series && seasons > 0 ? "\(seasons) season\(seasons == 1 ? "" : "s")" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    /// Before You Watch for a film not watched yet (only with a few real lines).
+    private var beforeYouWatch: BeforeYouWatch? {
+        guard t.isImdb, t.type == .movie, !tvFrameWatched(app, t) else { return nil }
+        let b = BeforeYouWatch.build(title: t, runtime: details?.runtime, certification: frame.tmdb?.rating, keywords: frame.tmdb?.keywords ?? [],
+                                     originalLanguage: frame.tmdb?.originalLanguage, collection: frame.collection, selfTmdbId: frame.tmdb?.tmdbId,
+                                     ratings: frame.ratings, frame: frame.article, signature: frame.signature)
+        return b.worthShowing ? b : nil
+    }
+
+    /// Under the buttons: the story as an article's opening, DIRECTED BY, and on the right Before You Watch and the
+    /// way into Beyond the Frame; then the Rabbit Hole. Each part shows only with real material.
+    @ViewBuilder private func journalArticle(_ d: TitleDetails) -> some View {
+        let before = beforeYouWatch
+        let article = frame.article.flatMap { $0.worthShowing ? $0 : nil }
+        HStack(alignment: .top, spacing: 70) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let o = t.overview, !o.isEmpty { TVJIntro(overview: o) }
+                journalDirectors(d)
+                if t.isImdb {
+                    NavigationLink(value: TVRabbitLink(title: t)) { Text("DOWN THE RABBIT HOLE  →") }
+                        .buttonStyle(TVJButtonStyle(kind: .link))
+                        .padding(.leading, -30).padding(.top, 24)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if before != nil || article != nil {
+                VStack(alignment: .leading, spacing: 30) {
+                    if let b = before { TVBeforeYouWatch(b: b) }
+                    if let a = article { TVFrameEntry(title: t, article: a, watched: tvFrameWatched(app, t)) }
+                }
+                .frame(width: 680, alignment: .leading)
+            }
+        }
+        .focusSection()
+    }
+
+    /// DIRECTED BY over the names; a name opens the person's page when TMDB knows who they are.
+    @ViewBuilder private func journalDirectors(_ d: TitleDetails) -> some View {
+        let names = Array(d.directors.prefix(3))
+        if !names.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                TVJKicker("Directed by", color: Theme.secondary)
+                HStack(spacing: 10) {
+                    ForEach(names, id: \.self) { name in
+                        if let p = extras?.crew.first(where: { $0.id > 0 && $0.name == name && ($0.role ?? "").contains("Director") }) {
+                            NavigationLink(value: Person(id: p.id, name: p.name, role: "Director", photo: p.photo)) {
+                                Text(name).font(Theme.display(36)).foregroundStyle(Theme.text).padding(.horizontal, 12).padding(.vertical, 6)
+                            }
+                            .buttonStyle(TVJBlockStyle(corner: 4))
+                        } else {
+                            Text(name).font(Theme.display(36)).foregroundStyle(Theme.text).padding(.horizontal, 12).padding(.vertical, 6)
+                        }
+                    }
+                }
+                .padding(.leading, -12)
+            }
+            .padding(.top, 30)
+        }
     }
 
     private var header: some View {
@@ -104,7 +222,10 @@ struct TVDetailsView: View {
 
     private func episodes(_ d: TitleDetails) -> some View {
         let watched = app.library.watchedEpisodes(d.title.id)
+        // Cinema Journal: Safe Story Mode hides later episodes' pictures and names (as on the phone).
+        let hidden = Theme.journal ? safeHidden(d, watched: watched) : []
         return VStack(alignment: .leading, spacing: 24) {
+            if Theme.journal { TVJHeading(kicker: "The episodes", title: season == 0 ? "Specials" : "Season \(season)", edge: 0) }
             ScrollView(.horizontal) {
                 HStack(spacing: 20) {
                     ForEach(d.seasons, id: \.self) { s in
@@ -122,7 +243,8 @@ struct TVDetailsView: View {
                 LazyHStack(alignment: .top, spacing: 40) {
                     ForEach(d.episodes.filter { $0.season == season }) { e in
                         let target = PlayTarget(title: t, episode: e)
-                        TVWideCard(image: e.thumbnail ?? t.background, name: "\(e.number). \(e.name)",
+                        let veiled = hidden.contains(EpisodeKey(season: e.season, number: e.number))
+                        TVWideCard(image: veiled ? t.background : (e.thumbnail ?? t.background), name: veiled ? "Episode \(e.number)" : "\(e.number). \(e.name)",
                                    line: watched.contains(target.key) ? "Watched" : e.released.map { String($0.prefix(10)) },
                                    fraction: progressFraction(target.key)) {
                             play.play(target, app: app)
@@ -134,6 +256,12 @@ struct TVDetailsView: View {
             .scrollClipDisabled()
             .focusSection()
         }
+    }
+
+    private func safeHidden(_ d: TitleDetails, watched: Set<String>) -> Set<EpisodeKey> {
+        guard app.settings.safeStory else { return [] }
+        let keys = Set(watched.compactMap { NextUp.parts($0).map { EpisodeKey(season: $0.0, number: $0.1) } })
+        return SafeStory.hidden(d.episodes, watched: keys)
     }
 
     private func progressFraction(_ key: String) -> Double? {

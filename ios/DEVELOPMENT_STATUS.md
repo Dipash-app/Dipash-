@@ -45,6 +45,61 @@ design follows the iPhone Journal). Compiled by the iOS check workflow; not trie
   that swiping between sections doesn't fight horizontal rows or the system's edge gestures; the feature picture's
   crop beside its words; the glow behind the wider Home; Stage Manager window sizes.
 
+## After 0.12.0 (not built yet): Cinema Journal on Apple TV
+
+Owner: "Do iPad and Apple TV Journal both". The Google TV Journal (Android 2.13.12) ported to the Apple TV app. Compiles
+in the iOS compile check (both apps); **not tried on an Apple TV yet**, so focus and layout are written for the Siri
+Remote but unchecked on a real screen. Nothing new is fetched beyond what the iPhone Journal already asks for.
+- **Switch:** TV Settings → Appearance → Cinema Journal design, then Journal colours (Ink, Paper, Noir, Your theme).
+  The same `journal` / `journalPalette` settings as the iPhone, kept on this Apple TV only (not in backups, the setup
+  transfer or sync: Portable leaves them out). With it off, every TV screen is as before (the TV's only visible change
+  is the new Appearance section in Settings). Paper is a light page, so the TV asks for the light system style only
+  while the Journal shows Paper; otherwise it stays dark as before.
+- **Side menu (top tabs):** JOURNAL, DISCOVER, SEARCH, WATCH, LIBRARY, SETTINGS in capitals. Apple TV keeps Discover and
+  Search as separate tabs (Google TV folds them into one).
+- **Journal Home:** the masthead (Dipash., today's date, THE DAILY EDITION · Nº day of the year), the day's feature
+  (Tonight's pick, else the first banner title) with WATCH FILM (RESUME FILM, or SEE EPISODES for a series), SAVE /
+  SAVED ✓ and FULL STORY → (the title page); then the anniversary special edition, Continue your story (in progress and
+  next episodes), Your scenes (Apple TV's classic Home has them, so they stay), The curator's shelf, The double feature
+  (with the director's page), From the archive, The unexpected pick, Recently released, One film three reasons,
+  Somewhere on Earth (places open their films: no maps or web pages on TV), then the classic TV rows (popular films and
+  series, your watchlist, more "Because you watched", new this year, top rated, add-on catalogues) with no film
+  repeated, and "— End of today's edition —". Blocks come from `Core/TVJournalPlan.swift`; the extras are the iPhone
+  Journal's (`JournalEditions`, once a day, cached).
+- **Focus on Home:** each block's heading is brought to the top when the remote enters the block, and moving up into
+  the feature always scrolls the page right back to its top, so the masthead and the whole feature are in view (the
+  Google TV report: the top cover stayed cut off after scrolling down and up). The first focus is WATCH FILM. Needs
+  checking on a real Apple TV: that the scroll after each move doesn't fight the system's own focus scrolling, and that
+  Back from a title page returns to the same card.
+- **No idle animation:** the page tint is one still wash from the feature's colours (`TVJStillTint`); no carousel.
+- **Title page:** with the Journal on, the kicker (THE FEATURE PRESENTATION / SERIES), the title in the serif face (no
+  logo), genres, the facts and certificate, brass WATCH FILM / RESUME / PLAY S1 E3, SOURCES and SAVE (the same play,
+  sources and watchlist actions); the story as a pull quote with FULL STORY ↓ (only when the text is cut off),
+  DIRECTED BY (names open person pages when TMDB knows them), Before You Watch (films not watched yet), the Beyond the
+  Frame entry (only with enough material), DOWN THE RABBIT HOLE →, THE EPISODES heading. Safe Story Mode hides later
+  episodes' pictures and names on the Journal page (the classic TV page is unchanged). Row headings on every TV screen
+  turn into brass small capitals.
+- **Beyond the Frame on TV:** the phone's material and chapters (`FramePlan`), renumbered without the YouTube clips:
+  "In this issue" jumps to a chapter; each story's opening line large, OK opens the whole passage in a full-screen
+  reader; the money (and the year's biggest earners), people, Director's Signature, sound, the book, places, the
+  timeline, quotes, the verdict, honours, After the Credits (locked until watched, then a spoiler warning, then
+  REVEAL), the collection, studios and keywords (open TMDB lists), where to go next, the Rabbit Hole and the sources.
+  Text and pictures without an action are reading stops (a brass line when focused, no button look) so the remote can
+  scroll through. Left out on TV: Wikipedia, YouTube, Spotify, Apple Music, MusicBrainz, Open Library and maps links,
+  the reading-progress line and the glow animation.
+- **Rabbit Hole on TV:** the chain on the left, the doors on the right with their why. OK goes through a door (focus
+  returns to the new doors), Back steps back up the chain and leaves from the first step, OPEN THE FILM / THEIR PAGE.
+- **Search, Discover, Library, Watch, person, Settings:** "Find your next obsession." headings; search results as an
+  editorial list in two columns with the number of matches; Discover's moods as the numbered "Tonight I want" list;
+  Library and Watch under THE COLLECTION, with the cinema passport (countries, languages, decades, stamps and
+  collected stamps, every line reachable by the remote) opened from Library; the person page's job kicker and
+  biography pull quote with FULL STORY → (the reader); the Settings list headed PREFERENCES / Settings.
+- **Shared files touched:** `UI/Theme.swift` (`isPhone` is true on tvOS, so the Journal's palette and switch apply on
+  Apple TV; the iPhone and iPad are unaffected) and a new `Core/TVJournalPlan.swift` (pure, no UI).
+- **To check on a real Apple TV:** every button and card reachable; the masthead fully back in view after scrolling
+  down and up; Back from title pages, Beyond the Frame, the reader and the Rabbit Hole; Paper's light page with the
+  system tab bar; text sizes from the sofa; the passport's grids.
+
 ## After 0.12.0 (not built yet): the wrong film from a collection or a sequel a year apart
 
 Same fix as Android after 2.13.13 (owner: "Wrong results, infact it played wrong file only"; Sorcerer's Stone, 2001, was

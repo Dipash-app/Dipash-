@@ -32,7 +32,7 @@ enum Theme {
     /// Changes whenever the look changes (RootView redraws everything with it).
     private(set) static var key = "Obsidian|Signature|dark"
 
-    /// True while the Cinema Journal design is on (iPhone and iPad; never on Apple TV).
+    /// True while the Cinema Journal design is on (iPhone, iPad, and Apple TV with its own TV screens).
     private(set) static var journal = false
     /// True while the Journal shows "Your theme": its glow also carries the palette's own colour (Glow.deep).
     private(set) static var journalYours = false
@@ -46,14 +46,9 @@ enum Theme {
         #endif
     }
 
-    /// Where the Cinema Journal is offered: iPhone and iPad (an iPad with room gets its own layouts, JournalPage).
-    static var journalDevice: Bool {
-        #if os(iOS)
-        return true
-        #else
-        return false
-        #endif
-    }
+    /// Where the Cinema Journal is offered: everywhere. iPhone; iPad (with room, its own layouts, JournalPage);
+    /// Apple TV (its own TV screens, DipashTV/TVJournal*.swift, as on Google TV).
+    static var journalDevice: Bool { true }
 
     @MainActor static func apply(_ s: AppSettings, systemDark: Bool) {
         registerFonts()
