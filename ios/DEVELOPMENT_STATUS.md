@@ -5,7 +5,7 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
-## After 0.13.0 (not built yet): Apple TV settings
+## Apple TV 0.14.0 (owner said "Build"): Apple TV settings
 The Apple TV catches up with the iPhone's older settings. Every page reads and writes the iPhone's own settings and
 Keychain names (AppSettings, AppModel.openSubtitles / .mdbList / .trakt, ConnectService), so backups and Send my setup
 carry the same keys both ways and nothing new is added to their formats. Only the TV screens are new
@@ -60,7 +60,7 @@ real TV, the pairing code typed with the remote, a Trakt sign-in, sending a setu
   (new), `TVSettings.swift`, `TVApp.swift`, `TVDetails.swift`, `TVBrowse.swift`, `TVCinemaTools.swift`,
   `TVPlayerSubtitleSearch.swift`.
 
-## After 0.13.0 (not built yet): Apple TV memories
+## Apple TV 0.14.0 (owner said "Build"): Apple TV memories
 The Apple TV catches up with the iPhone's Memories (Android 2.13.x Memories 1–3; Android TV's Year page, Year row and
 Library are followed where Android has them). The year is worked out by the iPhone's own code: `YearPageModel` moved
 out of the iPhone page into a shared file (`Dipash/UI/YearPageModel.swift`) and Core `YearReview`, so the counts,
@@ -100,7 +100,7 @@ Remote (reading the year page to its end by moving down, focus after choosing an
   place of the iPhone's JournalKicker, same face), `project.yml` (the two files added to the TV target). TV files:
   `DipashTV/TVMemories.swift` (new), `TVApp.swift`, `TVHome.swift`, `TVJournalHome.swift`, `TVBrowse.swift`.
 
-## After 0.13.0 (not built yet): Apple TV sources
+## Apple TV 0.14.0 (owner said "Build"): Apple TV sources
 The Apple TV catches up with the iPhone's Stream filters, Smaller file and "Keeps stopping to load" prompt (Android
 2.13.14, phone and TV). The rules are the shared ones (Core StreamFilter and LighterFile, PlayFlow, PlayerModel); only
 the TV screens are new. Core tests on Linux: 1898/1898 (10 new, `CoreTests/TVSourcesTests.swift`, for two small
@@ -132,7 +132,7 @@ has been seen with the Siri Remote (the TV keyboard in the filter words, the pro
   `Dipash/UI/SourcesList.swift` and `Dipash/UI/PlayerTools.swift` now call those helpers (same texts). TV files:
   `DipashTV/TVSettings.swift`, `DipashTV/TVBrowse.swift`, `DipashTV/TVCinemaTools.swift`, `DipashTV/TVPlayer.swift`.
 
-## After 0.13.0 (not built yet): Apple TV Home
+## Apple TV 0.14.0 (owner said "Build"): Apple TV Home
 Both Apple TV Homes (classic and Cinema Journal) catch up with the iPhone's 0.13.0 Home (Android 2.13.14 Organise Home
 rows and 2.13.16 Discovery, whose TV rules are followed where Android has them). Everything uses the shared HomeModel
 and Core (HomeLayout, ReadyRows, Tonight), so the loading, caching and no-repeat rules are the iPhone's; only the TV
@@ -185,7 +185,7 @@ when a "Loading…" card turns into posters).
   The iPhone's behaviour is unchanged. TV files: `TVHome.swift`, `TVHomeRows.swift` (new), `TVJournalHome.swift`,
   `TVJournalKit.swift`, `TVSettings.swift`, `TVApp.swift`, `TVDetails.swift`.
 
-## After 0.13.0 (not built yet): Apple TV player
+## Apple TV 0.14.0 (owner said "Build"): Apple TV player
 The Apple TV player catches up with the iPhone's 0.13.0 player (Android's PlayerActivity is still the reference for
 wording). Everything uses the shared PlayerModel, so the logic is the iPhone's; only the TV's side panel and controls
 are new. Core tests on Linux: 1864/1864 (no new Core logic, so no new tests). Both apps compile on GitHub's Macs.
