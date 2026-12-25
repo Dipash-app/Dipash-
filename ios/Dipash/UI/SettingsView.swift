@@ -308,6 +308,9 @@ struct BackupSettings: View {
     @State private var file: URL?
     @State private var importing = false
     @State private var withAddresses = false
+    @State private var withPictures = true
+    @State private var pictureBytes = 0
+    @State private var leftOut = 0
     @State private var result: String?
 
     var body: some View {
@@ -352,15 +355,26 @@ struct BackupSettings: View {
                 if let f = file {
                     ShareLink(item: f) { Label("Save or send the backup", systemImage: "square.and.arrow.up") }
                 } else {
+                    if pictureBytes > 0 {
+                        Toggle(isOn: $withPictures) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Include the moments' pictures")
+                                Text("Adds about \(PortableMemories.size(pictureBytes * 4 / 3)). Without them, moments show the film's artwork.")
+                                    .font(.caption).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                    }
                     Toggle("Include add-on addresses", isOn: $withAddresses)
-                    Button { file = app.backupFile(includeAddresses: withAddresses) } label: { Label("Make a backup", systemImage: "archivebox") }
+                    if leftOut > 0 { Text(PortableMemories.leftOutText(leftOut)).font(.footnote).foregroundStyle(Theme.secondary) }
+                    Button { file = app.backupFile(includeAddresses: withAddresses, pictures: withPictures && pictureBytes > 0) } label: { Label("Make a backup", systemImage: "archivebox") }
                 }
                 Button { importing = true } label: { Label("Restore from a backup", systemImage: "arrow.down.doc") }
                 if let r = result { Text(r).font(.footnote).foregroundStyle(Theme.secondary) }
             } footer: {
-                Text("The backup holds your library, watch history and settings, and opens in Dipash on Android too. Restoring adds to what is here instead of replacing it. Add-on addresses can contain their own keys, so they are only included when you turn that on. Keys are never in a backup file: to move keys, use Set up from another device or the key vault.")
+                Text("The backup holds your library, watch history, saved moments and settings, and opens in Dipash on Android too. Restoring adds to what is here instead of replacing it. Add-on addresses can contain their own keys, so they are only included when you turn that on. Keys are never in a backup file: to move keys, use Set up from another device or the key vault.")
             }
         }
+        .onAppear { pictureBytes = app.momentPictureBytes; leftOut = app.momentsLeftOut }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
             if case .success(let url) = r { Task { result = await app.restore(from: url) } }
         }

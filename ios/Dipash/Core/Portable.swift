@@ -203,34 +203,128 @@ protocol PortableHost: AnyObject {
     func portableCapsules() -> [JSONObject]
     /// Merges capsules by key, the newer `updatedAt` winning. Returns how many came in or changed.
     @discardableResult func mergeCapsules(_ list: [JSONObject]) -> Int
+    /// Saved moments, for backups and Send my setup (nil: this host keeps none).
+    var momentStore: MomentStore? { get }
+    /// A moment's picture as JPEG bytes for a file (the iPhone converts VLC's PNG frames), or nil.
+    func momentPictureData(_ id: String) -> Data?
+    /// Moments came in from a restore or setup.
+    func momentsChanged()
 }
 
 extension PortableHost {
     func portableCapsules() -> [JSONObject] { [] }
     @discardableResult func mergeCapsules(_ list: [JSONObject]) -> Int { 0 }
+    var momentStore: MomentStore? { nil }
+    func momentPictureData(_ id: String) -> Data? { momentStore.flatMap { try? Data(contentsOf: $0.picture(id)) } }
+    func momentsChanged() {}
+}
+
+/// Saved moments and the record of finishes in Android's shapes ("moments" and "finishes"). Moments travel in backups
+/// and Send my setup only (never the sync file or the key vault); finishes in every kind of file, as on Android.
+enum PortableMemories {
+    /// Send my setup adds the moments' pictures while they fit easily in one Connect message (Android's 4 MB).
+    static let setupPictures = 4 * 1024 * 1024
+
+    /// Finishes of IMDb titles (never links or files): {key, at, title, minutes}.
+    static func finishes(_ lib: LibraryData) -> [JSONObject] {
+        lib.finishes.filter { $0.key.hasPrefix("tt") }.map { ["key": $0.key, "at": $0.at, "title": $0.title, "minutes": $0.minutes] }
+    }
+
+    /// The finishes a file carries. A file from before they existed: its finished, dated history entries with a
+    /// running time stand in (marked by hand without one never counted), as on Android.
+    static func readFinishes(_ root: JSONObject) -> [Finish] {
+        if let list = root["finishes"] as? [Any] {
+            return list.compactMap { $0 as? JSONObject }.compactMap { o in
+                guard let key = o.str("key"), key.hasPrefix("tt"), let at = o.int64("at"), at > 0 else { return nil }
+                return Finish(key: key, at: at, title: String((o.str("title") ?? key).prefix(300)), minutes: min(100_000, max(0, o.int("minutes") ?? 0)))
+            }
+        }
+        return root.objs("history").compactMap { o in
+            guard let key = o.str("key"), key.hasPrefix("tt"), o.bool("finished") == true else { return nil }
+            let at = o.int64("updatedAt") ?? 0, dur = o.int64("durationMs") ?? 0
+            guard at > 0, dur > 0 else { return nil }
+            return Finish(key: key, at: at, title: String((o.str("title") ?? key).prefix(300)), minutes: Int(dur / 60_000))
+        }
+    }
+
+    /// Moments of titles with an IMDb id, newest first, without their link or add-on; pictures (JPEG only) while
+    /// `budget` bytes last.
+    static func moments(_ store: MomentStore, budget: Int, picture: (String) -> Data?) -> [JSONObject] {
+        var left = budget
+        return store.all.filter { $0.imdbId != nil }.map { m in
+            var o = m.json()
+            o["uri"] = nil
+            o["origin"] = nil
+            if left > 0, let pic = picture(m.id), pic.count <= left, MomentStore.isJpeg(pic) {
+                left -= pic.count
+                o["picture"] = pic.base64EncodedString()
+            }
+            return o
+        }
+    }
+
+    /// One moment from a file, or nil (broken, or not an IMDb title). Nothing from a file is trusted as a link: the
+    /// moment plays again from its title, like a fresh search.
+    static func readMoment(_ o: JSONObject) -> (Moment, Data?)? {
+        var body = o
+        body["picture"] = nil
+        guard var m = Moment.from(body), m.imdbId != nil else { return nil }
+        m.uri = ""
+        m.origin = "Backup"
+        let pic = o.str("picture").flatMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
+        return (m, pic)
+    }
+
+    /// Moments of the user's own files and links, which a backup leaves out (their addresses can carry keys).
+    static func leftOut(_ store: MomentStore) -> Int { store.all.filter { $0.imdbId == nil }.count }
+
+    /// What the pictures of the moments a backup carries add, before base64.
+    static func pictureBytes(_ store: MomentStore) -> Int { store.pictureBytes(store.all.filter { $0.imdbId != nil }.map(\.id)) }
+
+    /// "adds about 1.2 MB" (Android's backupSize).
+    static func size(_ bytes: Int) -> String {
+        bytes < 1_000_000 ? "\(max(1, (bytes + 999) / 1000)) KB" : String(format: "%.1f MB", Double(bytes) / 1_000_000)
+    }
+
+    /// Said in the Back up section, so nothing is left out silently (Android's wording).
+    static func leftOutText(_ n: Int) -> String {
+        (n == 1 ? "1 moment from your own files or playlists can't be included" : "\(n) moments from your own files or playlists can't be included")
+            + ": their addresses can contain your keys."
+    }
 }
 
 /// Everything in Android's backup format: what Connect and the sync file exchange.
 @MainActor
 enum PortableBackup {
     static func exportSync(_ host: PortableHost) -> JSONObject {
-        ["app": "Dipash", "format": 1, "exportedAt": ms(Date()), "library": host.libraryData.portableLibrary(), "history": host.libraryData.portableHistory(),
-         "capsules": host.portableCapsules()]
+        var o: JSONObject = ["app": "Dipash", "format": 1, "exportedAt": ms(Date()), "library": host.libraryData.portableLibrary(),
+                             "history": host.libraryData.portableHistory(), "capsules": host.portableCapsules()]
+        // Your Year in Film: each time a title was played to the end (history keeps only the last). Like Android,
+        // only when there are some.
+        let fin = PortableMemories.finishes(host.libraryData)
+        if !fin.isEmpty { o["finishes"] = fin }
+        return o
     }
 
     /// Library, history and capsules from a sync (Connect or the sync file): (titles, history entries, capsules).
     @discardableResult
     static func mergeSync(_ host: PortableHost, _ o: JSONObject) -> (Int, Int, Int) {
         let (lib, hist) = host.libraryData.merge(library: o.objs("library"), history: o.objs("history"))
+        host.libraryData.importFinishes(PortableMemories.readFinishes(o))
         let caps = host.mergeCapsules(o.objs("capsules"))
         host.libraryChanged()
         return (lib, hist, caps)
     }
 
-    static func exportFull(_ host: PortableHost) -> JSONObject {
+    /// `pictureBudget`: bytes of the moments' pictures to add, newest moments first (0: none).
+    static func exportFull(_ host: PortableHost, pictureBudget: Int = 0) -> JSONObject {
         var o = exportSync(host)
         o["settings"] = host.portableSettings()
         o["addons"] = host.addonList().map { ["url": $0.0, "enabled": $0.1] }
+        if let store = host.momentStore {
+            let list = PortableMemories.moments(store, budget: pictureBudget, picture: host.momentPictureData)
+            if !list.isEmpty { o["moments"] = list }
+        }
         return o
     }
 
@@ -239,8 +333,15 @@ enum PortableBackup {
         guard ["Dipash", "Cinemora"].contains(o.str("app") ?? "") else { throw ConnectError.message("That isn't a Dipash backup") }
         guard (o.int64("format") ?? 0) <= 1 else { throw ConnectError.message("This came from a newer Dipash. Update the app first.") }
         let (lib, hist) = host.libraryData.merge(library: o.objs("library"), history: o.objs("history"))
+        // Finishes merge without duplicates (same title, same moment).
+        host.libraryData.importFinishes(PortableMemories.readFinishes(o))
         host.libraryChanged()
         var parts = ["\(lib) library titles", "\(hist) watch-history entries"]
+        // Saved moments: added, never replacing or removing one already here; a bad entry or picture is skipped alone.
+        if let store = host.momentStore {
+            let moms = store.importMoments(o.objs("moments").compactMap(PortableMemories.readMoment))
+            if moms > 0 { host.momentsChanged(); parts.append("\(moms) saved moment\(moms == 1 ? "" : "s")") }
+        }
         let caps = host.mergeCapsules(o.objs("capsules"))
         if caps > 0 { parts.append("\(caps) memory capsule\(caps == 1 ? "" : "s")") }
         if let s = o["settings"] as? JSONObject { host.applyPortableSettings(s); parts.append("your settings") }
@@ -257,7 +358,8 @@ enum PortableBackup {
 @MainActor
 enum SetupBundle {
     static func export(_ host: PortableHost) -> JSONObject {
-        var o = PortableBackup.exportFull(host)
+        // Moments come with their pictures while they fit in one Connect message (Android's 4 MB).
+        var o = PortableBackup.exportFull(host, pictureBudget: PortableMemories.setupPictures)
         o["secrets"] = PortableSecrets.read(host.secretStore, PortableSecrets.vault + PortableSecrets.setupOnly)
         return o
     }

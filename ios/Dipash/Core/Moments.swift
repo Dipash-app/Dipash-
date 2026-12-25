@@ -18,6 +18,11 @@ struct Moment: Identifiable, Hashable {
     var line: String = ""
     /// Batch G: the subtitle lines from 10 s before to 10 s after (at most 12), [] without subtitles.
     var scene: [SceneLine] = []
+    /// The file it was saved in (its release name), so playing it again can take the same file; "" in older moments
+    /// and in moments of the user's own files.
+    var release: String = ""
+    /// The film's or show's year, so playing it again doesn't take a sequel or remake; "" in older moments.
+    var year: String = ""
 
     static let noteMax = 120
 
@@ -57,10 +62,10 @@ struct Moment: Identifiable, Hashable {
 
     func json() -> JSONObject {
         ["id": id, "key": key, "title": title, "uri": uri, "origin": origin, "positionMs": positionMs, "durationMs": durationMs, "note": note, "createdAt": createdAt,
-         "line": line, "scene": scene.map { ["ms": $0.ms, "text": $0.text] as JSONObject }]
+         "line": line, "release": release, "year": year, "scene": scene.map { ["ms": $0.ms, "text": $0.text] as JSONObject }]
     }
 
-    /// Older files (no line or scene) load with both empty; unknown fields are ignored.
+    /// Older files (no line, scene, release or year) load with them empty; unknown fields are ignored.
     static func from(_ o: JSONObject) -> Moment? {
         guard let id = o.str("id"), let key = o.str("key"), let pos = o.int64("positionMs") else { return nil }
         let scene = ((o["scene"] as? [Any]) ?? []).compactMap { $0 as? JSONObject }.compactMap { s -> SceneLine? in
@@ -69,7 +74,7 @@ struct Moment: Identifiable, Hashable {
         }
         return Moment(id: id, key: key, title: o.str("title") ?? "", uri: o.str("uri") ?? "", origin: o.str("origin") ?? "",
                       positionMs: pos, durationMs: o.int64("durationMs") ?? 0, note: o.str("note") ?? "", createdAt: o.int64("createdAt") ?? 0,
-                      line: o.str("line") ?? "", scene: scene)
+                      line: o.str("line") ?? "", scene: scene, release: o.str("release") ?? "", year: o.str("year") ?? "")
     }
 }
 
@@ -107,7 +112,69 @@ final class MomentStore {
         write()
     }
 
-    func picture(_ id: String) -> URL { dir.appendingPathComponent("\(id).jpg") }
+    /// Where a moment's frame picture is kept (it may not exist). Always inside the moments folder, whatever the id
+    /// holds ("../x", "/x"), so a crafted backup or setup can't reach a file elsewhere.
+    func picture(_ id: String) -> URL { dir.appendingPathComponent("\(MomentStore.fileName(id)).jpg") }
+
+    /// The bytes of the pictures that exist, for showing how much they add to a backup.
+    func pictureBytes(_ ids: [String]? = nil) -> Int {
+        (ids ?? all.map(\.id)).reduce(0) { sum, id in
+            sum + ((try? FileManager.default.attributesOfItem(atPath: picture(id).path)[.size] as? NSNumber)?.intValue ?? 0)
+        }
+    }
+
+    /// Adds moments from a backup or another device (Android's rules). Never removes or changes one already here: the
+    /// same moment (same id, or the same title within two seconds of the same place) is kept as it is, and only gains
+    /// a picture it didn't have. A picture that isn't a small JPEG is left out; the moment still comes. Returns how
+    /// many were added.
+    @discardableResult
+    func importMoments(_ incoming: [(Moment, Data?)]) -> Int {
+        var added = 0
+        var pictures: [(String, Data)] = []
+        for (raw, pic) in incoming {
+            var m = raw
+            // An id from a file is used in a file name: anything but letters, digits and "-" gets a fresh one.
+            if !MomentStore.safeId(m.id) { m.id = UUID().uuidString.lowercased() }
+            let same = all.first { $0.id == m.id || ($0.key == m.key && abs($0.positionMs - m.positionMs) < 2_000) }
+            let id = same?.id ?? m.id
+            if same == nil {
+                m.note = String(m.note.prefix(Moment.noteMax))
+                all.append(m)
+                added += 1
+            }
+            if let p = pic, MomentStore.isJpeg(p) { pictures.append((id, p)) }
+        }
+        if added > 0 {
+            all.sort { $0.createdAt > $1.createdAt }
+            write()
+        }
+        for (id, bytes) in pictures {
+            let f = picture(id)
+            guard !FileManager.default.fileExists(atPath: f.path) else { continue }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? bytes.write(to: f, options: .atomic)
+        }
+        return added
+    }
+
+    /// A moment's picture is about 30 KB (480 px wide); anything over this isn't one of ours.
+    static let pictureMax = 1_000_000
+
+    static func isJpeg(_ b: Data) -> Bool {
+        guard b.count >= 4, b.count <= pictureMax else { return false }
+        let s = b.startIndex
+        return b[s] == 0xFF && b[s + 1] == 0xD8
+    }
+
+    static func safeId(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 64 && id.unicodeScalars.allSatisfy { ($0 >= "A" && $0 <= "Z") || ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") || $0 == "-" }
+    }
+
+    /// A file name that always stays in the moments folder (Android's rule: a safe id as it is, else a hash of it).
+    static func fileName(_ id: String) -> String {
+        if safeId(id) { return id }
+        return "id-" + ConnectCrypto.sha256(Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
 
     private func write() {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -124,6 +124,9 @@ final class AppModel: ObservableObject, PortableHost {
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons-off-manifests.json")) { offAddons = Addons.decodeList(d) }
         if let d = try? Data(contentsOf: base.appendingPathComponent("settings-portable.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSONObject { settingsExtras = o }
         downloads.attach(self)
+        // Your Year in Film: the record of finishes starts from the finished history already here (once).
+        if library.seedFinishesIfNeeded() { library.save(base.appendingPathComponent("library.json")) }
+        convertOldMomentPictures()
     }
 
     // ---------- Moving between devices (PortableHost) ----------
@@ -232,7 +235,7 @@ final class AppModel: ObservableObject, PortableHost {
                       poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
                       background: "https://images.metahub.space/background/medium/\(imdb)/img")
         library.record(key: s.contentId, title: t, episodeLine: parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil,
-                       position: s.positionMs, duration: s.durationMs)
+                       position: s.positionMs, duration: s.durationMs, countsFinish: false)
         libraryChanged()
     }
 
@@ -430,6 +433,57 @@ final class AppModel: ObservableObject, PortableHost {
 
     // ---------- Moments ----------
 
+    var momentStore: MomentStore? { moments }
+    func momentsChanged() { momentList = moments.all }
+
+    /// A moment's picture for a backup or setup: JPEG only, as Android reads them (`MomentStore.isJpeg`).
+    func momentPictureData(_ id: String) -> Data? {
+        guard let d = try? Data(contentsOf: moments.picture(id)) else { return nil }
+        return MomentStore.isJpeg(d) ? d : AppModel.jpeg(d)
+    }
+
+    /// VLC writes its frame pictures as PNG whatever the name says. Moments keep a small JPEG instead (480 px, about
+    /// 30 KB, like Android's), so backups and other devices can carry it.
+    nonisolated static func jpeg(_ data: Data) -> Data? {
+        guard let img = ImageLoader.decode(data, maxPixels: 480) else { return nil }
+        guard let out = img.jpegData(compressionQuality: 0.8), MomentStore.isJpeg(out) else { return nil }
+        return out
+    }
+
+    /// After Moment: once VLC has written the frame (shortly after), it is turned into a small JPEG off the main thread.
+    func momentPictureTaken(_ id: String) {
+        let file = moments.picture(id)
+        Task.detached(priority: .utility) {
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard let d = try? Data(contentsOf: file), !d.isEmpty else { continue }
+                if !MomentStore.isJpeg(d), let j = AppModel.jpeg(d) { try? j.write(to: file, options: .atomic) }
+                return
+            }
+        }
+    }
+
+    /// Once: pictures saved before this version (VLC's PNG) become small JPEGs, off the main thread.
+    private func convertOldMomentPictures() {
+        let flag = "moment_pictures_jpeg"
+        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        let files = moments.all.map { moments.picture($0.id) }
+        Task.detached(priority: .background) {
+            for f in files {
+                guard let d = try? Data(contentsOf: f), !MomentStore.isJpeg(d), let j = AppModel.jpeg(d) else { continue }
+                try? j.write(to: f, options: .atomic)
+            }
+            UserDefaults.standard.set(true, forKey: flag)
+        }
+    }
+
+    /// What the moments' pictures add to a backup (before base64), and how many moments a backup leaves out.
+    var momentPictureBytes: Int { PortableMemories.pictureBytes(moments) }
+    var momentsLeftOut: Int { PortableMemories.leftOut(moments) }
+
+    /// Your Year in Film's genres and people, looked up once per title (Application Support/year/facts.json).
+    private(set) lazy var yearFacts = YearFactsStore(file: dir.appendingPathComponent("year", isDirectory: true).appendingPathComponent("facts.json"))
+
     @discardableResult
     func addMoment(_ m: Moment) -> Moment { let r = moments.add(m); momentList = moments.all; return r }
     func setMomentNote(_ id: String, _ note: String) { moments.setNote(id, note); momentList = moments.all }
@@ -553,6 +607,7 @@ final class AppModel: ObservableObject, PortableHost {
     func clearHistory() {
         library.progress = [:]
         library.recent = []
+        library.finishes = []
         objectWillChange.send()
         library.save(libraryFile)
     }
@@ -579,8 +634,9 @@ final class AppModel: ObservableObject, PortableHost {
 
     /// Library, watch history and settings in Android's backup format, so either app can restore it.
     /// Keys are never included; add-on addresses only when asked, because they can hold their own keys.
-    func backupFile(includeAddresses: Bool) -> URL? {
-        var out = PortableBackup.exportFull(self)
+    /// `pictures`: the saved moments' pictures go in too (Settings shows how much they add).
+    func backupFile(includeAddresses: Bool, pictures: Bool = false) -> URL? {
+        var out = PortableBackup.exportFull(self, pictureBudget: pictures ? Int.max : 0)
         if !includeAddresses { out["addons"] = nil }
         // Like Android: M3U playlist addresses go in only with the add-on addresses (they can hold a login).
         if includeAddresses { out["playlists"] = sources.playlists.playlists.map { ["name": $0.name, "url": $0.url] } }
@@ -593,6 +649,9 @@ final class AppModel: ObservableObject, PortableHost {
     func restore(from url: URL) async -> String {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // As Android: far above any real backup (200 moments with pictures are about 8 MB), so a wrong file can't fill memory.
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size > 64 * 1024 * 1024 { return "That file is over 64 MB, too large to be a Dipash backup." }
         guard let data = try? Data(contentsOf: url), let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject, ["Dipash", "Cinemora"].contains(o.str("app") ?? "") else {
             return "That file isn't a Dipash backup"
         }
@@ -618,6 +677,7 @@ final class AppModel: ObservableObject, PortableHost {
 
     func forget(_ key: String) {
         library.progress[key] = nil
+        library.forgetFinishes(key)
         objectWillChange.send()
         library.save(libraryFile)
     }

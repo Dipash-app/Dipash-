@@ -29,6 +29,16 @@ struct RecentVideo: Codable, Hashable, Identifiable {
     var fraction: Double { durationMs > 0 ? min(1, max(0, Double(positionMs) / Double(durationMs))) : 0 }
 }
 
+/// One time a film or episode was played to the end (Android's `finishes` record, for Your Year in Film). History
+/// keeps one entry per title, which starting it again or marking it by hand rewrites; this keeps each real finish, so
+/// a past year never changes. `at` is epoch ms; `title` is "Show · S1 E2 · Episode" or the film's name.
+struct Finish: Codable, Hashable {
+    var key: String
+    var at: Int64
+    var title: String
+    var minutes: Int
+}
+
 /// Watchlist and watch progress, kept as one small JSON file on the phone.
 final class LibraryData: Codable {
     var watchlist: [Title] = []
@@ -37,10 +47,14 @@ final class LibraryData: Codable {
     /// When each title last went on or off the watchlist, so the newest change wins between devices.
     var watchlistAt: [String: Date] = [:]
     var favourites: [Title] = []
+    /// Each finish played on this device (or restored from a backup that had them), for Your Year in Film.
+    var finishes: [Finish] = []
+    /// The record was filled once from the finished history already here (as Android's update did).
+    var finishesSeeded = false
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case watchlist, progress, recent, watchlistAt, favourites }
+    enum CodingKeys: String, CodingKey { case watchlist, progress, recent, watchlistAt, favourites, finishes, finishesSeeded }
 
     required init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -49,6 +63,42 @@ final class LibraryData: Codable {
         recent = (try? c.decodeIfPresent([RecentVideo].self, forKey: .recent)) ?? []
         watchlistAt = (try? c.decodeIfPresent([String: Date].self, forKey: .watchlistAt)) ?? [:]
         favourites = (try? c.decodeIfPresent([Title].self, forKey: .favourites)) ?? []
+        finishes = (try? c.decodeIfPresent([Finish].self, forKey: .finishes)) ?? []
+        finishesSeeded = (try? c.decodeIfPresent(Bool.self, forKey: .finishesSeeded)) ?? false
+    }
+
+    // ---------- Finishes (Your Year in Film) ----------
+
+    /// Adds finishes; one already here (same title, same moment) isn't added twice. Returns how many were added.
+    @discardableResult
+    func importFinishes(_ list: [Finish]) -> Int {
+        var have = Set(finishes.map { "\($0.key)|\($0.at)" })
+        var n = 0
+        for f in list where have.insert("\(f.key)|\(f.at)").inserted { finishes.append(f); n += 1 }
+        return n
+    }
+
+    /// Removing a title from history, or marking it not watched, forgets its finishes too.
+    func forgetFinishes(_ key: String) { finishes.removeAll { $0.key == key } }
+
+    /// Once, after updating: the finished history entries already here stand in for the record (finished, dated, with
+    /// a running time; titles marked by hand without one never counted). Returns true when it ran.
+    @discardableResult
+    func seedFinishesIfNeeded() -> Bool {
+        guard !finishesSeeded else { return false }
+        finishesSeeded = true
+        importFinishes(progress.values.compactMap { p in
+            guard p.finished, p.durationMs > 0, p.updatedAt.timeIntervalSince1970 > 0 else { return nil }
+            return Finish(key: p.key, at: Int64((p.updatedAt.timeIntervalSince1970 * 1000).rounded()),
+                          title: p.title.name + (p.episodeLine.map { " · \($0)" } ?? ""), minutes: Int(p.durationMs / 60_000))
+        })
+        return true
+    }
+
+    /// The oldest date this device's history knows (history or finishes), in epoch ms.
+    var oldestHistoryMs: Int64? {
+        let h = progress.values.map { Int64(($0.updatedAt.timeIntervalSince1970 * 1000).rounded()) }.filter { $0 > 0 }
+        return (h + finishes.map(\.at)).min()
     }
 
     /// Opened from the Watch tab: newest first, at most 30.
@@ -106,7 +156,10 @@ final class LibraryData: Codable {
         let dur = progress[key]?.durationMs ?? 0
         if watched {
             progress[key] = Progress(key: key, title: title, episodeLine: episodeLine, positionMs: dur, durationMs: dur, finished: true, updatedAt: now)
-        } else if progress[key] != nil {
+        } else {
+            // "Not watched" by hand: its finishes go too, so Your Year in Film no longer counts it.
+            forgetFinishes(key)
+            guard progress[key] != nil else { return }
             progress[key]?.finished = false
             progress[key]?.positionMs = 0
             progress[key]?.updatedAt = now
@@ -120,9 +173,17 @@ final class LibraryData: Codable {
         return left < min(Int64(Double(duration) * 0.05), 600_000) || Double(position) / Double(duration) > 0.95
     }
 
-    func record(key: String, title: Title, episodeLine: String?, position: Int64, duration: Int64, now: Date = Date()) {
+    /// Playback progress. Becoming finished here (playback reached the end) adds a finish; marking by hand, a Trakt
+    /// import or another device's place (`countsFinish` false) never does.
+    func record(key: String, title: Title, episodeLine: String?, position: Int64, duration: Int64, now: Date = Date(), countsFinish: Bool = true) {
+        let was = progress[key]?.finished == true
+        let finished = LibraryData.isFinished(position: position, duration: duration)
         progress[key] = Progress(key: key, title: title, episodeLine: episodeLine, positionMs: position, durationMs: duration,
-                                 finished: LibraryData.isFinished(position: position, duration: duration), updatedAt: now)
+                                 finished: finished, updatedAt: now)
+        if finished && !was && countsFinish {
+            importFinishes([Finish(key: key, at: Int64((now.timeIntervalSince1970 * 1000).rounded()),
+                                   title: title.name + (episodeLine.map { " · \($0)" } ?? ""), minutes: Int(duration / 60_000))])
+        }
     }
 
     /// Unfinished items with more than 30 seconds watched, newest first.
