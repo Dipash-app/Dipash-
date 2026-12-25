@@ -171,28 +171,6 @@ struct HomeView: View {
     }
 }
 
-/// What both Home looks follow besides loading: Organise Home rows changes, One film tonight's facts (the lists, what's
-/// watched), a key added, and Home coming back to the front (a new evening may have begun; rows that couldn't load ask
-/// again).
-struct HomeFollows: ViewModifier {
-    @EnvironmentObject var app: AppModel
-    @ObservedObject var model: HomeModel
-    @Environment(\.scenePhase) private var phase
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: app.homeLayout) { before, after in Task { await model.layoutChanged(from: before, to: after, app: app) } }
-            .onChange(of: tonightKey) { _, _ in model.updateTonight(app) }
-            .onChange(of: app.tmdbConnected) { _, _ in model.retryReady() }
-            .onChange(of: phase) { _, p in if p == .active { model.updateTonight(app); model.retryReady() } }
-    }
-
-    private var tonightKey: String {
-        let l = app.library
-        return "\(l.watchlist.count)|\(l.favourites.count)|\(l.finishes.count)|\(l.progress.count)|\(l.progress.values.filter(\.finished).count)|\(l.continueWatching.count)|\(model.topRated.count)"
-    }
-}
-
 /// Shimmer blocks where the hero's logo, meta line and button will be.
 struct HeroPlaceholder: View {
     let height: CGFloat

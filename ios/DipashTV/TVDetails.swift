@@ -8,6 +8,8 @@ struct TVDetailsView: View {
     @State private var details: TitleDetails?
     /// A title only TMDB knows ("tmdb:movie:603", from Discover or a person's page), opened through its IMDb id.
     @State private var resolved: Title?
+    /// A TMDB-only title with no IMDb id: shown from TMDB's details, and said plainly why it can't play.
+    @State private var tmdbOnlyNote: String?
     /// With a TMDB key: cast with photos (each opens their page) and titles like this one.
     @State private var extras: TmdbTitleExtras?
     @State private var error: String?
@@ -45,6 +47,7 @@ struct TVDetailsView: View {
                         }
                         if let d = details, t.type == .series, !d.episodes.isEmpty { episodes(d) }
                         if let e = error, details == nil { Text(e).foregroundStyle(Theme.secondary) }
+                        if let n = tmdbOnlyNote { Text(n).font(.callout).foregroundStyle(Theme.secondary) }
                         if t.isImdb, details != nil { behindTheFilm }
                     }
                     .padding(.horizontal, 80)
@@ -276,13 +279,21 @@ struct TVDetailsView: View {
         do {
             var base = title
             if let ref = title.tmdbRef {
-                guard app.tmdbConnected, let imdb = try? await app.tmdb.imdbId(ref), imdb.hasPrefix("tt") else {
-                    throw DipashError.message("This one isn't in the catalog yet, so it can't be opened or played.")
+                guard app.tmdbConnected else { throw DipashError.message("Add your TMDB key in Settings to open this title.") }
+                if let imdb = try? await app.tmdb.imdbId(ref), imdb.hasPrefix("tt") {
+                    base = Title(id: imdb, type: ref.type, name: ref.name, poster: ref.poster ?? "https://images.metahub.space/poster/medium/\(imdb)/img",
+                                 background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                                 logo: "https://images.metahub.space/logo/medium/\(imdb)/img", year: ref.year)
+                    resolved = base
+                } else {
+                    // No IMDb id on TMDB (as Android's Details): TMDB's own details, so the page opens instead of
+                    // dead-ending. The add-ons look streams up by IMDb id, so it can't be played from here.
+                    let d = try await app.tmdb.details(ref.type, tmdbId: ref.tmdbId)
+                    details = d
+                    tmdbOnlyNote = "TMDB has no IMDb id for this title, so your add-ons can't look up streams for it."
+                    if extras == nil { extras = try? await app.tmdb.titleExtras(type: ref.type, tmdbId: ref.tmdbId) }
+                    return
                 }
-                base = Title(id: imdb, type: ref.type, name: ref.name, poster: ref.poster ?? "https://images.metahub.space/poster/medium/\(imdb)/img",
-                             background: "https://images.metahub.space/background/medium/\(imdb)/img",
-                             logo: "https://images.metahub.space/logo/medium/\(imdb)/img", year: ref.year)
-                resolved = base
             }
             let d: TitleDetails
             if base.isImdb {

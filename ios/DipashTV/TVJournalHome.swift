@@ -68,25 +68,40 @@ struct TVJournalHome: View {
     }
 
     private func planInput(_ f: Title?) -> TVJournalPlan.Input {
+        let layout = app.homeLayout
+        // Organise Home rows: the edition's pieces leave out what the user hid; the rows below follow their order.
+        let order = layout.arrange(HomeModel.availableTV(app)).filter { !$0.hidden }
+        let shown = Set(order.map(\.id))
         var i = TVJournalPlan.Input(year: Browse.currentYear())
         i.feature = f
         i.failed = home.error != nil && !home.loading
         i.anniversary = extras?.anniversaries.first != nil
-        i.going = !app.library.continueWatching.isEmpty || !home.upNext.isEmpty
-        i.scenes = !app.momentList.isEmpty
-        i.because = home.because.map { BecauseRow(seed: $0.seed, items: home.filled($0.items), heading: $0.heading) }
+        i.going = (shown.contains(HomeLayout.continueRow) && !app.library.continueWatching.isEmpty)
+            || (shown.contains(HomeLayout.upNext) && !home.upNext.isEmpty)
+        i.scenes = shown.contains(HomeLayout.scenes) && !app.momentList.isEmpty
+        // Only the recommendation rows the user shows (Picked for you and Because you watched are hidden apart).
+        let because = home.because.filter { shown.contains($0.heading == HomeModel.pickedHeading ? HomeLayout.picked : HomeLayout.because) }
+        i.because = because.map { BecauseRow(seed: $0.seed, items: home.filled($0.items), heading: $0.heading) }
         i.topRated = home.filled(home.topRated)
         i.newThisYear = home.filled(home.newThisYear)
         i.movies = home.filled(home.movies)
         i.series = home.filled(home.series)
         i.watchlist = app.library.watchlist
-        i.addonRows = home.addonRows.map {
-            TVJournalRowInput(key: "addon-" + $0.id, kicker: "From \($0.row.addonName)", title: $0.row.name, items: home.filled($0.items))
-        }
         i.double = extras?.doubleFeature != nil
         i.unexpectedId = extras?.unexpected?.title.id
         i.reasons = extras?.reasons != nil
         i.earth = !(extras?.places.isEmpty ?? true)
+        i.tonightId = home.tonight?.title.id
+        i.hideTop = layout.isHidden(HomeLayout.top)
+        i.hideNew = layout.isHidden(HomeLayout.new)
+        i.organise = !home.loading || f != nil
+        // Ready-made rows leave out what the edition already shows, The Unexpected Pick and the day's feature included.
+        let readyTitles = ReadyRows.titles(order: order.map(\.id), ready: home.ready,
+                                           shown: home.shownKeys(app, also: [extras?.unexpected?.title, f].compactMap { $0 }))
+        i.slots = TVJournalPlan.slots(order: order, layout: layout, movies: i.movies, series: i.series, watchlist: i.watchlist,
+                                      newThisYear: i.newThisYear, topRated: i.topRated, because: i.because, pickedHeading: HomeModel.pickedHeading,
+                                      addonRows: home.addonRows.map { (rowId: $0.row.rowId, addonName: $0.row.addonName, items: home.filled($0.items)) },
+                                      tonight: home.tonight != nil, ready: home.ready, readyTitles: readyTitles.mapValues { home.filled($0) })
         return i
     }
 
@@ -143,8 +158,14 @@ struct TVJournalHome: View {
             if let r = extras?.reasons { TVJThreeReasons(reasons: r, focus: $focus) }
         case .earth:
             if let p = extras?.places, !p.isEmpty { TVJSomewhereOnEarth(spots: p, focus: $focus) }
-        case .row(let key, let kicker, let title, let items):
-            TVJRow(kicker: kicker, title: title) { posters("row-" + key, items) }
+        case .row(let r):
+            TVJRow(kicker: r.kicker, title: r.title, sub: r.sub) { posters("row-" + r.key, r.items) }
+        case .tonight(let title):
+            if let t = home.tonight { TVJTonight(film: t, heading: title, focus: $focus) { home.anotherTonight(app) } }
+        case .note(let key, let kicker, let title):
+            TVJReadyNote(model: home, id: key, kicker: kicker, title: title, focus: $focus)
+        case .organise:
+            TVJOrganise(focus: $focus)
         case .end:
             Text("— End of today's edition —")
                 .font(Theme.ui(18, .medium)).tracking(2)
@@ -160,14 +181,17 @@ struct TVJournalHome: View {
     }
 
     private var goingRow: some View {
-        TVJRow(kicker: "Continue your story", title: "Where you left off") {
-            ForEach(Array(app.library.continueWatching.enumerated()), id: \.element.id) { i, p in
+        // Continue Watching and Continue Series hidden in Organise Home rows leave this block too.
+        let cont = app.homeLayout.isHidden(HomeLayout.continueRow) ? [] : app.library.continueWatching
+        let next = app.homeLayout.isHidden(HomeLayout.upNext) ? [] : home.upNext
+        return TVJRow(kicker: "Continue your story", title: "Where you left off") {
+            ForEach(Array(cont.enumerated()), id: \.element.id) { i, p in
                 TVJWideCard(image: p.title.background ?? p.title.poster, name: p.title.name, line: p.episodeLine, fraction: p.fraction,
                             focus: $focus, id: "going|p\(i)") {
                     play.play(TVFormat.target(p), app: app)
                 }
             }
-            ForEach(Array(home.upNext.enumerated()), id: \.element.id) { i, u in
+            ForEach(Array(next.enumerated()), id: \.element.id) { i, u in
                 TVJWideCard(image: u.episode.thumbnail ?? u.show.background, name: u.show.name, line: "\(u.episode.label) · \(u.episode.name)",
                             fraction: nil, focus: $focus, id: "going|u\(i)") {
                     play.play(u.target, app: app)
@@ -178,7 +202,7 @@ struct TVJournalHome: View {
 
     private var scenesRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TVJHeading(kicker: "Your scenes", title: "Moments you saved", sub: "Select plays from that place; hold for more")
+            TVJHeading(kicker: "Your scenes", title: app.homeLayout.nameOf(HomeLayout.scenes, "Moments you saved"), sub: "Select plays from that place; hold for more")
             NavigationLink(value: ScenesLink()) { Text("SEE ALL  →") }
                 .buttonStyle(TVJButtonStyle(kind: .link))
                 .focused($focus, equals: "scenes|all")

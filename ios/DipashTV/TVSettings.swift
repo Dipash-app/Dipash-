@@ -79,6 +79,7 @@ struct TVSettingsView: View {
                     ForEach(JournalPalette.allCases) { p in Text(p.label).tag(p) }
                 }
             }
+            NavigationLink { TVOrganiseRowsView() } label: { Text("Organise Home rows") }
         } header: {
             if Theme.journal {
                 TVJPaneHeading(kicker: "Preferences", title: "Settings").padding(.bottom, 20).textCase(nil)

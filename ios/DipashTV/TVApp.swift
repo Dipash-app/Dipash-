@@ -116,6 +116,8 @@ struct TVDestinations: ViewModifier {
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
             .navigationDestination(for: ScenesLink.self) { _ in TVScenesPage() }
+            .navigationDestination(for: TVOrganiseLink.self) { _ in TVOrganiseRowsView() }
+            .navigationDestination(for: TVTmdbLink.self) { _ in TVTmdbAccountView() }
             // Cinema Journal on TV (only reached with the Journal on).
             .navigationDestination(for: TVFrameLink.self) { TVFrameView(link: $0) }
             .navigationDestination(for: TVFrameListLink.self) { TVFrameListView(link: $0) }
