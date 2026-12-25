@@ -131,6 +131,8 @@ final class MacPlayerModel: ObservableObject {
     private var scoped = false
     /// False once the end was saved as finished (closing then doesn't write an earlier place over it).
     private var saveOnStop = true
+    /// Where to seek once VLC is playing (the saved place); 0 when nothing is pending.
+    private var pendingStartMs: Int64 = 0
     private var activity: NSObjectProtocol?
     private var noticeTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
@@ -177,7 +179,10 @@ final class MacPlayerModel: ObservableObject {
         guard let media = VLCMedia(url: item.url) else { show(PlayerErrors.cantRead); return }
         media.addOption(":network-caching=\(settings.networkCachingMs)")
         for o in PlayerHeaders.vlcOptions(item.headers) { media.addOption(o) }
-        if ms > 0 { media.addOption(":start-time=\(Double(ms) / 1000.0)") }
+        // The saved place is sought once playback has started: with VLC 4's ":start-time" the Mac's VLC counted time
+        // and length from the start point (seen on the mac-check run), which would save wrong places.
+        pendingStartMs = max(0, ms)
+        if ms > 0 { timeMs = ms }
         openedAt = Date()
         player.media = media
         player.play()
@@ -252,7 +257,16 @@ final class MacPlayerModel: ObservableObject {
             buffering = stalled
         }
         if events.sawError && !endedSeen { failed() }
-        if t > 0 { timeMs = t }
+        if pendingStartMs > 0 && started && player.isSeekable && t > 0 {
+            let at = pendingStartMs
+            pendingStartMs = 0
+            seek(at)
+            lastTime = -1
+            return
+        }
+        // A stream that can't seek plays from the start.
+        if pendingStartMs > 0 && started && t > 0 && !player.isSeekable { pendingStartMs = 0 }
+        if t > 0 && pendingStartMs == 0 { timeMs = t }
         if t > 1500 { hadPlayed = true }
         lastTime = t
         if isPlaying && !volumeSet {

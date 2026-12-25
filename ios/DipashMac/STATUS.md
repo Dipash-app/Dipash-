@@ -53,8 +53,17 @@ It uses the same code as the iPhone where it can:
   `ARCHS="x86_64 arm64"`. `lipo -info` shows `x86_64 arm64` for the app and for VLCKit.framework; `vtool` shows
   `minos 13.0` for both slices. The iPhone/iPad and Apple TV apps still compile (`ios-check.yml` on this branch).
 - **Run:** the same workflow builds Debug, ad-hoc signs it, opens it and takes screenshots: Set up, Settings, Search and
-  the player with a public test video (Blender's open-film trailer or Apple's HLS test stream). The first run's video
-  link was dead (404), which showed the problem panel working: "The link has expired".
+  the player with a public test video (Blender's Sintel trailer, CC BY). The first run's video link was dead (404),
+  which showed the problem panel working ("The link has expired"). With a live link, VLC played it on the runner:
+  the clock moved, VLC reported its video output on, 854×480, one sound track, and its own video view filling the
+  window; pause, the controls and full screen showed in the screenshots.
+- **But the picture was black in every screenshot** (windowed and full screen), although VLC said it was drawing.
+  This may be the runner (a virtual Mac; screen capture of VLC's video layer in a VM) or a real problem with VLC's
+  picture inside the window on macOS. **It is the first thing to check on the real Mac.**
+- **Resume start:** with VLC 4's `:start-time` option the Mac's VLC counted time and length from the start point
+  (started 20 s in: 5 s of 32 s instead of 25 s of 52 s), which would save wrong places. The Mac player now seeks to the
+  saved place once playback has started instead. The iPhone and Apple TV players use `:start-time` too; whether
+  their VLC does the same was not checked here.
 - **Core tests on Linux:** `Core/DesktopPlayer.swift` (keys, volume, the 4K rule, save timing, window title) in
   `CoreTests/DesktopPlayerTests.swift`, with all the existing Core tests.
 - **Not tried at all:** a real Intel Mac, and macOS 13 itself (the runner is macOS 15 on Apple silicon; Intel only
@@ -112,6 +121,6 @@ Marked **[checked]** where it was confirmed from Apple's documentation in this s
    add themselves as a Mac tester; install the TestFlight app on the Mac (macOS 13 is enough); then start the build.
    A workflow that signs and uploads (like `ios-testflight.yml`) has not been written: it needs the owner's go-ahead,
    and the signing name and team id must stay out of the public logs.
-5. **Unknowns to settle on the real Mac first:** VLCKit 4.0.0a26 (pre-release) on an Intel Mac with macOS 13 (it
+5. **Unknowns to settle on the real Mac first:** that the picture shows (black on the CI runner), VLCKit 4.0.0a26 (pre-release) on an Intel Mac with macOS 13 (it
    says minos 11.0, but has only been run on Apple silicon), AC3/E-AC3 sound, and the App Sandbox with VLC's network
    access.
