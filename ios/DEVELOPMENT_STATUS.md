@@ -5,7 +5,7 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
-## After 0.12.0 (not built yet): the player when things go wrong, and subtitle tools (catch-up batch 4)
+## 0.13.0 (owner said "Build"): the player when things go wrong, and subtitle tools (catch-up batch 4)
 Ported from Android's PlayerActivity (handleError, showProblem, openExternally, onlineSection/autoAddOnline,
 repeatLine, HoldSeek, showPlaying, the resume note), PlayerErrors and StreamPicker.why. Core tests on Linux: 1864/1864
 (80 new, `CoreTests/Batch4PlayerTests.swift`). Both apps compile on GitHub's Macs. Nothing was run on a phone: none of
@@ -72,7 +72,7 @@ this has been seen working with a real dropped connection, a real VLC error or a
   repeat, hold seek), PlayerScreen.swift (the problem panel and file picker are iPhone-only), PlayFlow.swift ("Chosen"),
   and Core. Apple TV's alert changed in TVPlayer.swift.
 
-## After 0.12.0 (not built yet): Sources and one-tap on iPhone (catch-up batch 3)
+## 0.13.0 (owner said "Build"): Sources and one-tap on iPhone (catch-up batch 3)
 Ported from Android 2.13.14 (Stream filters and Smaller file) and the related 2.13.2 one-tap fixes. Core tests on
 Linux: 1784/1784 (75 new, `CoreTests/SourcesTests.swift`). Both apps compile on GitHub's Macs; nothing was run on a
 phone, so none of the player parts (switching files, the stall prompt, the clip check, add-on subtitles in VLC) have
@@ -134,7 +134,7 @@ been seen working yet.
   source list doesn't count hidden sources); the TV has no Smaller file or Choose another source (no Tools rows), and the stall prompt is iPhone-only.
   Add-on stream subtitles and the clip rule apply on the TV too.
 
-## After 0.12.0 (not built yet): Home and Discovery on iPhone (catch-up batch 2)
+## 0.13.0 (owner said "Build"): Home and Discovery on iPhone (catch-up batch 2)
 Ported from Android 2.13.14 (Organise Home rows) and 2.13.16 (Discovery a, b, c). Core tests on Linux: 1709/1709 (103
 new, `CoreTests/HomeDiscoveryTests.swift`). Both apps compile on GitHub's Macs; nothing was run on a phone.
 - **Organise Home rows** (Settings → Appearance → Organise Home rows, and the link at the end of Home in both looks):
@@ -196,7 +196,7 @@ new, `CoreTests/HomeDiscoveryTests.swift`). Both apps compile on GitHub's Macs; 
   country row with a real key, an evening across 5 am, a backup round trip with Android's file, and the logo tint with
   real logos.
 
-## After 0.12.0 (not built yet): Memories on iPhone (catch-up batch 1)
+## 0.13.0 (owner said "Build"): Memories on iPhone (catch-up batch 1)
 Ported from Android 2.13.15 (Memories 1–3). Core tests on Linux: 1606/1606 (119 new, `CoreTests/MemoriesTests.swift`).
 Both apps compile on GitHub's Macs; nothing was run on a phone.
 - **Saved moments in Back up to a file and Send my setup**, in Android's shape (`moments`: the moment's JSON without
