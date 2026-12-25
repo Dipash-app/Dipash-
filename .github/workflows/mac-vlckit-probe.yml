@@ -15,27 +15,28 @@ jobs:
       matrix:
         version: ["4.0.0a26", "3.6.0"]
     steps:
-      - name: Fetch the pod and inspect its macOS binary
+      - name: Install the pod for macOS and inspect its binary
         env:
           V: ${{ matrix.version }}
         run: |
           set -u
-          pod repo update >/dev/null 2>&1 || true
-          echo "== podspec for VLCKit $V"
-          pod spec cat VLCKit --version="$V" > spec.json 2>/dev/null || pod spec cat VLCKit --version="$V" --regex >spec.json 2>/dev/null || true
-          cat spec.json | head -60
-          URL=$(python3 -c "import json;d=json.load(open('spec.json'));s=d['source'];print(s.get('http',''))" 2>/dev/null)
-          echo "source: $URL"
-          if [ -z "$URL" ]; then echo "No http source in the podspec"; exit 0; fi
-          mkdir dl && cd dl
-          curl -sSL -o pkg "$URL"
-          file pkg
-          (tar xf pkg 2>/dev/null || unzip -q pkg) || true
-          echo "== frameworks found"
-          find . -name "*.framework" -maxdepth 6 | head -40
+          mkdir probe && cd probe
+          printf "platform :osx, '10.13'\ntarget 'Probe' do\n  pod 'VLCKit', '%s'\nend\n" "$V" > Podfile
+          cat > project.yml <<'YML'
+          name: Probe
+          targets:
+            Probe:
+              type: tool
+              platform: macOS
+              sources: []
+          YML
+          brew install xcodegen >/dev/null && xcodegen generate >/dev/null
+          pod install 2>&1 | tail -15 || true
+          echo "== podspec"
+          cat Pods/Local\ Podspecs/VLCKit.podspec.json 2>/dev/null | head -5
+          find ~/Library/Caches/CocoaPods -name "VLCKit*.json" 2>/dev/null | head -3 | xargs -I{} sh -c 'echo {}; grep -E "\"(osx|macos|ios|tvos)\"|http" "{}"'
+          echo "== frameworks"
+          find Pods -name "*.framework" -o -name "*.xcframework" | head -30
           echo "== slices"
-          for b in $(find . -path "*macos*" -name VLCKit -type f -o -path "*macOS*" -name VLCKit -type f -o -path "*Mac*" -name VLCKit -type f | sort -u); do
-            echo "--- $b"; lipo -info "$b"; vtool -show-build "$b" 2>/dev/null | grep -E "platform|minos|sdk" | sort -u
-          done
-          for b in $(find . -name VLCKit -type f | sort -u); do echo "--- $b"; lipo -info "$b"; vtool -show-build "$b" 2>/dev/null | grep -E "platform|minos" | sort -u; done
-          find . -name Info.plist -path "*xcframework*" -maxdepth 3 -exec plutil -p {} \; 2>/dev/null | head -80
+          for b in $(find Pods -name VLCKit -type f | sort -u); do echo "--- $b"; lipo -info "$b" || true; vtool -show-build "$b" 2>/dev/null | grep -E "platform|minos" | sort -u; done
+          for i in $(find Pods -path "*xcframework/Info.plist"); do echo "--- $i"; plutil -p "$i"; done
