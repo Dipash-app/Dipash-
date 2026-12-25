@@ -61,6 +61,15 @@ final class MacPlayerWindows: NSObject, NSWindowDelegate {
 
     private func close() { window?.close() }
 
+    #if DEBUG
+    func autotestPause() { if model?.playing == true { model?.toggle() } }
+    func autotestFullScreenAndPlay() {
+        window?.toggleFullScreen(nil)
+        if model?.playing == false { model?.toggle() }
+    }
+    func autotestFacts() -> String { model?.autotestFacts ?? "no player" }
+    #endif
+
     func windowWillClose(_ notification: Notification) {
         if let k = keyMonitor { NSEvent.removeMonitor(k) }
         keyMonitor = nil
@@ -204,6 +213,15 @@ final class MacPlayerModel: ObservableObject {
         awake(false)
         if scoped { item.url.stopAccessingSecurityScopedResource(); scoped = false }
     }
+
+    #if DEBUG
+    var autotestFacts: String {
+        let size = player.videoSize
+        return "time \(timeMs) ms, length \(lengthMs) ms, playing \(playing), buffering \(buffering), state \(player.state.rawValue), "
+            + "video out \(player.hasVideoOut), video \(Int(size.width))x\(Int(size.height)), audio tracks \(audioTracks.count), "
+            + "subviews \(videoView.subviews.count), problem \(problem?.title ?? "none")"
+    }
+    #endif
 
     // ---------- The twice-a-second poll ----------
 
