@@ -5,6 +5,7 @@ Your personal cinema: a movie and TV app with a powerful player, for sources you
 | Folder | What it is | Status |
 |---|---|---|
 | [`android/`](android/) | Android phone, tablet and TV app (Kotlin, Jetpack Compose, Media3) | Working. See [android/DEVELOPMENT_STATUS.md](android/DEVELOPMENT_STATUS.md) |
+| [`epub-editor/`](epub-editor/) | EPUB editor: a separate web app, not part of Dipash | Working. See [epub-editor/README.md](epub-editor/README.md) |
 | `ios/` | iPhone and iPad app (Swift, SwiftUI, VLCKit) | Not started |
 
 Every push that changes `android/` builds the APK on GitHub Actions. On the default branch it's published to the **Dipash for Android (latest build)** release.

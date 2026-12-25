@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EPUB editor</title>
+<meta name="claude:search" content="An EPUB book editor that runs entirely in the browser. Open an ebook, remove, reorder, split or join its pages, edit text and pictures, find and replace, change the cover and details, then save a new EPUB. Teal desk, white paper pages, red marks for removals. Also known as an ebook editor or a simpler Sigil or Calibre editor.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:opsz,wght@7..72,500;7..72,600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="list">
+<header>
+  <h1 id="bookTitle">EPUB editor</h1>
+  <span id="status" role="status"></span>
+  <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12" transform="translate(0 -3)"/></svg></button>
+  <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0 0 12" transform="translate(0 -3)"/></svg></button>
+  <button id="open">Open</button>
+  <button id="save" class="go">Save<span> EPUB</span></button>
+  <claude-share></claude-share>
+</header>
+<main>
+  <aside>
+    <nav id="tabs" role="tablist" aria-label="Book tools"></nav>
+    <section id="panel" role="tabpanel"></section>
+    <footer id="selbar" hidden></footer>
+  </aside>
+  <article>
+    <div id="docbar">
+      <button id="back" aria-label="Back to the list">‹ List</button>
+      <strong id="docTitle"></strong>
+      <div class="seg" role="group" aria-label="View">
+        <button data-mode="edit">Edit</button><button data-mode="pages">Pages</button><button data-mode="code">Code</button>
+      </div>
+    </div>
+    <div id="tools"></div>
+    <div id="desk"></div>
+  </article>
+</main>
+<dialog id="dlg"><form method="dialog"></form></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="drop" hidden>Drop the EPUB to open it</div>
+<input type="file" id="file" hidden>
+<script src="vendor/jszip.min.js"></script>
+<script src="epub.js"></script>
+<script src="sample.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
