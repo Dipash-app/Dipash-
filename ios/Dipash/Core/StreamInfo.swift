@@ -242,7 +242,8 @@ struct StreamInfo: Hashable {
         else if let m = firstMatch(#"(?<![a-z0-9])(RD|TB|AD|PM)(?![a-z0-9])\s*(instant|cached|\+|⚡)"#, n) { i.debrid = m[1].uppercased() }
         else if has("\(n) \(addonName ?? "")", "torbox") { i.debrid = "TB" }
         else if has("\(n) \(addonName ?? "")", "real[ ._-]?debrid") { i.debrid = "RD" }
-        i.cached = i.debrid != nil && ((tag.map { $0.count > 2 && !$0[2].isEmpty } ?? false) || has(n, "(⚡|instant|cached)"))
+        // "uncached" and "not cached" say the opposite of "cached" (Android 2.13.2).
+        i.cached = i.debrid != nil && ((tag.map { $0.count > 2 && !$0[2].isEmpty } ?? false) || has(n, "(⚡|instant|(?<!un)(?<!not )cached)"))
 
         i.languages = detectLanguages(t, multi: has(t, "\(B)(multi|dual[ ._-]?audio|multi[ ._-]?audio)\(E)"))
         i.multiAudio = has(t, "\(B)(multi|dual[ ._-]?audio|multi[ ._-]?audio)\(E)")

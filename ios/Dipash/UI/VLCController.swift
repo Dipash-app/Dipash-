@@ -39,6 +39,10 @@ final class VLCController: ObservableObject {
     private var lastTime: Int64 = -1
     /// When VLC's clock last moved.
     private var lastAdvance = Date()
+    /// When the user last seeked (a stall right after a seek isn't counted towards "Keeps stopping to load").
+    private(set) var lastSeek = Date.distantPast
+    /// When another file was put in (`replace`): the old one stopping just after isn't the end of the new one.
+    private var replacedAt = Date.distantPast
     private var volumeSet = false
     /// VLC reported Opening/Playing/Paused at least once (before play() takes effect VLC 4 says Stopped).
     private var started = false
@@ -78,6 +82,24 @@ final class VLCController: ObservableObject {
         startPolling()
     }
 
+    /// Another file in the same player, at `startMs` (Smaller file, and back): the state starts over, the screen,
+    /// picture in picture, colour and equaliser stay.
+    func replace(_ url: URL, startMs: Int64, cachingMs: Int, headers: [String: String]) {
+        started = false
+        ended = false
+        failed = false
+        tracksReady = false
+        buffering = true
+        lengthMs = 0
+        timeMs = max(0, startMs)
+        lastTime = -1
+        lastAdvance = Date()
+        volumeSet = false
+        events.reset()
+        replacedAt = Date()
+        open(url, startMs: startMs, cachingMs: cachingMs, headers: headers)
+    }
+
     private func startPolling() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -105,7 +127,7 @@ final class VLCController: ObservableObject {
             failed = true
         case .stopped, .stopping:
             // Played and then stopped by itself = the end of the file; never got going = it couldn't be played.
-            if started && !stopping && !ended && !failed {
+            if started && !stopping && !ended && !failed && Date().timeIntervalSince(replacedAt) > 3 {
                 if events.sawError || timeMs <= 0 { failed = true } else { ended = true }
             }
         default:
@@ -133,11 +155,13 @@ final class VLCController: ObservableObject {
         pipWindow?.invalidatePlaybackState()
     }
     func jump(_ seconds: Int32) {
+        lastSeek = Date()
         if seconds >= 0 { player.jumpForward(Double(seconds)) } else { player.jumpBackward(Double(-seconds)) }
         timeMs = max(0, timeMs + Int64(seconds) * 1000)
         pipWindow?.invalidatePlaybackState()
     }
     func seek(_ ms: Int64) {
+        lastSeek = Date()
         player.time = VLCTime(int: Int32(clamping: max(0, ms)))
         timeMs = max(0, ms)
         pipWindow?.invalidatePlaybackState()
@@ -214,6 +238,9 @@ final class VLCController: ObservableObject {
 
     /// Adds a subtitle file (downloaded first) and shows it.
     func addSubtitle(_ file: URL) { player.addPlaybackSlave(file, type: .subtitle, enforce: true); objectWillChange.send() }
+
+    /// A subtitle link that came with an add-on stream: listed in the subtitle tracks, not switched on by itself.
+    func addSubtitleLink(_ url: URL) { player.addPlaybackSlave(url, type: .subtitle, enforce: false) }
 
     /// Saves the current picture as a JPEG (VLC writes it shortly after). Width 0 keeps the video's own size.
     /// VLCKit 4 raises an Objective-C exception when there's no picture, so it's only asked when there is one.
@@ -345,6 +372,7 @@ private final class VLCEvents: NSObject, VLCMediaPlayerDelegate {
     private let lock = NSLock()
     private var error = false
     var sawError: Bool { lock.lock(); defer { lock.unlock() }; return error }
+    func reset() { lock.lock(); error = false; lock.unlock() }
 
     @objc(mediaPlayerStateChanged:)
     func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {

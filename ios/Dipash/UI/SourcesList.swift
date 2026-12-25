@@ -25,6 +25,8 @@ struct SourcesView: View {
     /// An add-on library sync running in the background, by label.
     @State private var syncing: String?
     @State private var notice: String?
+    /// Stream filters: "Show them" brings the hidden sources back for this page.
+    @State private var showFiltered = false
 
     /// VLC on iPhone and iPad has no Dolby Vision decoder: DV-only files get the colour warning.
     private let dolbyVisionSupported = false
@@ -32,7 +34,12 @@ struct SourcesView: View {
     private var hasStreamAddons: Bool { !app.streamAddons(type: target.title.type, videoId: target.videoId).isEmpty }
     private var debridName: String? { app.torrentService?.name }
     private var cacheName: String? { app.cacheService?.name }
-    private var shownGroups: [AddonStreams] { play.groups.filter { filter == nil || $0.addonName == filter } }
+    private var streamFilter: StreamFilter { app.settings.streamFilter }
+    /// The add-ons' answers without what the stream filters hide, and how many they hide.
+    private var filtered: (groups: [AddonStreams], hidden: Int) { streamFilter.apply(play.groups, title: target.title.name) }
+    private func shownGroups(_ f: (groups: [AddonStreams], hidden: Int)) -> [AddonStreams] {
+        (showFiltered ? play.groups : f.groups).filter { filter == nil || $0.addonName == filter }
+    }
 
     var body: some View {
         NavigationStack {
@@ -47,9 +54,11 @@ struct SourcesView: View {
                         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("\(s)…").font(.footnote).foregroundStyle(Theme.secondary) }
                             .padding(.horizontal, 20).padding(.vertical, 4)
                     }
+                    let f = filtered
+                    if f.hidden > 0 { filteredLine(f) }
                     if !hasStreamAddons { noAddons }
                     if StreamList.needsDebrid(play.groups, debridConnected: app.debridConnected) { debridBanner }
-                    ForEach(shownGroups) { g in group(g) }
+                    ForEach(shownGroups(f)) { g in group(g) }
                 }
                 .padding(.bottom, 32)
             }
@@ -117,6 +126,19 @@ struct SourcesView: View {
         }
     }
 
+    /// "3 sources hidden by your filters · Show them", or that the filters hide every source found.
+    private func filteredLine(_ f: (groups: [AddonStreams], hidden: Int)) -> some View {
+        let all = !f.groups.contains { g in g.streams.contains { !$0.isAction } } && !play.groups.contains { $0.loading }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(StreamList.filteredLine(hidden: f.hidden, all: all, showing: showFiltered))
+                .font(.footnote).foregroundStyle(all && !showFiltered ? errorColor : Theme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(showFiltered ? "Hide them" : "Show them") { showFiltered.toggle() }
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.gold)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 4)
+    }
+
     private var noAddons: some View {
         VStack(spacing: 8) {
             Text("No stream add-ons installed").font(.headline).foregroundStyle(Theme.text)
@@ -154,7 +176,7 @@ struct SourcesView: View {
         let langs = [app.settings.preferredAudio, app.settings.fallbackAudio].filter { !$0.isEmpty }
         // Probably another title (the add-on matched it loosely): last, and marked on the card.
         let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
-        let ordered = StreamList.ordered(g.streams, languages: langs).enumerated()
+        let ordered = StreamList.ordered(g.streams, languages: langs, filter: streamFilter, title: target.title.name).enumerated()
             .sorted { ((StreamMatch.mismatch($0.element, match) == nil ? 0 : 1), $0.offset) < ((StreamMatch.mismatch($1.element, match) == nil ? 0 : 1), $1.offset) }
             .map(\.element)
         ForEach(ordered) { s in

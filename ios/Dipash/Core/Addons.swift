@@ -60,6 +60,12 @@ struct Addon: Identifiable, Hashable {
     var base: String { url.hasSuffix("/manifest.json") ? String(url.dropLast("/manifest.json".count)) : url.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
 }
 
+/// A subtitle file an add-on sends with a stream (`subtitles: [{url, lang}]`), offered in the player's subtitle list.
+struct StreamSubtitle: Hashable {
+    var url: String
+    var lang: String?
+}
+
 /// One playable option from an add-on.
 struct AddonStream: Identifiable, Hashable {
     var id = UUID()
@@ -74,6 +80,7 @@ struct AddonStream: Identifiable, Hashable {
     var ytId: String?
     var headers: [String: String] = [:]
     var videoSize: Int64?
+    var subtitles: [StreamSubtitle] = []
 
     var info: StreamInfo { StreamInfo.parse(name: name, description: description, filename: filename, addonName: addonName, videoSize: videoSize) }
     var label: String {
@@ -154,10 +161,21 @@ enum Addons {
                 externalUrl: s.str("externalUrl"),
                 ytId: s.str("ytId"),
                 headers: headers,
-                videoSize: hints?.int64("videoSize").flatMap { $0 > 0 ? $0 : nil }
+                videoSize: hints?.int64("videoSize").flatMap { $0 > 0 ? $0 : nil },
+                subtitles: parseStreamSubtitles(s)
             )
             return (st.url != nil || st.infoHash != nil || st.externalUrl != nil || st.ytId != nil) ? st : nil
         }
+    }
+
+    /// A stream's own subtitles (Android Addons.kt): web links only, at most 30, the language as the add-on wrote it.
+    static func parseStreamSubtitles(_ s: JSONObject) -> [StreamSubtitle] {
+        var seen = Set<String>()
+        return Array(s.objs("subtitles").compactMap { o -> StreamSubtitle? in
+            guard let u = o.str("url")?.trimmingCharacters(in: .whitespaces), u.lowercased().hasPrefix("http"), seen.insert(u).inserted else { return nil }
+            let lang = (o.str("lang") ?? o.str("language"))?.trimmingCharacters(in: .whitespaces)
+            return StreamSubtitle(url: u, lang: lang?.isEmpty == true ? nil : lang)
+        }.prefix(30))
     }
 
     static func streams(from addon: Addon, type: TitleType, videoId: String) async -> AddonStreams {

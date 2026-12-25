@@ -189,6 +189,14 @@ struct StreamingSettings: View {
                      : "Play always opens the list of sources so you choose.")
             }
             Section {
+                NavigationLink { StreamFiltersView() } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Stream filters")
+                        Text(app.settings.streamFilter.summary).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+            }
+            Section {
                 Toggle("Download on Wi-Fi only", isOn: $app.settings.downloadWifiOnly)
                 LabeledContent("Space used", value: Downloads.bytes(app.downloads.storageUsed))
             } header: { Text("Downloads") } footer: {
@@ -862,14 +870,11 @@ struct OneTapOrderView: View {
                 if addQuality == "2160p" && !app.settings.oneTap4K { Text("Turn on Allow 4K below to add a 4K step.") }
             }
             Section {
-                Picker("Largest file", selection: $app.settings.maxSizeGb) {
-                    ForEach(AppSettings.sizeChoices, id: \.self) { Text("\(Int($0)) GB").tag($0) }
-                }
                 Toggle("Allow REMUX", isOn: $app.settings.oneTapRemux)
                 Toggle("Allow 4K", isOn: $app.settings.oneTap4K)
                 Toggle("Allow WEB releases on Real-Debrid", isOn: $app.settings.oneTapWebOnRd)
             } header: { Text("Rules") } footer: {
-                Text("Nothing over 10 GB is ever picked. REMUX and 4K files are large and slow to start; Real-Debrid often refuses WEB releases. CAM and TS copies are never picked.")
+                Text("Nothing over 10 GB is ever picked; for a smaller limit, set Largest file in Settings → Streaming → Stream filters. REMUX and 4K files are large and slow to start; Real-Debrid often refuses WEB releases. CAM and TS copies are never picked.")
             }
             Section {
                 Button("Back to the default order") { app.settings.oneTapOrder = [] }
@@ -879,5 +884,66 @@ struct OneTapOrderView: View {
         .environment(\.editMode, .constant(.active))
         .navigationTitle("One-tap order")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Stream filters (Android 2.13.14, Settings → Streaming): words to hide, words to put first and a largest file size.
+/// Kept on this device only (not in backups, the sync file or Send my setup), because what plays well differs between
+/// devices.
+struct StreamFiltersView: View {
+    @EnvironmentObject var app: AppModel
+    @State private var hide = ""
+    @State private var prefer = ""
+    @State private var loaded = false
+
+    private var f: StreamFilter { app.settings.streamFilter }
+    private var changed: Bool { StreamFilter.parseWords(hide) != f.hide || StreamFilter.parseWords(prefer) != f.prefer }
+
+    var body: some View {
+        SettingsPage(title: "Stream filters") {
+            Section {
+                TextField("CAM, HDTS, HDCAM", text: $hide, axis: .vertical)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("Hide sources with") }
+            Section {
+                TextField("Hindi, AMZN", text: $prefer, axis: .vertical)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("Put first") } footer: {
+                Text("Separate words with commas. Whole words only, in the release name, never the film's own title: hiding “Hindi” keeps “Hindi Medium”. A word put first also matches the add-on's language flags.")
+            }
+            Section {
+                Button(changed ? "Save words" : "Words saved") {
+                    let n = StreamFilter(hide: StreamFilter.parseWords(hide), prefer: StreamFilter.parseWords(prefer), maxGb: f.maxGb)
+                    app.settings.streamFilter = n
+                    hide = n.hide.joined(separator: ", ")
+                    prefer = n.prefer.joined(separator: ", ")
+                }
+                .disabled(!changed)
+            }
+            Section {
+                Picker("Largest file", selection: Binding(get: { f.maxGb ?? 0 }, set: { v in
+                    app.settings.streamFilter = StreamFilter(hide: f.hide, prefer: f.prefer, maxGb: v > 0 ? v : nil)
+                })) {
+                    ForEach(StreamFilter.sizes, id: \.self) { gb in Text(gb.map { StreamFilter.gb($0) } ?? "Any size").tag(gb ?? 0) }
+                }
+            } footer: {
+                Text("Applies to one-tap Play, prepared links, downloads and the source list, which says how many it hides and can show them. Kept on this device only: backups, the sync file and Send my setup leave it alone. Files with no size shown are kept.")
+            }
+            if !f.isEmpty {
+                Section {
+                    Button("Turn filters off", role: .destructive) {
+                        app.settings.streamFilter = StreamFilter()
+                        hide = ""
+                        prefer = ""
+                    }
+                }
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            hide = f.hide.joined(separator: ", ")
+            prefer = f.prefer.joined(separator: ", ")
+        }
     }
 }

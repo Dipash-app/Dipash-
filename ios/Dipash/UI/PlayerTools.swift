@@ -133,6 +133,7 @@ struct ToolsPanel: View {
         case .controls: controlsPage
         case .findLine: FindLinePage(model: model, lines: model.lines)
         case .askMovie: AskMovieHost(model: model)
+        case .smaller: smallerPage
         }
     }
 
@@ -142,6 +143,12 @@ struct ToolsPanel: View {
         row("Picture", model.picture.label, icon: "aspectratio") { model.push(.picture) }
         row("Colour", model.settings.color.summary, icon: "circle.lefthalf.filled") { model.push(.colour) }
         row("Sound", soundSummary, icon: "slider.vertical.3") { model.push(.sound) }
+        if let least = model.lighter.map(\.gb).min() {
+            row("Smaller file", "\(model.lighter.count) lighter · from " + String(format: "%.1f GB", least), icon: "arrow.down.right.and.arrow.up.left") { model.push(.smaller) }
+        }
+        if model.canSwitch {
+            row("Choose another source", "Carries on from here", icon: "list.bullet.rectangle", chevron: false) { model.chooseAnotherSource() }
+        }
         section("Find your place")
         if model.hasCast { row("Who's in this", nil, icon: "person.2") { model.push(.people) } }
         row("Time Machine", model.bookmarks.isEmpty ? nil : "\(model.bookmarks.count) bookmark\(model.bookmarks.count == 1 ? "" : "s")", icon: "clock.arrow.circlepath") { model.push(.timeMachine) }
@@ -179,6 +186,27 @@ struct ToolsPanel: View {
         section("Expert")
         row("Playback info", nil, icon: "chart.bar.xaxis") { model.push(.info) }
         note("Gestures and the seek step are in Settings → Player.")
+    }
+
+    /// Smaller file (Android 2.13.14): up to 3 lighter files of the same title, ready now.
+    @ViewBuilder private var smallerPage: some View {
+        if let s = model.switching {
+            HStack(spacing: 10) { ProgressView().tint(Self.ink); Text(s).font(.subheadline) }.padding(12)
+        } else if let p = model.switchProblem {
+            note(p)
+        } else if model.lighter.isEmpty {
+            note("No lighter file of this \(model.titleKind) is ready right now.")
+        } else {
+            note("Playing now: \(model.currentFileLabel). A lighter file of the same \(model.titleKind) starts where you are; this one keeps playing until it's ready, and stays if the new one doesn't start.")
+            ForEach(Array(model.lighter.enumerated()), id: \.offset) { _, opt in
+                row([opt.label, opt.detail].filter { !$0.isEmpty }.joined(separator: " · "), opt.languageNote, icon: "arrow.down.right.and.arrow.up.left", chevron: false) {
+                    model.switchToLighter(opt)
+                }
+            }
+        }
+        if model.canSwitch && model.switching == nil {
+            row("Choose another source", nil, icon: "list.bullet.rectangle", chevron: false) { model.chooseAnotherSource() }
+        }
     }
 
     private var soundSummary: String {

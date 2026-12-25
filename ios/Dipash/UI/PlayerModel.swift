@@ -9,6 +9,8 @@ enum ToolPage: Hashable {
     case findLine
     /// Questions about the dialogue so far, on Apple's on-device model (iPhone and iPad, iOS 26).
     case askMovie
+    /// Lighter files of the same title, ready to play (Android 2.13.14 Smaller file).
+    case smaller
 
     var title: String {
         switch self {
@@ -31,6 +33,7 @@ enum ToolPage: Hashable {
         case .controls: return "Controls"
         case .findLine: return "Find a line"
         case .askMovie: return "Ask the Movie"
+        case .smaller: return "Smaller file"
         }
     }
 }
@@ -46,7 +49,8 @@ struct WhoCardShow: Identifiable, Equatable {
 /// screen's views stay simple. All periodic work rides on VLC's twice-a-second poll; no other timer runs.
 @MainActor
 final class PlayerModel: ObservableObject, PlayerGestureHandler {
-    let item: PlayerItem
+    /// What is playing; changes only when Smaller file switches to a lighter copy (and back if it fails).
+    private(set) var item: PlayerItem
     let vlc: VLCController
     private(set) var settings: AppSettings
     weak var app: AppModel?
@@ -163,6 +167,25 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private var castLoading = false
     /// The next episode is starting: nothing more to do here.
     private var leaving = false
+    // Smaller file and the "Keeps stopping to load" prompt (Android 2.13.14 LighterFile)
+    /// Lighter ready files of this title, worked out when Tools opens or the prompt is due (no network call).
+    @Published private(set) var lighter: [LighterFile.Option] = []
+    @Published private(set) var lighterPill = false
+    /// "Getting the 720p file…" while the chosen file's link is fetched; the film keeps playing.
+    @Published private(set) var switching: String?
+    @Published private(set) var switchProblem: String?
+    private var stalls = LighterFile.StallCounter()
+    private var wasBuffering = false
+    private var playedReady = false
+    private struct PendingSwitch { let old: PlayerItem; let option: LighterFile.Option; let wasPlaying: Bool; let positionMs: Int64; let at: Date }
+    private var pendingSwitch: PendingSwitch?
+    private var pauseWhenPlaying = false
+    private var switchTask: Task<Void, Never>?
+    private var pillTask: Task<Void, Never>?
+    /// One-tap's link checked for an add-on's short "not available" clip (once per opening).
+    private var checkedPlaceholder = false
+    /// Subtitle files the user added (Find online), put back after a switch to another file.
+    private var addedSubtitles: [URL] = []
     // Invisible Assistant
     private var offered: Segment?
     private var offeredByHand = false
@@ -246,6 +269,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         // so for those servers the same login goes in the address handed to VLC (in memory only; item.url stays clean).
         vlc.open(MediaSources.isSourceKey(item.target.key) ? SourceLoginURL.embedded(item.url, headers: item.headers) : item.url,
                  startMs: item.startMs, cachingMs: settings.networkCachingMs, headers: item.headers)
+        addStreamSubtitles()
         if !PlayerSpeed.same(speed, 1) { vlc.setRate(Float(speed)) }
         vlc.setSubtitleDelay(ms: subDelayMs)
         UIApplication.shared.isIdleTimerDisabled = true
@@ -278,7 +302,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         lines.cancel()
         pictures?.cancel()
         pictures = nil
-        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask, whoTask] { t?.cancel() }
+        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask, whoTask, switchTask, pillTask] { t?.cancel() }
         for o in appObservers { NotificationCenter.default.removeObserver(o) }
         appObservers = []
         vlc.stop()
@@ -293,6 +317,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         lastSave = Date()
         let len = vlc.lengthMs
         guard len > 0 else { return }
+        // An add-on's short "not available" clip: its place isn't saved, so the real video's saved place stays.
+        if item.watchdog, item.stream != nil, StartWatchdog.isPlaceholder(durationMs: len, expectedMs: item.expectDurationMs) { return }
         app?.record(key: item.target.key, title: item.target.title, episodeLine: item.target.episodeLine,
                     position: finished ? len : vlc.timeMs, duration: len)
     }
@@ -308,6 +334,12 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
                                   picture: (t > 0 && vlc.hasPicture) || t > 1500, failed: vlc.failed || problem != nil)
             if s != startStep { startStep = s }
         }
+        // Smaller file: the switch got going, or didn't (then back to the file that was playing).
+        if let sw = pendingSwitch {
+            if vlc.failed || vlc.ended || Date().timeIntervalSince(sw.at) > 20 { switchBack(); return }
+            if vlc.playing && vlc.hasPicture && !vlc.buffering && vlc.timeMs > 0 { switchDone() }
+        }
+        if pauseWhenPlaying && vlc.playing && vlc.timeMs > 0 { pauseWhenPlaying = false; vlc.pause() }
         if vlc.playing != wasPlaying { wasPlaying = vlc.playing; playingChanged() }
         if vlc.tracksReady && !tracksApplied { tracksApplied = true; tracksReady() }
         if vlc.ended && !wasEnded { wasEnded = true; ended(); return }
@@ -334,6 +366,20 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             play?.slowStart(item, app: app)
             return
         }
+        // One-tap got the add-on's short "not available" clip instead of the video: try the next source (Android 2.13.2).
+        if item.watchdog, !checkedPlaceholder, item.stream != nil, let app, vlc.playing, t > 1000, vlc.lengthMs > 0 {
+            checkedPlaceholder = true
+            if StartWatchdog.isPlaceholder(durationMs: vlc.lengthMs, expectedMs: item.expectDurationMs) {
+                CrashLog.note("Player: \(item.stream?.addonName ?? "the add-on") sent a \(vlc.lengthMs / 1000) s clip; trying the next source")
+                watchdogDone = true
+                leaving = true
+                play?.slowStart(item, app: app, clip: true)
+                return
+            }
+        }
+        #if os(iOS)
+        stallTick()
+        #endif
         if let target = ab.loopTarget(t) { vlc.seek(target) }
         checkCredits(t)
         tickSleep()
@@ -527,6 +573,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
 
     private func prepare(_ page: ToolPage) {
         switch page {
+        case .tools: refreshLighter()
+        case .smaller: refreshLighter(); switchProblem = nil
         case .people: loadCast()
         case .person(let id): loadPerson(id)
         case .info: stats = statsText()
@@ -838,7 +886,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         }
     }
 
-    func addSubtitle(_ file: URL) { CrashLog.note("Player: adding subtitles \(file.lastPathComponent)"); vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); lines.use(file); flash("Subtitles added") }
+    func addSubtitle(_ file: URL) { CrashLog.note("Player: adding subtitles \(file.lastPathComponent)"); addedSubtitles.append(file); vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); lines.use(file); flash("Subtitles added") }
 
     /// Find a line / Ask the Movie: "Get subtitles to search" (searching only; nothing goes on screen).
     func fetchLinesToSearch() { if let app { lines.fetch(app: app, item: item) } }
@@ -1357,5 +1405,144 @@ final class TimelinePictures {
     nonisolated private static func decodeSheet(_ data: Data) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+}
+
+// ---------- Smaller file, another source, stream subtitles (Android 2.13.14) ----------
+
+extension PlayerModel {
+    /// This video came from a title's sources, so another file can be chosen.
+    var canSwitch: Bool { item.stream != nil && play != nil && app != nil }
+
+    /// "Film" or "episode", for the Smaller file page.
+    var titleKind: String { item.target.episode == nil ? "film" : "episode" }
+
+    var currentFileLabel: String { item.stream.map(LighterFile.currentLabel) ?? item.line }
+
+    /// Works out the lighter files again from the add-ons' latest answers for this video.
+    func refreshLighter() {
+        guard let s = item.stream, let app, let play, pendingSwitch == nil else { lighter = []; return }
+        lighter = play.lighterOptions(item.target, current: s, app: app)
+    }
+
+    /// Subtitles the add-on sent with this stream go in the subtitle list (not switched on by themselves).
+    fileprivate func addStreamSubtitles() {
+        for sub in item.stream?.subtitles ?? [] {
+            if let u = URL(string: sub.url) { vlc.addSubtitleLink(u) }
+        }
+    }
+
+    /// Player → Tools → Choose another source: keeps the position and opens this title's source list.
+    func chooseAnotherSource() {
+        guard let app, let play, item.stream != nil else { return }
+        let pos = vlc.timeMs > 0 ? vlc.timeMs : item.startMs
+        save()
+        leaving = true
+        closePanel()
+        play.chooseAnotherSource(item, positionMs: pos, app: app)
+    }
+
+    /// The pill was tapped: the Smaller file page.
+    func openSmallerFromPill() {
+        pillTask?.cancel()
+        withAnimation { lighterPill = false }
+        open(.smaller)
+    }
+
+    func dismissLighterPill() {
+        pillTask?.cancel()
+        withAnimation { lighterPill = false }
+    }
+
+    /// Gets the lighter file's link while this one plays, then switches at the same position.
+    func switchToLighter(_ opt: LighterFile.Option) {
+        guard let app, let play, pendingSwitch == nil else { return }
+        switching = "Getting the \(opt.label) file…"
+        switchProblem = nil
+        switchTask?.cancel()
+        let target = item.target
+        switchTask = Task { [weak self] in
+            let work = Task { @MainActor in try await play.link(for: opt.stream, target: target, app: app) }
+            let timer = Task { try? await Task.sleep(nanoseconds: 45_000_000_000); work.cancel() }
+            let url = try? await work.value
+            timer.cancel()
+            guard let self, !Task.isCancelled else { return }
+            self.switching = nil
+            guard let url, self.started else {
+                CrashLog.note("Smaller file: no link")
+                self.switchProblem = "Couldn't get that file, so this one carries on."
+                return
+            }
+            self.closePanel()
+            let position = self.vlc.timeMs > 0 ? self.vlc.timeMs : self.item.startMs
+            self.pendingSwitch = (PendingSwitch(old: self.item, option: opt, wasPlaying: self.vlc.playing, positionMs: position, at: Date()))
+            var next = PlayerItem(target: target, url: url, line: StreamPicker.describe(opt.info, addonName: opt.stream.addonName),
+                                  startMs: position, stream: opt.stream, headers: opt.stream.headers)
+            next.timing = self.item.timing
+            self.replaceItem(next, at: position)
+            self.flash("Switching to \(opt.label)…")
+        }
+    }
+
+    /// Opens `next` in the same VLC player at `ms` (the screen, tools and settings stay).
+    fileprivate func replaceItem(_ next: PlayerItem, at ms: Int64) {
+        item = next
+        wasFailed = false
+        wasEnded = false
+        tracksApplied = false
+        watchdogDone = true
+        checkedPlaceholder = true
+        wasBuffering = false
+        vlc.replace(item.url, startMs: ms, cachingMs: settings.networkCachingMs, headers: item.headers)
+        addStreamSubtitles()
+        for f in addedSubtitles { vlc.addSubtitle(f) }
+        if !PlayerSpeed.same(speed, 1) { vlc.setRate(Float(speed)) }
+        vlc.setSubtitleDelay(ms: subDelayMs)
+        updateNowPlaying()
+    }
+
+    fileprivate func switchDone() {
+        guard let sw = pendingSwitch else { return }
+        pendingSwitch = nil
+        stalls.reset()
+        lighter = []
+        // A film paused before the switch stays paused.
+        if !sw.wasPlaying { vlc.pause() }
+        CrashLog.note("Smaller file: now \(sw.option.label)")
+        flash("Smaller file · \(sw.option.label)")
+    }
+
+    /// The lighter file didn't start: back to the one that was playing, where it had got to.
+    fileprivate func switchBack() {
+        guard let sw = pendingSwitch else { return }
+        pendingSwitch = nil
+        play?.refuseLighter(item.target, sw.option.stream)
+        CrashLog.note("Smaller file: \(sw.option.label) didn't start; back to the old file")
+        let pos = max(sw.positionMs, vlc.timeMs)
+        replaceItem(sw.old, at: pos)
+        pauseWhenPlaying = !sw.wasPlaying
+        lighter = []
+        flash("The smaller file didn't start, so this one carries on")
+    }
+
+    /// Re-buffering again and again (not after a seek): offer a smaller file quietly, once per file, for 20 s.
+    fileprivate func stallTick() {
+        let buffering = vlc.buffering && !vlc.failed
+        if vlc.playing && !buffering && pictureUp { playedReady = true }
+        defer { wasBuffering = buffering }
+        guard buffering, !wasBuffering, playedReady, pendingSwitch == nil, canSwitch else { return }
+        if Date().timeIntervalSince(vlc.lastSeek) < 3 { return }
+        guard stalls.stall(Date().timeIntervalSince(openedAt)) else { return }
+        refreshLighter()
+        // A stall with nothing to offer, or behind a panel, the lock or picture in picture, doesn't use it up.
+        guard !lighter.isEmpty, panel.isEmpty, !locked, !vlc.pipActive else { return }
+        stalls.shown()
+        withAnimation { lighterPill = true }
+        pillTask?.cancel()
+        pillTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            withAnimation { self.lighterPill = false }
+        }
     }
 }

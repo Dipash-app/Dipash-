@@ -366,7 +366,15 @@ final class AppModel: ObservableObject, PortableHost {
     var pickerPrefs: StreamPicker.Prefs {
         StreamPicker.Prefs(maxGb: settings.effectiveMaxGb, languages: [settings.preferredAudio, settings.fallbackAudio].filter { !$0.isEmpty },
                            order: StreamPicker.order(from: settings.oneTapOrder), allowRemux: settings.oneTapRemux,
-                           allow4K: settings.oneTap4K, webOnRealDebrid: settings.oneTapWebOnRd)
+                           allow4K: settings.oneTap4K, webOnRealDebrid: settings.oneTapWebOnRd,
+                           filter: settings.streamFilter)
+    }
+
+    /// One-tap's rules for a title: the stream filters' words match the release text without the title's own words.
+    func pickerPrefs(for target: PlayTarget) -> StreamPicker.Prefs {
+        var p = pickerPrefs
+        p.title = target.title.name
+        return p
     }
 
     // ---------- Library ----------

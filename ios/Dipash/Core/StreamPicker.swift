@@ -46,8 +46,13 @@ enum StreamPicker {
     /// Lower is better; nil means one-tap must not pick it.
     /// The first step that matches gives the rank; anything else that passes the rules comes after every step.
     static func rank(_ info: StreamInfo, service: String?, maxGb: Double = StreamPicker.maxGb, prefs: Prefs = Prefs(), ignoreLimits: Bool = false) -> Int? {
+        rank(info, service: service, maxGb: maxGb, prefs: prefs, ignoreLimits: ignoreLimits, gb: info.sizeGb)
+    }
+
+    /// `gb`: the file's size as one-tap counts it (nil: unknown, e.g. a season pack's size over the limit).
+    static func rank(_ info: StreamInfo, service: String?, maxGb: Double = StreamPicker.maxGb, prefs: Prefs = Prefs(), ignoreLimits: Bool = false, gb: Double?) -> Int? {
         if info.source == "REMUX" && !prefs.allowRemux && !ignoreLimits { return nil }
-        if let gb = info.sizeGb, gb > min(maxGb, StreamPicker.maxGb), !ignoreLimits { return nil }
+        if let gb, gb > min(maxGb, StreamPicker.maxGb), !ignoreLimits { return nil }
         let res: Int
         switch info.resolution {
         case "1080p": res = 0
@@ -62,7 +67,7 @@ enum StreamPicker {
         return prefs.order.count + res
     }
 
-    private struct Candidate { let choice: Choice; let englishOk: Bool; let rank: Int; let sizeKnown: Bool; let index: Int; let same: Bool }
+    private struct Candidate { let choice: Choice; let englishOk: Bool; let rank: Int; let sizeKnown: Bool; let index: Int; let same: Bool; var prefer = 0; var packSize = false }
 
     /// The user's settings for one-tap: size limit and language order.
     struct Prefs {
@@ -72,25 +77,46 @@ enum StreamPicker {
         var allowRemux = false
         var allow4K = false
         var webOnRealDebrid = false
+        /// Stream filters (Settings → Streaming); words match the release text without `title`'s own words.
+        var filter = StreamFilter()
+        var title: String? = nil
     }
 
     private static func candidates(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String?, prefs: Prefs, like: BingeMatch.Like?) -> [Candidate] {
         var out: [Candidate] = []
-        for (index, s) in groups.flatMap({ $0.streams }).enumerated() {
+        // An add-on that marks its ready links (⚡, +) leaves unmarked ones not ready: those would play the add-on's
+        // "not found" or "downloading" clip instead of the film (Android 2.13.2).
+        let flat: [(AddonStream, Bool)] = groups.flatMap { g -> [(AddonStream, Bool)] in
+            let marks = g.streams.contains { $0.url != nil && $0.info.cached }
+            return g.streams.map { ($0, marks) }
+        }
+        let preferring = prefs.filter.preferCount > 0
+        for (index, pair) in flat.enumerated() {
+            let (s, marksReady) = pair
             if s.isAction || s.ytId != nil || s.externalUrl != nil { continue }
             let info = s.info
             if info.source == "CAM" || info.source == "TS" { continue }
             // Dolby Vision-only files show wrong colours in VLC, which has no Dolby Vision decoder.
             if info.dvOnly { continue }
-            guard let r = rank(info, service: service(s, info, torrentService: torrentService), maxGb: prefs.maxGb, prefs: prefs) else { continue }
+            if prefs.filter.hides(s, title: prefs.title) != nil { continue }
+            // A season pack's size over 10 GB may be the whole pack's, not the episode's: then the size counts as unknown,
+            // so the limit doesn't skip the episode, but it comes after files known to be within it and is never taken
+            // at once. A pack-listed size within 10 GB is an upper bound, so the file is within it too.
+            let packSize = StreamFilter.over(s, StreamPicker.maxGb) == nil && info.size != nil
+            let gb: Double? = packSize ? nil : (s.videoSize.map { Double($0) / 1_073_741_824 } ?? info.sizeGb)
+            guard let r = rank(info, service: service(s, info, torrentService: torrentService), maxGb: prefs.maxGb, prefs: prefs, gb: gb) else { continue }
             let instant: Bool
-            if s.url != nil { instant = info.debrid == nil || info.cached || !hasUncachedHint(s) }
+            if s.url != nil { instant = info.debrid == nil || info.cached || (!hasUncachedHint(s) && !marksReady) }
             else if let h = s.infoHash, debridConnected { instant = cached?.contains(h) == true }
             else { continue }
             let unknown = s.url == nil && cached == nil && debridConnected
             if !instant && !unknown { continue }
+            let prefer = prefs.filter.preferRank(s, title: prefs.title)
+            // A stream with a word the user put first (Hindi) needn't be in the audio language as well.
             let englishOk = info.languages.isEmpty || info.multiAudio || prefs.languages.contains { !$0.isEmpty && info.languages.contains($0) }
-            out.append(Candidate(choice: Choice(stream: s, info: info, instant: instant), englishOk: englishOk, rank: r, sizeKnown: info.size != nil, index: index, same: BingeMatch.same(s, like)))
+                || (preferring && prefer < prefs.filter.preferCount)
+            out.append(Candidate(choice: Choice(stream: s, info: info, instant: instant), englishOk: englishOk, rank: r, sizeKnown: gb != nil, index: index,
+                                 same: BingeMatch.same(s, like), prefer: prefer, packSize: packSize))
         }
         return out
     }
@@ -99,15 +125,18 @@ enum StreamPicker {
     /// release of the show's last episode (`BingeMatch`); among equals, the same release comes first.
     static func ideal(_ groups: [AddonStreams], cached: Set<String>?, debridConnected: Bool, torrentService: String? = nil, prefs: Prefs = Prefs(), like: BingeMatch.Like? = nil) -> Choice? {
         candidates(groups, cached: cached, debridConnected: debridConnected, torrentService: torrentService, prefs: prefs, like: like)
-            .filter { $0.choice.instant && $0.rank == 0 && $0.englishOk }
+            .filter { $0.choice.instant && $0.rank == 0 && $0.englishOk && $0.prefer == 0 && !$0.packSize }
             .min { ($0.same ? 0 : 1, $0.sizeKnown ? 0 : 1, $0.index) < ($1.same ? 0 : 1, $1.sizeKnown ? 0 : 1, $1.index) }?.choice
     }
 
-    /// One-tap order: ready first, English first, the order's step, the same release as last episode, known size, add-on order.
+    /// One-tap order (Android's BEST_ORDER): ready first, words put first, English first, a pack-listed size over the
+    /// limit after the rest, the order's step, the same release as last episode, known size, add-on order.
     private static func before(_ a: Candidate, _ b: Candidate) -> Bool {
-        let x = (a.choice.instant ? 0 : 1, a.englishOk ? 0 : 1, a.rank, a.same ? 0 : 1, a.sizeKnown ? 0 : 1)
-        let y = (b.choice.instant ? 0 : 1, b.englishOk ? 0 : 1, b.rank, b.same ? 0 : 1, b.sizeKnown ? 0 : 1)
-        return x != y ? x < y : a.index < b.index
+        let x = (a.choice.instant ? 0 : 1, a.prefer, a.englishOk ? 0 : 1, a.packSize ? 1 : 0, a.rank)
+        let y = (b.choice.instant ? 0 : 1, b.prefer, b.englishOk ? 0 : 1, b.packSize ? 1 : 0, b.rank)
+        if x != y { return x < y }
+        let x2 = (a.same ? 0 : 1, a.sizeKnown ? 0 : 1, a.index), y2 = (b.same ? 0 : 1, b.sizeKnown ? 0 : 1, b.index)
+        return x2 < y2
     }
 
     /// The first [n] choices in the order `best` uses (for preparing links ahead).
@@ -124,6 +153,7 @@ enum StreamPicker {
 
     private static func hasUncachedHint(_ s: AddonStream) -> Bool {
         let t = "\(s.name ?? "") \(s.description ?? "")".lowercased()
+        if t.contains("uncached") || t.contains("not cached") || t.contains("⏳") || t.contains("⬇") { return true }
         return t.contains("download") && !t.contains("⚡") && !t.contains("instant") && !t.contains("cached")
     }
 

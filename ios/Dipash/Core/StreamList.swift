@@ -27,14 +27,29 @@ enum StreamList {
         return .unsupported
     }
 
-    /// An add-on's streams without action entries, in preferred-language order (stable within equal ranks).
-    static func ordered(_ streams: [AddonStream], languages: [String]) -> [AddonStream] {
-        let list = streams.filter { !$0.isAction }
-        guard !languages.isEmpty else { return list }
+    /// An add-on's streams without action entries, in preferred-language order (stable within equal ranks), then the
+    /// stream filters' words put first ahead (Android `orderedStreams`).
+    static func ordered(_ streams: [AddonStream], languages: [String], filter: StreamFilter = StreamFilter(), title: String? = nil) -> [AddonStream] {
+        var list = streams.filter { !$0.isAction }
+        if !languages.isEmpty {
+            list = list.enumerated()
+                .map { (rank: $0.element.info.languageRank(languages), index: $0.offset, stream: $0.element) }
+                .sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }
+                .map { $0.stream }
+        }
+        guard filter.preferCount > 0 else { return list }
         return list.enumerated()
-            .map { (rank: $0.element.info.languageRank(languages), index: $0.offset, stream: $0.element) }
+            .map { (rank: filter.preferRank($0.element, title: title), index: $0.offset, stream: $0.element) }
             .sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }
             .map { $0.stream }
+    }
+
+    /// "3 sources hidden by your filters", that they hide every source, or that the hidden ones are shown.
+    static func filteredLine(hidden: Int, all: Bool, showing: Bool) -> String {
+        let what = hidden == 1 ? "source" : "sources"
+        if showing { return "Showing \(hidden) \(what) your filters hide" }
+        if all { return "Your stream filters hide every source found (\(hidden)). Change them in Settings → Streaming, or show them here." }
+        return "\(hidden) \(what) hidden by your filters"
     }
 
     /// Action entries of an add-on ("Sync library"), shown as buttons above its streams.
@@ -102,6 +117,18 @@ enum StreamList {
         }
         if !debridConnected && groups.contains(where: { g in g.streams.contains { $0.infoHash != nil } }) {
             return "These streams need a debrid account. Connect one in Settings → Streaming."
+        }
+        // The filters hide every file of the right title (Android 2.13.14).
+        if let match, let prefs, !prefs.filter.isEmpty {
+            func playable(_ s: AddonStream) -> Bool {
+                if s.isAction || s.ytId != nil || s.externalUrl != nil { return false }
+                let source = s.info.source
+                return source != "CAM" && source != "TS"
+            }
+            let files: [AddonStream] = StreamMatch.screen(groups, match).flatMap { $0.streams }.filter(playable)
+            if !files.isEmpty, files.allSatisfy({ prefs.filter.hides($0, title: prefs.title) != nil }) {
+                return "Your stream filters hide every file for this \(match.movie ? "film" : "episode"), so nothing played. Show them below, or change them in Settings → Streaming."
+            }
         }
         // The right title's files are all over 10 GB, 4K or REMUX (one-tap's limits): say so rather than play a doubtful
         // file (Android: Chamber of Secrets had only 4K REMUX files, and a smaller Sorcerer's Stone file played).

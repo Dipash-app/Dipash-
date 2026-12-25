@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
 
 /// Offline downloads (the rules and the saved list are in Core/Downloads.swift).
 ///
@@ -83,6 +86,7 @@ final class DownloadManager: NSObject, ObservableObject {
         store.upsert(item)
         publish()
         startNext()
+        DownloadNotice.ask()
         return nil
     }
 
@@ -215,6 +219,7 @@ final class DownloadManager: NSObject, ObservableObject {
         tasks[id] = nil
         store.update(id) { $0.state = .done; $0.fileName = fileName; $0.bytesDone = bytes; $0.bytesTotal = max($0.bytesTotal, bytes); $0.error = nil }
         publish()
+        if let d = store.item(id) { DownloadNotice.post(id: id, Downloads.notice(name: d.displayName, finished: true)) }
         startNext()
     }
 
@@ -230,6 +235,7 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         store.update(id) { $0.state = .failed; $0.error = "The server refused the file (\(status)). Tap to try again." }
         publish()
+        if let d = store.item(id) { DownloadNotice.post(id: id, Downloads.notice(name: d.displayName, finished: false)) }
         startNext()
     }
 
@@ -241,6 +247,7 @@ final class DownloadManager: NSObject, ObservableObject {
         if let resumeData { saveResume(id, resumeData) }
         store.update(id) { $0.state = .failed; $0.error = "Stopped: \(error.localizedDescription) Tap to carry on." }
         publish()
+        if let d = store.item(id) { DownloadNotice.post(id: id, Downloads.notice(name: d.displayName, finished: false)) }
         startNext()
     }
 
@@ -323,5 +330,28 @@ final class DipashAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         if identifier == DownloadManager.sessionId { DownloadManager.backgroundCompletion = completionHandler }
+    }
+}
+
+/// A notice when a download finishes or stops while Dipash isn't on screen (iPhone and iPad; Apple TV has no such
+/// notices). iOS asks for permission once, when the user first starts a download; saying no only means no notices.
+/// No progress notice: iOS has no ongoing notification like Android's, and the Library shows progress.
+@MainActor
+enum DownloadNotice {
+    static func ask() {
+        #if os(iOS)
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        #endif
+    }
+
+    static func post(id: String, _ text: (title: String, body: String)) {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState != .active else { return }
+        let c = UNMutableNotificationContent()
+        c.title = text.title
+        c.body = text.body
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "download-\(id)", content: c, trigger: nil)) { _ in }
+        #endif
     }
 }

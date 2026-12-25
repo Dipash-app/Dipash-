@@ -44,7 +44,7 @@ struct PlayerScreen: View {
         .persistentSystemOverlays(.hidden)
         .fullScreenCover(isPresented: Binding(get: { model.apple != nil }, set: { if !$0 { model.apple = nil } })) {
             ZStack(alignment: .topLeading) {
-                ApplePlayerView(url: item.url, startMs: model.apple ?? 0, headers: item.headers) { ms in model.appleClosed(ms) }
+                ApplePlayerView(url: model.item.url, startMs: model.apple ?? 0, headers: model.item.headers) { ms in model.appleClosed(ms) }
                     .ignoresSafeArea()
                 Button { model.apple = nil } label: {
                     Label("Back", systemImage: "chevron.down").font(.subheadline.weight(.semibold))
@@ -57,14 +57,14 @@ struct PlayerScreen: View {
         .onAppear { model.start(app: app, play: play, close: { dismiss() }) }
         .onDisappear { model.stop() }
         .sheet(isPresented: $model.findSubs) {
-            SubtitleSearchView(item: item, release: item.stream?.filename ?? item.line) { file in model.addSubtitle(file) }
+            SubtitleSearchView(item: model.item, release: model.item.stream?.filename ?? model.item.line) { file in model.addSubtitle(file) }
         }
         .sheet(isPresented: $model.moveTo) { MoveToDeviceView(connect: app.connect) { id in await model.handOff(to: id) } }
         #if canImport(GoogleCast)
         .sheet(isPresented: $model.castPicker) {
-            CastPickerView(media: CastMedia(url: item.url, title: item.target.title, episodeLine: item.target.episodeLine,
-                                            key: item.target.key, startMs: model.vlc.timeMs),
-                           verdict: CastRules.check(item.url, headers: item.headers, localFile: item.securityScoped)) {
+            CastPickerView(media: CastMedia(url: model.item.url, title: model.item.target.title, episodeLine: model.item.target.episodeLine,
+                                            key: model.item.target.key, startMs: model.vlc.timeMs),
+                           verdict: CastRules.check(model.item.url, headers: model.item.headers, localFile: model.item.securityScoped)) {
                 // Playing on the TV now: this player closes; the bar above the tabs takes over.
                 close()
             }

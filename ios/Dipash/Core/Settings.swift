@@ -28,6 +28,16 @@ struct AppSettings: Codable, Equatable {
     var oneTapRemux = false
     var oneTap4K = false
     var oneTapWebOnRd = false
+    /// Stream filters (Android 2.13.14): words to hide, words to put first, the largest file in GB (nil: any size).
+    /// Kept on this device only, as on Android: Portable lists settings keys one by one and leaves these out, so
+    /// backups, Send my setup and the sync file never carry or overwrite them.
+    var streamFilterHide: [String] = []
+    var streamFilterPrefer: [String] = []
+    var streamFilterMaxGb: Double? = nil
+    var streamFilter: StreamFilter {
+        get { StreamFilter(hide: streamFilterHide, prefer: streamFilterPrefer, maxGb: streamFilterMaxGb) }
+        set { streamFilterHide = newValue.hide; streamFilterPrefer = newValue.prefer; streamFilterMaxGb = newValue.maxGb }
+    }
     // Language
     var preferredAudio = "en"
     var fallbackAudio = ""
@@ -106,6 +116,12 @@ struct AppSettings: Codable, Equatable {
 
     var effectiveMaxGb: Double { min(10, max(1, maxSizeGb)) }
 
+    /// The stream filters' size nearest to an older one-tap limit, never larger (nil: no limit needed).
+    static func migratedMaxGb(_ old: Double) -> Double? {
+        guard old < 10 else { return nil }
+        return StreamFilter.sizes.compactMap { $0 }.filter { $0 <= old }.max() ?? 2
+    }
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -128,6 +144,16 @@ struct AppSettings: Codable, Equatable {
         oneTapRemux = v(.oneTapRemux, d.oneTapRemux)
         oneTap4K = v(.oneTap4K, d.oneTap4K)
         oneTapWebOnRd = v(.oneTapWebOnRd, d.oneTapWebOnRd)
+        streamFilterHide = StreamFilter.parseWords(v(.streamFilterHide, d.streamFilterHide).joined(separator: ","))
+        streamFilterPrefer = StreamFilter.parseWords(v(.streamFilterPrefer, d.streamFilterPrefer).joined(separator: ","))
+        let savedMax: Double? = (try? c.decodeIfPresent(Double.self, forKey: .streamFilterMaxGb)) ?? nil
+        streamFilterMaxGb = savedMax.flatMap { $0 > 0 ? $0 : nil }
+        // The older one-tap-only "Largest file" (5 or 8 GB) becomes the stream filters' largest file, once: the nearest
+        // choice that isn't larger (5 → 4 GB, 8 → 8 GB). One-tap's own rule stays "never over 10 GB".
+        if maxSizeGb < 10, !c.contains(.streamFilterMaxGb) {
+            streamFilterMaxGb = AppSettings.migratedMaxGb(maxSizeGb)
+            maxSizeGb = 10
+        }
         downloadWifiOnly = v(.downloadWifiOnly, d.downloadWifiOnly)
         preferredAudio = v(.preferredAudio, d.preferredAudio)
         fallbackAudio = v(.fallbackAudio, d.fallbackAudio)

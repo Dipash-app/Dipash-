@@ -245,6 +245,19 @@ struct PlayerOverlays: View {
                 .padding(.top, 84)
                 .transition(.opacity)
             }
+            if model.lighterPill && !model.locked && model.panel.isEmpty {
+                // After several stalls: offered quietly for 20 s, once per file; it never switches by itself.
+                Button { model.openSmallerFromPill() } label: {
+                    Text("Keeps stopping to load · Smaller file?  ›").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                        .background(Self.dark.opacity(0.8), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                }
+                .accessibilityLabel("Try a smaller file")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.top, 18).padding(.trailing, 24)
+                .transition(.opacity)
+            }
             if !model.locked { cornerPill }
             if model.locked && model.unlockVisible {
                 Button { model.unlock() } label: {

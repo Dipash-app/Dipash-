@@ -187,3 +187,11 @@ extension JSONEncoder {
 extension JSONDecoder {
     static var downloads: JSONDecoder { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }
 }
+
+extension Downloads {
+    /// The notice when a download ends while Dipash isn't on screen.
+    static func notice(name: String, finished: Bool) -> (title: String, body: String) {
+        finished ? ("Downloaded", "\(name) is ready to watch offline. It's in Library → Downloads.")
+                 : ("Download stopped", "\(name) stopped downloading. Open Library → Downloads to carry on.")
+    }
+}

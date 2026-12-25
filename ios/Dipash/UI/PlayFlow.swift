@@ -33,6 +33,8 @@ struct PlayerItem: Identifiable {
     var watchdog = false
     /// A line shown as the video opens (why the app moved to this source).
     var note: String? = nil
+    /// The length a saved moment knew (0: unknown), for telling an add-on's short "not available" clip from the film.
+    var expectDurationMs: Int64 = 0
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -112,7 +114,7 @@ final class PlayCoordinator: ObservableObject {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
             downloadingFor = nil
-            let prefs = app.pickerPrefs
+            let prefs = app.pickerPrefs(for: target)
             if let c = Downloads.pick(StreamMatch.screen(l.groups, StreamMatch.expected(title: target.title, episode: target.episode != nil)), cached: l.cached, debridConnected: app.torrentService != nil,
                                       torrentService: app.torrentService?.id, prefs: prefs) {
                 if let why = app.downloads.add(c.stream, target: target) { app.alert = why }
@@ -188,7 +190,7 @@ final class PlayCoordinator: ObservableObject {
                 let hashes = left.flatMap { $0.streams }.compactMap { $0.infoHash }
                 if !hashes.isEmpty, let c = await tb.cachedHashes(hashes) { cached = (cached ?? []).union(c) }
             }
-            if let c = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(title: target.title, episode: target.episode != nil)), cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs, like: like(target)) {
+            if let c = StreamPicker.best(StreamMatch.screen(left, StreamMatch.expected(title: target.title, episode: target.episode != nil)), cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs(for: target), like: like(target)) {
                 status = "\(last.addonName) couldn't serve that file · trying \(StreamPicker.describe(c.info, addonName: c.stream.addonName))"
                 await start(c.stream, info: c.info, target: target, app: app)
             } else {
@@ -201,7 +203,8 @@ final class PlayCoordinator: ObservableObject {
 
     /// `StartWatchdog`: one-tap Play's stream showed no picture in time. That source is set aside for this video and
     /// the next best one plays, once (the stream it moves to has no watchdog). With nothing else, the list opens.
-    func slowStart(_ item: PlayerItem, app: AppModel) {
+    /// `clip`: the add-on sent a short "not available" clip instead of the video (Android 2.13.2); the saved place stays.
+    func slowStart(_ item: PlayerItem, app: AppModel, clip: Bool = false) {
         guard let last = item.stream else { return }
         let target = item.target
         failedSources[target.key, default: []].insert(StreamPicker.sourceKey(last))
@@ -215,16 +218,70 @@ final class PlayCoordinator: ObservableObject {
             let failed = failedSources[target.key] ?? []
             let left = groups.map { g -> AddonStreams in var c = g; c.streams = g.streams.filter { !failed.contains(StreamPicker.sourceKey($0)) }; return c }
             let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
-            if let c = StreamPicker.best(StreamMatch.screen(left, match), cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs, like: like(target)) {
-                let note = StartWatchdog.note(addon: last.addonName, next: StreamPicker.describe(c.info, addonName: c.stream.addonName))
+            if let c = StreamPicker.best(StreamMatch.screen(left, match), cached: cached, debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs(for: target), like: like(target)) {
+                let next = StreamPicker.describe(c.info, addonName: c.stream.addonName)
+                let note = clip ? StartWatchdog.placeholderNote(addon: last.addonName, next: next) : StartWatchdog.note(addon: last.addonName, next: next)
                 status = note
                 await start(c.stream, info: c.info, target: target, app: app, note: note)
             } else {
                 finding = nil
-                listNotice = "\(last.addonName) took too long to start and no other good one was found. Pick a stream."
+                listNotice = "\(last.addonName) " + (clip ? "sent a short \"not available\" clip" : "took too long to start") + " and no other good one was found. Pick a stream."
                 sourcesFor = target
             }
         }
+    }
+
+    /// Player → Tools → Choose another source: keeps the position, closes the player and opens this title's source
+    /// list; the stream picked there starts where the film was (Android's openSources).
+    func chooseAnotherSource(_ item: PlayerItem, positionMs: Int64, app: AppModel) {
+        let target = item.target
+        if positionMs > 0 { resumeAt.set(target.key, positionMs) }
+        playing = nil
+        Task {
+            // The player's cover closes first, then the list opens.
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard playing == nil else { return }
+            listNotice = nil
+            sourcesFor = target
+            task?.cancel()
+            task = Task { await run(target, app: app, pick: false, keepGroups: true) }
+        }
+    }
+
+    // ---------- Smaller file (Android LighterFile) ----------
+
+    /// Files that failed to start after a switch, per video: never offered again.
+    private var refusedLighter: [String: Set<String>] = [:]
+
+    func refuseLighter(_ target: PlayTarget, _ s: AddonStream) { refusedLighter[target.key, default: []].insert(StreamPicker.sourceKey(s)) }
+
+    /// Lighter ready files of the same title than `current`, worked out from the add-ons' latest answers for this video
+    /// (no new request). Empty when there is nothing to offer.
+    func lighterOptions(_ target: PlayTarget, current: AddonStream, app: AppModel) -> [LighterFile.Option] {
+        let id = "\(target.title.type.rawValue):\(target.videoId)"
+        guard let l = lookups[id] else { return [] }
+        let ready = LighterFile.ready(l.groups, match: StreamMatch.expected(title: target.title, episode: target.episode != nil), cached: l.cached ?? cached,
+                                      debridConnected: app.torrentService != nil, torrentService: app.torrentService?.id, prefs: app.pickerPrefs(for: target))
+        return LighterFile.options(current, ready: ready, refused: refusedLighter[target.key] ?? [])
+    }
+
+    /// The playable address for a stream chosen in the player (Smaller file): an add-on's link followed to the file, a
+    /// prepared link, or the torrent resolved by the debrid service. Throws with a reason when it can't.
+    func link(for s: AddonStream, target: PlayTarget, app: AppModel) async throws -> URL {
+        if let u = s.url, let url = URL(string: u) { return await playableURL(for: s, url).0 }
+        guard let hash = s.infoHash else { throw DipashError.message("This source has no link") }
+        if let url = preparedLink(hash, s.fileIdx, target.videoId) { return url }
+        let info = s.info
+        var service: DebridService? = info.debrid.flatMap { app.service(for: $0) }
+        if service == nil {
+            if cached?.contains(hash) == true || lookups.values.contains(where: { $0.cached?.contains(hash) == true }), let c = app.cacheService { service = c }
+            else { service = app.torrentService }
+        }
+        guard let svc = service else { throw DipashError.message("No debrid account connected") }
+        let link = try await svc.resolve(infoHash: hash, fileIdx: s.fileIdx, filename: s.filename, episode: target.episode.map { ($0.season, $0.number) },
+                                         want: Self.want(target)) { _ in }
+        guard let url = URL(string: link) else { throw DipashError.message("\(svc.name) returned a link Dipash can't open") }
+        return url
     }
 
     /// After an episode ends: close the player, then find the next one the usual way.
@@ -346,7 +403,7 @@ final class PlayCoordinator: ObservableObject {
         Task { [weak self] in
             // Wait for the answers the choice would use: the first choice, or everything, at most 8 s.
             let start = Date()
-            let tag = app.torrentService?.id, debrid = app.torrentService != nil, prefs = app.pickerPrefs
+            let tag = app.torrentService?.id, debrid = app.torrentService != nil, prefs = app.pickerPrefs(for: target)
             let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
             let like = self?.like(target)
             while Date().timeIntervalSince(start) < 8 && !l.done {
@@ -417,10 +474,12 @@ final class PlayCoordinator: ObservableObject {
     private let settleAfterTap: TimeInterval = 1.5
     private let longestWait: TimeInterval = 25
 
-    private func run(_ target: PlayTarget, app: AppModel, pick: Bool) async {
+    /// `keepGroups`: opened from the player (Choose another source): the answers already in are shown at once (a fresh
+    /// ten-minute-old lookup is reused rather than asking every add-on again).
+    private func run(_ target: PlayTarget, app: AppModel, pick: Bool, keepGroups: Bool = false) async {
         CrashLog.note("Finding sources for \(target.key) (\(pick ? "one-tap" : "list"))")
         // A hand-picked list always asks again, so it shows what the add-ons have right now.
-        guard let l = lookup(for: target, app: app, fresh: !pick) else {
+        guard let l = lookup(for: target, app: app, fresh: !pick && !keepGroups) else {
             // The list explains it and offers Manage add-ons.
             finding = nil
             groups = []
@@ -431,7 +490,7 @@ final class PlayCoordinator: ObservableObject {
         let tapped = Date()
         let torrentTag = app.torrentService?.id
         let debrid = app.torrentService != nil
-        let prefs = app.pickerPrefs
+        let prefs = app.pickerPrefs(for: target)
         let match = StreamMatch.expected(title: target.title, episode: target.episode != nil)
         let like = self.like(target)
         var chosen: StreamPicker.Choice?
