@@ -23,7 +23,6 @@ Mostly closed by the iPhone catch-up batch 2 (after 0.12.0, not built yet; see D
 | "Save a memory of …?" card on Home | Partly | iPhone shows it on the title page only |
 | Poster "flies" to the title page | Missing | Cosmetic |
 | Rating badges shrink to fit before scrolling | Partly | iPhone scrolls at once |
-| Apple TV: Organise card, One film tonight and ready-made rows on the TV Home | Missing | TV Home keeps its fixed rows (the shared model already loads by the layout) |
 
 Done in batch 2: Organise Home rows (move, rename, hide/show, reset; link at the end of Home and in Appearance); hidden
 rows not fetched and the add-on limit counting shown rows; `homeRows` in backups and Send my setup both ways (unknown
@@ -32,7 +31,7 @@ repeats, needs-key card) and Popular films from your country; One film tonight r
 between banner, tonight and rows, the Journal's day feature as the first banner title; Journal Home following the
 order with the One film tonight and ready-made blocks; TMDB-only titles opening from TMDB's details (title pages,
 person pages, Discover); rows appearing one by one with the 1.5 s TMDB-trending limit; logo tinted when it's too dark
-(or light) for the page.
+(or light) for the page. Apple TV: done in the TV Home batch (see "iPhone → Apple TV").
 
 ## 2. Memories (Android 2.13.x Memories 1–3)
 Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
@@ -110,11 +109,15 @@ line; "Resuming at"; Playback info "Chosen"; Night mode in the player (Apply now
 What the Apple TV app still lacks next to the iPhone, by batch (checked 25 December 2026). **Done in the TV player
 batch:** Night mode with Apply now, chapter ticks, the stream and "playing" line, Playback info with "Chosen" and Stats
 on screen, Repeat last line (a row; no long press), online subtitles inside the panel with the quiet auto-add, Choose
-another source as a Tools row, Who's in this with person pages.
+another source as a Tools row, Who's in this with person pages. **Done in the TV Home batch:** Organise Home rows
+(Settings → Appearance and the "Your Home" card, both TV Homes follow the order), the ready-made rows and the country
+list, One film tonight, TMDB-only titles opening from TMDB's details, ready-made rows loading as they come near the
+screen, logo contrast.
 
 | Feature | Apple TV | Note |
 |---|---|---|
-| Organise Home rows, ready-made rows and country row, One film tonight, TMDB-only titles, rows loading one by one, logo contrast | Missing | Home batch |
+| Featured as a row in Organise Home rows | Not on TV | On Apple TV those titles are the banner at the top of Home, not a row |
+| Your Year in Film in Organise Home rows | Missing | Comes with the TV's Year card (Memories batch) |
 | Stream filters screen and "hidden by your filters"; Smaller file page; stall prompt | Missing | Sources batch |
 | Your Year in Film page and Home card; Library empty states | Missing | Memories batch |
 | Themes, looks and dice; language settings; OpenSubtitles, Trakt, MDBList keys; One-tap order; Send my setup | Missing | Older settings batch |

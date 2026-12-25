@@ -5,6 +5,59 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.13.0 (not built yet): Apple TV Home
+Both Apple TV Homes (classic and Cinema Journal) catch up with the iPhone's 0.13.0 Home (Android 2.13.14 Organise Home
+rows and 2.13.16 Discovery, whose TV rules are followed where Android has them). Everything uses the shared HomeModel
+and Core (HomeLayout, ReadyRows, Tonight), so the loading, caching and no-repeat rules are the iPhone's; only the TV
+screens are new (`DipashTV/TVHomeRows.swift`). Core tests on Linux: 1888/1888 (24 new, `CoreTests/TVHomeTests.swift`).
+Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of this has been seen with the Siri
+Remote (moving between a row's buttons, the rename keyboard, the country list opening on the country in use, focus
+when a "Loading…" card turns into posters).
+- **Organise Home rows on TV**, from Settings → Appearance and from a last card on Home ("Your Home", in both looks):
+  every row the TV Home can show with Move up, Move down, Rename (the TV keyboard, in a small dialog; empty goes back
+  to the row's own name, 40 characters at most) and Hide/Show; the "Because you watched" group can't be renamed, as on
+  Android; Reset to default; the add-on limit note. Buttons only. The order is the same `homeRows` layout as before
+  (backups and Send my setup, not the sync file), so a layout sent from a phone arrives with it. Hidden rows aren't
+  fetched (the shared model already skipped them); both TV Homes now also refetch recommendations and add-on rows when
+  the layout changes, as the iPhone does.
+- **The TV's rows**: Android's TV list (Continue Watching, Continue Series, One film tonight, Your Watchlist, Picked
+  for you, Because you watched, Trending Movies and Series, New This Year, All-Time Greats, add-on rows, ready-made
+  rows) plus **Your scenes**, which the Apple TV Home already had. Headings are now the layout's names (Android's), so
+  "Popular films" reads "Trending Movies", "Up Next" reads "Continue Series" and "Top rated" reads "All-Time Greats";
+  Your Watchlist is a new row on the classic TV Home (the Journal already had it). **Differs:** Featured isn't in the
+  TV's list: on Apple TV those titles are the banner at the top of Home, not a row of cards as on Android TV. Your
+  Year in Film isn't either until the TV has its Year card (Memories batch). Rows only another device shows keep their
+  stored place.
+- **The Journal follows the order**: its rows after the edition's pieces come in the user's order with the user's
+  names (else the Journal's own headings); hiding Continue Watching or Continue Series takes them out of "Continue
+  your story", hiding Your scenes its block, hiding All-Time Greats the curator's shelf (from top-rated) and the
+  archive, hiding New This Year the "New this year" entries (as Android's TV Journal).
+- **One film tonight** on both TV Homes, where its row stands: the film's picture (select opens its page), the reason,
+  Play (only when selected; "Starting…" cancels) and "Another (2 left)" while any are left; when the last Another goes
+  the remote moves to Play. The film isn't repeated in the banner, the rows or the Journal's blocks. A film only TMDB
+  knows shows Details/OPEN instead of Play.
+- **Ready-made rows and Popular films from your country**: the 16 rows to add and remove in the TV organiser, with
+  "Add, needs key"; the country row's country from a TV list (this Apple TV's region first, then every country by
+  name; it opens on the country in use, select picks; "this TV's region" where the phone says "this phone's"). On Home
+  a row asks for its titles only when it comes near the screen (both Homes are lazy) and is kept a day as on iPhone.
+  Until then a "Loading…" card (not focusable); with no key a card that opens the TMDB key screen; offline a card that
+  tries again when selected (Android's card says it will try again when back online; it also does, on refresh, a key
+  added or Home coming back to the front, with no network watcher, as on iPhone). Titles already on Home are left
+  out; a row left with fewer than 6 isn't shown.
+- **Rows load one by one**: the TV already used the shared model, which shows each catalogue as it answers (and the
+  last launch's rows first); ready-made rows now load one by one as they come near the screen.
+- **TMDB-only titles open**: a title page with a "tmdb:" id first looks up its IMDb id (playable as before); when TMDB
+  has none, the page now opens from TMDB's own details (story, running time, cast and recommendations with a key) and
+  says "TMDB has no IMDb id for this title, so your add-ons can't look up streams for it." instead of "isn't in the
+  catalog yet". Android does the same (IMDb id first, else TMDB details only).
+- **Logo contrast**: title logos on the TV banner and title pages are drawn in the page's ink when they're too dark (or
+  light) for the page, the same check as the iPhone (Android LogoContrast).
+- Shared files touched: `Dipash/UI/HomeModel.swift` (HomeFollows moved here from HomeView.swift unchanged, and
+  `availableTV`), `Dipash/UI/HomeView.swift` (HomeFollows removed), `Dipash/Core/HomeLayout.swift` (`appleTV()`),
+  `Dipash/Core/TVJournalPlan.swift` (layout order, tonight, notes, Organise; without a layout the old fixed order).
+  The iPhone's behaviour is unchanged. TV files: `TVHome.swift`, `TVHomeRows.swift` (new), `TVJournalHome.swift`,
+  `TVJournalKit.swift`, `TVSettings.swift`, `TVApp.swift`, `TVDetails.swift`.
+
 ## After 0.13.0 (not built yet): Apple TV player
 The Apple TV player catches up with the iPhone's 0.13.0 player (Android's PlayerActivity is still the reference for
 wording). Everything uses the shared PlayerModel, so the logic is the iPhone's; only the TV's side panel and controls
