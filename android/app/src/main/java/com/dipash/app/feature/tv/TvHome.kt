@@ -396,11 +396,22 @@ internal class TvFocusHeld { var held = false }
  * remote lands here, the page goes back to its very top, so moving up always brings the whole top back instead of
  * stopping with it cut off. A moment after the focus move, so the list's own "bring it into view" doesn't undo it.
  */
+/** For tests: the same modifier, reachable from the test sources. */
+internal object TopWhenFocusedProbe {
+    @Composable fun Modifier.probe(toTop: suspend () -> Unit): Modifier = tvTopWhenFocused(toTop)
+}
+
 @Composable
 internal fun Modifier.tvTopWhenFocused(toTop: suspend () -> Unit): Modifier {
     val scope = rememberCoroutineScope()
     val go = androidx.compose.runtime.rememberUpdatedState(toTop)
-    return onFocusChanged { if (it.hasFocus) scope.launch { delay(40); go.value() } }
+    // The wait and the scroll stop if the remote has already moved on (a held button, or two presses at once):
+    // the page must never jump to the top under a card further down.
+    val job = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    return onFocusChanged { f ->
+        job[0]?.cancel()
+        job[0] = if (f.hasFocus) scope.launch { delay(40); go.value() } else null
+    }
 }
 
 internal class TvSpot(var row: Int = 0, var item: Int = 0) {

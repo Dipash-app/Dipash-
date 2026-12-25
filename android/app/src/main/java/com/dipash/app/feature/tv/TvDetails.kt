@@ -155,8 +155,12 @@ fun TvDetails(
     fun Modifier.tvKey(k: String) = focusRequester(keys[k]).onFocusChanged { if (it.isFocused) saved = k }
     // The row the remote moves into comes up to the top of the screen. Started a moment after the focus move, so the
     // list's own "scroll just enough to show it" (which starts with the move) doesn't cancel it.
+    // One at a time: a newer move cancels an older one still waiting, so a quick pass through a row never scrolls
+    // back to it after the remote has gone on.
+    val rowJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     fun rowToTop(index: Int) {
-        scope.launch {
+        rowJob[0]?.cancel()
+        rowJob[0] = scope.launch {
             delay(40)
             if (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0) list.animateScrollToItem(index)
         }
@@ -227,15 +231,18 @@ fun TvDetails(
                             journal = journal,
                             keyed = { k -> Modifier.tvKey(k) }, enterAction = { k -> keys[k] },
                             // A moment after the focus move, so the list's own "bring it into view" doesn't undo it.
-                            onFocused = { scope.launch { delay(40); showHead(list, wholeHead = false) } },
-                            onUpFromActions = { scope.launch { showHead(list, wholeHead = true) } },
+                            onFocused = { rowJob[0]?.cancel(); rowJob[0] = scope.launch { delay(40); showHead(list, wholeHead = false) } },
+                            onUpFromActions = { rowJob[0]?.cancel(); rowJob[0] = scope.launch { showHead(list, wholeHead = true) } },
                         )
                     }
                     if (journalPart) item("journal") {
+                        // The remote landing here stops a row's scroll still waiting to start.
+                        Box(Modifier.onFocusChanged { if (it.hasFocus) { rowJob[0]?.cancel(); rowJob[0] = null } }) {
                         TvJournalArticle(
                             t, d, ex?.crew.orEmpty(), before, frameOk, frameWatched, onFrame, onPerson, onOpen,
                             keyed = { k -> Modifier.tvKey(k) },
                         )
+                        }
                     }
                     if (d.episodes.isNotEmpty()) {
                         item("seasons") {

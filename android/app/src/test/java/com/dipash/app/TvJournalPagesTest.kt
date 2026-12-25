@@ -1,5 +1,10 @@
 package com.dipash.app
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.focusable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -617,5 +622,30 @@ class TvJournalPagesTest {
     @Test fun upBringsASeriesPagesTopBack() {
         title(showState, journal = true)
         upAndBack("tvJournalTitle", 8, 14)
+    }
+
+    @Test fun theTopRowsScrollStopsIfTheRemoteMovesOnWithin40ms() {
+        var toTop = 0
+        val inRow = androidx.compose.ui.focus.FocusRequester()
+        val below = androidx.compose.ui.focus.FocusRequester()
+        tv(true) {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.foundation.layout.Box(with(com.dipash.app.feature.tv.TopWhenFocusedProbe) { Modifier.probe { toTop++ } }) {
+                    androidx.compose.foundation.layout.Box(Modifier.size(20.dp).focusRequester(inRow).focusable())
+                }
+                androidx.compose.foundation.layout.Box(Modifier.size(20.dp).focusRequester(below).focusable())
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { inRow.requestFocus() }
+        compose.mainClock.advanceTimeBy(16)
+        compose.runOnIdle { below.requestFocus() }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals("left within 40 ms: no scroll to the top", 0, toTop)
+        compose.runOnIdle { inRow.requestFocus() }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals("stayed: the page goes to the top", 1, toTop)
+        compose.mainClock.autoAdvance = true
     }
 }
