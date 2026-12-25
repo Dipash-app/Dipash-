@@ -5,6 +5,68 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.12.0 (not built yet): Home and Discovery on iPhone (catch-up batch 2)
+Ported from Android 2.13.14 (Organise Home rows) and 2.13.16 (Discovery a, b, c). Core tests on Linux: 1709/1709 (103
+new, `CoreTests/HomeDiscoveryTests.swift`). Both apps compile on GitHub's Macs; nothing was run on a phone.
+- **Organise Home rows** (Settings → Appearance → Organise Home rows, and the link at the end of Home in both looks):
+  every row Home can show, with Move up, Move down, Rename (inline, under the row; empty goes back to the row's own
+  name, 40 characters at most) and Show/Hide; "Because you watched" can be moved and hidden but not renamed; Reset to
+  default. The same row ids and JSON as Android (`continue`, `scenes`, `year`, `upnext`, `pick`, `picked`, `because`,
+  `watchlist`, `movies`, `series`, `new`, `top`, `addon:<Android's catalogue key>`, `ready:…`), stored in
+  settings.json and carried as `homeRows` (outside `settings`) in Back up to a file and Send my setup, both ways; not in
+  the sync file or key vault. Unknown row ids (rows only Android or a TV shows) are kept in place through every change;
+  a file without `homeRows` leaves the order alone; the default order isn't written (as Android).
+- **Both looks follow the order.** Classic Home draws its rows in the user's order (renamed headings too); Your Year in
+  Film's card is now a movable, hideable row there. Journal Home keeps its edition blocks and follows the order for its
+  plain rows (One film tonight, series, saved for later, recommendations, ready-made rows, add-on rows), as Android;
+  hidden rows take their blocks with them (Continue, Continue Series, Your scenes, the Year card, Trending Movies the
+  spread, All-Time Greats the shelf and archive, New This Year the fresh list).
+- **Hidden rows aren't fetched**: New This Year; the top-rated films unless One film tonight still needs them;
+  recommendations when both Picked for you and Because you watched are hidden; add-on rows. The top-rated series
+  catalogue the old Tonight's pick used is no longer asked at all. Showing a hidden catalogue again loads Home quietly.
+  The add-on limit (12) counts shown rows in the user's order, and Organise says when more are shown than load.
+  Moving or renaming a row doesn't fetch it again.
+- **Ready-made rows** (16, all off by default, in Organise): the nine Cinemeta rows (no key) and six TMDB rows plus
+  Popular films from your country, with Android's names, lines, sources and queries. "Add, needs key" without a TMDB
+  key; an added row then says it needs a key on Home with "Add a key in Settings" (opens the TMDB key page). A row loads
+  only when it comes near the screen (Home's rows are now a lazy stack), is kept for a day in Caches/home/ready-rows (60
+  titles; TMDB rows read up to three pages; a failed later page keeps the earlier ones and asks again next time), shows
+  its kept copy offline and "Couldn't load this row…" with nothing kept. No repeats: titles already on Home (banner, One
+  film tonight, built-in, recommendation and add-on rows, earlier ready rows, and in the Journal the day's feature and
+  The Unexpected Pick) are left out by name and year; a row left with fewer than 6 isn't shown and Organise says
+  "Hidden for now: its titles are already on Home." Retries: on refresh, when a TMDB key is added and when Home comes
+  back to the front. Differs: Android also retries the moment the network returns; the iPhone has no network watcher
+  on Home, so it waits for one of those.
+- **Popular films from your country**: the country is the phone's region (Settings → General → Language & Region),
+  never its location; Organise shows "Country: India (this phone's region)" with Change, which opens a searchable list
+  (this phone's region first, then every country by name). A made-up code falls back to the region, no region to the
+  United States (said so). The pick travels with the layout; each country is cached apart; a late answer for the old
+  country is ignored.
+- **One film tonight** replaces Tonight's pick in its place and row id: one film, films only, from the watchlist, then
+  favourites, never ones finished, marked watched, played to the end here (the finishes record) or part-watched; for a
+  new user a highly rated film from All-Time Greats. Android's reason lines; the same film all evening until 5 am, a
+  restart included (one small file, Application Support/tonight.json, not in backups, setup or sync); Another (at most
+  3, skipping films started since); Play (one-tap, only when tapped) and Details (or the picture). It's chosen on the
+  phone with no network call, and re-checked when the lists change and when Home comes back to the front. No repeats:
+  a new banner leaves tonight's film out and a new choice leaves the banner's films out; the Journal's day feature is
+  now the first banner title, and the page doesn't repeat tonight's film.
+- **TMDB-only titles** (no IMDb id) open from TMDB's own details (title, year, running time, trailer) plus the usual
+  TMDB extras (cast, makers, recommendations), as Android's Details.kt, instead of "isn't in the catalog yet". This
+  covers ready-made TMDB rows, person pages (credits), Discover and every TMDB link. Play still goes through the add-ons,
+  which mostly need an IMDb id, so such a title may find no sources (as on Android).
+- **Rows appear one by one**: each Cinemeta catalogue's row shows as it arrives; the banner is built from Cinemeta's
+  rows at once and TMDB's trending titles join only if they (and their IMDb ids) are ready within 1.5 s, keeping the
+  slide on screen. Before, Home waited for all five feeds.
+- **Logo contrast**: a title logo with too little contrast against the page (WCAG under 2.5:1, measured on a 48 px copy
+  once per logo) is drawn in the page's text colour (Android's LogoContrast), in Home's iPad banner and on title pages.
+- Shared with the Apple TV build (compiled there, not used on its screens): HomeModel (incremental loading, hidden-row
+  rules, tonight; the TV Journal's feature is now the first banner title, as Android), AppModel, Theme (RemoteImage's
+  tint) and the new Core files. The TV's own Home still has its fixed rows and no Organise screen or One film tonight
+  row (Android TV has both); left for a TV batch.
+- Untested (no device): everything above on a real iPhone/iPad, the nine Cinemeta genre lists with real data, the
+  country row with a real key, an evening across 5 am, a backup round trip with Android's file, and the logo tint with
+  real logos.
+
 ## After 0.12.0 (not built yet): Memories on iPhone (catch-up batch 1)
 Ported from Android 2.13.15 (Memories 1–3). Core tests on Linux: 1606/1606 (119 new, `CoreTests/MemoriesTests.swift`).
 Both apps compile on GitHub's Macs; nothing was run on a phone.

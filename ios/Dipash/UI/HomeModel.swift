@@ -294,8 +294,16 @@ final class HomeModel: ObservableObject {
     /// What Home already shows (banner, tonight's film, built-in, recommendation and add-on rows): ready-made rows
     /// leave these out. `also`: the Journal's own picks.
     func shownKeys(_ app: AppModel, also: [Title] = []) -> Set<String> {
-        let all = featured + [tonight?.title].compactMap { $0 } + movies + series + newThisYear + topRated + app.library.watchlist
-            + because.flatMap(\.items) + addonRows.flatMap(\.items) + also
+        var all: [Title] = featured
+        if let t = tonight?.title { all.append(t) }
+        all += movies
+        all += series
+        all += newThisYear
+        all += topRated
+        all += app.library.watchlist
+        all += because.flatMap(\.items)
+        all += addonRows.flatMap(\.items)
+        all += also
         return Set(all.map(ReadyRows.sameKey))
     }
 
@@ -381,7 +389,14 @@ final class HomeModel: ObservableObject {
     /// With a TMDB key: TMDB scores for unrated IMDb titles on Home, six at a time, at most 80 per pass.
     func fillRatings(_ app: AppModel) async {
         guard app.tmdbConnected else { return }
-        let all = featured + [tonight?.title].compactMap { $0 } + movies + series + newThisYear + topRated + app.library.watchlist + addonRows.flatMap(\.items)
+        var all: [Title] = featured
+        if let t = tonight?.title { all.append(t) }
+        all += movies
+        all += series
+        all += newThisYear
+        all += topRated
+        all += app.library.watchlist
+        all += addonRows.flatMap(\.items)
         var seen = Set<String>()
         let missing = all.filter { $0.rating == nil && $0.isImdb && !asked.contains($0.id) && seen.insert($0.id).inserted }.prefix(80)
         guard !missing.isEmpty else { return }

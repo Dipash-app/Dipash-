@@ -6,29 +6,31 @@ listed about 140 things as missing that the iPhone has had for a while.
 
 **In short:** almost everything up to Android 2.13.13 is on the iPhone. What's missing is mostly what Android got
 after the iPhone's 0.12.0 (2.13.14–2.13.16: Organise Home rows, Stream filters, Smaller file, Memories, Discovery),
-plus a handful of older player and subtitle tools.
+plus a handful of older player and subtitle tools. Batch 1 closed Memories and batch 2 Home and Discovery (sections 1–2).
 
 Status words: **Missing**, **Partly** (what differs is said), **Not possible** (a concrete iOS or VLC limit is named).
 Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS.md.
 
 ## 1. Home and Discovery (Android 2.13.14–2.13.16)
+Mostly closed by the iPhone catch-up batch 2 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). What still differs:
+
 | Feature | iPhone | Note |
 |---|---|---|
-| Organise Home rows: move, rename, hide/show, reset; link at the end of Home and in Appearance | Missing | iPhone Home order is fixed (HomeView.swift) |
-| Hidden rows aren't fetched; add-on row limit counts only shown rows | Missing | Comes with Organise |
-| Home layout (`homeRows`) carried in backups and Send my setup | Missing | iPhone ignores the key |
-| Ready-made rows (9 Cinemeta, 6 TMDB; off by default; daily cache; no repeats) | Missing | |
-| Popular films from your country (phone region, country picker) | Missing | |
-| One film tonight (from your watchlist/favourites, unwatched, same film until 5 am, Another ×3, Play) | Partly | iPhone still has the older "Tonight's pick" (top-rated by day) |
-| No film repeated between banner, One film tonight and rows | Partly | iPhone only checks banner against pick and rows |
-| Journal Home: One film tonight block, ready-made rows, user's row order | Missing | The Year card is there since batch 1 |
-| Opening TMDB-only titles (no IMDb id) | Partly | iPhone says "isn't in the catalog yet"; ready-made TMDB rows need this |
-| Rows appear one by one; 1.5 s limit on TMDB trending | Missing | iPhone waits for all five feeds |
+| Ready-made rows asked again when the network returns | Partly | Asked again on refresh, a key added, or Home back in front; no network watcher on Home |
 | Artwork fetched ahead (Home and Discover) | Missing | |
-| Logo tinted when it's too dark for the page | Missing | Matters with light themes |
 | "Save a memory of …?" card on Home | Partly | iPhone shows it on the title page only |
 | Poster "flies" to the title page | Missing | Cosmetic |
 | Rating badges shrink to fit before scrolling | Partly | iPhone scrolls at once |
+| Apple TV: Organise card, One film tonight and ready-made rows on the TV Home | Missing | TV Home keeps its fixed rows (the shared model already loads by the layout) |
+
+Done in batch 2: Organise Home rows (move, rename, hide/show, reset; link at the end of Home and in Appearance); hidden
+rows not fetched and the add-on limit counting shown rows; `homeRows` in backups and Send my setup both ways (unknown
+row ids kept); the Year card as a movable row; ready-made rows (9 Cinemeta, 6 TMDB, off by default, daily cache, no
+repeats, needs-key card) and Popular films from your country; One film tonight replacing Tonight's pick, no repeats
+between banner, tonight and rows, the Journal's day feature as the first banner title; Journal Home following the
+order with the One film tonight and ready-made blocks; TMDB-only titles opening from TMDB's details (title pages,
+person pages, Discover); rows appearing one by one with the 1.5 s TMDB-trending limit; logo tinted when it's too dark
+(or light) for the page.
 
 ## 2. Memories (Android 2.13.x Memories 1–3)
 Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
@@ -38,7 +40,6 @@ the table; what still differs:
 |---|---|---|
 | A moment replays the same release | Partly | Same file (8 s wait) and the year are used; Android's "this file is 3 min longer/shorter" note in the player isn't ported. Local-file moments still show an alert |
 | Your Year in Film page | Partly | No cover scrim tuned to the picture's brightness (always Android's strong scrim) and no poster-colour glow behind the cover |
-| Year in Film Home card in Organise Home rows | Missing | Comes with Organise Home rows (batch 2); the card is already a self-contained row (`YearHomeRow`) |
 
 Done in batch 1: saved moments in Back up to a file (optional pictures with the size, "N left out" note) and in Send my
 setup (pictures up to 4 MB), both directions, Android's merge rules; the `finishes` record (recorded when playback
@@ -95,7 +96,7 @@ switch, Safe Story Mode, PNG through the share sheet); Your Year in Film page, L
 | Dubbed fallback default `en,hi` | Partly | iPhone default is empty |
 | Test key buttons (TMDB, OpenSubtitles) | Partly | Checked on Connect instead |
 | Handoff starts by itself ("Starting here in 4…") | Partly | iPhone asks with an alert |
-| Restore: `moments`, `finishes`, `homeRows`; 64 MB cap | Partly | Everything else merges as on Android |
+| Restore: `moments`, `finishes`, `homeRows`; 64 MB cap | Done | Batch 1 and 2 |
 | Frame meter; "what this device can play"; provider line | Missing/Partly | Minor |
 
 ## What is already the same (checked)
