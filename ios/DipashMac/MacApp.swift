@@ -260,7 +260,7 @@ enum MacAutotest {
         if let p = value("-mac-page"), let wanted = MacPage(rawValue: p) { page.wrappedValue = wanted }
         if let link = value("-mac-play"), let url = URL(string: link) {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            play.playLocal(key: "link:autotest", name: "Test video", url: url, origin: "Public test video", app: app, startMs: 0)
+            play.playLocal(key: "link:autotest", name: "Test video", url: url, origin: "Public test video", app: app, startMs: 20_000)
             // Paused with the controls showing for the first screenshot, what VLC reports written for the log, then
             // full screen and playing for the second.
             try? await Task.sleep(nanoseconds: 6_000_000_000)

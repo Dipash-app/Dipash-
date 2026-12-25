@@ -141,7 +141,7 @@ final class MacPlayerModel: ObservableObject {
         self.play = play
         settings = app.settings
         volume = DesktopVolume.start(app.settings)
-        let v = NSView()
+        let v = MacVideoHostView()
         v.wantsLayer = true
         v.layer?.backgroundColor = NSColor.black.cgColor
         videoView = v
@@ -219,7 +219,7 @@ final class MacPlayerModel: ObservableObject {
         let size = player.videoSize
         return "time \(timeMs) ms, length \(lengthMs) ms, playing \(playing), buffering \(buffering), state \(player.state.rawValue), "
             + "video out \(player.hasVideoOut), video \(Int(size.width))x\(Int(size.height)), audio tracks \(audioTracks.count), "
-            + "subviews \(videoView.subviews.count), problem \(problem?.title ?? "none")"
+            + "view \(videoView.bounds.size), subviews \(videoView.subviews.map { "\(type(of: $0)) \($0.frame)" }), problem \(problem?.title ?? "none")"
     }
     #endif
 
@@ -497,6 +497,20 @@ private final class MacVLCEvents: NSObject, VLCMediaPlayerDelegate {
     }
 }
 
+/// Holds VLC's own video view (VLC adds it as a subview of the drawable) and keeps it filling the window.
+final class MacVideoHostView: NSView {
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        subview.frame = bounds
+        subview.autoresizingMask = [.width, .height]
+    }
+
+    override func layout() {
+        super.layout()
+        for v in subviews where v.frame != bounds { v.frame = bounds }
+    }
+}
+
 /// VLC's picture, filling the window.
 struct MacVideoSurface: NSViewRepresentable {
     let view: NSView
@@ -537,6 +551,7 @@ struct MacPlayerView: View {
         }
         .onAppear { showControls() }
         .onDisappear { hideTask?.cancel() }
+        .tint(Theme.gold)
     }
 
     private func showControls() {
