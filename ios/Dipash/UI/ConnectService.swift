@@ -1,6 +1,10 @@
 import Foundation
 import Network
+#if canImport(UIKit)
 import UIKit
+#else
+import SystemConfiguration
+#endif
 
 /// Resumes a continuation once, whichever callback comes first.
 private final class Once<T>: @unchecked Sendable {
@@ -141,10 +145,19 @@ final class ConnectService: ObservableObject, ConnectHandler {
         let d = UserDefaults.standard
         let id = d.string(forKey: "connect.id") ?? UUID().uuidString.lowercased()
         d.set(id, forKey: "connect.id")
-        identity = ConnectIdentity(id: id, name: String(UIDevice.current.name.prefix(60)))
+        identity = ConnectIdentity(id: id, name: String(ConnectService.deviceName.prefix(60)))
         peers = PeerStore(secrets: model.secrets)
         responder = ConnectResponder(identity: identity, peers: peers, handler: self)
         paired = peers.all()
+    }
+
+    /// This device's name as the other devices list it (the Mac test version: the Mac's name from Sharing settings).
+    private static var deviceName: String {
+        #if canImport(UIKit)
+        return UIDevice.current.name
+        #else
+        return (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
+        #endif
     }
 
     private var enabled: Bool { model?.settings.connectOn ?? false }

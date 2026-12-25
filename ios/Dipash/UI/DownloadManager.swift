@@ -325,6 +325,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
     }
 }
 
+#if canImport(UIKit)
 /// Lets iOS hand the app the finished background transfers after it was closed.
 final class DipashAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
@@ -332,6 +333,7 @@ final class DipashAppDelegate: NSObject, UIApplicationDelegate {
         if identifier == DownloadManager.sessionId { DownloadManager.backgroundCompletion = completionHandler }
     }
 }
+#endif
 
 /// A notice when a download finishes or stops while Dipash isn't on screen (iPhone and iPad; Apple TV has no such
 /// notices). iOS asks for permission once, when the user first starts a download; saying no only means no notices.

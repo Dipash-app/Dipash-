@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     iOS: "17.0"
     tvOS: "17.0"
+    macOS: "13.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -123,3 +124,62 @@ targets:
         NSLocalNetworkUsageDescription: Dipash finds your phone on this Wi-Fi to bring your setup over, keep your library in step and let your phone act as a remote.
         NSBonjourServices:
           - _dipash._tcp
+  # Mac (test version): native macOS, not Catalyst. The same Core and the iPhone's models (AppModel, one-tap Play,
+  # Send my setup), its own simple screens and VLC player window (DipashMac). Intel and Apple silicon, macOS 13+.
+  # Same bundle id, so the existing App Store record can carry it later. Not signed or shipped anywhere yet.
+  DipashMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: Dipash/Core
+      - path: Dipash/Resources
+      - path: Dipash/App/EncryptedDns.swift
+      - path: Dipash/UI/AppModel.swift
+      - path: Dipash/UI/PlayFlow.swift
+      - path: Dipash/UI/ConnectService.swift
+      - path: Dipash/UI/DownloadManager.swift
+      - path: Dipash/UI/CrashLog.swift
+      - path: DipashMac
+        excludes:
+          - "*.md"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dipash.app
+        PRODUCT_NAME: Dipash
+        MACOSX_DEPLOYMENT_TARGET: "13.0"
+        ARCHS: "arm64 x86_64"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: DipashMac/Info.plist
+        CODE_SIGN_ENTITLEMENTS: DipashMac/DipashMac.entitlements
+        COMBINE_HIDPI_IMAGES: YES
+      configs:
+        Release:
+          ONLY_ACTIVE_ARCH: NO
+    info:
+      path: DipashMac/Info.plist
+      properties:
+        CFBundleDisplayName: Dipash
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.entertainment
+        ITSAppUsesNonExemptEncryption: false
+        NSPrincipalClass: NSApplication
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsArbitraryLoadsForMedia: true
+        NSLocalNetworkUsageDescription: Dipash finds your iPhone or iPad on this Wi-Fi to bring your setup over, and plays videos from servers on your own network when you choose one.
+        NSBonjourServices:
+          - _dipash._tcp
+    # App Sandbox: outgoing connections (add-ons, debrid, video), incoming ones on the local network (receiving
+    # Send my setup), and files the user picks (importing a backup). The Keychain works inside the sandbox.
+    entitlements:
+      path: DipashMac/DipashMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-only: true
