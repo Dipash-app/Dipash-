@@ -134,6 +134,7 @@ struct ToolsPanel: View {
         case .findLine: FindLinePage(model: model, lines: model.lines)
         case .askMovie: AskMovieHost(model: model)
         case .smaller: smallerPage
+        case .onlineSubtitles: onlinePage
         }
     }
 
@@ -287,7 +288,12 @@ struct ToolsPanel: View {
         chips(AppSettings.boostChoices.map { $0 == 0 ? "Off" : "+\($0)%" }, selected: AppSettings.boostChoices.firstIndex(of: model.settings.boost)) {
             model.setBoost(AppSettings.boostChoices[$0])
         }
-        note("Night mode and surround for headphones are in Settings → Sound; they apply from the next video.")
+        section("Night mode")
+        toggle("Night mode", "Loud scenes softer, whispers clearer", model.settings.nightMode) { model.setNightMode($0) }
+        if model.soundPending {
+            row("Apply now", "Reopens the video at this moment (about a second)", icon: "arrow.clockwise", chevron: false) { model.applySoundNow() }
+        }
+        note("Night mode is set when the video opens, so a change here applies when it reopens (or from the next video). Surround for headphones is in Settings → Sound.")
     }
 
     @ViewBuilder private var audioPage: some View {
@@ -318,10 +324,9 @@ struct ToolsPanel: View {
         if shown.count < tracks.count {
             row("Other languages", "\(tracks.count - shown.count) more", icon: "captions.bubble", chevron: false) { model.showAllSubLanguages = true }
         }
+        onlineSection
         section("Add")
-        if SubtitleQuery.from(key: model.item.target.key) != nil {
-            row("Find online", nil, icon: "magnifyingglass", chevron: false) { model.closePanel(); model.findSubs = true }
-        }
+        row("Load a file", nil, icon: "doc", chevron: false) { model.closePanel(); model.pickSubtitleFile = true }
         section("Adjust")
         row("Timing", model.subDelayMs == 0 ? "In sync" : PlayerMath.delayLabel(model.subDelayMs), icon: "timer") { model.push(.subtitleTiming) }
         section("Look")
@@ -338,6 +343,51 @@ struct ToolsPanel: View {
             row("Apply now", "Reopens the video at this moment (about a second)", icon: "arrow.clockwise", chevron: false) { model.applyLook() }
         }
         note("Size changes at once. Colour, box, edge, position and bold need the video to reopen; otherwise they apply from the next video. Three fingers tap subtitles on and off.")
+        row("Repeat last line", nil, icon: "gobackward", chevron: false) { model.closePanel(); model.repeatLine() }
+        note("Tip: hold the Subtitles button to repeat the last line.")
+    }
+
+    /// Subtitles from the user's subtitle add-ons (and OpenSubtitles with their key), right in the panel: a few per
+    /// preferred language, the rest behind "More". Nothing is downloaded until one is picked (Android onlineSection).
+    @ViewBuilder private var onlineSection: some View {
+        section("Online")
+        if let found = model.online {
+            if found.results.isEmpty {
+                note(found.problem ?? SubtitleFinder.noSources)
+                if found.problem != SubtitleFinder.noSources && found.problem != SubtitleFinder.noImdb {
+                    row("Ask again", nil, icon: "arrow.clockwise", chevron: false) { model.searchOnline() }
+                }
+            } else {
+                let langs = model.onlineLanguages
+                let panel = SubtitleFinder.forPanel(found.results, languages: langs)
+                if panel.shown.isEmpty { note("None in your languages (\(langs.map { SubLang.name($0) }.joined(separator: ", "))).") }
+                ForEach(panel.shown) { r in onlineChoice(r) }
+                if panel.more > 0 { row("More", "\(panel.more) more", icon: "captions.bubble") { model.push(.onlineSubtitles) } }
+            }
+        } else {
+            HStack(spacing: 10) { ProgressView().tint(Self.ink); Text("Asking your subtitle add-ons…").font(.subheadline) }.padding(12)
+        }
+    }
+
+    @ViewBuilder private var onlinePage: some View {
+        if let found = model.online {
+            if found.results.isEmpty { note(found.problem ?? SubtitleFinder.noSources) }
+            else {
+                note("Made for the same release as this file comes first: those are usually in sync.")
+                ForEach(found.results) { r in onlineChoice(r) }
+            }
+        } else {
+            HStack(spacing: 10) { ProgressView().tint(Self.ink); Text("Asking your subtitle add-ons…").font(.subheadline) }.padding(12)
+        }
+    }
+
+    private func onlineChoice(_ r: SubtitleResult) -> some View {
+        let lang = SubLang.name(r.lang)
+        let same = SubtitleFinder.releaseMatch(r.label, model.item.stream?.filename ?? model.item.line) >= 3
+        let detail = model.onlineLoading == r.id ? "Loading…" : (r.label != lang ? r.label : nil)
+        return choice("\(lang) · \(r.source)" + (same ? " · same release" : ""), detail, selected: model.onlineAdded == r.id) {
+            if model.onlineLoading == nil { model.loadOnline(r) }
+        }
     }
 
     @ViewBuilder private var timingPage: some View {

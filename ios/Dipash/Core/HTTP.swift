@@ -74,12 +74,15 @@ enum HTTP {
             .joined(separator: "&").data(using: .utf8) ?? Data()
     }
 
+    /// The message a timed-out request throws (so callers can tell a timeout from other failures).
+    static let timedOut = "The server took too long to answer"
+
     private static func friendly(_ e: Error) -> String {
         let ns = e as NSError
         if ns.domain == NSURLErrorDomain {
             switch ns.code {
             case NSURLErrorNotConnectedToInternet: return "You're offline"
-            case NSURLErrorTimedOut: return "The server took too long to answer"
+            case NSURLErrorTimedOut: return timedOut
             case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Couldn't find the server"
             default: break
             }

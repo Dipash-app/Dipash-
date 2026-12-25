@@ -35,6 +35,8 @@ struct PlayerItem: Identifiable {
     var note: String? = nil
     /// The length a saved moment knew (0: unknown), for telling an add-on's short "not available" clip from the film.
     var expectDurationMs: Int64 = 0
+    /// Playback info's "Chosen": who picked this stream and why (Android Playable.why).
+    var why: String? = nil
 }
 
 /// One-tap Play: asks every stream add-on at once, takes the ideal stream the moment it arrives (TorBox 1080p
@@ -549,8 +551,9 @@ final class PlayCoordinator: ObservableObject {
     }
 
     /// Plays one stream: a direct link at once, a torrent through the debrid service first.
-    func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel, timing: StartTiming = StartTiming(), watchdog: Bool = false, note: String? = nil) async {
+    func start(_ s: AddonStream, info: StreamInfo, target: PlayTarget, app: AppModel, timing: StartTiming = StartTiming(), watchdog: Bool = false, note: String? = nil, byHand: Bool = false) async {
         if let note { status = note }
+        let why = StreamPicker.why(s, oneTap: !byHand)
         let line = StreamPicker.describe(info, addonName: s.addonName)
         CrashLog.note("Starting \(line) for \(target.key)")
         let resume = app.resumeMs(target.key)
@@ -564,6 +567,7 @@ final class PlayCoordinator: ObservableObject {
             item.timing = timing
             item.watchdog = watchdog
             item.note = note
+            item.why = why
             item.timing.link = took
             playing = item
             return
@@ -580,6 +584,7 @@ final class PlayCoordinator: ObservableObject {
             item.timing = timing
             item.watchdog = watchdog
             item.note = note
+            item.why = why
             item.timing.link = 0
             playing = item
             return
@@ -612,6 +617,7 @@ final class PlayCoordinator: ObservableObject {
             item.timing = timing
             item.watchdog = watchdog
             item.note = note
+            item.why = why
             item.timing.link = Date().timeIntervalSince(linkStart)
             playing = item
         } catch {
@@ -629,8 +635,10 @@ final class PlayCoordinator: ObservableObject {
         task?.cancel()
         finding = nil
         sourcesFor = nil
-        playing = PlayerItem(target: target, url: url, line: StreamPicker.describe(info, addonName: s.addonName),
-                             startMs: resumeAt.take(target.key) ?? app.resumeMs(target.key), stream: s)
+        var item = PlayerItem(target: target, url: url, line: StreamPicker.describe(info, addonName: s.addonName),
+                              startMs: resumeAt.take(target.key) ?? app.resumeMs(target.key), stream: s)
+        item.why = StreamPicker.why(s, oneTap: false)
+        playing = item
     }
 
     /// The same link again from `atMs` in a fresh player (settings that VLC only reads when a player opens).
@@ -639,12 +647,13 @@ final class PlayCoordinator: ObservableObject {
                                stream: item.stream, headers: item.headers)
         again.timing = item.timing
         again.note = note
+        again.why = item.why
         playing = again
     }
 
     func choose(_ s: AddonStream, target: PlayTarget, app: AppModel) {
         task?.cancel()
-        task = Task { await start(s, info: s.info, target: target, app: app) }
+        task = Task { await start(s, info: s.info, target: target, app: app, byHand: true) }
     }
 }
 

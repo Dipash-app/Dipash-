@@ -1,5 +1,6 @@
 import SwiftUI
 import VLCKit
+import UniformTypeIdentifiers
 
 #if os(iOS)
 /// The video player: VLC underneath, Android's gestures, controls and Cinema Tools on top.
@@ -38,6 +39,7 @@ struct PlayerScreen: View {
                 PlayerControlsView(model: model) { close() }.transition(.opacity)
             }
             if !model.panel.isEmpty { ToolsPanel(model: model) }
+            if let p = model.problem { ProblemPanel(model: model, problem: p) { close() }.transition(.opacity) }
         }
         .clipped()
         .statusBarHidden(!model.showControls || model.locked)
@@ -73,14 +75,73 @@ struct PlayerScreen: View {
         .sheet(isPresented: Binding(get: { model.shareFrame != nil }, set: { if !$0 { model.shareFrame = nil } })) {
             if let url = model.shareFrame { FrameShareSheet(url: url).presentationDetents([.medium, .large]) }
         }
-        .alert("Can't play this", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
-            Button("Close player", role: .cancel) { model.problem = nil; close() }
-        } message: { Text(model.problem ?? "") }
+        // Subtitles → Load a file: .srt, .vtt, .ass, .ssa from Files (added without reopening the video).
+        .fileImporter(isPresented: $model.pickSubtitleFile, allowedContentTypes: SubtitleFileTypes.all) { result in
+            if case .success(let url) = result { model.loadSubtitleFile(url) }
+        }
     }
 
     private func close() {
         model.save()
         dismiss()
+    }
+}
+
+/// Subtitle files the Files picker offers (no system types exist for them, so they're named by extension).
+enum SubtitleFileTypes {
+    static let all: [UTType] = {
+        let named = ["srt", "vtt", "webvtt", "ass", "ssa"].compactMap { UTType(filenameExtension: $0) }
+        return named.isEmpty ? [.plainText] : named + [.plainText]
+    }()
+}
+
+/// The problem panel (Android showProblem): what went wrong in plain words, and what can be done about it.
+struct ProblemPanel: View {
+    @ObservedObject var model: PlayerModel
+    let problem: PlaybackProblem
+    let close: () -> Void
+    private static let ink = Color(red: 0.945, green: 0.933, blue: 0.906)
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(problem.title).font(Theme.display(22)).padding(.bottom, 4)
+                Text(problem.message).font(.subheadline).foregroundStyle(Self.ink.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 10)
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        row("Try again", icon: "arrow.clockwise") { model.tryAgain() }
+                        if model.canSwitch { row("Choose another source", icon: "list.bullet.rectangle") { model.problem = nil; model.chooseAnotherSource() } }
+                        ForEach(model.otherPlayers, id: \.name) { p in
+                            row(model.otherPlayers.count == 1 ? "Open in another player · \(p.name)" : "Open in \(p.name)", icon: "arrow.up.forward.app") { model.openIn(p) }
+                        }
+                        row("Close the player", icon: "xmark") { model.problem = nil; close() }
+                    }
+                }
+                .frame(maxHeight: 260)
+            }
+            .padding(22)
+            .frame(maxWidth: 440, alignment: .leading)
+            .background(Color(red: 0.07, green: 0.075, blue: 0.094).opacity(0.96), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
+            .padding(24)
+        }
+        .foregroundStyle(Self.ink)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func row(_ title: String, icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: 24)
+                Text(title).font(.body.weight(.semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -166,11 +166,13 @@ final class LibraryData: Codable {
         }
     }
 
-    /// Finished when less than 5 % (and under 10 minutes) is left, or the credits started.
+    /// Android's WATCHED_FRACTION: reaching 90 % (where credits usually start) marks an item watched.
+    static let watchedFraction = 0.9
+
+    /// Finished at 90 % of the length, as on Android (Playback.kt save: positionMs >= durationMs * 0.9).
     static func isFinished(position: Int64, duration: Int64) -> Bool {
         guard duration > 0 else { return false }
-        let left = duration - position
-        return left < min(Int64(Double(duration) * 0.05), 600_000) || Double(position) / Double(duration) > 0.95
+        return Double(position) >= Double(duration) * watchedFraction
     }
 
     /// Playback progress. Becoming finished here (playback reached the end) adds a finish; marking by hand, a Trakt

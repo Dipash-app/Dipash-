@@ -64,6 +64,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.dipash.install
             CFBundleURLSchemes: [dipash, stremio]
+        # Player → Open in another player: lets Dipash see which of these players are installed (ExternalPlayers).
+        LSApplicationQueriesSchemes: [vlc-x-callback, infuse, outplayer, nplayer-https, nplayer-http]
   # Apple TV: the same models as the iPhone app (Core, accounts, one-tap Play, VLC player logic), its own screens.
   # Same bundle id, so it is the same app on the App Store (universal purchase).
   DipashTV:

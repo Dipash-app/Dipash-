@@ -78,9 +78,12 @@ struct TVPlayerScreen: View {
             focus = .surface
         }
         .onDisappear { model.stop() }
-        .alert("Can't play this", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
-            Button("Close player", role: .cancel) { model.problem = nil; close() }
-        } message: { Text(model.problem ?? "") }
+        // The problem panel's choices (Android showProblem); other players are an iPhone thing.
+        .alert(model.problem?.title ?? "Can't play this", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
+            Button("Try again") { model.tryAgain() }
+            if model.canSwitch { Button("Choose another source") { model.problem = nil; model.chooseAnotherSource() } }
+            Button("Close the player", role: .cancel) { model.problem = nil; close() }
+        } message: { Text(model.problem?.message ?? "") }
     }
 
     // ---------- Controls ----------

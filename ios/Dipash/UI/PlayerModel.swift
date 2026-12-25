@@ -1,6 +1,7 @@
 import SwiftUI
 import Combine
 import ImageIO
+import Network
 
 /// The pages of the player's side panel (Android's Cinema Tools, CinemaPanel.kt).
 enum ToolPage: Hashable {
@@ -11,6 +12,8 @@ enum ToolPage: Hashable {
     case askMovie
     /// Lighter files of the same title, ready to play (Android 2.13.14 Smaller file).
     case smaller
+    /// Every subtitle the add-ons found ("More" under Subtitles → Online).
+    case onlineSubtitles
 
     var title: String {
         switch self {
@@ -34,6 +37,7 @@ enum ToolPage: Hashable {
         case .findLine: return "Find a line"
         case .askMovie: return "Ask the Movie"
         case .smaller: return "Smaller file"
+        case .onlineSubtitles: return "Subtitles online"
         }
     }
 }
@@ -95,7 +99,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     var startText: String? { startStep?.text(StartStep.kind(type: item.target.title.type, episode: item.target.episode != nil)) }
     @Published private(set) var cast: [Person]?
     @Published private(set) var people: [Int: PersonDetails] = [:]
-    @Published var problem: String?
+    /// The problem panel (Android showProblem): what went wrong and what can be done.
+    @Published var problem: PlaybackProblem?
     @Published var apple: Int64?
     @Published var findSubs = false
     @Published var moveTo = false
@@ -186,6 +191,43 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     private var checkedPlaceholder = false
     /// Subtitle files the user added (Find online), put back after a switch to another file.
     private var addedSubtitles: [URL] = []
+
+    // ---------- When things go wrong, subtitle tools (catch-up batch 4) ----------
+    /// Automatic retries so far (Android's 2, 4, 8, 16, 30 s); back to 0 once playback carries on.
+    private var retries = 0
+    private var retryTask: Task<Void, Never>?
+    private var checkTask: Task<Void, Never>?
+    /// Where to reopen after a failure.
+    private var recoverAtMs: Int64 = 0
+    /// Set when the link was reopened (at that position) until it plays on for 5 s.
+    private var reopenedAt: Int64?
+    private var hadPlayed = false
+    /// Watches the network only after a failure, so a returning connection retries at once.
+    private var pathMonitor: NWPathMonitor?
+    private var networkUp = true
+    /// Installed players the link can go to, worked out when the problem panel opens.
+    @Published private(set) var otherPlayers: [ExternalPlayers.App] = []
+    /// "playing 1080p HEVC", what VLC actually decodes.
+    @Published private(set) var playingLine: String?
+    /// Subtitles → Online: the add-ons' answer (nil while not asked or asking).
+    @Published private(set) var online: SubtitleSearch?
+    @Published private(set) var onlineLoading: String?
+    @Published private(set) var onlineAdded: String?
+    private var onlineTask: Task<Void, Never>?
+    private var onlineAutoTried = false
+    /// A subtitle file added in the player is the one on screen (its lines are what Repeat last line uses).
+    private var linesOnScreen = false
+    private var addedTrack: Int32?
+    private var repeatDepth = 0
+    private var lastRepeat = Date.distantPast
+    private var holdTask: Task<Void, Never>?
+    private var holdStart: Date?
+    private var holdForward = true
+    private var holdTarget: Int64?
+    /// Subtitles → Load a file (the Files picker).
+    @Published var pickSubtitleFile = false
+    /// Night mode was changed here; it needs the video to reopen.
+    @Published private(set) var soundPending = false
     // Invisible Assistant
     private var offered: Segment?
     private var offeredByHand = false
@@ -267,8 +309,7 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         CrashLog.note("Player: opening \(item.url.host ?? item.url.scheme ?? "a file") at \(item.startMs / 1000) s (\(item.line))")
         // Watch tab hook (media sources worker): VLC can't send the Jellyfin/Emby/Plex token or WebDAV login headers,
         // so for those servers the same login goes in the address handed to VLC (in memory only; item.url stays clean).
-        vlc.open(MediaSources.isSourceKey(item.target.key) ? SourceLoginURL.embedded(item.url, headers: item.headers) : item.url,
-                 startMs: item.startMs, cachingMs: settings.networkCachingMs, headers: item.headers)
+        vlc.open(vlcURL, startMs: item.startMs, cachingMs: settings.networkCachingMs, headers: item.headers)
         addStreamSubtitles()
         if !PlayerSpeed.same(speed, 1) { vlc.setRate(Float(speed)) }
         vlc.setSubtitleDelay(ms: subDelayMs)
@@ -282,7 +323,8 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         appObservers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.restoreBrightness(); self?.save() }
         })
-        if let n = item.note { flash(n) }
+        // Why the app moved to this source, else "Resuming at 12:34" (Android's resume note).
+        if let n = item.note ?? PlayingLine.resuming(item.startMs) { flash(n) }
         whoPlan = WhoCardPlan(shown: PlayerModel.whoSeen.recent(whoKey))
         loadTasks.append(Task { [weak self] in await self?.loadNext() })
         loadTasks.append(Task { [weak self] in await self?.loadFacts() })
@@ -302,7 +344,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         lines.cancel()
         pictures?.cancel()
         pictures = nil
-        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask, whoTask, switchTask, pillTask] { t?.cancel() }
+        for t in [hideTask, noteTask, indicatorTask, unlockTask, ageTask, speedTask, whoTask, switchTask, pillTask, retryTask, checkTask, onlineTask, holdTask] { t?.cancel() }
+        pathMonitor?.cancel()
+        pathMonitor = nil
         for o in appObservers { NotificationCenter.default.removeObserver(o) }
         appObservers = []
         vlc.stop()
@@ -342,8 +386,20 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if pauseWhenPlaying && vlc.playing && vlc.timeMs > 0 { pauseWhenPlaying = false; vlc.pause() }
         if vlc.playing != wasPlaying { wasPlaying = vlc.playing; playingChanged() }
         if vlc.tracksReady && !tracksApplied { tracksApplied = true; tracksReady() }
-        if vlc.ended && !wasEnded { wasEnded = true; ended(); return }
+        if vlc.ended && !wasEnded {
+            wasEnded = true
+            // VLC can report a dropped stream as the end: more than a minute short of the length is a drop.
+            if !isLocal, PlayerErrors.endedEarly(positionMs: t, lengthMs: vlc.lengthMs) {
+                CrashLog.note("Player: stopped at \(t / 1000) s of \(vlc.lengthMs / 1000) s; treated as a dropped connection")
+                wasFailed = true; failed(); return
+            }
+            ended(); return
+        }
         if vlc.failed && !wasFailed { wasFailed = true; failed(); return }
+        if let at = reopenedAt, PlayerErrors.recovered(positionMs: t, reopenedAtMs: at, playing: vlc.playing) {
+            reopenedAt = nil
+            if retries > 0 { retries = 0; flash("Back on") }
+        }
         if Date().timeIntervalSince(lastSave) > 5 { save() }
         if vlc.playing {
             watchedMs += 500
@@ -357,9 +413,21 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
             refreshAge()
             // From a title's streams: remember how long this add-on took (link + video), for Playback info.
             if let s = item.stream { StartMemory.record(s.addonName, (timing.link ?? 0) + (timing.video ?? 0)) }
+            #if os(iOS)
+            // Subtitle add-ons are asked once the picture is up, so the start never waits for them (Android 1.5 s).
+            if online == nil, onlineTask == nil {
+                onlineTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    guard let self, !Task.isCancelled else { return }
+                    self.onlineTask = nil
+                    if self.online == nil { self.searchOnline(auto: true) }
+                }
+            }
+            #endif
         }
+        if playingLine == nil, pictureUp, vlc.tracksReady { refreshPlayingLine() }
         if item.watchdog, !watchdogDone, item.stream != nil, let app,
-           StartWatchdog.shouldSwitch(pictureUp: pictureUp, waited: Date().timeIntervalSince(openedAt), userBusy: !panel.isEmpty || apple != nil, ended: vlc.ended) {
+           StartWatchdog.shouldSwitch(pictureUp: pictureUp, waited: Date().timeIntervalSince(openedAt), userBusy: !panel.isEmpty || apple != nil || problem != nil, ended: vlc.ended) {
             watchdogDone = true
             leaving = true
             save()
@@ -434,13 +502,23 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         if settings.nextCountdown, nextEpisode != nil, !countdownDismissed { startNext() } else { close() }
     }
 
+    /// VLC gave up. A dropped connection is tried again (2–30 s, at once when the network comes back) at the same
+    /// second; only a link the server no longer serves goes back to the source; anything else opens the problem panel.
     private func failed() {
-        // A link from an add-on or debrid service: fetch a fresh one, or move to the next good source.
-        if item.stream != nil, let app {
-            save()
-            play?.relink(item, positionMs: vlc.timeMs > 0 ? vlc.timeMs : item.startMs, app: app)
-        } else {
-            problem = "This video couldn't be played. The link may have expired or the file isn't a video."
+        recoverAtMs = vlc.timeMs > 0 ? vlc.timeMs : (recoverAtMs > 0 ? recoverAtMs : item.startMs)
+        // A picture was on screen: the file plays here (VLC's clock alone can read the start position).
+        if pictureUp { hadPlayed = true }
+        reopenedAt = nil
+        save()
+        if isLocal { handle(.local); return }
+        watchNetwork()
+        checkTask?.cancel()
+        checkTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await PlayerModel.checkLink(self.item.url, headers: self.item.headers)
+            guard !Task.isCancelled, self.started, !self.leaving else { return }
+            self.checkTask = nil
+            self.handle(result)
         }
     }
 
@@ -579,6 +657,10 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         case .person(let id): loadPerson(id)
         case .info: stats = statsText()
         case .findLine, .askMovie: lines.prepare()
+        #if os(iOS)
+        // Asked when the panel opens first, if not yet asked after the start.
+        case .subtitles, .onlineSubtitles: if online == nil && onlineTask == nil { searchOnline() }
+        #endif
         default: break
         }
     }
@@ -877,6 +959,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
     }
 
     func pickSubtitle(_ id: Int32) {
+        // The track the added file became: the one on screen when another is first picked.
+        if linesOnScreen, addedTrack == nil, vlc.currentSubtitle >= 0 { addedTrack = vlc.currentSubtitle }
+        linesOnScreen = id >= 0 && id == addedTrack
         vlc.setSubtitle(id)
         guard settings.rememberTracks, remembers else { return }
         let k = showKey
@@ -886,7 +971,17 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         }
     }
 
-    func addSubtitle(_ file: URL) { CrashLog.note("Player: adding subtitles \(file.lastPathComponent)"); addedSubtitles.append(file); vlc.addSubtitle(file); vlc.setSubtitleDelay(ms: subDelayMs); lines.use(file); flash("Subtitles added") }
+    func addSubtitle(_ file: URL, note: String = "Subtitles added") {
+        CrashLog.note("Player: adding subtitles \(file.lastPathComponent)")
+        addedSubtitles.append(file)
+        vlc.addSubtitle(file)
+        vlc.setSubtitleDelay(ms: subDelayMs)
+        lines.use(file)
+        // The added file is the one on screen (VLC switches to it), so Repeat last line can use its lines.
+        linesOnScreen = true
+        addedTrack = nil
+        flash(note)
+    }
 
     /// Find a line / Ask the Movie: "Get subtitles to search" (searching only; nothing goes on screen).
     func fetchLinesToSearch() { if let app { lines.fetch(app: app, item: item) } }
@@ -1220,8 +1315,9 @@ final class PlayerModel: ObservableObject, PlayerGestureHandler {
         let size = f.width > 0 ? "\(f.width)×\(f.height)" : "—"
         let audio = [f.audioCodec, PlayerDiagnostics.channels(f.channels), f.sampleRate > 0 ? String(format: "%g kHz", Double(f.sampleRate) / 1000) : nil]
             .compactMap { $0 }.filter { $0 != "—" }.joined(separator: " · ")
-        var stream: [(String, String)] = [("From", [item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), PlayerDiagnostics.host(item.url)].joined(separator: " · ")),
+        var stream: [(String, String)] = [("Chosen", item.why ?? ""), ("From", [item.stream?.addonName ?? (item.securityScoped ? "File" : "Link"), PlayerDiagnostics.host(item.url)].joined(separator: " · ")),
                                           ("Network", PlayerDiagnostics.bitrate(vlc.inputBitsPerSecond))]
+        stream.removeAll { $0.0 == "Chosen" && $0.1.isEmpty }
         if !item.line.isEmpty { stream.insert(("Source", item.line), at: 0) }
         let unsent = PlayerHeaders.unsupported(item.headers)
         if !unsent.isEmpty { stream.append(("Not sent", unsent.joined(separator: ", ") + " (the player can't send these)")) }
@@ -1479,6 +1575,7 @@ extension PlayerModel {
             var next = PlayerItem(target: target, url: url, line: StreamPicker.describe(opt.info, addonName: opt.stream.addonName),
                                   startMs: position, stream: opt.stream, headers: opt.stream.headers)
             next.timing = self.item.timing
+            next.why = StreamPicker.why(opt.stream, oneTap: false)
             self.replaceItem(next, at: position)
             self.flash("Switching to \(opt.label)…")
         }
@@ -1493,7 +1590,8 @@ extension PlayerModel {
         watchdogDone = true
         checkedPlaceholder = true
         wasBuffering = false
-        vlc.replace(item.url, startMs: ms, cachingMs: settings.networkCachingMs, headers: item.headers)
+        playingLine = nil
+        vlc.replace(vlcURL, startMs: ms, cachingMs: settings.networkCachingMs, headers: item.headers)
         addStreamSubtitles()
         for f in addedSubtitles { vlc.addSubtitle(f) }
         if !PlayerSpeed.same(speed, 1) { vlc.setRate(Float(speed)) }
@@ -1544,5 +1642,298 @@ extension PlayerModel {
             guard let self, !Task.isCancelled else { return }
             withAnimation { self.lighterPill = false }
         }
+    }
+}
+
+// ---------- When things go wrong (catch-up batch 4, Android handleError / showProblem / openExternally) ----------
+
+extension PlayerModel {
+    /// What VLC is given: the user's own servers get their sign-in in the address (VLC can't send those headers);
+    /// in memory only, `item.url` stays clean.
+    var vlcURL: URL { MediaSources.isSourceKey(item.target.key) ? SourceLoginURL.embedded(item.url, headers: item.headers) : item.url }
+
+    /// A file on this phone (Files, downloads): nothing to reconnect to.
+    var isLocal: Bool { item.securityScoped || item.url.isFileURL }
+
+    /// The file line under the title, plus what VLC decodes once it knows (Android's stream line).
+    var streamLine: String? { PlayingLine.line(note: item.line, playing: playingLine) }
+
+    fileprivate func refreshPlayingLine() {
+        let f = vlc.streamFacts
+        // VLC's input rate is the download speed, not the video's bitrate, so no Mbps here (Android shows the file's).
+        playingLine = PlayingLine.playing(width: f.width, height: f.height, codec: f.videoCodec, bitsPerSecond: 0)
+    }
+
+    /// Asks the server for the first byte, to tell a dropped connection from a dead link (VLC doesn't say).
+    /// Only the headers that open the video are sent, and nothing is downloaded beyond the answer's headers.
+    nonisolated static func checkLink(_ url: URL, headers: [String: String]) async -> LinkCheck {
+        if url.isFileURL { return .local }
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .unreachable }
+        var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        r.setValue(HTTP.userAgent, forHTTPHeaderField: "User-Agent")
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        do {
+            let (bytes, response) = try await URLSession.shared.bytes(for: r)
+            bytes.task.cancel()
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            return code > 0 ? .http(code) : .unreachable
+        } catch {
+            return .unreachable
+        }
+    }
+
+    fileprivate func handle(_ check: LinkCheck) {
+        let action = PlayerErrors.decide(check, played: hadPlayed, retries: retries, canSwitch: canSwitch)
+        CrashLog.note("Player: VLC stopped; link check \(check), retry \(retries)")
+        switch action {
+        case .retry(let wait, let p):
+            retries += 1
+            showIndicator("\(p.title) · trying again", sticky: true)
+            hideIndicatorSoon(UInt64(wait) * 1_000_000)
+            retryTask?.cancel()
+            retryTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.retryNow()
+            }
+        case .relink:
+            guard let app, let play else { return }
+            leaving = true
+            play.relink(item, positionMs: recoverAtMs, app: app)
+        case .show(let p):
+            indicator = nil
+            otherPlayers = installedPlayers()
+            closePanel()
+            withAnimation { problem = p }
+        }
+    }
+
+    /// Opens the same link again at the same second (the retry, or Try again).
+    func retryNow() {
+        retryTask?.cancel()
+        retryTask = nil
+        guard started, !leaving, wasFailed, checkTask == nil else { return }
+        problem = nil
+        indicator = nil
+        let at = recoverAtMs
+        CrashLog.note("Player: trying again at \(at / 1000) s")
+        replaceItem(item, at: at)
+        reopenedAt = at
+    }
+
+    /// Problem panel → Try again: the schedule starts over.
+    func tryAgain() {
+        retries = 0
+        retryNow()
+    }
+
+    fileprivate func watchNetwork() {
+        guard pathMonitor == nil else { return }
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(up) }
+        }
+        m.start(queue: DispatchQueue.main)
+        pathMonitor = m
+    }
+
+    private func networkChanged(_ up: Bool) {
+        let was = networkUp
+        networkUp = up
+        // Back online: try straight away instead of waiting for the next retry (Android's onAvailable).
+        guard up, !was, wasFailed, !leaving, problem == nil || problem?.transient == true else { return }
+        CrashLog.note("Player: back online")
+        retryNow()
+    }
+
+    /// The players this link can go to: iPhone and iPad only, only installed ones, only a plain web link.
+    private func installedPlayers() -> [ExternalPlayers.App] {
+        #if os(iOS)
+        guard ExternalPlayers.allowed(item.url, headers: item.headers, sourceKey: MediaSources.isSourceKey(item.target.key), localFile: isLocal) else { return [] }
+        return ExternalPlayers.all.filter { a in URL(string: "\(a.scheme)://").map { UIApplication.shared.canOpenURL($0) } ?? false }
+        #else
+        return []
+        #endif
+    }
+
+    /// Hands the link to another player and closes this one (Android's openExternally). Only the link that plays
+    /// goes: no account, key or sign-in.
+    func openIn(_ player: ExternalPlayers.App) {
+        #if os(iOS)
+        guard let url = ExternalPlayers.link(player, video: item.url) else { return }
+        save()
+        CrashLog.note("Player: handed to \(player.name)")
+        UIApplication.shared.open(url, options: [:]) { [weak self] ok in
+            Task { @MainActor in
+                guard let self else { return }
+                if ok { self.problem = nil; self.close() } else { self.flash("\(player.name) didn't open") }
+            }
+        }
+        #endif
+    }
+}
+
+// ---------- Subtitle tools (catch-up batch 4) ----------
+
+extension PlayerModel {
+    /// The languages subtitles are searched in (Android audioLanguages, English when none is set).
+    var onlineLanguages: [String] {
+        let l = SubtitleFetch.languages([settings.subtitleLanguage, settings.preferredAudio, settings.fallbackAudio])
+        return l.isEmpty ? ["en"] : l
+    }
+
+    /// Asks the subtitle add-ons (and OpenSubtitles with the user's key) once; `auto`: after the start, and then the
+    /// best one in your language is added quietly when no track is in it.
+    func searchOnline(auto: Bool = false) {
+        guard let app else { return }
+        onlineTask?.cancel()
+        online = nil
+        let langs = onlineLanguages
+        let release = item.stream?.filename ?? item.line
+        let query = SubtitleQuery.from(key: item.target.key)
+        let addons = app.addons, os = app.openSubtitles
+        let hasSources = os.isConnected || addons.contains { $0.manifest.resources.contains { $0.name == "subtitles" } }
+        onlineTask = Task { [weak self] in
+            let found: SubtitleSearch
+            if !hasSources { found = SubtitleSearch(results: [], problem: SubtitleFinder.noSources) }
+            else if let query { found = await SubtitleFinder.search(query, addons: addons, os: os, languages: langs, release: release) }
+            else { found = SubtitleSearch(results: [], problem: SubtitleFinder.noImdb) }
+            guard let self, !Task.isCancelled else { return }
+            self.onlineTask = nil
+            self.online = SubtitleSearch(results: Array(found.results.prefix(60)), problem: found.problem)
+            if auto { self.autoAddOnline() }
+        }
+    }
+
+    /// Subtitles on by preference (this title's last choice, else Settings) but no track in a preferred language:
+    /// the best online one in that language goes on, once (Android autoAddOnline).
+    private func autoAddOnline() {
+        guard !onlineAutoTried, let results = online?.results, !results.isEmpty else { return }
+        onlineAutoTried = true
+        let remembered = settings.rememberTracks && remembers ? settings.showSubtitle[showKey] : nil
+        let langs = SubtitleFetch.languages([settings.subtitleLanguage, settings.preferredAudio, settings.fallbackAudio])
+        let tracks: [String?] = vlc.subtitleTracks.filter { $0.id >= 0 }.map { Languages.of($0.name) } + (item.stream?.subtitles ?? []).map(\.lang)
+        guard let best = AutoSubtitle.pick(remembered: remembered, autoOn: settings.subtitlesAuto, languages: langs, trackLanguages: tracks, results: results) else { return }
+        loadOnline(best, quiet: true)
+    }
+
+    /// Downloads a subtitle the user picked (or the quiet one) and adds it without reopening the video.
+    func loadOnline(_ r: SubtitleResult, quiet: Bool = false) {
+        guard let app, onlineLoading == nil else { return }
+        onlineLoading = r.id
+        let os = app.openSubtitles
+        Task { [weak self] in
+            let result: Result<URL, Error>
+            do { result = .success(try await SubtitleFetch.download(r, os: os)) } catch { result = .failure(error) }
+            guard let self, self.started else { return }
+            self.onlineLoading = nil
+            switch result {
+            case .success(let file):
+                let name = SubLang.name(r.lang)
+                self.addSubtitle(file, note: "Subtitles: \(name)" + (quiet ? " (from \(r.source))" : ""))
+                self.onlineAdded = r.id
+                if self.settings.rememberTracks, self.remembers, let l = r.lang {
+                    let k = self.showKey
+                    self.updateSettings { $0.showSubtitle[k] = l }
+                }
+            case .failure(let e):
+                guard !quiet else { return }
+                self.flash(e.localizedDescription == HTTP.timedOut ? "\(r.source) took too long to send the subtitle. Try another." : e.localizedDescription)
+            }
+        }
+    }
+
+    /// Subtitles → Load a file: a subtitle file from the phone, copied into the app's temporary folder and added
+    /// without reopening the video.
+    func loadSubtitleFile(_ picked: URL) {
+        let scoped = picked.startAccessingSecurityScopedResource()
+        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+        let ext = picked.pathExtension.lowercased()
+        guard ["srt", "vtt", "webvtt", "ass", "ssa", "sub"].contains(ext) else {
+            flash("That isn't a subtitle file (.srt, .vtt, .ass or .ssa)")
+            return
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("subs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent("file-\(UUID().uuidString.prefix(8)).\(ext)")
+        guard let data = try? Data(contentsOf: picked), !data.isEmpty, data.count <= 8_000_000, (try? data.write(to: dest, options: .atomic)) != nil else {
+            flash("Couldn't read that file")
+            return
+        }
+        addSubtitle(dest, note: "Subtitles: \(picked.deletingPathExtension().lastPathComponent)")
+    }
+
+    /// Subtitle Time Machine (Android repeatLine): back to where the last line started, using the lines of a subtitle
+    /// file added here when it's the one on screen; otherwise back 5 s (VLC can't hand over a built-in track's lines).
+    func repeatLine() {
+        let now = Date()
+        repeatDepth = RepeatLine.depth(previous: repeatDepth, sinceLastMs: Int64(now.timeIntervalSince(lastRepeat) * 1000))
+        lastRepeat = now
+        let pos = vlc.timeMs
+        let textOff = vlc.currentSubtitle < 0
+        let starts: [Int64] = linesOnScreen && !textOff && lines.status == .ready ? lines.cues.map { PlayerDialogue.shown($0, delayMs: subDelayMs) } : []
+        if let t = RepeatLine.target(starts: starts, positionMs: pos, depth: repeatDepth) {
+            vlc.seek(t)
+            showIndicator(repeatDepth == 0 ? "Repeating the last line" : "One more line back")
+        } else {
+            vlc.seek(RepeatLine.fallback(pos))
+            showIndicator(textOff ? "Back 5 s · subtitles are off" : "Back 5 s")
+        }
+        updateNowPlaying()
+    }
+
+    // ---------- Hold back/forward to keep seeking (Android HoldSeek) ----------
+
+    func holdSeekDown(forward: Bool) {
+        guard holdStart == nil else { return }
+        holdStart = Date()
+        holdForward = forward
+        holdTarget = nil
+        hideTask?.cancel()
+        holdTask?.cancel()
+        holdTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(HoldSeek.holdAfterMs) * 1_000_000)
+            while let self, !Task.isCancelled, let start = self.holdStart {
+                let held = Int64(Date().timeIntervalSince(start) * 1000)
+                let t = HoldSeek.next(self.holdTarget ?? self.vlc.timeMs, heldMs: held, stepMs: self.stepMs, forward: self.holdForward, lengthMs: self.vlc.lengthMs)
+                self.holdTarget = t
+                self.showIndicator(SwipeSeek.label(t - self.vlc.timeMs) + "   " + PlayerMath.clock(t), sticky: true)
+                try? await Task.sleep(nanoseconds: UInt64(HoldSeek.tickMs) * 1_000_000)
+            }
+        }
+    }
+
+    /// Let go: one seek to where the hold got to, or a plain step for a tap.
+    func holdSeekUp() {
+        guard holdStart != nil else { return }
+        holdStart = nil
+        holdTask?.cancel()
+        holdTask = nil
+        if let t = holdTarget {
+            holdTarget = nil
+            jump(to: t)
+            hideIndicatorSoon()
+            scheduleHide()
+        } else {
+            seekBy(holdForward ? stepMs : -stepMs)
+        }
+    }
+
+    // ---------- Night mode in the player ----------
+
+    /// Night mode (VLC's compressor) is set when VLC opens, so a change here reopens the video at this moment.
+    func setNightMode(_ on: Bool) {
+        updateSettings { $0.nightMode = on }
+        soundPending = true
+    }
+
+    func applySoundNow() {
+        guard let play, !leaving else { return }
+        leaving = true
+        soundPending = false
+        save()
+        play.reopen(item, atMs: vlc.timeMs, note: settings.nightMode ? "Night mode on" : "Night mode off")
     }
 }

@@ -31,11 +31,14 @@ struct PlayerControlsView: View {
         HStack(alignment: .center, spacing: 10) {
             Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.weight(.semibold)).frame(width: 44, height: 44) }
                 .accessibilityLabel("Close player")
-            // Title and episode only: the source line lives in Playback info.
+            // Title, episode, and the file with what VLC actually decodes (Android's stream line, in gold).
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.heading).font(Theme.display(20)).lineLimit(1)
                 if let s = model.subline {
                     Text(s).font(.footnote).foregroundStyle(Self.ink.opacity(0.8)).lineLimit(1)
+                }
+                if let line = model.streamLine {
+                    Text(line).font(.caption).foregroundStyle(Theme.gold).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
@@ -65,9 +68,9 @@ struct PlayerControlsView: View {
 
     private var centre: some View {
         HStack(spacing: 36) {
-            glass(seekIcon(back: true), size: 56, icon: 24, label: "Back \(model.step) seconds") { model.seekBy(-model.stepMs) }
+            holdSeek(back: true)
             glass(vlc.playing ? "pause.fill" : "play.fill", size: 76, icon: 32, label: vlc.playing ? "Pause" : "Play") { model.togglePlay() }
-            glass(seekIcon(back: false), size: 56, icon: 24, label: "Forward \(model.step) seconds") { model.seekBy(model.stepMs) }
+            holdSeek(back: false)
         }
     }
 
@@ -78,6 +81,24 @@ struct PlayerControlsView: View {
                 .background(.white.opacity(0.2), in: Circle())
         }
         .accessibilityLabel(label)
+    }
+
+    /// Back / forward: a tap steps once; holding keeps seeking, faster the longer it's held, and seeks once on
+    /// release (Android HoldSeek).
+    private func holdSeek(back: Bool) -> some View {
+        let label = back ? "Back \(model.step) seconds" : "Forward \(model.step) seconds"
+        return Image(systemName: seekIcon(back: back)).font(.system(size: 24, weight: .semibold))
+            .frame(width: 56, height: 56)
+            .background(.white.opacity(0.2), in: Circle())
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in model.holdSeekDown(forward: !back) }
+                .onEnded { _ in model.holdSeekUp() })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityHint("Hold to keep seeking")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.seekBy(back ? -model.stepMs : model.stepMs) }
     }
 
     private func seekIcon(back: Bool) -> String {
@@ -97,6 +118,7 @@ struct PlayerControlsView: View {
                     onEditingChanged: { editing in if editing { model.beginScrub() } else { model.endScrub() } }
                 )
                 .tint(Theme.gold)
+                .overlay { chapterTicks }
                 .overlay(alignment: .top) { if model.scrubbing { scrubCard } }
                 Button { model.nextTimeLabel() } label: {
                     Text(model.settings.timeLabel.text(position: model.scrubbing ? Int64(model.scrubValue) : vlc.timeMs, length: vlc.lengthMs, speed: Double(vlc.rate)))
@@ -108,6 +130,22 @@ struct PlayerControlsView: View {
             actions
         }
         .padding(.bottom, 8)
+    }
+
+    /// Chapter marks on the timeline (Android's chapter ticks), where the thumb would be at each chapter's start.
+    @ViewBuilder private var chapterTicks: some View {
+        let ticks = ChapterTicks.fractions(model.markers.chapters, durationMs: vlc.lengthMs)
+        if !ticks.isEmpty {
+            GeometryReader { g in
+                let inset: CGFloat = 14
+                ForEach(Array(ticks.enumerated()), id: \.offset) { _, f in
+                    Capsule().fill(Color.white.opacity(0.75)).frame(width: 2, height: 9)
+                        .position(x: inset + (g.size.width - inset * 2) * f, y: g.size.height / 2)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     /// While dragging the timeline: the server's picture for that moment (Jellyfin, Plex, when it made them), the
@@ -142,7 +180,8 @@ struct PlayerControlsView: View {
             if m.showsSpeed {
                 action("speedometer", PlayerSpeed.label(model.speed), long: { model.cycleSpeed() }) { model.open(.speed) }
             }
-            action("captions.bubble", "Subtitles") { model.open(.subtitles) }
+            // Hold Subtitles to repeat the last line (Android).
+            action("captions.bubble", "Subtitles", long: { model.repeatLine() }) { model.open(.subtitles) }
             action("waveform", "Audio") { model.open(.audio) }
             if m.showsSpeed {
                 action("aspectratio", model.picture.short, long: { model.open(.picture) }) { model.cyclePicture() }

@@ -136,8 +136,95 @@ extension Addons {
     }
 }
 
+/// One source's answer to a subtitle search; `error` says plainly why it gave nothing (Android SubtitleAnswer).
+struct SubtitleAnswer: Equatable {
+    var addon: String
+    var results: [SubtitleResult]
+    var error: String?
+}
+
+/// A search across every subtitle source, with a plain reason when it found nothing (Android SubtitleSearch).
+struct SubtitleSearch: Equatable {
+    var results: [SubtitleResult]
+    var problem: String?
+}
+
+extension Addons {
+    static let subtitleTimeout: TimeInterval = 15
+
+    /// One subtitle add-on's answer, with the reason when it gives nothing (Android subtitleAnswers).
+    static func subtitleAnswer(from addon: Addon, type: TitleType, videoId: String) async -> SubtitleAnswer {
+        let name = addon.manifest.name
+        guard let url = URL(string: "\(addon.base)/subtitles/\(type.rawValue)/\(HTTP.enc(videoId)).json") else {
+            return SubtitleAnswer(addon: name, results: [], error: "couldn't be reached")
+        }
+        do {
+            let r = try await HTTP.send(url, timeout: subtitleTimeout)
+            return subtitleAnswer(addonName: name, code: r.code, data: r.data)
+        } catch {
+            let timedOut = error.localizedDescription == HTTP.timedOut
+            return SubtitleAnswer(addon: name, results: [], error: timedOut ? "didn't answer within \(Int(subtitleTimeout)) s" : "couldn't be reached")
+        }
+    }
+
+    /// What an add-on's answer means: its subtitles, or why there are none.
+    static func subtitleAnswer(addonName: String, code: Int, data: Data) -> SubtitleAnswer {
+        guard (200...299).contains(code) else { return SubtitleAnswer(addon: addonName, results: [], error: "answered with an error (\(code))") }
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject, o["subtitles"] == nil || o["subtitles"] is [Any] else {
+            return SubtitleAnswer(addon: addonName, results: [], error: "sent an answer Dipash couldn't read")
+        }
+        return SubtitleAnswer(addon: addonName, results: parseSubtitles(addonName: addonName, data: data), error: nil)
+    }
+}
+
 /// Subtitle add-ons and, with a key, OpenSubtitles; preferred languages first.
 enum SubtitleFinder {
+    static let noSources = "No subtitle add-on is installed. Add one (such as OpenSubtitles v3) in Settings → Add-ons, or your own OpenSubtitles key in Settings → Subtitles."
+    static let noImdb = "This title has no IMDb id, which subtitle add-ons need to find its subtitles."
+
+    /// Every source asked at once; when nothing comes back, `problem` says why (Android SubtitleFinder.search).
+    static func search(_ q: SubtitleQuery, addons: [Addon], os: OpenSubtitles, languages: [String], release: String?) async -> SubtitleSearch {
+        let answers = await withTaskGroup(of: SubtitleAnswer.self) { g -> [SubtitleAnswer] in
+            for a in addons where a.manifest.serves("subtitles", type: q.type.rawValue, id: q.videoId) {
+                g.addTask { await Addons.subtitleAnswer(from: a, type: q.type, videoId: q.videoId) }
+            }
+            if os.isConnected {
+                g.addTask {
+                    do { return SubtitleAnswer(addon: "OpenSubtitles", results: try await os.search(q, languages: languages), error: nil) }
+                    catch { return SubtitleAnswer(addon: "OpenSubtitles", results: [], error: error.localizedDescription) }
+                }
+            }
+            var all: [SubtitleAnswer] = []
+            for await a in g { all.append(a) }
+            return all
+        }
+        let results = rank(answers.flatMap(\.results), languages: languages, release: release)
+        return SubtitleSearch(results: results, problem: results.isEmpty ? explain(answers) : nil)
+    }
+
+    /// Why a search found nothing: no source, which sources failed and why, or none had subtitles for this title.
+    static func explain(_ answers: [SubtitleAnswer]) -> String {
+        if answers.isEmpty { return noSources }
+        let failed = answers.filter { $0.error != nil }
+        let empty = answers.filter { $0.error == nil }
+        var parts: [String] = []
+        if !failed.isEmpty {
+            // OpenSubtitles' own messages already start with its name.
+            parts.append(failed.map { a in a.error!.hasPrefix(a.addon) ? a.error! : "\(a.addon) \(a.error!)" }.joined(separator: ". ") + ".")
+        }
+        if !empty.isEmpty { parts.append("\(empty.map(\.addon).joined(separator: ", ")) \(empty.count == 1 ? "has" : "have") no subtitles for this title.") }
+        return parts.joined(separator: " ")
+    }
+
+    /// What the Subtitles panel lists: up to `perLanguage` per preferred language, in that order (the list is already
+    /// ranked); everything else is behind "More". Returns the shown ones and how many more there are.
+    static func forPanel(_ ranked: [SubtitleResult], languages: [String], perLanguage: Int = 3) -> (shown: [SubtitleResult], more: Int) {
+        var seen = Set<String>()
+        let pref = languages.compactMap { SubLang.norm($0) }.filter { seen.insert($0).inserted }
+        let shown = pref.flatMap { l in ranked.filter { $0.lang == l }.prefix(perLanguage) }
+        return (shown, ranked.count - shown.count)
+    }
+
     static func find(_ q: SubtitleQuery, addons: [Addon], os: OpenSubtitles, languages: [String], release: String?) async -> [SubtitleResult] {
         await withTaskGroup(of: [SubtitleResult].self) { g in
             for a in addons where a.manifest.serves("subtitles", type: q.type.rawValue, id: q.videoId) {
