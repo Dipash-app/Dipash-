@@ -46,19 +46,35 @@ struct LibraryContent: View {
         if showPassport {
             NavigationLink { PassportView() } label: { PassportEntry() }.buttonStyle(PressableStyle()).padding(.horizontal, 20)
         }
+        // Your Year in Film, all year: in January the year just ended, otherwise this one (the page lists the others).
+        NavigationLink(value: YearLink(year: YearOffer.latest(Date(), .current))) { YearEntry() }
+            .buttonStyle(PressableStyle()).padding(.horizontal, 20)
         DownloadsSection(keeps: kind.keeps)
         let cont = app.library.continueWatching.filter { kind.keeps($0.title) }
         if !cont.isEmpty { ContinueRow(items: cont) }
         let favs = app.library.favourites.filter(kind.keeps)
-        if !favs.isEmpty {
-            SectionTitle(text: "Favourites", subtitle: nil)
+        SectionTitle(text: "Favourites", subtitle: nil)
+        if favs.isEmpty {
+            ShelfEmpty(systemImage: "heart.fill", title: "No favourites yet", message: "Tap the heart on a title you love.", discover: true)
+        } else {
             grid(favs)
         }
         let list = app.library.watchlist.filter(kind.keeps)
-        SectionTitle(text: "Watchlist", subtitle: list.isEmpty ? "Tap + on any title to keep it here" : nil)
-        grid(list)
+        SectionTitle(text: "Watchlist", subtitle: nil)
+        if list.isEmpty {
+            ShelfEmpty(systemImage: "plus", title: "Your watchlist is empty", message: "Tap + on any title to keep it here.", discover: true)
+        } else {
+            grid(list)
+        }
         let moments = app.momentList.filter { m in kind == .all || (kind == .series) == (m.episode != nil) }
-        if !moments.isEmpty { momentsRow(moments) }
+        if moments.isEmpty {
+            SectionTitle(text: "Moments", subtitle: nil)
+            ShelfEmpty(systemImage: "bookmark.fill", title: "No moments yet",
+                       message: "While watching, tap Moment under the timeline in the player to save a moment: a line you love, a beautiful shot, something to show someone.",
+                       discover: false)
+        } else {
+            momentsRow(moments)
+        }
     }
 
     /// Covers; long-press gives the cover menu (TitleMenu), which includes removing from the list.
@@ -83,6 +99,38 @@ struct LibraryContent: View {
                 .padding(.horizontal, 20)
             }
         }
+    }
+}
+
+/// An empty shelf (Android's empty states): what goes here and how, with Discover where finding titles is the way in.
+struct ShelfEmpty: View {
+    let systemImage: String
+    let title: String
+    let message: String
+    let discover: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: systemImage).font(.system(size: 18)).foregroundStyle(Theme.gold)
+                .frame(width: 44, height: 44).background(Theme.surfaceHigh, in: Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(Theme.text)
+                Text(message).font(.subheadline).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                if discover {
+                    Button { NotificationCenter.default.post(name: .dipashShowDiscover, object: nil) } label: {
+                        Text("Discover").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                            .padding(.horizontal, 18).padding(.vertical, 8)
+                            .overlay(Capsule().stroke(Theme.divider, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 6)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 20)
     }
 }
 
@@ -112,6 +160,7 @@ struct MomentCard: View {
     @State private var note = ""
     @State private var confirmDelete = false
     @State private var showScene = false
+    @State private var card = false
 
     var body: some View {
         Button { open() } label: {
@@ -127,6 +176,16 @@ struct MomentCard: View {
                         .padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.7), in: Capsule()).padding(6)
                 }
                 .frame(width: 200, height: 112)
+                .overlay(alignment: .topTrailing) {
+                    // The moment's card: preview first, shared only from there.
+                    Button { card = true } label: {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 30, height: 30).background(.black.opacity(0.6), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .accessibilityLabel("Share as a card")
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text(moment.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(moment.note.isEmpty ? (moment.episodeLine ?? moment.origin) : moment.note).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2)
@@ -138,10 +197,12 @@ struct MomentCard: View {
             if !moment.scene.isEmpty {
                 Button { showScene = true } label: { Label("Show the scene", systemImage: "text.quote") }
             }
+            Button { card = true } label: { Label("Share as a card", systemImage: "square.and.arrow.up") }
             Button { note = moment.note; editing = true } label: { Label(moment.note.isEmpty ? "Add a note" : "Edit note", systemImage: "square.and.pencil") }
             Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
         }
         .sheet(isPresented: $showScene) { SceneSheet(moment: moment) }
+        .sheet(isPresented: $card) { MomentCardSheet(moment: moment) }
         .confirmationDialog("Delete this moment?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { app.deleteMoment(moment.id) }
             Button("Cancel", role: .cancel) {}

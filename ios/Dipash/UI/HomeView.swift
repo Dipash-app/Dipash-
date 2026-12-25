@@ -94,6 +94,8 @@ struct HomeView: View {
             if !cont.isEmpty { ContinueRow(items: cont) }
             // Batch G: saved moments, newest first, only when there are any.
             if !app.momentList.isEmpty { ScenesRow(moments: Array(app.momentList.prefix(20))) }
+            // Your Year in Film (December and January), under Your scenes as on Android.
+            YearHomeRow()
             if !model.upNext.isEmpty { upNextRow }
             if let p = model.pick {
                 TitleLink(title: p) { BackdropCard(title: model.filled(p), label: "Tonight’s pick") }

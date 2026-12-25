@@ -115,6 +115,8 @@ private struct JHPage: View {
                 .padding(.horizontal, JournalEdge).padding(.top, 8).padding(.bottom, 22)
                 .journalColumn(wide)
         }
+        // Your Year in Film (December and January): near the top, as an invitation (as Android's Journal Home).
+        YearHomeRow(horizontal: JournalEdge, top: 12, bottom: 22, wideColumn: wide)
     }
 
     @ViewBuilder private var lead: some View {

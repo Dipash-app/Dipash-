@@ -101,6 +101,7 @@ struct TitleDestinations: ViewModifier {
             .navigationDestination(for: GenreLink.self) { GenreView(link: $0) }
             .navigationDestination(for: CapsuleLink.self) { CapsulePage(key: $0.key) }
             .navigationDestination(for: MuseumYearLink.self) { YearInFilmView(year: $0.year) }
+            .navigationDestination(for: YearLink.self) { YearInFilmPage(year: $0.year) }
             // Cinema Journal.
             .navigationDestination(for: FrameLink.self) { BeyondTheFrameView(link: $0) }
             .navigationDestination(for: RabbitLink.self) { RabbitHoleView(link: $0) }
