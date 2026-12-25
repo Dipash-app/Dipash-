@@ -75,14 +75,27 @@ jobs:
         working-directory: ios
         run: pod install --repo-update
 
+      # The repository is public, so its logs are too. The signing identity (the certificate's name, usually the
+      # owner's legal name, and the team ID) must never reach them: this step's output is kept in a file and only
+      # shown, with both removed, if it fails; then both are masked, so GitHub hides them in every later step.
       - name: Set up signing
         working-directory: ios
         run: |
-          keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --platform IOS \
-            --certificate-key=@env:CERTIFICATE_PRIVATE_KEY --create
-          keychain add-certificates
-          xcode-project use-profiles
+          set -o pipefail
+          LOG="$RUNNER_TEMP/signing.log"
+          redact() { sed -E 's/((Apple|iPhone|iOS) (Distribution|Development)): [^"(]*\(/\1: *** (/g; s/[Tt]eam ?[Ii][Dd]:? *[A-Z0-9]{10}/Team Id: ***/g; s/\([A-Z0-9]{10}\)/(***)/g'; }
+          if ! { keychain initialize && \
+                 app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --platform IOS \
+                   --certificate-key=@env:CERTIFICATE_PRIVATE_KEY --create && \
+                 keychain add-certificates && xcode-project use-profiles; } > "$LOG" 2>&1; then
+            redact < "$LOG" | tail -60; exit 1
+          fi
+          IDENTITY=$(security find-identity -v -p codesigning | grep -oE '"Apple Distribution: [^"]+"' | head -1 | tr -d '"')
+          TEAM=$(printf '%s' "$IDENTITY" | grep -oE '\([A-Z0-9]{10}\)' | tr -d '()')
+          NAME=$(printf '%s' "$IDENTITY" | sed -E 's/^Apple Distribution: //; s/ \([A-Z0-9]{10}\)$//')
+          for v in "$IDENTITY" "$NAME" "$TEAM"; do [ -n "$v" ] && echo "::add-mask::$v"; done
+          { echo "SIGN_NAME=$NAME"; echo "SIGN_TEAM=$TEAM"; } >> "$GITHUB_ENV"
+          echo "Signing is set up."
 
       - name: Build the app
         working-directory: ios
@@ -94,12 +107,24 @@ jobs:
         working-directory: ios
         run: app-store-connect publish --path "$(ls build/ios/ipa/*.ipa | head -1)"
 
+      # Build logs only when something failed, with the signing name and team ID taken out first.
+      - name: Take the signing identity out of the build logs
+        if: failure()
+        run: |
+          for f in /tmp/xcodebuild_logs/*.log; do
+            [ -f "$f" ] || continue
+            [ -n "$SIGN_NAME" ] && sed -i '' "s/$(printf '%s' "$SIGN_NAME" | sed 's/[][\.*^$/]/\\&/g')/***/g" "$f"
+            [ -n "$SIGN_TEAM" ] && sed -i '' "s/$SIGN_TEAM/***/g" "$f"
+            sed -i '' -E 's/((Apple|iPhone|iOS) (Distribution|Development)): [^"(]*\(/\1: *** (/g' "$f"
+          done
+
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
           name: ios-build-logs
           path: /tmp/xcodebuild_logs/*.log
           if-no-files-found: ignore
+          retention-days: 7
 
       - name: Clean up the keychain
         if: always()
