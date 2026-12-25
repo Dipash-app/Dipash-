@@ -15,15 +15,15 @@ struct AddonRowItems: Identifiable {
     var id: String { row.id }
 }
 
-/// Everything Home shows, loaded like Android's HomeViewModel: Cinemeta feeds, a daily hero mix (with TMDB
-/// trending when a key is added), Tonight's pick, Continue Series, "Because you watched", add-on rows and TMDB
-/// scores for unrated titles.
+/// Everything Home shows, loaded like Android's HomeViewModel: Cinemeta feeds, a daily banner (with TMDB trending when a
+/// key is added and it answers within 1.5 s), One film tonight, Continue Series, "Because you watched", add-on rows,
+/// ready-made rows and TMDB scores for unrated titles. Rows land one by one as each catalogue answers. Rows the user
+/// hid in Organise Home rows aren't fetched.
 @MainActor
 final class HomeModel: ObservableObject {
     @Published var loading = true
     @Published var error: String?
     @Published var featured: [Title] = []
-    @Published var pick: Title?
     @Published var movies: [Title] = []
     @Published var series: [Title] = []
     @Published var newThisYear: [Title] = []
@@ -32,14 +32,25 @@ final class HomeModel: ObservableObject {
     @Published var upNext: [UpNextItem] = []
     @Published var addonRows: [AddonRowItems] = []
     @Published private(set) var ratings: [String: Double] = [:]
+    /// One film tonight (where Tonight's pick stood), or nil when nothing fits or the row is hidden.
+    @Published private(set) var tonight: TonightFilm?
+    /// Ready-made rows the user added: what each has to show (absent: not asked for yet, i.e. not near the screen).
+    @Published private(set) var ready: [String: ReadyState] = [:]
+
+    static let pickedHeading = "Picked for you"
 
     private var showCache: [String: TitleDetails] = [:]
-    /// A new hero order every launch; which titles it holds changes once a day.
+    /// A new banner order every launch; which titles it holds changes once a day.
     private let openSeed = UInt64.random(in: 1...UInt64.max)
     private var becauseKey: String?
     private var upNextKey: String?
     private var addonKey: String?
+    /// Add-on rows already loaded, by row id: moving or renaming a row doesn't fetch it again.
+    private var addonCache: [String: [Title]] = [:]
     private var asked = Set<String>()
+    /// The evening's kept choice (read once from its file, then kept here).
+    private var tonightSaved: TonightSaved?
+    private var tonightRead = false
     /// The rows on screen are the last launch's (HomeFeedCache), shown while fresh ones load.
     @Published private(set) var showingSaved = false
     private var readSaved = false
@@ -47,17 +58,38 @@ final class HomeModel: ObservableObject {
     /// Whether Home should load: nothing shown yet, or only the last launch's rows.
     var needsLoad: Bool { featured.isEmpty || showingSaved }
 
+    /// "Picked for you" (`picked`) or the "Because you watched …" rows.
+    func becauseRows(picked: Bool) -> [BecauseRow] { because.filter { ($0.heading == Self.pickedHeading) == picked } }
+
+    /// Every row this Home can show, in the default order: built in, add-on catalogues and the added ready-made rows.
+    static func available(_ app: AppModel, tv: Bool = false) -> [RowInfo] {
+        HomeLayout.builtIn(tv: tv) + AddonCatalogs.all(app.addons).map(\.rowInfo) + app.homeLayout.readyInfos
+    }
+
+    // ---------- Loading ----------
+
+    private enum Slot: Hashable { case movies, series, fresh, top }
+    private var got: [Slot: [Title]] = [:]
+    private var settled = Set<Slot>()
+    private var hero: [Title]?
+    /// What stays on screen until each fresh row replaces it: the saved copy, or (a refresh) the rows shown now.
+    private var base: HomeFeedCache.Feeds?
+    private var loadLayout = HomeLayout()
+
     func load(_ app: AppModel) async {
         ImageLoader.tmdb = app.tmdb
         error = nil
+        retryReady()
+        updateTonight(app)
         // First load of this launch: the last Home that loaded (a small file on this device, at most 14 days old)
         // shows at once; the catalogues below replace it as they arrive (Android 2.13.12).
         if !readSaved {
             readSaved = true
             let file = app.homeFeeds.file
             if let saved = await Task.detached(priority: .userInitiated, operation: { HomeFeedCache(file: file).read() }).value, featured.isEmpty {
-                featured = saved.featured
-                pick = saved.pick
+                // Before it's drawn: tonight's film isn't also a banner slide.
+                let skip = notInBanner()
+                featured = saved.featured.filter { !skip.contains($0.id) }
                 movies = saved.movies
                 series = saved.series
                 newThisYear = saved.newThisYear
@@ -65,58 +97,116 @@ final class HomeModel: ObservableObject {
                 showingSaved = true
             }
         }
-        if featured.isEmpty { loading = true }
+        let shownNow = HomeFeedCache.Feeds(featured: featured, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated)
+        base = shownNow.hasRows ? shownNow : nil
+        if base == nil { loading = true }
+        let layout = app.homeLayout
+        loadLayout = layout
+        got = [:]; settled = []; hero = nil
         let year = Calendar(identifier: .gregorian).component(.year, from: Date())
-        async let pm = try? Cinemeta.catalog(.movie)
-        async let ps = try? Cinemeta.catalog(.series)
-        async let ny = try? HomeModel.yearFeed(year)
-        async let tm = try? Cinemeta.catalog(.movie, .imdbRating)
-        async let ts = try? Cinemeta.catalog(.series, .imdbRating)
-        let m = await pm, s = await ps, n = await ny, t = await tm, tS = await ts
-        if m == nil && s == nil && n == nil && t == nil && tS == nil {
+        let finished = Set(app.library.progress.values.filter { $0.finished && !$0.key.contains(":") }.map(\.key))
+        let day = Int(Date().timeIntervalSince1970 / 86_400)
+        // TMDB's trending titles (with a key) are asked at the very start; they join the banner only if they're ready
+        // within 1.5 s of it appearing.
+        let tmdb: Tmdb? = app.tmdbConnected ? app.tmdb : nil
+        let trending: Task<([Title], [Title]), Never>? = tmdb.map { t in
+            Task {
+                async let a = try? t.trending(.movie)
+                async let b = try? t.trending(.series)
+                return (await a ?? [], await b ?? [])
+            }
+        }
+        var upgrade: Task<Void, Never>?
+        let seed = openSeed
+        await withTaskGroup(of: (Slot, [Title]?).self) { g in
+            g.addTask { (.movies, try? await Cinemeta.catalog(.movie)) }
+            g.addTask { (.series, try? await Cinemeta.catalog(.series)) }
+            if layout.fetchNew { g.addTask { (.fresh, try? await HomeModel.yearFeed(year)) } }
+            if layout.fetchTop { g.addTask { (.top, try? await Cinemeta.catalog(.movie, .imdbRating)) } }
+            for await (slot, list) in g {
+                self.settled.insert(slot)
+                if let l = list { self.got[slot] = l }
+                if self.hero == nil, self.settled.contains(.movies), self.settled.contains(.series), self.got[.movies] != nil || self.got[.series] != nil {
+                    // The banner at once from Cinemeta; never waiting on TMDB.
+                    self.hero = self.cinemetaHero(finished: finished, day: day)
+                    if let t = tmdb, let tr = trending {
+                        let m = self.got[.movies] ?? [], s = self.got[.series] ?? [], f = self.got[.fresh] ?? []
+                        let exclude = finished.union(self.notInBanner())
+                        upgrade = Task { @MainActor in
+                            let better = await HomeModel.capped(nanoseconds: 1_500_000_000) {
+                                await HomeModel.trendingHero(trending: tr, tmdb: t, movies: m, series: s, fresh: f, exclude: exclude, day: day, seed: seed)
+                            }
+                            if let b = better, !b.isEmpty {
+                                self.hero = HeroLogic.keepFirst(self.featured.first, b, finished: finished)
+                                self.publish(done: false)
+                            }
+                        }
+                    }
+                }
+                self.publish(done: false)
+            }
+        }
+        await upgrade?.value
+        trending?.cancel()
+        if got.isEmpty {
+            // Nothing arrived: keep the saved Home if there is one, or say what's wrong.
             loading = false
             if featured.isEmpty { error = "Check your internet connection and try again." }
             return
         }
-        let hero = await pickHero(app, movies: m ?? [], series: s ?? [], fresh: n ?? [])
-        let heroIds = Set(hero.map(\.id))
-        let day = Calendar(identifier: .gregorian).ordinality(of: .day, in: .year, for: Date()) ?? 1
-        featured = hero
-        pick = HomePicks.tonightsPick(top: t ?? [], topSeries: tS ?? [], excluding: heroIds, dayOfYear: day)
-        movies = (m ?? []).filter { !heroIds.contains($0.id) }
-        series = (s ?? []).filter { !heroIds.contains($0.id) }
-        newThisYear = n ?? []
-        topRated = t ?? []
-        loading = false
+        if hero?.isEmpty ?? true { hero = cinemetaHero(finished: finished, day: day) }
+        publish(done: true)
         showingSaved = false
+        base = nil
+        updateTonight(app)
         // Kept for the next launch: catalogue data only, on this device (Caches, not backed up).
-        let keep = HomeFeedCache.Feeds(featured: featured, pick: pick, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated)
+        let keep = HomeFeedCache.Feeds(featured: featured, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated)
         let file = app.homeFeeds.file
         Task.detached(priority: .utility) { HomeFeedCache(file: file).write(keep) }
         await fillRatings(app)
     }
 
-    /// Cinemeta's films from this year (Android `Feed.Year`).
-    static func yearFeed(_ year: Int) async throws -> [Title] {
-        guard let u = URL(string: "\(Cinemeta.base)/catalog/movie/year/genre=\(year).json") else { return [] }
-        return try await HTTP.object(u).objs("metas").compactMap { Cinemeta.parseTitle($0, .movie) }
+    /// The rows as they stand: fresh ones where they've arrived, the saved (or shown) ones elsewhere.
+    private func publish(done: Bool) {
+        let h = hero ?? base?.featured ?? []
+        let ids = Set(h.map(\.id))
+        featured = h
+        movies = (got[.movies] ?? base?.movies ?? []).filter { !ids.contains($0.id) }
+        series = (got[.series] ?? base?.series ?? []).filter { !ids.contains($0.id) }
+        newThisYear = loadLayout.fetchNew ? (got[.fresh] ?? base?.newThisYear ?? []) : []
+        topRated = loadLayout.fetchTop ? (got[.top] ?? base?.topRated ?? []) : []
+        loading = !done && base == nil
     }
 
-    /// Hero: a fresh mix each day from TMDB trending (with a key), popular and new, minus films already finished.
-    private func pickHero(_ app: AppModel, movies: [Title], series: [Title], fresh: [Title]) async -> [Title] {
-        var trendM: [Title] = [], trendS: [Title] = []
-        if app.tmdbConnected {
-            async let a = try? app.tmdb.trending(.movie)
-            async let b = try? app.tmdb.trending(.series)
-            trendM = await a ?? []
-            trendS = await b ?? []
+    private func cinemetaHero(finished: Set<String>, day: Int) -> [Title] {
+        let exclude = finished.union(notInBanner())
+        let picks = HeroPicker.pick(movies: (got[.movies] ?? []) + Array((got[.fresh] ?? []).prefix(10)), series: got[.series] ?? [],
+                                    exclude: exclude, day: day, seed: openSeed)
+        return HeroLogic.keepFirst(featured.first, picks, finished: finished)
+    }
+
+    /// Films a newly built banner leaves out: tonight's film, so it isn't twice at the top.
+    private func notInBanner() -> Set<String> { tonight.map { [$0.title.id] } ?? [] }
+
+    /// Runs `op`, giving up after the time given (nil then).
+    nonisolated static func capped<T: Sendable>(nanoseconds: UInt64, _ op: @escaping @Sendable () async -> T?) async -> T? {
+        await withTaskGroup(of: T?.self) { g in
+            g.addTask { await op() }
+            g.addTask { try? await Task.sleep(nanoseconds: nanoseconds); return nil }
+            let first = await g.next() ?? nil
+            g.cancelAll()
+            return first
         }
-        let finished = Set(app.library.progress.values.filter { $0.finished && !$0.key.contains(":") }.map(\.key))
-        let day = Int(Date().timeIntervalSince1970 / 86_400)
-        let picks = HeroPicker.pick(movies: trendM + movies + Array(fresh.prefix(10)), series: trendS + series,
-                                    exclude: finished, day: day, seed: openSeed, count: HeroPicker.count + 3)
+    }
+
+    /// The banner with TMDB's trending titles mixed in (their IMDb ids looked up), or nil if none could be used.
+    nonisolated static func trendingHero(trending: Task<([Title], [Title]), Never>, tmdb: Tmdb, movies: [Title], series: [Title], fresh: [Title],
+                                         exclude: Set<String>, day: Int, seed: UInt64) async -> [Title]? {
+        let t = await withTaskCancellationHandler { await trending.value } onCancel: { trending.cancel() }
+        if Task.isCancelled || (t.0.isEmpty && t.1.isEmpty) { return nil }
+        let picks = HeroPicker.pick(movies: t.0 + movies + Array(fresh.prefix(10)), series: t.1 + series,
+                                    exclude: exclude, day: day, seed: seed, count: HeroPicker.count + 3)
         // Trending titles come with TMDB ids: find their IMDb ids so streams, logos and the page all work.
-        let tmdb = app.tmdb
         let resolved = await withTaskGroup(of: (Int, Title?).self) { g -> [Title] in
             for (i, t) in picks.enumerated() {
                 g.addTask {
@@ -132,9 +222,84 @@ final class HomeModel: ObservableObject {
             for await r in g { out.append(r) }
             return out.sorted { $0.0 < $1.0 }.compactMap { $0.1 }
         }
+        if Task.isCancelled { return nil }
         var seen = Set<String>()
-        return Array(resolved.filter { !finished.contains($0.id) && seen.insert($0.id).inserted }.prefix(HeroPicker.count))
+        let out = Array(resolved.filter { !exclude.contains($0.id) && seen.insert($0.id).inserted }.prefix(HeroPicker.count))
+        return out.isEmpty ? nil : out
     }
+
+    /// Cinemeta's films from this year (Android `Feed.Year`).
+    static func yearFeed(_ year: Int) async throws -> [Title] {
+        guard let u = URL(string: "\(Cinemeta.base)/catalog/movie/year/genre=\(year).json") else { return [] }
+        return try await HTTP.object(u).objs("metas").compactMap { Cinemeta.parseTitle($0, .movie) }
+    }
+
+    /// Organise Home rows changed: a catalogue that was hidden (and so never fetched) loads now; another country for
+    /// "Popular films from …" asks again.
+    func layoutChanged(from before: HomeLayout, to after: HomeLayout, app: AppModel) async {
+        if ReadyRows.countryOf(before) != ReadyRows.countryOf(after) { ready[ReadyRows.region] = nil }
+        for id in before.readyAdded where !after.readyAdded.contains(id) { ready[id] = nil }
+        updateTonight(app)
+        if HomeLayout.needsReload(before: before, after: after) { await load(app) }
+    }
+
+    // ---------- One film tonight ----------
+
+    /// Keeps or makes the evening's choice from the lists on this device (no network call; Home never waits for it).
+    func updateTonight(_ app: AppModel, change: ((TonightSaved) -> TonightSaved?)? = nil) {
+        if !tonightRead { tonightSaved = app.tonightStore.read(); tonightRead = true }
+        let lib = app.library
+        let next = Tonight.update(saved: tonightSaved, watchlist: lib.watchlist, favourites: lib.favourites,
+                                  finished: Tonight.finished(progress: Array(lib.progress.values), finishes: lib.finishes),
+                                  inProgress: Tonight.inProgress(lib.continueWatching), topRated: topRated,
+                                  banner: Set(featured.map(\.id)), evening: Tonight.evening(Date()), change: change)
+        if next != tonightSaved {
+            tonightSaved = next
+            if let n = next { app.tonightStore.write(n) }
+        }
+        let film = app.homeLayout.isHidden(HomeLayout.pick) ? nil : next.map(Tonight.film)
+        if film != tonight { tonight = film }
+    }
+
+    /// "Another": the next of the evening's few others (the button is gone when none is left).
+    func anotherTonight(_ app: AppModel) { updateTonight(app) { Tonight.another($0) } }
+
+    // ---------- Ready-made rows ----------
+
+    /// A ready-made row's place on Home appeared (on or near the screen): load it once, from the phone's copy when it's
+    /// under a day old. Rows never added, or hidden, are never asked for.
+    func needReady(_ id: String, _ app: AppModel) {
+        guard ready[id] == nil, let row = app.homeLayout.readyRow(id) else { return }
+        let country = ReadyRows.countryOf(app.homeLayout)
+        ready[id] = .loading
+        let store = app.readyRows, hasKey = app.tmdbConnected, tmdb = app.tmdb
+        Task {
+            let r = await store.load(row, country: country, hasKey: hasKey,
+                                     cinemeta: { u, t in try await HTTP.object(u).objs("metas").compactMap { Cinemeta.parseTitle($0, t) } },
+                                     tmdbPage: { path, q, t in try await tmdb.query(path, q).objs("results").compactMap { Tmdb.parseTitle($0, t) } })
+            // A country changed while it loaded: this answer is for the old one, so it's simply ignored.
+            if id == ReadyRows.region && ReadyRows.countryOf(app.homeLayout) != country { return }
+            guard app.homeLayout.readyAdded.contains(id) else { return }
+            self.ready[id] = r
+        }
+    }
+
+    /// After a key is added, Home comes back to the front, or a refresh: rows that couldn't load or needed a key ask
+    /// again once they're on screen. Rows still loading keep their one request.
+    func retryReady() {
+        let kept = ReadyRows.keepOnRetry(ready)
+        if kept.count != ready.count { ready = kept }
+    }
+
+    /// What Home already shows (banner, tonight's film, built-in, recommendation and add-on rows): ready-made rows
+    /// leave these out. `also`: the Journal's own picks.
+    func shownKeys(_ app: AppModel, also: [Title] = []) -> Set<String> {
+        let all = featured + [tonight?.title].compactMap { $0 } + movies + series + newThisYear + topRated + app.library.watchlist
+            + because.flatMap(\.items) + addonRows.flatMap(\.items) + also
+        return Set(all.map(ReadyRows.sameKey))
+    }
+
+    // ---------- Other rows ----------
 
     /// Continue Series: for each show with history, the next unwatched episode (part-watched ones are in Continue Watching).
     func refreshUpNext(_ app: AppModel) async {
@@ -165,9 +330,10 @@ final class HomeModel: ObservableObject {
         return d
     }
 
-    /// Because you watched / Picked for you: TMDB recommendations for the latest titles watched or saved.
+    /// Because you watched / Picked for you: TMDB recommendations for the latest titles watched or saved. Not fetched
+    /// while both rows are hidden.
     func refreshBecause(_ app: AppModel) async {
-        guard app.tmdbConnected else { because = []; becauseKey = nil; return }
+        guard app.tmdbConnected, app.homeLayout.fetchRecommendations else { because = []; becauseKey = nil; return }
         let seeds = HomePicks.seeds(progress: Array(app.library.progress.values), watchlist: app.library.watchlist)
         let key = seeds.map(\.id).joined(separator: ",")
         guard key != becauseKey else { return }
@@ -187,31 +353,35 @@ final class HomeModel: ObservableObject {
         because = HomePicks.rows(rows)
     }
 
-    /// Up to 12 rows from installed add-ons; each loads on its own and empty ones are hidden.
+    /// The add-on rows the user shows, in their order, at most 12; each loads on its own, empty ones are left out and
+    /// hidden ones are never fetched.
     func refreshAddons(_ app: AppModel) async {
-        let rows = AddonCatalogs.rows(app.addons)
-        let key = rows.map(\.id).joined(separator: ",")
+        let all = AddonCatalogs.all(app.addons)
+        let wantedIds = app.homeLayout.addonsToLoad(builtIn: HomeLayout.builtIn(tv: false), addons: all.map(\.rowInfo))
+        var byId: [String: AddonCatalogs.Row] = [:]
+        for r in all where byId[r.rowId] == nil { byId[r.rowId] = r }
+        let wanted = wantedIds.compactMap { byId[$0] }
+        let key = wanted.map(\.rowId).joined(separator: ",")
         guard key != addonKey else { return }
         addonKey = key
-        let loaded = await withTaskGroup(of: (Int, AddonRowItems?).self) { g -> [AddonRowItems] in
-            for (i, r) in rows.enumerated() {
-                g.addTask {
-                    guard let items = try? await AddonCatalogs.page(r), !items.isEmpty else { return (i, nil) }
-                    return (i, AddonRowItems(row: r, items: items))
-                }
-            }
-            var out: [(Int, AddonRowItems?)] = []
+        let missing = wanted.filter { addonCache[$0.rowId] == nil }
+        let loaded = await withTaskGroup(of: (String, [Title]?).self) { g -> [(String, [Title]?)] in
+            for r in missing { g.addTask { (r.rowId, try? await AddonCatalogs.page(r)) } }
+            var out: [(String, [Title]?)] = []
             for await r in g { out.append(r) }
-            return out.sorted { $0.0 < $1.0 }.compactMap { $0.1 }
+            return out
         }
-        addonRows = loaded
+        // Only successes are kept: a failed fetch is tried again next time.
+        for (id, items) in loaded { if let items { addonCache[id] = items } }
+        if key != addonKey { return }
+        addonRows = wanted.compactMap { r in addonCache[r.rowId].flatMap { $0.isEmpty ? nil : AddonRowItems(row: r, items: $0) } }
         await fillRatings(app)
     }
 
     /// With a TMDB key: TMDB scores for unrated IMDb titles on Home, six at a time, at most 80 per pass.
     func fillRatings(_ app: AppModel) async {
         guard app.tmdbConnected else { return }
-        let all = featured + [pick].compactMap { $0 } + movies + series + newThisYear + topRated + app.library.watchlist + addonRows.flatMap(\.items)
+        let all = featured + [tonight?.title].compactMap { $0 } + movies + series + newThisYear + topRated + app.library.watchlist + addonRows.flatMap(\.items)
         var seen = Set<String>()
         let missing = all.filter { $0.rating == nil && $0.isImdb && !asked.contains($0.id) && seen.insert($0.id).inserted }.prefix(80)
         guard !missing.isEmpty else { return }

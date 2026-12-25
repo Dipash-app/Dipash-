@@ -37,8 +37,6 @@ func runBatch3HomeTests() {
     let seeds = HomePicks.seeds(progress: [prog("tt1", "One", 10), prog("tt2:1:1", "Two", 5), prog("tt2:1:2", "Two", 1), prog("tt3", "Three", 20), prog("tt4", "Four", 30)],
                                 watchlist: [t("tt1"), t("tt9", name: "Nine"), t("kitsu:1"), t("tt8")])
     check(seeds.map(\.id) == ["tt2", "tt1", "tt3", "tt9", "tt8"] && seeds[0].type == .series, "seeds \(seeds.map(\.id))")
-    check(HomePicks.tonightsPick(top: [t("a"), t("b")], topSeries: [t("c")], excluding: ["a"], dayOfYear: 3)?.id == "c", "tonight's pick daily")
-    check(HomePicks.tonightsPick(top: [], topSeries: [], excluding: [], dayOfYear: 3) == nil, "no pick")
 
     // ---------- Next up / Safe Story ----------
     let eps = [Episode(id: "s:0:1", season: 0, number: 1, name: "Special")] + (1...3).flatMap { s in (1...3).map { Episode(id: "e\(s)\($0)", season: s, number: $0, name: "E", released: s == 3 && $0 == 3 ? "2999-01-01" : "2020-01-01") } }

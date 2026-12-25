@@ -21,6 +21,12 @@ final class AppModel: ObservableObject, PortableHost {
     let personWorks: PersonWorksStore
     /// The last Home that loaded, shown at once on the next launch (catalogue data only, this device's cache folder).
     let homeFeeds: HomeFeedCache
+    /// Ready-made Home rows, each kept for a day (Caches/home/ready-rows).
+    let readyRows: ReadyRowsStore
+    /// One film tonight's choice for the evening (one small file on this device; not in backups, setup or sync).
+    let tonightStore: TonightStore
+    /// Organise Home rows: the order, names and hidden rows (stored in settings.json as `homeRows`).
+    @Published private(set) var homeLayout: HomeLayout
     /// Batch E: keywords of finished titles for Déjà vu (kept for good).
     let keywords: KeywordStore
     /// Batch E: Behind the film and photo fallback (Caches; 7 and 30 days).
@@ -100,6 +106,8 @@ final class AppModel: ObservableObject, PortableHost {
         trakt = Trakt(secrets: store)
         personWorks = PersonWorksStore(dir: caches.appendingPathComponent("connections", isDirectory: true))
         homeFeeds = HomeFeedCache(file: caches.appendingPathComponent("home", isDirectory: true).appendingPathComponent("feeds.json"))
+        readyRows = ReadyRowsStore(dir: caches.appendingPathComponent("home", isDirectory: true).appendingPathComponent("ready-rows", isDirectory: true))
+        tonightStore = TonightStore(file: base.appendingPathComponent("tonight.json"))
         keywords = KeywordStore(file: base.appendingPathComponent("keywords.json"))
         wikidata = Wikidata(dir: caches.appendingPathComponent("wikidata", isDirectory: true),
                             version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")
@@ -107,7 +115,9 @@ final class AppModel: ObservableObject, PortableHost {
         moments = MomentStore(dir: base.appendingPathComponent("moments", isDirectory: true))
         capsules = CapsuleStore(dir: base.appendingPathComponent("capsules", isDirectory: true))
         downloads = DownloadManager(dir: base)
-        settings = AppSettings.load(base.appendingPathComponent("settings.json"))
+        let loadedSettings = AppSettings.load(base.appendingPathComponent("settings.json"))
+        settings = loadedSettings
+        homeLayout = HomeLayout.decode(loadedSettings.homeRows)
         library = LibraryData.load(base.appendingPathComponent("library.json"))
         if let d = try? Data(contentsOf: base.appendingPathComponent("addons.json")) { addons = Addons.decodeList(d) }
         torBoxConnected = tb.isConnected
@@ -166,6 +176,19 @@ final class AppModel: ObservableObject, PortableHost {
     }
 
     func portableSettings() -> JSONObject { settings.portable(base: settingsExtras) }
+
+    // ---------- Organise Home rows ----------
+
+    /// A new Home layout from Organise Home rows (Reset gives the default, stored as nothing).
+    func setHomeLayout(_ l: HomeLayout) {
+        guard l != homeLayout else { return }
+        homeLayout = l
+        settings.homeRows = l.isDefault ? "" : l.encode()
+    }
+
+    func portableHomeRows() -> [JSONObject]? { homeLayout.isDefault ? nil : homeLayout.json() }
+
+    func applyHomeRows(_ list: [Any]) { setHomeLayout(HomeLayout.decode(list)) }
 
     func portableCapsules() -> [JSONObject] { capsules.portable() }
 
@@ -628,7 +651,7 @@ final class AppModel: ObservableObject, PortableHost {
         settings.showSubtitle = [:]
     }
 
-    func clearCache() { HTTP.config.urlCache?.removeAllCachedResponses(); homeFeeds.drop() }
+    func clearCache() { HTTP.config.urlCache?.removeAllCachedResponses(); homeFeeds.drop(); readyRows.drop() }
 
     var cacheBytes: Int { HTTP.config.urlCache?.currentDiskUsage ?? 0 }
 

@@ -638,7 +638,12 @@ struct DetailsView: View {
         guard details == nil else { return }
         do {
             let d: TitleDetails
-            if title.isImdb {
+            if let (type, tmdbId) = Tmdb.parseTitleId(title.id) {
+                // A title only TMDB knows (no IMDb id): TMDB's own details, as Android's Details.kt does, so a ready-made
+                // TMDB row or a person's credit doesn't dead-end.
+                guard app.tmdbConnected else { throw DipashError.message("Add your TMDB key in Settings → Metadata to open this title") }
+                d = try await app.tmdb.details(type, tmdbId: tmdbId)
+            } else if title.isImdb {
                 do { d = try await Cinemeta.details(title.type, title.id) }
                 catch {
                     guard let a = try? await AddonCatalogs.details(app.addons, type: title.type, id: title.id) else { throw error }
@@ -658,13 +663,18 @@ struct DetailsView: View {
 
     /// With a TMDB key: photos, makers, age rating, scores, the franchise, season info and episode details.
     private func loadExtras() async {
-        guard app.tmdbConnected, title.isImdb, let d = details, extrasFor != title.id else { return }
+        let tmdbOnly = Tmdb.parseTitleId(title.id)
+        guard app.tmdbConnected, title.isImdb || tmdbOnly != nil, let d = details, extrasFor != title.id else { return }
         let ex: TmdbTitleExtras
         do {
-            guard let found = try await app.tmdb.titleExtras(imdb: title.id, type: title.type) else {
-                tmdbNote = nil; extrasFor = title.id; return
+            if let (type, id) = tmdbOnly {
+                ex = try await app.tmdb.titleExtras(type: type, tmdbId: id)
+            } else {
+                guard let found = try await app.tmdb.titleExtras(imdb: title.id, type: title.type) else {
+                    tmdbNote = nil; extrasFor = title.id; return
+                }
+                ex = found
             }
-            ex = found
         } catch {
             if Task.isCancelled { return }
             tmdbNote = "Couldn’t get photos and more from TMDB: \(error.localizedDescription)"

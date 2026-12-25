@@ -227,33 +227,69 @@ struct RemoteImage<Placeholder: View>: View {
     /// Keep the placeholder under the picture once it has loaded. Turn off for see-through pictures (title logos),
     /// where the placeholder would show through.
     var keepPlaceholder = true
+    /// Title logos: drawn in this colour instead when the picture has too little contrast with the page (a dark logo
+    /// on a dark page, a light one on a light page; Android's LogoContrast).
+    var contrastInk: Color? = nil
     @ViewBuilder var placeholder: () -> Placeholder
     @State private var image: UIImage?
     @State private var loadedFor: String?
+    @State private var tinted = false
 
     var body: some View {
         ZStack(alignment: alignment) {
             if keepPlaceholder || image == nil || loadedFor != key { placeholder() }
             if let img = image, loadedFor == key {
-                Image(uiImage: img).resizable().aspectRatio(contentMode: contentMode)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-                    .transition(.opacity)
+                if tinted, let ink = contrastInk {
+                    Image(uiImage: img).renderingMode(.template).resizable().aspectRatio(contentMode: contentMode)
+                        .foregroundStyle(ink)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                        .transition(.opacity)
+                } else {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: contentMode)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                        .transition(.opacity)
+                }
             }
         }
         .task(id: key) {
             if let s = url.flatMap({ ImageUrls.sized($0, requestWidth) ?? $0 }), let hit = ImageMemory.shared.get(s) {
+                tinted = needsTint(hit)
                 image = hit; loadedFor = key; return
             }
             // A picture already saved on the phone appears at once; only a real download fades in.
             let saved = url.flatMap { ImageUrls.sized($0, requestWidth) ?? $0 }.flatMap(URL.init(string:))
                 .map { HTTP.config.urlCache?.cachedResponse(for: URLRequest(url: $0)) != nil } ?? false
             guard let img = await ImageLoader.load(url, alt: alt, requestWidth: requestWidth, maxPixels: maxPixels) else { return }
+            tinted = needsTint(img)
             if saved { image = img; loadedFor = key }
             else { withAnimation(.easeOut(duration: 0.28)) { image = img; loadedFor = key } }
         }
     }
 
     private var key: String { "\(url ?? "")|\(alt ?? "")" }
+
+    private func needsTint(_ img: UIImage) -> Bool {
+        guard contrastInk != nil, let l = img.visibleLuminance() else { return false }
+        let bg = Theme.palette.background
+        let page = LogoContrast.luminance(r: Double((bg >> 16) & 0xFF) / 255, g: Double((bg >> 8) & 0xFF) / 255, b: Double(bg & 0xFF) / 255)
+        return LogoContrast.needsTint(logo: l, background: page)
+    }
+}
+
+extension UIImage {
+    /// Average luminance of the visible pixels, read from a copy 48 pixels wide (cheap; once per logo).
+    func visibleLuminance() -> Double? {
+        guard let cg = cgImage, size.width > 0 else { return nil }
+        let w = 48, h = max(1, min(48, Int(48 * size.height / size.width)))
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = bytes.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? LogoContrast.luminance(rgba: bytes) : nil
+    }
 }
 
 /// A picture that always stays inside its box (it never widens the page), anchored where asked, with the title's

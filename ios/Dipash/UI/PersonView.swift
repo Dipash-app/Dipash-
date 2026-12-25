@@ -192,25 +192,17 @@ struct CreditRow: View {
     }
 }
 
-/// Opens a TMDB film or series: finds its IMDb id, then shows the normal details page.
+/// Opens a TMDB film or series: finds its IMDb id, then shows the normal details page. A title with no IMDb id opens
+/// from TMDB's own details (Android Details.kt), so it never dead-ends.
 struct RefDetailsView: View {
     @EnvironmentObject var app: AppModel
     let ref: TmdbRef
     @State private var title: Title?
-    @State private var failed = false
 
     var body: some View {
         Group {
             if let t = title {
                 DetailsView(title: t)
-            } else if failed {
-                VStack(spacing: 10) {
-                    Text(ref.name).font(Theme.display(24)).foregroundStyle(Theme.text)
-                    Text("This one isn't in the catalog yet, so it can't be opened or played.").foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-                }
-                .padding(30)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.background)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background)
             }
@@ -223,7 +215,7 @@ struct RefDetailsView: View {
                               background: "https://images.metahub.space/background/medium/\(imdb)/img",
                               logo: "https://images.metahub.space/logo/medium/\(imdb)/img", year: ref.year)
             } else {
-                failed = true
+                title = Title(id: Tmdb.tmdbTitleId(ref.type, ref.tmdbId), type: ref.type, name: ref.name, poster: ref.poster, year: ref.year)
             }
         }
     }

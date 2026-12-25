@@ -148,6 +148,11 @@ struct AppearanceSettings: View {
             Section {
                 Toggle("Slide the Home carousel", isOn: $app.settings.carouselAutoSlide)
             } footer: { Text("The films at the top of Home move on every 7 seconds. Off: they only change when you swipe.") }
+            Section {
+                NavigationLink { OrganiseRowsView() } label: {
+                    LabeledContent("Organise Home rows", value: app.homeLayout.isDefault ? "Default" : "Your own")
+                }
+            } footer: { Text("Choose the order of Home's rows, rename or hide them, and add ready-made rows.") }
         }
         .onAppear {
             guard let a = app.appearanceAnchor, Date().timeIntervalSince(a.at) < 3 else { return }

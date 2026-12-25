@@ -209,6 +209,10 @@ protocol PortableHost: AnyObject {
     func momentPictureData(_ id: String) -> Data?
     /// Moments came in from a restore or setup.
     func momentsChanged()
+    /// Organise Home rows as a backup's "homeRows" (nil: the default order, which isn't written, as on Android).
+    func portableHomeRows() -> [JSONObject]?
+    /// "homeRows" from a backup or setup (Android's shape; unknown row ids kept).
+    func applyHomeRows(_ list: [Any])
 }
 
 extension PortableHost {
@@ -217,6 +221,8 @@ extension PortableHost {
     var momentStore: MomentStore? { nil }
     func momentPictureData(_ id: String) -> Data? { momentStore.flatMap { try? Data(contentsOf: $0.picture(id)) } }
     func momentsChanged() {}
+    func portableHomeRows() -> [JSONObject]? { nil }
+    func applyHomeRows(_ list: [Any]) {}
 }
 
 /// Saved moments and the record of finishes in Android's shapes ("moments" and "finishes"). Moments travel in backups
@@ -325,6 +331,9 @@ enum PortableBackup {
             let list = PortableMemories.moments(store, budget: pictureBudget, picture: host.momentPictureData)
             if !list.isEmpty { o["moments"] = list }
         }
+        // Organise Home rows: in backups and Send my setup, outside "settings" (which the sync file copies to every
+        // device): each device keeps its own order once set up.
+        if let rows = host.portableHomeRows() { o["homeRows"] = rows }
         return o
     }
 
@@ -336,6 +345,8 @@ enum PortableBackup {
         // Finishes merge without duplicates (same title, same moment).
         host.libraryData.importFinishes(PortableMemories.readFinishes(o))
         host.libraryChanged()
+        // Organise Home rows (older files without it leave this device's order alone).
+        if let rows = o["homeRows"] as? [Any] { host.applyHomeRows(rows) }
         var parts = ["\(lib) library titles", "\(hist) watch-history entries"]
         // Saved moments: added, never replacing or removing one already here; a bad entry or picture is skipped alone.
         if let store = host.momentStore {

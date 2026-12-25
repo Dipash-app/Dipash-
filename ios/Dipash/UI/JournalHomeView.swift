@@ -42,8 +42,9 @@ struct JournalHomeView: View {
         // The same loading as the classic Home (HomeView): nothing new runs in the background.
         .task { if model.needsLoad { await model.load(app) } }
         .task(id: progressKey) { await model.refreshUpNext(app) }
-        .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)") { await model.refreshBecause(app) }
-        .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
+        .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)|\(app.homeLayout.fetchRecommendations)") { await model.refreshBecause(app) }
+        .task(id: "\(app.addons.map(\.url).joined(separator: ","))|\(app.homeLayout.encode())") { await model.refreshAddons(app) }
+        .modifier(HomeFollows(model: model))
         // The page takes its colour from the day's feature.
         .task(id: glowSource(plan)) { if let a = glowSource(plan) { glow = await ArtworkTint.glow(a) } else { glow = nil } }
         // Once a day per watchlist size and feature (as Android's produceState); kept in memory, facts cached on disk.
@@ -53,8 +54,8 @@ struct JournalHomeView: View {
     }
 
     private var currentPlan: JournalHomePlan {
-        JournalHomePlan.make(pick: model.pick, featured: model.featured, because: model.because, topRated: model.topRated,
-                             trendingMovies: model.movies, newThisYear: model.newThisYear, year: Browse.currentYear())
+        JournalHomePlan.make(tonight: model.tonight?.title, featured: model.featured, because: model.because, topRated: model.topRated,
+                             trendingMovies: model.movies, newThisYear: model.newThisYear, year: Browse.currentYear(), layout: app.homeLayout)
     }
 
     private func loadEditions(_ feature: Title?) async {
@@ -115,8 +116,11 @@ private struct JHPage: View {
                 .padding(.horizontal, JournalEdge).padding(.top, 8).padding(.bottom, 22)
                 .journalColumn(wide)
         }
-        // Your Year in Film (December and January): near the top, as an invitation (as Android's Journal Home).
-        YearHomeRow(horizontal: JournalEdge, top: 12, bottom: 22, wideColumn: wide)
+        // Your Year in Film (December and January): near the top, as an invitation (as Android's Journal Home); hiding
+        // it in Organise Home rows hides it here too.
+        if !app.homeLayout.isHidden(HomeLayout.year) {
+            YearHomeRow(horizontal: JournalEdge, top: 12, bottom: 22, wideColumn: wide)
+        }
     }
 
     @ViewBuilder private var lead: some View {
@@ -129,11 +133,13 @@ private struct JHPage: View {
         if let a = extras?.anniversaries.first {
             JournalSpecialEdition(anniversary: a).journalColumn(wide, 620, centred: true).padding(.top, jhGap)
         }
-        let cont = app.library.continueWatching
-        if !cont.isEmpty || !model.upNext.isEmpty {
-            JHContinue(items: cont, upNext: model.upNext).padding(.top, jhGap)
+        // Organise Home rows: the edition's pieces leave out what the user hid; the plain rows below follow their order.
+        let cont = app.homeLayout.isHidden(HomeLayout.continueRow) ? [] : app.library.continueWatching
+        let next = app.homeLayout.isHidden(HomeLayout.upNext) ? [] : model.upNext
+        if !cont.isEmpty || !next.isEmpty {
+            JHContinue(items: cont, upNext: next).padding(.top, jhGap)
         }
-        if !app.momentList.isEmpty {
+        if !app.momentList.isEmpty && !app.homeLayout.isHidden(HomeLayout.scenes) {
             JHScenes(moments: Array(app.momentList.prefix(20))).padding(.top, jhGap)
         }
     }
@@ -170,30 +176,68 @@ private struct JHPage: View {
         }
     }
 
-    /// Rows only where a row is the natural shape: series, your saved titles, more recommendations, add-on catalogues.
+    /// Rows only where a row is the natural shape, in the user's order (Organise Home rows): One film tonight, series,
+    /// your saved titles, more recommendations, ready-made rows and add-on catalogues.
     @ViewBuilder private var rows: some View {
-        if let s = plan.remaining(model.filled(model.series)) {
-            JHRow(kicker: "Series people are watching now", title: "On the small screen", titles: s)
-        }
-        if let w = plan.remaining(model.filled(app.library.watchlist)) {
-            JHRow(kicker: "From the collection", title: "Saved for later", titles: w)
-        }
-        ForEach(Array(model.because.dropFirst())) { b in
-            if let items = plan.remaining(b.items) {
-                JHRow(kicker: "From the collection", title: b.heading, titles: items)
+        let layout = app.homeLayout
+        let order = layout.arrange(HomeModel.available(app)).filter { !$0.hidden }
+        // Ready-made rows leave out what the edition already shows, The Unexpected Pick and the day's feature included.
+        let readyTitles = ReadyRows.titles(order: order.map(\.id), ready: model.ready,
+                                           shown: model.shownKeys(app, also: [extras?.unexpected?.title, plan.feature].compactMap { $0 }))
+        let shelfRow = model.because.first?.heading
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(order) { r in row(r, layout: layout, readyTitles: readyTitles, shelfRow: shelfRow) }
+            if model.loading && plan.feature != nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    Shimmer(corner: 4).frame(width: 180, height: 22)
+                    Shimmer(corner: 4).frame(height: 160)
+                }
+                .padding(JournalEdge)
+            }
+            if !model.loading {
+                OrganiseLink(hiddenNow: Set(layout.readyAdded.filter { ReadyRows.hiddenByRepeats($0, ready: model.ready, titles: readyTitles) }))
+                    .padding(.top, jhGap)
             }
         }
-        ForEach(model.addonRows) { r in
-            if let items = plan.remaining(model.filled(r.items)) {
-                JHRow(kicker: "From \(r.row.addonName)", title: r.row.name, titles: items)
+    }
+
+    @ViewBuilder private func row(_ r: ArrangedRow, layout: HomeLayout, readyTitles: [String: [Title]], shelfRow: String?) -> some View {
+        switch r.id {
+        case HomeLayout.pick:
+            // One film tonight, where Tonight's pick's row stands in the user's order.
+            if let t = model.tonight {
+                OneFilmTonightCard(film: t, heading: r.title, journal: true, edge: JournalEdge) { model.anotherTonight(app) }
+                    .journalColumn(wide, 720)
+                    .padding(.top, jhGap)
             }
-        }
-        if model.loading && plan.feature != nil {
-            VStack(alignment: .leading, spacing: 12) {
-                Shimmer(corner: 4).frame(width: 180, height: 22)
-                Shimmer(corner: 4).frame(height: 160)
+        case HomeLayout.series:
+            if let s = plan.remaining(model.filled(model.series)) {
+                JHRow(kicker: "Series people are watching now", title: layout.nameOf(r.id, "On the small screen"), titles: s)
             }
-            .padding(JournalEdge)
+        case HomeLayout.watchlist:
+            if let w = plan.remaining(model.filled(app.library.watchlist)) {
+                JHRow(kicker: "From the collection", title: layout.nameOf(r.id, "Saved for later"), titles: w)
+            }
+        case HomeLayout.picked, HomeLayout.because:
+            ForEach(model.becauseRows(picked: r.id == HomeLayout.picked).filter { $0.heading != shelfRow }) { b in
+                if let items = plan.remaining(b.items) {
+                    JHRow(kicker: "From the collection", title: r.id == HomeLayout.picked ? r.title : b.heading, titles: items)
+                }
+            }
+        default:
+            if ReadyRows.isReady(r.id) {
+                if !ReadyRows.hiddenByRepeats(r.id, ready: model.ready, titles: readyTitles) {
+                    ReadyRowPlace(model: model, id: r.id, title: r.title, titles: readyTitles[r.id], journal: true) { titles in
+                        let spec = layout.readyRow(r.id)
+                        // The country row's line already names TMDB, so its kicker doesn't say it again.
+                        JHRow(kicker: spec.map { $0.id == ReadyRows.region ? "Ready-made row" : "From \($0.source.label)" } ?? "From the collection",
+                              title: r.title, titles: titles, sub: spec?.line, topPad: 0)
+                    }
+                    .padding(.top, jhGap)
+                }
+            } else if let a = model.addonRows.first(where: { $0.row.rowId == r.id }), let items = plan.remaining(model.filled(a.items)) {
+                JHRow(kicker: "From \(a.row.addonName)", title: r.title, titles: items)
+            }
         }
     }
 
@@ -952,10 +996,12 @@ private struct JHRow: View {
     let kicker: String
     let title: String
     let titles: [Title]
+    var sub: String? = nil
+    var topPad: CGFloat = jhGap
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            JournalHeading(kicker: kicker, title: title)
+            JournalHeading(kicker: kicker, title: title, sub: sub)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(titles) { t in TitleLink(title: t) { PosterCard(title: t, width: wide ? 148 : 116) } }
@@ -963,7 +1009,7 @@ private struct JHRow: View {
                 .padding(.horizontal, JournalEdge)
             }
         }
-        .padding(.top, jhGap)
+        .padding(.top, topPad)
     }
 }
 

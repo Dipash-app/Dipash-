@@ -70,9 +70,10 @@ struct HomeView: View {
             .titleDestinations()
             .task { if model.needsLoad { await model.load(app) } }
             .task(id: progressKey) { await model.refreshUpNext(app) }
-            .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)") { await model.refreshBecause(app) }
-            .task(id: app.addons.map(\.url).joined(separator: ",")) { await model.refreshAddons(app) }
+            .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)|\(app.homeLayout.fetchRecommendations)") { await model.refreshBecause(app) }
+            .task(id: "\(app.addons.map(\.url).joined(separator: ","))|\(app.homeLayout.encode())") { await model.refreshAddons(app) }
             .task(id: heroArt) { if let a = heroArt { glow = await ArtworkTint.glow(a) } }
+            .modifier(HomeFollows(model: model))
             .refreshable { await model.load(app) }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -85,39 +86,72 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        VStack(alignment: .leading, spacing: 36) {
+        let layout = app.homeLayout
+        // Rows in the order the user chose (Organise Home rows); hidden ones are skipped (and weren't fetched).
+        let order = layout.arrange(HomeModel.available(app)).filter { !$0.hidden }
+        let readyTitles = ReadyRows.titles(order: order.map(\.id), ready: model.ready, shown: model.shownKeys(app))
+        // Lazy, so a ready-made row is asked for only once it comes near the screen.
+        LazyVStack(alignment: .leading, spacing: 36) {
             // Batch F: only when something was finished on this day in an earlier year; closable for the day.
             if !app.onThisDayHiddenToday, let otd = MuseumMath.onThisDay(Array(app.library.progress.values)) {
                 OnThisDayCard(day: otd) { app.hideOnThisDay() }.padding(.horizontal, 20)
             }
-            let cont = app.library.continueWatching
-            if !cont.isEmpty { ContinueRow(items: cont) }
-            // Batch G: saved moments, newest first, only when there are any.
-            if !app.momentList.isEmpty { ScenesRow(moments: Array(app.momentList.prefix(20))) }
-            // Your Year in Film (December and January), under Your scenes as on Android.
-            YearHomeRow()
-            if !model.upNext.isEmpty { upNextRow }
-            if let p = model.pick {
-                TitleLink(title: p) { BackdropCard(title: model.filled(p), label: "Tonight’s pick") }
-                    .padding(.horizontal, 20)
+            ForEach(order) { r in row(r, readyTitles: readyTitles) }
+            if !model.loading {
+                OrganiseLink(hiddenNow: Set(layout.readyAdded.filter { ReadyRows.hiddenByRepeats($0, ready: model.ready, titles: readyTitles) }))
             }
-            ForEach(model.because) { b in PosterRow(title: b.heading, titles: b.items) }
-            if !app.library.watchlist.isEmpty { PosterRow(title: "Your Watchlist", titles: model.filled(app.library.watchlist)) }
-            if model.loading && model.movies.isEmpty {
-                ForEach(0..<3, id: \.self) { _ in PosterRowPlaceholder() }
-            }
-            if !model.movies.isEmpty { PosterRow(title: "Trending Movies", titles: model.filled(model.movies)) }
-            if !model.series.isEmpty { PosterRow(title: "Trending Series", titles: model.filled(model.series)) }
-            if !model.newThisYear.isEmpty { PosterRow(title: "New This Year", titles: model.filled(model.newThisYear)) }
-            if !model.topRated.isEmpty { PosterRow(title: "All-Time Greats", titles: model.filled(model.topRated), subtitle: "The highest rated films") }
-            ForEach(model.addonRows) { r in PosterRow(title: r.row.name, titles: model.filled(r.items), subtitle: "From \(r.row.addonName)") }
         }
         .padding(.top, 24)
     }
 
-    private var upNextRow: some View {
+    @ViewBuilder private func row(_ r: ArrangedRow, readyTitles: [String: [Title]]) -> some View {
+        switch r.id {
+        case HomeLayout.continueRow:
+            let cont = app.library.continueWatching
+            if !cont.isEmpty { ContinueRow(items: cont, title: r.title) }
+        case HomeLayout.scenes:
+            // Batch G: saved moments, newest first, only when there are any.
+            if !app.momentList.isEmpty { ScenesRow(moments: Array(app.momentList.prefix(20)), title: r.title) }
+        case HomeLayout.year:
+            // Your Year in Film (December and January).
+            YearHomeRow()
+        case HomeLayout.upNext:
+            if !model.upNext.isEmpty { upNextRow(r.title) }
+        case HomeLayout.pick:
+            if let t = model.tonight { OneFilmTonightCard(film: t, heading: r.title) { model.anotherTonight(app) } }
+        case HomeLayout.picked:
+            ForEach(model.becauseRows(picked: true)) { b in PosterRow(title: r.title, titles: b.items) }
+        case HomeLayout.because:
+            ForEach(model.becauseRows(picked: false)) { b in PosterRow(title: b.heading, titles: b.items) }
+        case HomeLayout.watchlist:
+            if !app.library.watchlist.isEmpty { PosterRow(title: r.title, titles: model.filled(app.library.watchlist)) }
+        case HomeLayout.movies:
+            if !model.movies.isEmpty { PosterRow(title: r.title, titles: model.filled(model.movies)) } else if model.loading { PosterRowPlaceholder() }
+        case HomeLayout.series:
+            if !model.series.isEmpty { PosterRow(title: r.title, titles: model.filled(model.series)) } else if model.loading { PosterRowPlaceholder() }
+        case HomeLayout.new:
+            if !model.newThisYear.isEmpty { PosterRow(title: r.title, titles: model.filled(model.newThisYear)) } else if model.loading { PosterRowPlaceholder() }
+        case HomeLayout.top:
+            if !model.topRated.isEmpty { PosterRow(title: r.title, titles: model.filled(model.topRated), subtitle: "The highest rated films") }
+            else if model.loading { PosterRowPlaceholder() }
+        default:
+            if ReadyRows.isReady(r.id) {
+                if !ReadyRows.hiddenByRepeats(r.id, ready: model.ready, titles: readyTitles) {
+                    ReadyRowPlace(model: model, id: r.id, title: r.title, titles: readyTitles[r.id]) { titles in
+                        let spec = app.homeLayout.readyRow(r.id)
+                        PosterRow(title: r.title, titles: titles,
+                                  subtitle: spec.map { $0.id == ReadyRows.region ? $0.line : "\($0.line) From \($0.source.label)." })
+                    }
+                }
+            } else if let a = model.addonRows.first(where: { $0.row.rowId == r.id }) {
+                PosterRow(title: r.title, titles: model.filled(a.items), subtitle: "From \(a.row.addonName)")
+            }
+        }
+    }
+
+    private func upNextRow(_ heading: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Continue Series")
+            SectionTitle(text: heading)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(model.upNext) { u in
@@ -134,6 +168,28 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
             }
         }
+    }
+}
+
+/// What both Home looks follow besides loading: Organise Home rows changes, One film tonight's facts (the lists, what's
+/// watched), a key added, and Home coming back to the front (a new evening may have begun; rows that couldn't load ask
+/// again).
+struct HomeFollows: ViewModifier {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var model: HomeModel
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.homeLayout) { before, after in Task { await model.layoutChanged(from: before, to: after, app: app) } }
+            .onChange(of: tonightKey) { _, _ in model.updateTonight(app) }
+            .onChange(of: app.tmdbConnected) { _, _ in model.retryReady() }
+            .onChange(of: phase) { _, p in if p == .active { model.updateTonight(app); model.retryReady() } }
+    }
+
+    private var tonightKey: String {
+        let l = app.library
+        return "\(l.watchlist.count)|\(l.favourites.count)|\(l.finishes.count)|\(l.progress.count)|\(l.progress.values.filter(\.finished).count)|\(l.continueWatching.count)|\(model.topRated.count)"
     }
 }
 
@@ -349,7 +405,8 @@ struct HeroLogo: View {
     var maxHeight: CGFloat = 84
     var body: some View {
         if let logo = title.logo {
-            RemoteImage(url: logo, contentMode: .fit, alignment: alignment == .leading ? .bottomLeading : .bottom, maxPixels: 700, keepPlaceholder: false) { name }
+            RemoteImage(url: logo, contentMode: .fit, alignment: alignment == .leading ? .bottomLeading : .bottom, maxPixels: 700, keepPlaceholder: false,
+                        contrastInk: Theme.text) { name }
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment == .leading ? .bottomLeading : .bottom)
                 .accessibilityLabel(title.name)
         } else {
@@ -370,10 +427,11 @@ struct ContinueRow: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var play: PlayCoordinator
     let items: [Progress]
+    var title = "Continue Watching"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Continue Watching")
+            SectionTitle(text: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(items) { p in
@@ -409,11 +467,12 @@ struct ContinueRow: View {
 /// Tap plays from that place; long-press: Play from here, Show the scene, a note, Delete. "See all" opens every moment.
 struct ScenesRow: View {
     let moments: [Moment]
+    var title = "Your scenes"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Your scenes").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
+                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
                 Spacer()
                 NavigationLink { MomentsListView() } label: {
                     Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)

@@ -38,6 +38,15 @@ enum HeroPicker {
     }
 }
 
+/// The banner apart from where its titles come from (Android HeroLogic).
+enum HeroLogic {
+    /// Keeps the slide already on screen (`first`) where it is, so a newer banner never swaps it under the user.
+    static func keepFirst(_ first: Title?, _ next: [Title], finished: Set<String>) -> [Title] {
+        guard let f = first, !finished.contains(f.id), !next.isEmpty else { return next }
+        return [f] + next.filter { $0.id != f.id }.prefix(HeroPicker.count - 1)
+    }
+}
+
 /// A "Because you watched …" row (TMDB recommendations).
 struct BecauseRow: Identifiable {
     var seed: String
@@ -93,12 +102,6 @@ enum HomePicks {
         return out
     }
 
-    /// Tonight's pick: a top-rated title not in the carousel, changing once a day.
-    static func tonightsPick(top: [Title], topSeries: [Title], excluding: Set<String>, dayOfYear: Int) -> Title? {
-        let pool = (Array(top.prefix(40)) + Array(topSeries.prefix(20))).filter { !excluding.contains($0.id) }
-        guard !pool.isEmpty else { return nil }
-        return pool[((dayOfYear % pool.count) + pool.count) % pool.count]
-    }
 }
 
 /// Which episode to play next (Android `NextUp`).
@@ -218,22 +221,33 @@ enum AddonCatalogs {
         var type: TitleType
         var name: String
         var addonName: String
+        /// The manifest address as installed (Android's AddonCatalog.addonUrl).
+        var manifestUrl: String = ""
         var id: String { "\(base)|\(type.rawValue)|\(catalogId)" }
+        /// Android's catalogue key (name, id, type, manifest address joined by U+001F), so a Home layout from Android
+        /// names the same rows here.
+        var layoutKey: String { [name, catalogId, type.rawValue, manifestUrl].joined(separator: "\u{1F}") }
+        /// Its row id in Organise Home rows.
+        var rowId: String { HomeLayout.addonId(layoutKey) }
+        var rowInfo: RowInfo { RowInfo(id: rowId, defaultName: name, from: addonName) }
         var url: URL? { URL(string: "\(base)/catalog/\(type.rawValue)/\(HTTP.enc(catalogId)).json") }
     }
 
     static let maxRows = 12
 
-    /// Film and series catalogs from installed add-ons (not Cinemeta's own), at most 12.
-    static func rows(_ addons: [Addon]) -> [Row] {
+    /// Film and series catalogs from installed add-ons (not Cinemeta's own), at most 12 (the default Home order).
+    static func rows(_ addons: [Addon]) -> [Row] { Array(all(addons).prefix(maxRows)) }
+
+    /// Every film and series catalog from installed add-ons (Organise Home rows lists hidden ones too).
+    static func all(_ addons: [Addon]) -> [Row] {
         var out: [Row] = []
         for a in addons where !a.base.contains("v3-cinemeta.strem.io") {
             for c in a.manifest.catalogs where c.browsable && (c.type == "movie" || c.type == "series") {
                 guard let t = TitleType.from(c.type) else { continue }
-                out.append(Row(base: a.base, catalogId: c.id, type: t, name: c.name, addonName: a.manifest.name))
+                out.append(Row(base: a.base, catalogId: c.id, type: t, name: c.name, addonName: a.manifest.name, manifestUrl: a.url))
             }
         }
-        return Array(out.prefix(maxRows))
+        return out
     }
 
     /// The first page of a catalog.

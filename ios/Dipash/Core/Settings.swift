@@ -16,6 +16,9 @@ struct AppSettings: Codable, Equatable {
     /// setup transfer or sync (Portable lists its keys one by one and leaves these out).
     var journal = false
     var journalPalette = JournalPalette.ink
+    /// Organise Home rows (HomeLayout JSON, Android's shape). Travels in backups and Send my setup as "homeRows", never
+    /// in the sync file (Portable lists settings keys one by one and leaves this out).
+    var homeRows = ""
     // Streaming
     var oneTap = true
     /// The user's hard rule is never over 10 GB; this can only make it stricter.
@@ -118,6 +121,7 @@ struct AppSettings: Codable, Equatable {
         accent = AccentChoice.parse((try? c.decodeIfPresent(String.self, forKey: .accent)) ?? nil)
         journal = v(.journal, d.journal)
         journalPalette = JournalPalette.parse((try? c.decodeIfPresent(String.self, forKey: .journalPalette)) ?? nil)
+        homeRows = v(.homeRows, d.homeRows)
         oneTap = v(.oneTap, d.oneTap)
         maxSizeGb = v(.maxSizeGb, d.maxSizeGb)
         oneTapOrder = v(.oneTapOrder, d.oneTapOrder)

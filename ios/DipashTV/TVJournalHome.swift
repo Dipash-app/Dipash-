@@ -19,7 +19,7 @@ struct TVJournalHome: View {
     /// The block the remote was last in, so its heading is brought up once per entry (never on every move).
     @State private var lastBlock: String?
 
-    private var feature: Title? { TVJournalPlan.feature(pick: home.pick, featured: home.featured) }
+    private var feature: Title? { TVJournalPlan.feature(pick: nil, featured: home.featured) }
 
     var body: some View {
         let f = feature.map { home.filled($0) }

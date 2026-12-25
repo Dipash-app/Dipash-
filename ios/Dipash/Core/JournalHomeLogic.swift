@@ -3,7 +3,7 @@ import Foundation
 /// What Journal Home (Cinema Journal, iPhone) lays out, worked out from the same feeds as the classic Home
 /// (Android: feature/home/JournalHome.kt). A film given a place on the page isn't repeated lower down.
 struct JournalHomePlan {
-    /// The day's one feature: Tonight's pick, else the first banner title.
+    /// The day's one feature: the first banner title (Android 2.13.16; it used to be Tonight's pick).
     var feature: Title?
     /// The curator's shelf: the first "Because you watched …" row when there is one, else the top-rated films.
     var shelfTitle: String?
@@ -21,11 +21,18 @@ struct JournalHomePlan {
 
     static let shelfHeadingTopRated = "The art of the essential"
 
-    static func make(pick: Title?, featured: [Title], because: [BecauseRow], topRated: [Title], trendingMovies: [Title],
-                     newThisYear: [Title], year: Int) -> JournalHomePlan {
+    /// `tonight`: One film tonight, which has its own block, so the page doesn't repeat it. `layout`: rows the user hid
+    /// in Organise Home rows take their blocks with them (Trending Movies the spread, All-Time Greats the top-rated
+    /// shelf and the archive, New This Year the fresh list).
+    static func make(tonight: Title?, featured: [Title], because: [BecauseRow], topRated: [Title], trendingMovies: [Title],
+                     newThisYear: [Title], year: Int, layout: HomeLayout = HomeLayout()) -> JournalHomePlan {
         var p = JournalHomePlan()
-        p.feature = pick ?? featured.first
+        p.feature = featured.first
         if let f = p.feature { p.used.insert(f.id) }
+        if let t = tonight { p.used.insert(t.id) }
+        let topRated = layout.isHidden(HomeLayout.top) ? [] : topRated
+        let trendingMovies = layout.isHidden(HomeLayout.movies) ? [] : trendingMovies
+        let newThisYear = layout.isHidden(HomeLayout.new) ? [] : newThisYear
         if let b = because.first(where: { !$0.items.isEmpty }) {
             p.shelfTitle = b.heading
             p.shelf = take(b.items, 6, &p.used)
