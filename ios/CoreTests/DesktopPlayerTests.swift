@@ -52,4 +52,10 @@ func runDesktopPlayerTests() {
     check(DesktopTitle.line(title: "Heat", episodeLine: nil) == "Heat", "film title")
     check(DesktopTitle.line(title: "Dark", episodeLine: "S1 E2 · Lies") == "Dark · S1 E2 · Lies", "episode title")
     check(DesktopTitle.line(title: "Dark", episodeLine: "") == "Dark", "empty episode line")
+
+    // ---------- Stopped: the end or a failure ----------
+    check(DesktopStop.outcome(sawError: false, positionMs: 50_000, seekPending: false) == .ended, "stopped after playing is the end")
+    check(DesktopStop.outcome(sawError: true, positionMs: 50_000, seekPending: false) == .failed, "an error is a failure")
+    check(DesktopStop.outcome(sawError: false, positionMs: 0, seekPending: false) == .failed, "nothing played is a failure")
+    check(DesktopStop.outcome(sawError: false, positionMs: 3_000_000, seekPending: true) == .failed, "stopped before the resume seek is a failure")
 }

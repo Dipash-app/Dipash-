@@ -89,6 +89,14 @@ jobs:
           echo "VLC log, video output lines:"
           grep -iE "vout|video output|display|opengl|metal|samplebuffer|videotoolbox|module" /tmp/dipash-vlc.log | grep -v "http debug" 2>/dev/null | cut -c1-220 | head -60 || echo "no VLC log"
           pkill -x Dipash || true
+          # Real search results, a title page and its source list (Cinemeta, Stremio's public catalog: no account).
+          # With only a catalog add-on, the source list honestly says no add-on gives streams.
+          shot 7-search-results -mac-page search -mac-search Sintel
+          shot 8-title-page -mac-open tt1727587 -mac-name Sintel
+          open -n "$APP" --args -mac-addon "https://v3-cinemeta.strem.io/manifest.json" -mac-sources tt1727587 -mac-name Sintel
+          sleep 18
+          screencapture -x /tmp/shots/9-source-list.png || true
+          pkill -x Dipash || true
           for f in /tmp/shots/*.png; do
             sips -Z 1200 "$f" >/dev/null
             echo "===SHOT-BEGIN $(basename "$f")==="

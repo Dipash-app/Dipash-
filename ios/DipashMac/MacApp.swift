@@ -30,6 +30,11 @@ struct DipashMacApp: App {
 
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Cmd-Q, logging out, or the last window closing: the player saves its place first.
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { MacPlayerWindows.shared.appWillQuit() }
+    }
 }
 
 enum MacPage: String, Hashable, CaseIterable {
@@ -90,7 +95,6 @@ struct MacRootView: View {
             }
         }
         .sheet(item: $play.sourcesFor) { MacSourcesView(target: $0).environmentObject(app).environmentObject(play) }
-        .onReceive(play.$playing) { MacPlayerWindows.shared.show($0, app: app, play: play) }
         .onReceive(app.$settings) { s in
             guard DesktopQuality.applied(s, allow4K: allow4K) != nil else { return }
             // After the change has landed (the publisher fires before it does).
@@ -99,6 +103,7 @@ struct MacRootView: View {
         .onChange(of: allow4K) { on in if let c = DesktopQuality.applied(app.settings, allow4K: on) { app.settings = c } }
         .onChange(of: app.settings.dns) { EncryptedDns.apply($0) }
         .task {
+            MacPlayerWindows.shared.attach(app: app, play: play)
             EncryptedDns.apply(app.settings.dns)
             if firstLook {
                 firstLook = false
@@ -106,7 +111,7 @@ struct MacRootView: View {
                 if app.addons.isEmpty && app.connectedDebrid.isEmpty { page = .setup }
             }
             #if DEBUG
-            await MacAutotest.run(app: app, play: play, page: $page)
+            await MacAutotest.run(app: app, play: play, page: $page, path: $path)
             #endif
         }
         .alert("Dipash", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } })) {
@@ -151,6 +156,9 @@ struct MacSearchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.background)
+        #if DEBUG
+        .onAppear { if let q = MacAutotest.searchQuery, query.isEmpty { query = q } }
+        #endif
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
             guard q.count >= 2 else { movies = []; series = []; return }
@@ -254,10 +262,30 @@ enum MacFormat {
 /// video. Never in Release builds.
 @MainActor
 enum MacAutotest {
-    static func run(app: AppModel, play: PlayCoordinator, page: Binding<MacPage?>) async {
+    /// Typed into Search when it opens (-mac-search).
+    static var searchQuery: String? {
+        let args = ProcessInfo.processInfo.arguments
+        return args.firstIndex(of: "-mac-search").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+    }
+
+    static func run(app: AppModel, play: PlayCoordinator, page: Binding<MacPage?>, path: Binding<NavigationPath>) async {
         let args = ProcessInfo.processInfo.arguments
         func value(_ k: String) -> String? { args.firstIndex(of: k).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
+        if let a = value("-mac-addon") { _ = try? await app.install(a) }
         if let p = value("-mac-page"), let wanted = MacPage(rawValue: p) { page.wrappedValue = wanted }
+        // A title page (-mac-open tt…), and its source list (-mac-sources tt…): the add-ons answer as they do for anyone.
+        if let id = value("-mac-open") ?? value("-mac-sources") {
+            page.wrappedValue = .search
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            let t = Title(id: id, type: .movie, name: value("-mac-name") ?? id,
+                          poster: "https://images.metahub.space/poster/medium/\(id)/img",
+                          background: "https://images.metahub.space/background/medium/\(id)/img")
+            path.wrappedValue.append(t)
+            if args.contains("-mac-sources") {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                play.showSources(PlayTarget(title: t, episode: nil), app: app)
+            }
+        }
         if let link = value("-mac-play"), let url = URL(string: link) {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             play.playLocal(key: "link:autotest", name: "Test video", url: url, origin: "Public test video", app: app, startMs: 20_000)

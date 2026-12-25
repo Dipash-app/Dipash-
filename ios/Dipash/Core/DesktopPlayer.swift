@@ -78,3 +78,14 @@ enum DesktopTitle {
         return "\(title) · \(e)"
     }
 }
+
+/// VLC 4 has no "ended" state: when it stops by itself, this says whether that was the end of the file or a failure.
+enum DesktopStop: Equatable {
+    case ended, failed
+
+    /// A failure when VLC reported an error, when nothing played (`positionMs` 0), or while the saved place was still
+    /// to be sought: a resumed title whose link dies at once must not count as finished or close the window quietly.
+    static func outcome(sawError: Bool, positionMs: Int64, seekPending: Bool) -> DesktopStop {
+        sawError || positionMs <= 0 || seekPending ? .failed : .ended
+    }
+}

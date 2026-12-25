@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import VLCKit
+import Combine
 
 /// The player window: one at a time, resizable, with full screen. It follows `PlayCoordinator.playing`: a new item
 /// plays in it, nil closes it; closing it saves the place and tells the coordinator.
@@ -11,6 +12,25 @@ final class MacPlayerWindows: NSObject, NSWindowDelegate {
     private var model: MacPlayerModel?
     private var keyMonitor: Any?
     private weak var play: PlayCoordinator?
+    private var watching: AnyCancellable?
+
+    /// Follows the coordinator's `playing` from here (this object lives as long as the app), so the player window
+    /// still closes at the end of a film when the main window has been closed. Delivered after the change has
+    /// landed. Called once; later calls do nothing.
+    func attach(app: AppModel, play: PlayCoordinator) {
+        guard watching == nil else { return }
+        self.play = play
+        watching = play.$playing.receive(on: DispatchQueue.main).sink { [weak self, weak app, weak play] item in
+            guard let self, let app, let play else { return }
+            self.show(item, app: app, play: play)
+        }
+    }
+
+    /// Quitting (Cmd-Q) doesn't close the window first: the place is saved and VLC stopped here.
+    func appWillQuit() {
+        model?.stop()
+        model = nil
+    }
 
     func show(_ item: PlayerItem?, app: AppModel, play: PlayCoordinator) {
         guard let item else { close(); return }
@@ -274,21 +294,26 @@ final class MacPlayerModel: ObservableObject {
             failed()
         case .stopped, .stopping:
             if started && !endedSeen && !failedSeen && Date().timeIntervalSince(replacedAt) > 3 {
-                if events.sawError || timeMs <= 0 { failed() } else { reachedEnd() }
+                switch DesktopStop.outcome(sawError: events.sawError, positionMs: timeMs, seekPending: pendingStartMs > 0) {
+                case .failed: failed()
+                case .ended: reachedEnd()
+                }
             }
         default:
             buffering = stalled
         }
         if events.sawError && !endedSeen { failed() }
-        if pendingStartMs > 0 && started && player.isSeekable && t > 0 {
+        // The saved place, once playback has begun. A live stream that still can't be sought after 4 s plays on
+        // from where it is (as the iPhone's player).
+        if pendingStartMs > 0 && started && t > 0 && (player.isSeekable || t > 4000) {
             let at = pendingStartMs
             pendingStartMs = 0
-            seek(at)
-            lastTime = -1
-            return
+            if player.isSeekable {
+                seek(at)
+                lastTime = -1
+                return
+            }
         }
-        // A stream that can't seek plays from the start.
-        if pendingStartMs > 0 && started && t > 0 && !player.isSeekable { pendingStartMs = 0 }
         if t > 0 && pendingStartMs == 0 { timeMs = t }
         if t > 1500 { hadPlayed = true }
         lastTime = t

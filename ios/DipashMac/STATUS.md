@@ -67,9 +67,15 @@ It uses the same code as the iPhone where it can:
   only.)
 - **Resume start:** with VLC 4's `:start-time` option the Mac's VLC counted time and length from the start point
   (started 20 s in: 5 s of 32 s instead of 25 s of 52 s), which would save wrong places. The Mac player now seeks to the
-  saved place once playback has started instead. The iPhone and Apple TV players use `:start-time` too; whether
-  their VLC does the same was not checked here.
-- **Core tests on Linux:** `Core/DesktopPlayer.swift` (keys, volume, the 4K rule, save timing, window title) in
+  saved place once playback has started (confirmed on the runner: 24.5 s of 52.2 s). A stream that stops before that
+  seek counts as a failure (retry or problem panel), never as the end (`DesktopStop`), so a dead link on a resumed
+  title can't mark it finished or close the window silently. (The iPhone and Apple TV fix is on its own branch.)
+- **Quitting and closing:** Cmd-Q saves the place and stops VLC (`applicationWillTerminate`); the player window is
+  driven from an object that lives as long as the app, so it still closes at the end of a film when the main window
+  was closed. Neither was exercised on the runner beyond compiling.
+- **Search, title page, source list:** screenshots with real Cinemeta results for "Sintel", Sintel's page, and its
+  source list with only Cinemeta (a catalog add-on) installed, which says no add-on gives streams.
+- **Core tests on Linux:** `Core/DesktopPlayer.swift` (keys, volume, the 4K rule, save timing, window title, end or failure when VLC stops) in
   `CoreTests/DesktopPlayerTests.swift`, with all the existing Core tests.
 - **Not tried at all:** a real Intel Mac, and macOS 13 itself (the runner is macOS 15 on Apple silicon; Intel only
   compiles and links). A debrid account, a real add-on, AC3/E-AC3 sound, subtitles, Send my setup between real devices,
