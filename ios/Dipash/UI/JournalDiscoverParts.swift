@@ -1,10 +1,12 @@
 import SwiftUI
 
 /*
- * Cinema Journal Discover (iPhone; only while Theme.journal is on): "DISCOVER / Find your next obsession." over the
+ * Cinema Journal Discover (iPhone and iPad; only while Theme.journal is on): "DISCOVER / Find your next obsession." over the
  * search field, the six moods as numbered lines, the list name in serif, the results as a gallery of mixed sizes, and
  * search results as an editorial list. Same lists, filters, paging and menus as the classic page.
  * Android: feature/discover/Discover.kt (JournalDiscoverHeader, JournalMoods, JournalTile, JournalResultList).
+ * iPad (`journalWide`): the heading and field keep to a column, the moods sit in two columns, the gallery goes one
+ * wide picture beside its story, then three posters, then four, and search results read in two columns.
  */
 
 /// "DISCOVER" and "Find your next obsession." in the display face, with the search field under them.
@@ -12,12 +14,13 @@ struct JournalDiscoverHeader: View {
     @Binding var query: String
     /// With a TMDB key, search finds people too.
     let people: Bool
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalKicker("Discover")
             Text("Find your next\nobsession.")
-                .font(Theme.display(34))
+                .font(Theme.display(wide ? 46 : 34))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
@@ -30,7 +33,8 @@ struct JournalDiscoverHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.top, wide ? 28 : 14)
+        .journalColumn(wide, 640)
     }
 }
 
@@ -72,13 +76,26 @@ struct JournalMoods: View {
     /// The mood whose list is showing, if any.
     let showing: Mood?
     let pick: (Mood) -> Void
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Theme.divider).frame(height: 0.5)
             JournalKicker("Tonight I want").padding(.top, 14).padding(.bottom, 4)
-            ForEach(Array(Mood.allCases.enumerated()), id: \.offset) { i, m in
-                line(i, m)
+            if wide {
+                // iPad: the six moods in two columns of three, read down then across.
+                let moods = Array(Mood.allCases.enumerated())
+                let half = (moods.count + 1) / 2
+                HStack(alignment: .top, spacing: 36) {
+                    VStack(alignment: .leading, spacing: 0) { ForEach(moods.prefix(half), id: \.offset) { i, m in line(i, m) } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) { ForEach(moods.dropFirst(half), id: \.offset) { i, m in line(i, m) } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                ForEach(Array(Mood.allCases.enumerated()), id: \.offset) { i, m in
+                    line(i, m)
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -114,10 +131,32 @@ struct JournalGallery: View {
     let items: [Title]
     let loading: Bool
     let nearEnd: () -> Void
+    @Environment(\.journalWide) private var wide
+
+    /// iPad: one wide picture beside its story, then three posters, then four, and again.
+    private static let widePattern = [1, 3, 4]
+
+    private static func wideRows(count: Int) -> [[Int]] {
+        var rows: [[Int]] = []
+        var i = 0
+        var p = 0
+        while i < count {
+            let n = min(widePattern[p % widePattern.count], count - i)
+            rows.append(Array(i..<(i + n)))
+            i += n
+            p += 1
+        }
+        return rows
+    }
+
+    /// How many pictures a full row at `row` holds, so a short last row keeps its pictures' size.
+    private func rowWidth(_ row: Int) -> Int {
+        wide ? Self.widePattern[row % Self.widePattern.count] : JournalText.galleryWidth(row: row)
+    }
 
     var body: some View {
-        let rows = JournalText.galleryRows(count: items.count)
-        LazyVStack(alignment: .leading, spacing: 22) {
+        let rows = wide ? Self.wideRows(count: items.count) : JournalText.galleryRows(count: items.count)
+        LazyVStack(alignment: .leading, spacing: wide ? 30 : 22) {
             ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
                 rowView(r, row)
                     .onAppear { if let last = row.last, last >= items.count - 9 { nearEnd() } }
@@ -128,13 +167,13 @@ struct JournalGallery: View {
     }
 
     @ViewBuilder private func rowView(_ r: Int, _ row: [Int]) -> some View {
-        let width = JournalText.galleryWidth(row: r)
+        let width = rowWidth(r)
         if width == 1, let i = row.first, i < items.count {
             JournalWideTile(title: items[i])
         } else {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: wide ? 16 : 12) {
                 ForEach(row, id: \.self) { i in
-                    if i < items.count { JournalPosterTile(title: items[i], small: width == 3) }
+                    if i < items.count { JournalPosterTile(title: items[i], small: width >= 3) }
                 }
                 // A short last row keeps its pictures' size.
                 ForEach(0..<max(0, width - row.count), id: \.self) { _ in
@@ -159,23 +198,22 @@ struct JournalGallery: View {
 /// of its own story.
 struct JournalWideTile: View {
     let title: Title
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         TitleLink(title: title) {
-            VStack(alignment: .leading, spacing: 0) {
-                Color.clear
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay { Artwork(url: title.background ?? title.poster, alt: title.poster, fallback: title.name, requestWidth: ImageUrls.backdrop, maxPixels: 1200) }
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                if let m = journalMeta(title) {
-                    Text(m).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.6).foregroundStyle(Theme.gold)
-                        .lineLimit(1).padding(.top, 10)
-                }
-                Text(title.name).font(Theme.display(22)).foregroundStyle(Theme.text)
-                    .lineLimit(2).multilineTextAlignment(.leading).padding(.top, 4)
-                if let o = title.overview, !o.isEmpty {
-                    Text(o).font(Theme.ui(13)).foregroundStyle(Theme.secondary)
-                        .lineLimit(2).multilineTextAlignment(.leading).padding(.top, 4)
+            Group {
+                if wide {
+                    // iPad: the picture on the left, its words beside it.
+                    HStack(alignment: .center, spacing: 24) {
+                        picture.frame(maxWidth: .infinity)
+                        words(top: 0).frame(minWidth: 240, maxWidth: 360, alignment: .leading)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        picture
+                        words(top: 10)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,6 +221,28 @@ struct JournalWideTile: View {
             #if os(iOS)
             .titleMenu(title)
             #endif
+        }
+    }
+
+    private var picture: some View {
+        Color.clear
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .overlay { Artwork(url: title.background ?? title.poster, alt: title.poster, fallback: title.name, requestWidth: ImageUrls.backdrop, maxPixels: 1200) }
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+
+    private func words(top: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let m = journalMeta(title) {
+                Text(m).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.6).foregroundStyle(Theme.gold)
+                    .lineLimit(1).padding(.top, top)
+            }
+            Text(title.name).font(Theme.display(wide ? 28 : 22)).foregroundStyle(Theme.text)
+                .lineLimit(wide ? 3 : 2).multilineTextAlignment(.leading).padding(.top, 4)
+            if let o = title.overview, !o.isEmpty {
+                Text(o).font(Theme.ui(wide ? 14 : 13)).foregroundStyle(Theme.secondary)
+                    .lineLimit(wide ? 5 : 2).multilineTextAlignment(.leading).padding(.top, wide ? 8 : 4)
+            }
         }
     }
 }
@@ -218,11 +278,20 @@ struct JournalPosterTile: View {
 struct JournalResultList: View {
     let heading: String
     let items: [Title]
+    @Environment(\.journalWide) private var wide
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             JournalHeading(kicker: heading, title: JournalText.matches(items.count), edge: 20)
-            ForEach(items) { t in row(t) }
+            if wide {
+                // iPad: the matches in two columns, read across.
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 0, alignment: .top), GridItem(.flexible(), spacing: 0, alignment: .top)],
+                          alignment: .leading, spacing: 4) {
+                    ForEach(items) { t in row(t) }
+                }
+            } else {
+                ForEach(items) { t in row(t) }
+            }
         }
     }
 

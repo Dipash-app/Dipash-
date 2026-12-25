@@ -1,11 +1,14 @@
 import SwiftUI
 
 /*
- * Beyond the Frame (Cinema Journal, iPhone): a film's other story as a picture-led magazine feature, plus the two
+ * Beyond the Frame (Cinema Journal, iPhone and iPad): a film's other story as a picture-led magazine feature, plus the two
  * pieces the Journal title page embeds (the teaser and Before You Watch). Words are the film's own Wikipedia article;
  * pictures and facts come from TMDB, Wikidata, Wikimedia Commons, Open Library and the Cover Art Archive. Looked up
  * only when a Journal title page or this page opens for an IMDb title; cached (Core/BeyondTheFrame.swift).
  * Android: feature/frame/BeyondTheFrame.kt and the Journal parts of feature/details/Details.kt.
+ *
+ * iPad (`journalWide`): a wide opening picture, the chapters in a centred column (text kept to a readable measure,
+ * casting, music and the director's signature in two columns), and stills and photo moments across the whole screen.
  */
 
 /// Opens Beyond the Frame for a title (navigation value; destination in TitleDestinations).
@@ -115,10 +118,11 @@ final class FrameModel: ObservableObject {
     }
 }
 
-/// The Beyond the Frame page (Journal, iPhone).
+/// The Beyond the Frame page (Journal).
 struct BeyondTheFrameView: View {
     let link: FrameLink
     @EnvironmentObject var app: AppModel
+    @Environment(\.journalWide) private var wide
     @StateObject private var model = FrameModel()
     @State private var progress = FrameReadingProgress()
 
@@ -166,19 +170,34 @@ struct BeyondTheFrameView: View {
                 ForEach(0..<5, id: \.self) { _ in Shimmer(corner: 3).frame(height: 14) }
             }
             .padding(JournalEdge)
+            .modifier(FrameColumn(on: wide))
         } else if model.article == nil, let e = model.error {
             ErrorState(message: e) { Task { await model.load(title, app: app, force: true) } }
         } else if let a = model.article, a.worthShowing {
             let items = plan(a)
             ForEach(items) { item in
                 // Cinema Journal phase 2: the Rabbit Hole, numbered as the next chapter, just before the sources.
-                if item.id == "credit", Theme.journal { FrameRabbitTeaser(title: title, chapter: (items.compactMap(\.chapter).max() ?? 0) + 1) }
+                if item.id == "credit", Theme.journal {
+                    FrameRabbitTeaser(title: title, chapter: (items.compactMap(\.chapter).max() ?? 0) + 1)
+                        .modifier(FrameColumn(on: wide))
+                }
+                // iPad: stills and photo moments keep the whole width; every other chapter sits in the column.
                 block(item, a, viewport: viewport)
+                    .modifier(FrameColumn(on: wide && !Self.fullWidth(item)))
             }
         } else {
             Text("There isn't enough reliable material about this film yet. Beyond the Frame only shows what its Wikipedia article, Wikidata and TMDB really say.")
                 .font(Theme.ui(14)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                 .padding(JournalEdge)
+                .modifier(FrameColumn(on: wide))
+        }
+    }
+
+    /// The chapters drawn across the whole screen on an iPad: stills and photo moments.
+    private static func fullWidth(_ item: FramePlanItem) -> Bool {
+        switch item.block {
+        case .still, .moment: return true
+        default: return false
         }
     }
 
@@ -216,7 +235,7 @@ struct BeyondTheFrameView: View {
         case .making(let clips):
             FrameMakingOf(clips: clips, chapter: n)
         case .moment(let img, let q):
-            FramePhotoMoment(img: img, quote: q, url: a.section(q.anchor), height: min(820, max(420, viewport * 0.86)))
+            FramePhotoMoment(img: img, quote: q, url: a.section(q.anchor), height: min(wide ? 900 : 820, max(420, viewport * (wide ? 0.8 : 0.86))))
         case .quote(let q):
             FramePullQuote(text: q.text, credit: "Quoted in Wikipedia · “\(q.heading)”", url: a.section(q.anchor))
         case .verdict(let r):

@@ -1,5 +1,50 @@
 # Dipash for iPhone and iPad — development status
 
+## After 0.12.0 (not built yet): Cinema Journal on iPad
+
+Owner: "Do iPad and Apple TV Journal both." The Cinema Journal was iPhone only because its pages were laid out for a
+phone's width; this brings it to iPad with layouts of its own (Android has no tablet Journal to copy, so the iPad
+design follows the iPhone Journal). Compiled by the iOS check workflow; not tried on a real iPad yet.
+- **Turning it on:** Settings → Appearance shows "Cinema Journal design" and the Journal colours on iPad too (the
+  caption says "Kept on this iPad only"). Apple TV is unchanged by this (its own Journal work is separate).
+- **When the iPad layouts apply:** by size classes, not by device: regular width and regular height (an iPad full
+  screen, or a wide Split View pane). Narrow Split View and Slide Over get the iPhone layouts. Every iPhone, portrait
+  or landscape (compact height), keeps exactly the iPhone layouts; the phone code paths are unchanged.
+- **Page measures (iPad):** content centred up to 1180 pt wide with 20 pt more margin each side; running text kept to
+  a column of about 680–720 pt.
+- **Section bar and swiping:** the four words stay together in the middle (640 pt) instead of spreading across the
+  screen. The sideways swipe between sections and Collection's tabs is the same code as on iPhone.
+- **Journal (Home):** bigger masthead; the day's feature with its picture on the left and its words beside it when
+  the page is at least 900 pt wide (landscape, or a 12.9/13-inch iPad upright), else the picture across the page and
+  the words in a column; the curator's shelf with its numbered contents beside the posters; "Three films" with the
+  wide picture and the two posters side by side; the archive in four staggered columns (three under 900 pt); "New
+  this year" in two columns; larger cards in Continue, Your scenes and the rows; the special edition, double feature,
+  unexpected pick and three reasons kept to a column; Somewhere on Earth with its photo beside the places. Top Rated
+  ("Discover more") has larger posters.
+- **Discover:** heading and search field in a column; the six moods in two columns; the gallery goes one wide picture
+  beside its story, then three posters, then four; search results (Films, Series) in two columns; the filter pills
+  keep a phone's spacing.
+- **Title page:** the title, actions, story, Before You Watch, the Beyond the Frame teaser and "Directed by" keep to a
+  720 pt column set to the left; the tall iPad picture stays; episodes in two columns. In narrow Split View the
+  Journal title page now uses the phone picture and layout (the classic page keeps its old device rule).
+- **Person page:** the Journal biography keeps to a 720 pt column.
+- **Beyond the Frame:** a 16:9 opening picture (a phone's 4:5 would be taller than the screen) with a larger title;
+  chapters in a centred 960 pt column with their text kept to 680 pt; Casting and crew with the faces on the left and
+  the story beside them; Sound and vision with the composer and album cards on the left, where to listen and the
+  story beside them; stills and photo moments across the whole screen (the moment's quote kept to a readable
+  measure); After the Credits and the director's genre bars kept narrower. TMDB lists opened from it have larger
+  posters.
+- **Rabbit Hole:** the chain on the left and "Pick a door" beside it.
+- **Unchanged on iPad:** Collection (Library, Watching, Passport, Sources) and Settings use the same lists as the
+  classic iPad app.
+- **Shared code touched:** `UI/Theme.swift` gains `Theme.journalDevice` (true on iOS, false on tvOS) and passes it
+  where it passed `isPhone`; tvOS behaviour is the same as before. Core is unchanged (its `phone:` parameter now
+  means "the Journal is offered on this device").
+- **Still to check on a real iPad:** every Journal page in portrait and landscape on an 11-inch and a 13-inch iPad;
+  Split View at 1/2 and 2/3 and Slide Over (the switch between iPad and iPhone layouts as the pane is resized);
+  that swiping between sections doesn't fight horizontal rows or the system's edge gestures; the feature picture's
+  crop beside its words; the glow behind the wider Home; Stage Manager window sizes.
+
 ## After 0.12.0 (not built yet): the wrong film from a collection or a sequel a year apart
 
 Same fix as Android after 2.13.13 (owner: "Wrong results, infact it played wrong file only"; Sorcerer's Stone, 2001, was
