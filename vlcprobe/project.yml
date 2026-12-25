@@ -1,0 +1,16 @@
+name: Probe
+options:
+  bundleIdPrefix: app.dipash
+targets:
+  Probe:
+    type: application
+    platform: PLATFORM
+    deploymentTarget: "17.0"
+    sources: [App.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.dipash.vlcprobe
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO

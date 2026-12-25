@@ -1,0 +1,76 @@
+name: VLC start-time probe
+# Throwaway: does VLCKit 4.0.0a26 report absolute or relative time with :start-time on the simulators?
+on:
+  push:
+    branches: [vlc-starttime-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            pod: ios
+            sdk: iphonesimulator
+            device: iPhone
+          - platform: tvOS
+            pod: tvos
+            sdk: appletvsimulator
+            device: Apple TV
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Check the video host
+        run: curl -sSIL https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4 | grep -iE "^HTTP|content-length|content-type"
+      - name: Generate project
+        working-directory: vlcprobe
+        run: |
+          brew install xcodegen
+          sed -i '' "s/PLATFORM/${{ matrix.platform }}/" project.yml
+          sed -i '' "s/PODPLATFORM/${{ matrix.pod }}/" Podfile
+          xcodegen generate
+          pod install --repo-update
+      - name: Boot a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[(r,x['udid'],x['name']) for r,v in d.items() for x in v if x['name'].startswith('${{ matrix.device }}')]
+          c.sort()
+          print(c[-1][1]); print(c[-1], file=sys.stderr)")
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Build
+        working-directory: vlcprobe
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Probe.xcworkspace -scheme Probe -configuration Debug -destination "id=$UDID" \
+            -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+      - name: Run probe
+        run: |
+          APP=$(ls -d /tmp/dd/Build/Products/Debug-${{ matrix.sdk }}/Probe.app)
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl spawn "$UDID" log stream --style compact --predicate 'eventMessage CONTAINS "PROBE"' > /tmp/syslog.txt 2>&1 &
+          sleep 3
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl launch --console-pty "$UDID" app.dipash.vlcprobe 2>&1 | tee /tmp/console.txt || true
+          sleep 2
+          echo "===== console PROBE lines"
+          grep "PROBE" /tmp/console.txt || true
+          echo "===== log stream PROBE lines"
+          grep "PROBE" /tmp/syslog.txt | head -100 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.platform }}
+          path: |
+            /tmp/build.log
+            /tmp/console.txt
+            /tmp/syslog.txt
