@@ -89,7 +89,7 @@ struct YearInFilmPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if let r = model.review {
                             cover(r, height: 560, width: geo.size.width).id("top")
-                            Group { content(r, width: width, proxy: proxy) }
+                            VStack(alignment: .leading, spacing: 0) { content(r, width: width, proxy: proxy) }
                                 .frame(width: width, alignment: .leading)
                                 .frame(maxWidth: .infinity)
                         } else {
@@ -103,11 +103,17 @@ struct YearInFilmPage: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .floatingBackButton()
-        .task(id: year) { model.show(year, app: app) }
+        .task(id: year) { await model.show(year, app: app) }
     }
 
     @ViewBuilder private func content(_ r: YearReview, width: CGFloat, proxy: ScrollViewProxy) -> some View {
         numbers(r)
+        firstChapters(r, width: width)
+        laterChapters(r, width: width, proxy: proxy)
+        colophon(r)
+    }
+
+    @ViewBuilder private func firstChapters(_ r: YearReview, width: CGFloat) -> some View {
         if r.empty {
             chapter("Still to come", "Nothing finished on this device in \(String(r.year)) yet") {
                 Text("When you watch a film or an episode to the end, it starts here. Your year is kept on this device.")
@@ -131,6 +137,9 @@ struct YearInFilmPage: View {
         if r.showGenres {
             chapter("What you reached for", YearText.genreLine(r)) { genres(Array(r.genres.prefix(5))) }
         }
+    }
+
+    @ViewBuilder private func laterChapters(_ r: YearReview, width: CGFloat, proxy: ScrollViewProxy) -> some View {
         if r.showPeople {
             chapter("Familiar faces", "The people you kept coming back to") { people(Array(r.people.filter { $0.count >= 2 }.prefix(4))) }
         }
@@ -158,7 +167,6 @@ struct YearInFilmPage: View {
                 }
             }
         }
-        colophon(r)
     }
 
     // ---------- Cover and numbers ----------

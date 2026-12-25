@@ -136,7 +136,7 @@ struct MomentCardSheet: View {
     }
 
     /// The saved frame, else the poster (one try, no retries); nil when neither loads, and the time stands in.
-    private func loadPicture() async {
+    @MainActor private func loadPicture() async {
         let frame = app.moments.picture(moment.id)
         if FileManager.default.fileExists(atPath: frame.path), case .image(let img) = await ImageLoader.fetch(frame.absoluteString, maxPixels: 1600) {
             picture = img
@@ -148,7 +148,7 @@ struct MomentCardSheet: View {
     }
 
     /// Draws the card again from what the preview shows, exactly 1080 px wide, and opens the share sheet.
-    private func make() {
+    @MainActor private func make() {
         failed = false
         let renderer = ImageRenderer(content: MomentCardView(data: data, shape: shape, picture: picture)
             .environment(\.colorScheme, Theme.isDark ? .dark : .light))
