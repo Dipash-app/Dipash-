@@ -1,6 +1,11 @@
 # Dipash for iPhone and iPad — development status
 
-## After 0.12.0 (not built yet): Cinema Journal on iPad
+## Builds on GitHub (owner: "set up github thing", then "Build")
+Codemagic refused builds (billing not enabled), so TestFlight uploads now run on GitHub's free macOS machines: `.github/workflows/ios-testflight.yml`, started by hand, with a choice of iPhone and iPad, Apple TV, or both. Signing uses four repository secrets the owner added (App Store Connect API key and the certificate's private key). The signing name and team ID are kept out of the public logs, and build logs are saved only when a build fails.
+- 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
+- 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
+
+## 0.12.0 (iPhone/iPad build 30; owner said "Build"): Cinema Journal on iPad
 
 Owner: "Do iPad and Apple TV Journal both." The Cinema Journal was iPhone only because its pages were laid out for a
 phone's width; this brings it to iPad with layouts of its own (Android has no tablet Journal to copy, so the iPad
@@ -45,7 +50,7 @@ design follows the iPhone Journal). Compiled by the iOS check workflow; not trie
   that swiping between sections doesn't fight horizontal rows or the system's edge gestures; the feature picture's
   crop beside its words; the glow behind the wider Home; Stage Manager window sizes.
 
-## After 0.12.0 (not built yet): Cinema Journal on Apple TV
+## 0.12.0 (Apple TV build 14; owner said "Build"): Cinema Journal on Apple TV
 
 Owner: "Do iPad and Apple TV Journal both". The Google TV Journal (Android 2.13.12) ported to the Apple TV app. Compiles
 in the iOS compile check (both apps); **not tried on an Apple TV yet**, so focus and layout are written for the Siri
