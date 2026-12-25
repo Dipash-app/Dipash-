@@ -108,30 +108,42 @@ line; "Resuming at"; Playback info "Chosen"; Night mode in the player (Apply now
 | Frame meter; "what this device can play"; provider line | Missing/Partly | Minor |
 
 ## iPhone → Apple TV
-What the Apple TV app still lacks next to the iPhone, by batch (checked 25 December 2026). **Done in the TV player
-batch:** Night mode with Apply now, chapter ticks, the stream and "playing" line, Playback info with "Chosen" and Stats
-on screen, Repeat last line (a row; no long press), online subtitles inside the panel with the quiet auto-add, Choose
-another source as a Tools row, Who's in this with person pages. **Done in the TV Home batch:** Organise Home rows
-(Settings → Appearance and the "Your Home" card, both TV Homes follow the order), the ready-made rows and the country
-list, One film tonight, TMDB-only titles opening from TMDB's details, ready-made rows loading as they come near the
-screen, logo contrast. **Done in the TV sources batch:** Stream filters (Settings → Streaming) and the "N sources hidden by
-your filters · Show them" line in the TV source list, Smaller file in Tools, the "Keeps stopping to load · Smaller
-file?" prompt (a click presses it while it shows, as on Android TV). **Done in the TV memories batch:** Your Year in
-Film page, its Home card on both TV Homes and its row in Organise Home rows (same `year` id as the phone), the Library
-entry, each Library shelf's empty state (and a Moments row), a moment shown as its card.
+The final list after the five Apple TV catch-up batches (player, Home, sources, memories, settings; checked 25
+December 2026; details in the Apple TV sections of DEVELOPMENT_STATUS.md). **Done:** Night mode with Apply now, chapter
+ticks, the stream and "playing" line, Playback info with "Chosen" and Stats on screen, Repeat last line, online
+subtitles inside the panel with the quiet auto-add, Choose another source, Who's in this with person pages; Organise
+Home rows (both TV Homes follow it), the ready-made rows and country list, One film tonight, TMDB-only titles,
+ready-made rows loading as they near the screen, logo contrast; Stream filters and the "hidden by your filters" line,
+Smaller file and the "Keeps stopping to load" prompt; Your Year in Film page, Home card, Organise row and Library entry,
+the Library shelves' empty states and Moments row, a moment as its card; Theme (modes, palettes, accents, the dice;
+every theme drawn on every TV screen), Language (and the player follows it), OpenSubtitles, MDBList and Trakt sign-in,
+One-tap order, Encrypted DNS, Send my setup from the TV, and the favourite heart on title pages (both looks).
+
+**Still missing on Apple TV** (could be done):
 
 | Feature | Apple TV | Note |
 |---|---|---|
-| Featured as a row in Organise Home rows | Not on TV | On Apple TV those titles are the banner at the top of Home, not a row |
-| Your Year in Film cover: scrim tuned to the picture, poster glow | Partly | As on the iPhone: always Android's strong scrim |
-| Favourites: a heart on title pages | Missing | Favourites come from the phone with Set up from your phone; the empty shelf says so |
-| Themes, looks and dice; language settings; OpenSubtitles, Trakt, MDBList keys; One-tap order; Send my setup | Missing | Older settings batch |
+| Subtitle look settings (size, colour, box, bold, font, edge, position) | Partly | Size in the player's Tools; the rest follow the phone's setup, with no TV page to change them |
+| Sound and Player settings pages (boost, dialogue, surround, EQ, seek step, next-episode countdown, clock, time label, remember speed and tracks) | Partly | Most are in the player's Tools on TV; the rest follow the phone's setup |
+| Safe Story Mode and the Home carousel switch | Missing | Follow the phone's setup; no TV switch |
+| Privacy (clear history, library, caches), Diagnostics, Device page | Missing | |
+| Sync file and key vault (WebDAV, Dropbox) | Missing | Sign-in flows made for a phone; the TV gets the same data with Set up from your phone |
+| Theme: Auto by day and night | Partly | The TV app is kept dark by the system, so Auto shows the dark palette and says so |
+| MDBList scores on classic TV title pages | Partly | Shown in Beyond the Frame (Cinema Journal design) only |
 | Repeat last line by holding a remote button | Partly | A row in Subtitles and Tools |
-| Moment cards | Partly | Shown large on the screen ("Show as a card"); tvOS has no share sheet, so no PNG is made or shared |
+| Your Year in Film cover: scrim tuned to the picture, poster glow | Partly | As on the iPhone: always Android's strong scrim |
+
+**Not on Apple TV, and why:**
+
+| Feature | Apple TV | Why |
+|---|---|---|
+| Featured as a row in Organise Home rows | Not on TV | Those titles are the banner at the top of TV Home, not a row |
+| Moment cards as a picture to share | Not possible | No share sheet on tvOS; the card is shown large on the screen instead |
 | Open in another player | Not possible | No dependable way on tvOS to hand a link to another app |
-| Load a subtitle file | Not possible | No file picker on tvOS |
-| Frame Explorer, Ask the Movie, Controls page | Not on TV | Touch and on-device-model features of the iPhone player |
-| Download-finished notification, file backup | Not possible | No downloads or Files on the TV |
+| Load a subtitle file; Back up to a file and restore from one | Not possible | No file picker or Files on tvOS |
+| Downloads and the download-finished notification | Not possible | The TV has no downloads (and little storage to keep films) |
+| Frame Explorer, Ask the Movie, the player's Controls page and gestures | Not on TV | Touch and on-device-model features of the iPhone player; the Siri Remote has its own controls |
+| Saving a frame to Photos; lock-screen controls | Not possible | Apps can't save to Photos on tvOS, and there is no lock screen (Now Playing on the TV is handled) |
 
 ## What is already the same (checked)
 Search and browse filters, moods, decades, languages, best of; the Watch tab; the whole sources screen with badges,

@@ -5,6 +5,61 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.13.0 (not built yet): Apple TV settings
+The Apple TV catches up with the iPhone's older settings. Every page reads and writes the iPhone's own settings and
+Keychain names (AppSettings, AppModel.openSubtitles / .mdbList / .trakt, ConnectService), so backups and Send my setup
+carry the same keys both ways and nothing new is added to their formats. Only the TV screens are new
+(`DipashTV/TVLooks.swift`, `DipashTV/TVMoreSettings.swift`). Core tests on Linux: 1941/1941 (27 new,
+`CoreTests/TVSettingsTests.swift`). Both apps compile on GitHub's Macs. Nothing was tried on a real Apple TV: none of
+this has been seen with the Siri Remote (focus coming back to the tile after a look change, the light palettes on a
+real TV, the pairing code typed with the remote, a Trakt sign-in, sending a setup to a phone).
+- **Theme on TV** (Settings → Appearance → Theme): the iPhone's modes (Light, Dark, Black, Auto) as pictures, the dark
+  and light palettes as tiles in rows that move sideways (the side on screen first), the accents (greyed ones can't be
+  pressed), the accent notes (now one shared text, `Look.accentNote`, which the iPhone uses too), and the theme dice:
+  select rolls, the message with Undo stays six seconds, press and hold goes back (the iPhone's long press). With the
+  Cinema Journal on, a choice switches it to "Your theme", as on the iPhone. **Every theme now draws on the TV:**
+  before, a theme brought over from a phone was only partly drawn on the classic TV look (the screens weren't
+  drawn again on a change, the system's parts stayed dark under a light palette, and the tint lagged one change behind). Now a look change
+  draws every screen again (as the iPhone, `.id(Theme.key)`), light palettes draw the system's parts light, the tint
+  follows at once, and the player stays dark whatever the theme. Home's place, the selected tab and the open Theme
+  page are kept, and the remote's focus goes back to the tile last pressed. **Differs:** the TV app is kept dark by the
+  system (its Info.plist), so Auto has no day and night to follow: it shows the dark palette and says so.
+- **Language** (Settings → Language): Preferred audio, Dubbed fallback, Subtitle language and Turn on automatically, the
+  iPhone's words. Checked that the TV player follows them: the shared PlayerModel picks the audio track (remembered
+  language, the Invisible Assistant's, preferred, fallback) and turns subtitles on by themselves (`applyTracks`, no
+  platform guard), the quiet online subtitle uses the same languages and switch, and one-tap Play puts streams in those
+  languages first. They apply from the next video, as on the iPhone.
+- **Accounts:** OpenSubtitles (the player's Subtitles → Online and Search by name ask it), MDBList (with Test key; the TV
+  shows its scores in Beyond the Frame, Cinema Journal design) and Trakt (the user's own Trakt app ID and secret, then
+  Trakt's device code shown large on the TV; the shared AppModel already scrobbles what plays on the TV, imports history
+  and watchlist when Dipash opens and sends watchlist changes, so the TV only lacked the sign-in). Same look as the TV's
+  TMDB key screen. The player's "no subtitle add-on" message (and the subtitle search's) now names the TV's places,
+  Settings → Add-ons and Settings → Accounts → OpenSubtitles, instead of the iPhone's "Settings → Subtitles"
+  (`SubtitleFinder.onTV`).
+- **One-tap order** (Settings → Playback, under One-tap Play): the iPhone's order, Add a step, the three rules and Back
+  to the default order. **Differs:** the TV can't drag or swipe, so selecting a step offers Move up, Move down and Remove
+  (the moves are Core `StreamPicker.moved` / `removing`, tested). The Playback note now says the order, as the iPhone's.
+- **Encrypted DNS** (Settings → Network): the four choices with "In use now" and the fallback note. The TV target already
+  compiled `EncryptedDns` and applied the setting at start and on change (TVApp); only the page was missing. The words
+  say "This TV's own" for the system's DNS.
+- **Send my setup from the TV** (Settings, under Set up from your phone): the shared ConnectService could already send;
+  the TV now lists devices on this Wi-Fi, asks before sending, and for a device not yet paired asks for the code it
+  shows (the remote's number pad or the iPhone's keyboard). File backup and restore stay iPhone and iPad only (no Files
+  on tvOS).
+- **A favourite heart on TV title pages:** classic "Add to favourites" / "Favourite" with the heart (Android TV's
+  words), Journal FAVOURITE ♡ / ♥ beside SAVE; the same favourites store as the iPhone (in backups, Send my setup and
+  sync). The TV Library's empty Favourites shelf now says Android TV's "Press the heart on a title you love." with Find
+  something, instead of pointing to the phone.
+- Not done: subtitle look (size, colour, box, font, edge, position) and the other Sound and Player settings pages
+  (they are set in the player's Tools on TV, or follow the phone's setup); Safe Story Mode and the carousel switch;
+  Privacy, Diagnostics and the sync file on TV. Listed in PARITY.md.
+- Shared files touched: new `Dipash/Core/TVSettingsText.swift` (Look.accentNote and tvModeLine, StreamPicker.stored,
+  moved, removing, canAdd, SubtitleFinder.noSourcesTV and onTV, DnsChoice.tvLabel, tvLine and onTV); iPhone-only
+  `Dipash/UI/AppearanceViews.swift` and `Dipash/UI/SettingsView.swift` now call `Look.accentNote` and
+  `StreamPicker.stored` (same texts and behaviour). TV files: `DipashTV/TVLooks.swift` and `DipashTV/TVMoreSettings.swift`
+  (new), `TVSettings.swift`, `TVApp.swift`, `TVDetails.swift`, `TVBrowse.swift`, `TVCinemaTools.swift`,
+  `TVPlayerSubtitleSearch.swift`.
+
 ## After 0.13.0 (not built yet): Apple TV memories
 The Apple TV catches up with the iPhone's Memories (Android 2.13.x Memories 1–3; Android TV's Year page, Year row and
 Library are followed where Android has them). The year is worked out by the iPhone's own code: `YearPageModel` moved
