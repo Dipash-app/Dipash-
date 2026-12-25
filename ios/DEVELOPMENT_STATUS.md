@@ -5,6 +5,55 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.12.0 build 29 (iPhone/iPad): everything since 0.11 (Journal, themes and dice, Moment button and swiping, faster Home, wrong-film fixes). Its public log still shows the signing name and team ID (from before the fix); the owner was told how to delete it.
 - 0.12.0 build 30 (iPhone/iPad) and Apple TV build 14: the two sections below. Neither has been tried on a real iPad or Apple TV yet.
 
+## After 0.12.0 (not built yet): Memories on iPhone (catch-up batch 1)
+Ported from Android 2.13.15 (Memories 1–3). Core tests on Linux: 1606/1606 (119 new, `CoreTests/MemoriesTests.swift`).
+Both apps compile on GitHub's Macs; nothing was run on a phone.
+- **Saved moments in Back up to a file and Send my setup**, in Android's shape (`moments`: the moment's JSON without
+  `uri`/`origin`, optional `picture` as base64 JPEG). Never in the file: stream links, add-on names, moments of the
+  user's own files and links. Settings → Sync & backup shows "Include the moments' pictures (adds about 1.2 MB)" when
+  there are pictures (on by default, as on Android) and the "N moments from your own files or playlists can't be
+  included" note. Send my setup adds pictures up to 4 MB, newest first. Restore follows Android's rules: same id, or
+  the same title within two seconds of the same place, is kept as it is and only gains a missing picture; unsafe ids
+  get a fresh one and picture paths always stay in the moments folder; non-JPEG or over-1 MB pictures and broken
+  entries are skipped alone; the summary says "N saved moments". Not in the sync file or key vault (as Android).
+  A file over 64 MB is refused with Android's message.
+- **Pictures are JPEG now.** VLC writes its snapshots as PNG whatever the file is called, and Android only takes JPEG,
+  so a moment's picture is turned into a 480 px JPEG (quality 0.8) just after it is taken, and once, in the
+  background, for pictures saved before this version. Export also converts any picture still in PNG.
+- **Finishes** (`finishes`: key, at, title, minutes; IMDb titles only): recorded when playback becomes finished
+  (not on marking by hand, a Trakt import or a place handed over from another device); a rewatch finished again
+  counts again; Year in Film counts a title once per year. Marking not watched, Remove from Continue and Clear watch
+  history forget them. They travel in backups, Send my setup and the sync file, merge without duplicates, and a file
+  without them is read from its finished history entries that have a running time (Android's rule). On first launch the
+  record is filled once from finished history with a running time (like Android's database update; same limit: a title
+  marked watched by hand after part of it was played has a running time, so it may be in that first fill).
+  Differs: the iPhone's own "finished" rule is unchanged (under 5 % and 10 minutes left, or the credits), Android's is 90 %.
+- **Moments keep release and year.** Playing a moment again waits up to 8 s for an add-on to list the same file
+  (same name ignoring case and punctuation) and plays it with "The same file as your saved scene"; otherwise one-tap
+  runs as usual with the year known (so a sequel or remake is less likely). Older moments without them work as before.
+  Not ported: Android's player note when the opened file is more than 3 min and 4 % longer or shorter.
+- **Moment cards** (Library → Moments: the share button on each card, or the long-press menu): preview first, Tall or
+  Square, "Include the line and your note", Safe Story Mode (an episode names only "S1 E10", words start off). The
+  picture is the saved frame, else the poster, else the time. Share draws the card again with ImageRenderer at exactly
+  1080 × 1920 or 1080 × 1080, saves it as `moment-card.png` in the app's temporary folder (replacing the last; older
+  ones go after an hour) and opens the share sheet with the picture alone. Your own files get a readable title and
+  the file's year. Untested: the shared picture against the preview on a real phone, and the fonts in ImageRenderer.
+- **Your Year in Film** (`Core/YearReview.swift` for the maths, `UI/YearInFilmPage.swift`): cover, numbers ("hours,
+  estimated"), the short list, Bookends, The calendar, What you reached for, Familiar faces (TMDB key), The long haul,
+  Kept close, Moments, Earlier years and the notes, with Android's thresholds and words. Genres come from Cinemeta,
+  people from TMDB with the user's key, kept in `Application Support/Dipash/year/facts.json` (looked up 4 at a time,
+  saved every 8). Opened from Library ("Your Year in Film", always) and from a Home card in December and January
+  ("Open your 2026" / "Not now", remembered per year) on the classic Home (under Your scenes) and the Journal Home
+  (near the top). The card is a self-contained row (`YearHomeRow`) ready for Organise Home rows in batch 2. Differs:
+  the cover always uses Android's strong scrim (Android lightens it after reading the picture's brightness) and has no
+  poster-colour glow. The older "Your <year> in film" Museum page is unchanged (it is shared with Apple TV).
+- **Library empty states**: "No favourites yet" and "Your watchlist is empty", each with Discover, and "No moments yet".
+  The iPhone keeps all shelves on one page, so these are small cards rather than Android's full-page states, and the
+  watchlist text says "Tap + on any title" (the iPhone's button is a +).
+- Shared with Apple TV (compiled there too): Core files, `AppModel.swift`, `PlayFlow.swift`, `PlayerModel.swift`. The
+  cards, the Year page and the Home card are iPhone/iPad only; Apple TV moments now keep release and year and JPEG
+  pictures, and its backups/sync carry finishes.
+
 ## 0.12.0 (iPhone/iPad build 30; owner said "Build"): Cinema Journal on iPad
 
 Owner: "Do iPad and Apple TV Journal both." The Cinema Journal was iPhone only because its pages were laid out for a

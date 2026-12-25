@@ -21,7 +21,7 @@ Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS
 | Popular films from your country (phone region, country picker) | Missing | |
 | One film tonight (from your watchlist/favourites, unwatched, same film until 5 am, Another ×3, Play) | Partly | iPhone still has the older "Tonight's pick" (top-rated by day) |
 | No film repeated between banner, One film tonight and rows | Partly | iPhone only checks banner against pick and rows |
-| Journal Home: One film tonight block, ready-made rows, Year card, user's row order | Missing | |
+| Journal Home: One film tonight block, ready-made rows, user's row order | Missing | The Year card is there since batch 1 |
 | Opening TMDB-only titles (no IMDb id) | Partly | iPhone says "isn't in the catalog yet"; ready-made TMDB rows need this |
 | Rows appear one by one; 1.5 s limit on TMDB trending | Missing | iPhone waits for all five feeds |
 | Artwork fetched ahead (Home and Discover) | Missing | |
@@ -31,16 +31,20 @@ Phones only; TV is in `DipashTV` and the Apple TV sections of DEVELOPMENT_STATUS
 | Rating badges shrink to fit before scrolling | Partly | iPhone scrolls at once |
 
 ## 2. Memories (Android 2.13.x Memories 1–3)
+Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
+the table; what still differs:
+
 | Feature | iPhone | Note |
 |---|---|---|
-| Saved moments in Back up to a file, with optional pictures and the "N left out" note | Missing | iPhone neither writes nor reads `moments` |
-| Saved moments in Send my setup (pictures up to 4 MB) | Missing | Moving Android → iPhone loses every moment |
-| Record of each finish (`finishes`) | Missing | Needed for Year in Film |
-| Moment cards (Tall/Square, words switch, share as a picture, Safe Story Mode) | Missing | |
-| Your Year in Film page (cover, numbers, months, genres, people, Long Haul, moments, earlier years) | Missing | iPhone has only the older Museum summary |
-| Your Year in Film Home card (Dec/Jan, Not now) and Library entry | Missing | |
-| A moment replays the same release | Partly | iPhone moments keep no release/year; local-file moments show an alert |
-| Favourites and Moments empty states; Watchlist empty state's Discover button | Missing | |
+| A moment replays the same release | Partly | Same file (8 s wait) and the year are used; Android's "this file is 3 min longer/shorter" note in the player isn't ported. Local-file moments still show an alert |
+| Your Year in Film page | Partly | No cover scrim tuned to the picture's brightness (always Android's strong scrim) and no poster-colour glow behind the cover |
+| Year in Film Home card in Organise Home rows | Missing | Comes with Organise Home rows (batch 2); the card is already a self-contained row (`YearHomeRow`) |
+
+Done in batch 1: saved moments in Back up to a file (optional pictures with the size, "N left out" note) and in Send my
+setup (pictures up to 4 MB), both directions, Android's merge rules; the `finishes` record (recorded when playback
+finishes, carried in backups, setup and the sync file); moments keep release and year; Moment cards (Tall/Square, words
+switch, Safe Story Mode, PNG through the share sheet); Your Year in Film page, Library entry and the Dec/Jan Home card
+(classic and Journal Home); Favourites and Moments empty states and the Watchlist empty state's Discover button.
 
 ## 3. Sources and one-tap (Android 2.13.14)
 | Feature | iPhone | Note |
