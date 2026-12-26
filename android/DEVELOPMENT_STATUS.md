@@ -2,7 +2,8 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
-## After 2.13.17 (not built yet): silent trailer with a mute button (phones)
+## 2.13.18 (versionCode 75; owner said "Build for android only first"): silent trailer with a mute button (phones)
+Built from 7883c91 by the key window (full and -noai, permanent certificate): 987 tests, 0 failures. Not yet tried by the owner: the trailer playing in YouTube's player, the mute button, whether the old black strips are gone, and the new glow on real covers.
 Owner: "What happened to the trailer playing silently on movie page at top background." / "Silent trailor with a mute button, tapping that will give audio too".
 - **Where**: phones only (never TV or tablets/landscape). With the trailer allowed, the title page (classic and Journal) puts the back
   button on its own row under the status bar, then a plain 16:9 box, then a row for the mute button; the title starts under that. The list
@@ -44,7 +45,7 @@ Owner: "What happened to the trailer playing silently on movie page at top backg
   player area is a placeholder marked "preview only", previews only). Pure rules: `SilentTrailerTest`.
 - Tests: 987, all passing (plain run; 968 before, +13 rules, +6 previews).
 
-## After 2.13.17 (not built yet): a brighter artwork glow
+## 2.13.18 (versionCode 75; owner said "Build for android only first"): a brighter artwork glow
 Owner: "In Dipash background glow color always look same faded, dull, and in other app bright glow trickles of the brightest color."
 - **Colours by hue, not by average** (`GlowColours.kt`, `pickGlow`): the 24-pixel copy of the artwork votes by hue (24 bins; vivid,
   bright pixels count most; greys, near-blacks and skin tones little or nothing). The winning hue's own colour is the first glow colour;
