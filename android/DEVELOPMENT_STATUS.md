@@ -2,6 +2,48 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.17 (not built yet): silent trailer with a mute button (phones)
+Owner: "What happened to the trailer playing silently on movie page at top background." / "Silent trailor with a mute button, tapping that will give audio too".
+- **Where**: phones only (never TV or tablets/landscape). With the trailer allowed, the title page (classic and Journal) puts the back
+  button on its own row under the status bar, then a plain 16:9 box, then a row for the mute button; the title starts under that. The list
+  stays below the status bar. The box shows the still picture first, so nothing moves when the player takes its place.
+- **What plays**: only the studio's official trailer from TMDB (the Trailer button's rule; Cinemeta's trailer is not used), in YouTube's
+  official IFrame player inside an Android WebView, muted, once. No stream addresses are read. The page is loaded with
+  `loadDataWithBaseURL("https://com.dipash.app/")`, which sets the Referer YouTube asks for, with `enablejsapi=1` and
+  `origin=https://com.dipash.app`. YouTube's own controls, links and branding stay (no `controls=0`); only `fs=0` (YouTube's own
+  parameter) leaves out the full-screen button, which an embedded WebView can't honour. Links in the player open outside the app.
+  Host: www.youtube.com (the documented host; youtube-nocookie.com is not used because the IFrame API pages read today don't document it
+  and it couldn't be tried here). Third-party cookies stay off in the WebView (Android's default).
+- **When**: about 1.5 s after the page is in front and settled (Play's source prefetch has already started), and only while more than half of
+  the box is visible. The player is built hidden (laid out but INVISIBLE, nothing over it); when YouTube reports it ready the still goes, the
+  player shows, and only then is it asked to play. So the still lasts until "ready" rather than "playing": YouTube forbids covering the
+  player and forbids starting playback before it is visible, so the still can't stay on top until "playing". For the short buffering moment
+  YouTube shows its own cover.
+- **Stops**: at the end (the still returns and the WebView is destroyed), on any YouTube error (region block, embedding off, removed),
+  if it isn't ready in 15 s or playing 10 s after that, if the WebView's renderer dies, when half or more of the box is scrolled out of
+  view, when the page goes to the background or another screen opens on top, and when Watch is pressed. Stopped means destroyed, and it
+  doesn't come back on that page (also not when coming back to it). Simple on purpose: no pause-and-resume on scroll.
+- **Mute button**: under the player at the right edge, outside the box, only while it plays. Starts muted; tapping calls YouTube's
+  `unMute()` / `mute()` and switches the icon and its label ("Turn trailer sound on" / "Turn trailer sound off"). Sound follows the phone's
+  media volume. If YouTube's own mute control is used, the button follows it.
+- **Setting**: Settings → Appearance → "Silent trailer on title pages": Off / Wi-Fi only / Always, default Wi-Fi only (Wi-Fi or
+  Ethernet that isn't metered). Battery saver counts as Off. Read once as a page opens. Needs the TMDB key. Phones only, kept on this
+  device only like the Journal switch (not in backups or Send my setup). Its text: "Plays the studio's official trailer once, without
+  sound, at the top of a title page, in YouTube's own player. A button under it turns the sound on. When a trailer plays by itself, YouTube
+  receives viewing data as the page opens. Never in battery saver. Wi-Fi only skips mobile data and hotspots. Kept on this phone only."
+- **The old "strips"** (0.9-0.11 drew the WebView inside the shared-element box, faded it in with View alpha, put a gradient with a
+  graphicsLayer over it and sized the YouTube frame larger than the view with a CSS scale): the likely cause is WebView content being drawn
+  into offscreen layers. Now nothing is on or above the WebView: no alpha, graphicsLayer, fade mask, offscreen clip, shared-element
+  transition or gradient, and the frame is exactly the WebView's size with no CSS transform. It is drawn by the window's normal hardware
+  drawing with no extra view layer (`LAYER_TYPE_HARDWARE` is itself an offscreen buffer, so it was left off on purpose). The size is fixed.
+  The moving glow holds still while the trailer plays.
+- **Not tried on a device**: YouTube can't be reached from the build sandbox, so loading, the Referer check, ready/playing events, unmute,
+  and whether the strips are gone are all untested. Also untested: whether YouTube reports "ready" for a WebView that is INVISIBLE while
+  it loads (if not, the still simply stays).
+- Previews: `TrailerPreviewShotsTest` (still in the box and playing with the mute button, classic and Journal, plus the setting row; the
+  player area is a placeholder marked "preview only", previews only). Pure rules: `SilentTrailerTest`.
+- Tests: 987, all passing (plain run; 968 before, +13 rules, +6 previews).
+
 ## After 2.13.17 (not built yet): a brighter artwork glow
 Owner: "In Dipash background glow color always look same faded, dull, and in other app bright glow trickles of the brightest color."
 - **Colours by hue, not by average** (`GlowColours.kt`, `pickGlow`): the 24-pixel copy of the artwork votes by hue (24 bins; vivid,

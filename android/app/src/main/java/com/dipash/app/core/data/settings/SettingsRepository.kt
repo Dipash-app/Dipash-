@@ -123,6 +123,8 @@ data class AppSettings(
     val journal: Boolean = false,
     /** The Journal's colours while it is on. */
     val journalPalette: JournalPalette = JournalPalette.Ink,
+    /** Settings → Appearance: the silent trailer on phone title pages (this device only, like the Journal). */
+    val silentTrailer: com.dipash.app.feature.trailer.SilentTrailerMode = com.dipash.app.feature.trailer.SilentTrailerMode.DEFAULT,
     val player: PlayerPrefs = PlayerPrefs(),
     val audio: AudioPrefs = AudioPrefs(),
     /** One-tap Play's order as step codes ("TB:1080p,RD:720p"); empty means the default order (see StreamPicker). */
@@ -226,6 +228,7 @@ class SettingsRepository(private val context: Context) {
     private val frameMeterKey = androidx.datastore.preferences.core.booleanPreferencesKey("frame_meter")
     private val journalKey = androidx.datastore.preferences.core.booleanPreferencesKey("journal_design")
     private val journalPaletteKey = androidx.datastore.preferences.core.stringPreferencesKey("journal_palette")
+    private val silentTrailerKey = stringPreferencesKey("silent_trailer")
     private val oneTapOrderKey = stringPreferencesKey("one_tap_order")
     private val oneTapRemuxKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_remux")
     private val oneTap4KKey = androidx.datastore.preferences.core.booleanPreferencesKey("one_tap_4k")
@@ -299,6 +302,7 @@ class SettingsRepository(private val context: Context) {
             frameMeter = p[frameMeterKey] ?: false,
             journal = p[journalKey] ?: false,
             journalPalette = JournalPalette.from(p[journalPaletteKey]),
+            silentTrailer = com.dipash.app.feature.trailer.SilentTrailerMode.parse(p[silentTrailerKey]),
             oneTapOrder = p[oneTapOrderKey] ?: "",
             oneTapRemux = p[oneTapRemuxKey] ?: false,
             oneTap4K = p[oneTap4KKey] ?: false,
@@ -383,6 +387,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setFrameMeter(on: Boolean) { context.dataStore.edit { it[frameMeterKey] = on } }
     suspend fun setJournal(on: Boolean) { context.dataStore.edit { it[journalKey] = on } }
     suspend fun setJournalPalette(p: JournalPalette) { context.dataStore.edit { it[journalPaletteKey] = p.name } }
+    suspend fun setSilentTrailer(m: com.dipash.app.feature.trailer.SilentTrailerMode) { context.dataStore.edit { it[silentTrailerKey] = m.name } }
     /** Step codes in order; an empty list goes back to the default order. */
     suspend fun setOneTapOrder(codes: List<String>) {
         context.dataStore.edit { if (codes.isEmpty()) it.remove(oneTapOrderKey) else it[oneTapOrderKey] = codes.distinct().joinToString(",") }

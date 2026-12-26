@@ -160,6 +160,7 @@ class SettingsViewModel(
     fun setFrameMeter(on: Boolean) { viewModelScope.launch { settings.setFrameMeter(on) } }
     fun setJournal(on: Boolean) { viewModelScope.launch { settings.setJournal(on) } }
     fun setJournalPalette(p: com.dipash.app.core.data.settings.JournalPalette) { viewModelScope.launch { settings.setJournalPalette(p) } }
+    fun setSilentTrailer(m: com.dipash.app.feature.trailer.SilentTrailerMode) { viewModelScope.launch { settings.setSilentTrailer(m) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
     fun setOneTapOrder(codes: List<String>) { viewModelScope.launch { settings.setOneTapOrder(codes) } }
@@ -244,6 +245,8 @@ fun SettingsContent(
     onFrameMeter: (Boolean) -> Unit = {},
     onJournal: (Boolean) -> Unit = {},
     onJournalPalette: (com.dipash.app.core.data.settings.JournalPalette) -> Unit = {},
+    /** Appearance (phones): the silent trailer on title pages. */
+    onSilentTrailer: (com.dipash.app.feature.trailer.SilentTrailerMode) -> Unit = {},
     /** Appearance: a new look (mode and palettes), with the accent that comes with it when there is one. */
     onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit = { _, _ -> },
     /** The dice's Undo: the look, accent and Journal colours from before the roll. */
@@ -329,6 +332,11 @@ fun SettingsContent(
                 AppearanceLooks(state, onLook, onRestoreLook, inUse = !journalOwnColours)
                 Divider()
                 ToggleRow("Safe Story Mode", "Hides the names, descriptions and pictures of episodes past where you are", state.safeStory, onSafeStory)
+                // Phones only (never on TV or tablets), kept on this device only like the Journal.
+                if (!tvPane && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600) {
+                    Divider()
+                    SilentTrailerRow(state.silentTrailer, onSilentTrailer)
+                }
             }
         }
         item {
@@ -977,6 +985,30 @@ private fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChan
         androidx.compose.material3.Switch(checked = checked, onCheckedChange = null)
     }
 }
+
+/** Off / Wi-Fi only / Always, with what it does and what YouTube receives, in plain words. */
+@Composable
+internal fun SilentTrailerRow(mode: com.dipash.app.feature.trailer.SilentTrailerMode, onChange: (com.dipash.app.feature.trailer.SilentTrailerMode) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("silentTrailerSetting")) {
+        Label("Silent trailer on title pages")
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.dipash.app.feature.trailer.SilentTrailerMode.entries.forEach { m ->
+                androidx.compose.material3.FilterChip(selected = m == mode, onClick = { onChange(m) }, label = { Text(m.label) })
+            }
+        }
+        Text(
+            SILENT_TRAILER_NOTE,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        )
+    }
+}
+
+internal const val SILENT_TRAILER_NOTE =
+    "Plays the studio's official trailer once, without sound, at the top of a title page, in YouTube's own player. " +
+        "A button under it turns the sound on. When a trailer plays by itself, YouTube receives viewing data as the page opens. " +
+        "Never in battery saver. Wi-Fi only skips mobile data and hotspots. Kept on this phone only."
 
 @Composable
 private fun Label(text: String) {

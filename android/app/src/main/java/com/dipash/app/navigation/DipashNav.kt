@@ -190,6 +190,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     val castState by container.cast.state.collectAsStateWithLifecycle()
     var castOpen by remember { mutableStateOf(false) }
     val appSettings by container.settings.settings.collectAsStateWithLifecycle(com.dipash.app.core.data.settings.AppSettings())
+    val silentTrailerMode = appSettings.silentTrailer
     if (castState != null) LaunchedEffect(castOpen) { while (true) { container.cast.refresh(); kotlinx.coroutines.delay(if (castOpen) 1_000 else 5_000) } }
     if (castState == null) castOpen = false
     // One-tap Play finding a stream, by stream host: drives the "Hunting for sources…" line at the lower centre.
@@ -556,6 +557,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onFrameMeter = vm::setFrameMeter,
                     onJournal = vm::setJournal,
                     onJournalPalette = vm::setJournalPalette,
+                    onSilentTrailer = vm::setSilentTrailer,
                     learned = learned,
                     onForgetLearned = { container.assistant.forget(); learned = emptyList() },
                     addonCount = addons.size,
@@ -656,6 +658,18 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     )
                 } else
                 CompositionLocalProvider(com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
+                // Silent trailer (phones): the setting, battery saver and Wi-Fi are read once as the page opens, so the
+                // layout never changes under the reader. Needs TMDB (the official-trailer rule).
+                val trailerContext = androidx.compose.ui.platform.LocalContext.current
+                val phoneWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 600
+                val silentTrailer = remember(id, silentTrailerMode) {
+                    container.tmdb.isConnected && com.dipash.app.feature.trailer.SilentTrailer.allowed(
+                        silentTrailerMode, tv = false, phone = phoneWidth,
+                        powerSave = com.dipash.app.feature.trailer.TrailerConditions.powerSave(trailerContext),
+                        unmeteredWifi = silentTrailerMode == com.dipash.app.feature.trailer.SilentTrailerMode.WifiOnly &&
+                            com.dipash.app.feature.trailer.TrailerConditions.unmeteredWifi(trailerContext),
+                    )
+                }
                 DetailsContent(
                     state, padding, onBack = { nav.popBackStack() }, onRetry = vm::load,
                     onToggleWatchlist = vm::toggleWatchlist, onToggleFavourite = vm::toggleFavourite,
@@ -669,6 +683,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onOpen = open,
                     onToggleWatched = vm::toggleWatched,
                     sharedKey = SharedArt.key(id),
+                    silentTrailer = silentTrailer,
                     onShowConnections = vm::showConnections,
                     onLinkSearch = vm::searchLink,
                     onLinkPick = vm::pickLink,

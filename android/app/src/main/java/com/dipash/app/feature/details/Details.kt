@@ -433,6 +433,13 @@ fun DetailsContent(
     beforeYouWatch: com.dipash.app.core.data.metadata.BeforeYouWatch? = null,
     /** Watched (finished or 90% played): the Beyond the Frame link mentions After the Credits. */
     frameWatched: Boolean = false,
+    /**
+     * Silent trailer allowed on this page (setting, battery saver and Wi-Fi read as it opened; phones only): the picture
+     * becomes a plain 16:9 box under the status bar and back button, where YouTube's player may take the still's place.
+     */
+    silentTrailer: Boolean = false,
+    /** Previews only (tests): a labelled placeholder where YouTube's player would be, with the mute button under it. */
+    previewTrailerPlaying: Boolean = false,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -444,18 +451,41 @@ fun DetailsContent(
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = !LocalTv.current)
         val tv = LocalTv.current
+        // Silent trailer (phones, never TV): a plain 16:9 box below the status bar and back button; nothing is drawn over it.
+        val config = androidx.compose.ui.platform.LocalConfiguration.current
+        val boxed = (silentTrailer || previewTrailerPlaying) && !tv && config.screenWidthDp <= 600
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val boxWidthPx = with(density) { config.screenWidthDp.dp.roundToPx() }
+        val trailerId = officialTrailer(state.extras?.videos, null)?.takeIf {
+            boxed && !previewTrailerPlaying && com.dipash.app.feature.trailer.SilentTrailer.validId(it) &&
+                com.dipash.app.feature.trailer.SilentTrailer.bigEnough(boxWidthPx, boxWidthPx * 9 / 16)
+        }
+        val trailer = com.dipash.app.feature.trailer.rememberTrailerState(trailerId)
+        val headPx = with(density) { TRAILER_BACK_ROW.roundToPx() }
+        val muteRowPx = with(density) { TRAILER_MUTE_ROW.roundToPx() }
+        com.dipash.app.feature.trailer.TrailerDriver(trailer, trailerId) {
+            val info = list.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.key == "backdrop" }
+            if (item == null) 0f
+            else com.dipash.app.feature.trailer.SilentTrailer.visibleFraction(item.offset + headPx, item.size - headPx - muteRowPx, info.viewportStartOffset, info.viewportEndOffset)
+        }
+        // Watch stops the trailer and destroys the player (the page going to the background does too, see TrailerDriver).
+        LaunchedEffect(startingId) { if (startingId != null) trailer.send(com.dipash.app.feature.trailer.TrailerEvent.Watch) }
+        com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = !tv && !boxed)
         // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.
         val journal = com.dipash.app.core.design.LocalJournal.current && !tv
-        AmbientGlow(wash, moving = !list.isScrollInProgress, editorial = journal)
+        AmbientGlow(wash, moving = !list.isScrollInProgress && trailer.phase != com.dipash.app.feature.trailer.TrailerPhase.Playing, editorial = journal)
         // TV: the picture stays behind the page on the right, fading into it on the left and bottom, and the title, buttons
         // and story sit in a left column over it (owner: the phone layout stretched across the TV).
         if (tv) TvBackdrop(d?.title, scrolled = list.firstVisibleItemIndex > 1)
         val scope = rememberCoroutineScope()
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
+        // With the trailer box the list stays below the status bar, so nothing (not even the clock) is ever over the player.
+        LazyColumn(Modifier.fillMaxSize().then(if (boxed) Modifier.statusBarsPadding() else Modifier), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
             item("backdrop") {
-                if (tv) Spacer(Modifier.height(TV_TOP)) else Backdrop(d?.title, sharedKey)
+                if (tv) Spacer(Modifier.height(TV_TOP))
+                else if (boxed) TrailerHeader(d?.title, sharedKey, trailer, trailerId, onBack, previewTrailerPlaying)
+                else Backdrop(d?.title, sharedKey)
             }
             when {
                 state.error != null -> item { ErrorState(state.error, onRetry) }
@@ -499,7 +529,7 @@ fun DetailsContent(
                                     androidx.compose.runtime.LaunchedEffect(playTarget.videoId) { onPrefetch(playTarget) }
                                     val starting = startingId == playTarget.videoId
                                     Button(
-                                        onClick = { onPlay(playTarget) },
+                                        onClick = { trailer.send(com.dipash.app.feature.trailer.TrailerEvent.Watch); onPlay(playTarget) },
                                         // TV: a normal-width button (owner: a pill across the whole screen), with the focus ring.
                                         modifier = (if (tv) Modifier.focusRing(RoundedCornerShape(50)).widthIn(min = 240.dp) else Modifier.weight(1f)).height(54.dp).initialFocus().testTag("detailsPlay"),
                                         // Journal: a brass button with square corners, its words in small capitals.
@@ -699,7 +729,8 @@ fun DetailsContent(
             }
         }
         // Past the artwork, a solid bar keeps the list from running under the clock and the back button.
-        val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex >= 2 || (list.firstVisibleItemIndex == 1 && list.firstVisibleItemScrollOffset > 160) } }
+        // With the trailer box, only once the whole box has scrolled away, so the bar is never over the player.
+        val scrolled by androidx.compose.runtime.remember(boxed) { androidx.compose.runtime.derivedStateOf { if (boxed) list.firstVisibleItemIndex >= 1 else list.firstVisibleItemIndex >= 2 || (list.firstVisibleItemIndex == 1 && list.firstVisibleItemScrollOffset > 160) } }
         androidx.compose.animation.AnimatedVisibility(scrolled, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
             // The logo in the middle, back on the left, My List on the right, on the page's own colour.
             Box(
@@ -716,12 +747,71 @@ fun DetailsContent(
                 }
             }
         }
-        // Over the artwork, the back button floats, clear of the status bar.
-        if (!scrolled) IconButton(
+        // Over the artwork, the back button floats, clear of the status bar (with the trailer box it sits above the box instead).
+        if (!scrolled && !boxed) IconButton(
             onClick = onBack,
             modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
     }
+    }
+}
+
+/** Silent trailer box: the row with the back button above it, and the row below it that holds the mute button. */
+private val TRAILER_BACK_ROW = 56.dp
+private val TRAILER_MUTE_ROW = 56.dp
+
+/**
+ * Phones with the silent trailer allowed: the back button on its own row, then a plain 16:9 box (the still, or YouTube's
+ * player once it is ready), then a row with the mute button at the right while the trailer plays. Nothing is drawn over
+ * any part of the box: no fade, gradient, title or button, and the box has no alpha, layer or shared transition around
+ * the player (the still alone keeps the shared transition from the poster).
+ */
+@Composable
+private fun TrailerHeader(
+    title: Title?, sharedKey: String?, trailer: com.dipash.app.feature.trailer.TrailerState, videoId: String?, onBack: () -> Unit, preview: Boolean,
+) {
+    val c = MaterialTheme.colorScheme
+    val phase = trailer.phase
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(TRAILER_BACK_ROW)) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground)
+            }
+        }
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("trailerBox")) {
+            if (preview) TrailerPreviewPlaceholder()
+            else {
+                if (com.dipash.app.feature.trailer.TrailerMachine.showsStill(phase)) {
+                    if (title != null) Artwork(title.background ?: title.poster, title.name, Modifier.fillMaxSize().sharedArt(sharedKey), showFallbackText = false)
+                    else Shimmer(Modifier.fillMaxSize())
+                }
+                if (videoId != null && com.dipash.app.feature.trailer.TrailerMachine.hasPlayer(phase)) {
+                    com.dipash.app.feature.trailer.TrailerWebView(trailer, videoId, Modifier.fillMaxSize())
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(TRAILER_MUTE_ROW).padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
+            if (preview || com.dipash.app.feature.trailer.TrailerMachine.showsMute(phase)) {
+                val muted = trailer.muted
+                IconButton(
+                    onClick = { if (!preview) trailer.toggleSound() },
+                    modifier = Modifier.testTag("trailerMute").clip(CircleShape).background(c.onBackground.copy(alpha = 0.12f)),
+                ) {
+                    Icon(
+                        ImageVector.vectorResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_on),
+                        if (muted) "Turn trailer sound on" else "Turn trailer sound off", tint = c.onBackground,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Previews only: Robolectric can't draw a WebView, so the previews mark where YouTube's player would be. Never in the app. */
+@Composable
+private fun TrailerPreviewPlaceholder() {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0E0E0E)), contentAlignment = Alignment.Center) {
+        Text("YouTube player area\n(preview only)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
