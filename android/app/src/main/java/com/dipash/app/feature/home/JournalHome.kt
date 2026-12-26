@@ -116,6 +116,9 @@ internal fun JournalHome(
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     // No header picture: the masthead is on the page, so a light Journal page gets dark status-bar icons.
     com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = false)
+    com.dipash.app.core.design.components.GlowInk(glow) {
+    // The colours as GlowInk leaves them (quieter words lean toward the main text over a glow).
+    val c = MaterialTheme.colorScheme
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     com.dipash.app.core.design.components.AmbientGlow(glow, moving = !list.isScrollInProgress, editorial = true)
     LazyColumn(
@@ -198,6 +201,7 @@ internal fun JournalHome(
                 modifier = Modifier.fillMaxWidth().padding(top = Gap),
             )
         }
+    }
     }
     }
 }

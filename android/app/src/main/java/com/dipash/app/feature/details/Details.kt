@@ -438,10 +438,13 @@ fun DetailsContent(
     val c = MaterialTheme.colorScheme
     val d = state.details
     val art = d?.title?.let { it.background ?: it.poster }
+    val wash = rememberArtworkGlow(art)
+    com.dipash.app.core.design.components.GlowInk(wash) {
+    // The colours as GlowInk leaves them (quieter words lean toward the main text over a glow).
+    val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = !LocalTv.current)
-        val wash = rememberArtworkGlow(art)
         val tv = LocalTv.current
         // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.
         val journal = com.dipash.app.core.design.LocalJournal.current && !tv
@@ -501,7 +504,7 @@ fun DetailsContent(
                                         modifier = (if (tv) Modifier.focusRing(RoundedCornerShape(50)).widthIn(min = 240.dp) else Modifier.weight(1f)).height(54.dp).initialFocus().testTag("detailsPlay"),
                                         // Journal: a brass button with square corners, its words in small capitals.
                                         shape = if (journal) RoundedCornerShape(2.dp) else androidx.compose.material3.ButtonDefaults.shape,
-                                        colors = if (journal) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary)
+                                        colors = if (journal) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = com.dipash.app.core.design.components.LocalButtonBrass.current ?: c.primary, contentColor = c.onPrimary)
                                             else androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                                     ) {
                                         if (starting) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = if (journal) c.onPrimary else Color.Black)
@@ -719,6 +722,7 @@ fun DetailsContent(
             modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
     }
+    }
 }
 
 /** Content width from which the title page puts the cast and crew beside the story. */
@@ -850,14 +854,16 @@ object RatingInk {
     }
 
     /**
-     * The darkest the page gets under the numbers: on light pages the cover's colour drifts over the page at up to
-     * about 45% (two pools overlapping), so that mix is what the number must read on. Dark pages: the page itself.
+     * The darkest the page gets under the numbers: on light pages the cover's colours drift over the page in two
+     * pools, so the darkest spot of that glow (at full strength) is what the number must read on. Dark pages: the page.
      */
-    fun behind(page: Color, glow: com.dipash.app.core.design.components.ArtworkGlow?, dark: Boolean): Color =
-        if (dark || glow == null) page else androidx.compose.ui.graphics.lerp(page, glow.darkerOf(), 0.45f)
-
-    private fun com.dipash.app.core.design.components.ArtworkGlow.darkerOf(): Color =
-        if (com.dipash.app.core.design.contrast(top, Color.White) >= com.dipash.app.core.design.contrast(bottom, Color.White)) top else bottom
+    fun behind(page: Color, glow: com.dipash.app.core.design.components.ArtworkGlow?, dark: Boolean): Color {
+        if (dark || glow == null) return page
+        val (top, bottom) = com.dipash.app.core.design.components.washTargets(page, glow, dark = false)
+        // The Journal's paper glow is the stronger of the two light ones, so it stands for both.
+        return com.dipash.app.core.design.components.glowSpots(page, top, bottom, dark = false, editorial = true, sTop = 1f)
+            .maxBy { com.dipash.app.core.design.contrast(it, Color.White) }
+    }
 }
 
 /** How much the rating badges shrink to fit one line: never below [MIN], never above 1. */

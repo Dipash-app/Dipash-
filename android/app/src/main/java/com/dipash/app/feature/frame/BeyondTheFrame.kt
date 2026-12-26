@@ -227,6 +227,9 @@ fun BeyondTheFrameContent(
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     // The film's colours drifting slowly behind the page (quiet on dark pages, pale pools on light ones).
     val wash = com.dipash.app.core.design.components.rememberArtworkGlow(stills.firstOrNull() ?: title?.poster)
+    com.dipash.app.core.design.components.GlowInk(wash) {
+    // The colours as GlowInk leaves them (quieter words lean toward the main text over a glow).
+    val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(c.background)) {
         com.dipash.app.core.design.components.AmbientGlow(wash, moving = !list.isScrollInProgress, editorial = true)
         LazyColumn(Modifier.fillMaxSize().testTag("beyondTheFrame"), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 40.dp)) {
@@ -322,6 +325,7 @@ fun BeyondTheFrameContent(
             onClick = onBack,
             modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+    }
     }
 }
 

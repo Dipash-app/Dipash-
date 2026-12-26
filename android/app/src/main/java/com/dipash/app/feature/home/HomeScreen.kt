@@ -160,6 +160,9 @@ fun HomeContent(
     val wash = rememberArtworkGlow(heroArt)
     // The banner's veil fades to black on the dark wash (so it deepens the colour instead of greying it).
     val glow by animateColorAsState(if (Dipash.palette.dark) Color.Black else wash?.let { lerp(c.background, it.top, 0.10f) } ?: c.background, tween(700), label = "glow")
+    com.dipash.app.core.design.components.GlowInk(wash) {
+    // The colours as GlowInk leaves them (quieter words lean toward the main text over a glow).
+    val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
     // Slowly drifting light in the banner's colour behind the whole page.
     AmbientGlow(wash, moving = !list.isScrollInProgress)
@@ -256,6 +259,7 @@ fun HomeContent(
             }
         }
         if (onOrganise != null && !f.loading) item("organise") { OrganiseLink(onOrganise, Modifier.padding(top = s.section)) }
+    }
     }
     }
 }

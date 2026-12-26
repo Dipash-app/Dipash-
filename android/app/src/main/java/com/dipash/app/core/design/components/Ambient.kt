@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import com.dipash.app.core.design.Dipash
 import kotlin.math.cos
 import kotlin.math.sin
@@ -37,7 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.repeatOnLifecycle
 
-/** Two colours from a piece of artwork: its upper half and its lower half, for the coloured page wash. */
+/** Two colours from a piece of artwork for the coloured page wash: its strongest hue and a second one ([pickGlow]). */
 data class ArtworkGlow(val top: Color, val bottom: Color)
 
 /**
@@ -69,25 +68,12 @@ fun rememberArtworkGlow(url: String?): ArtworkGlow? {
     return glow
 }
 
-/** The upper and lower halves' colours; colourful pixels count more than grey ones, near-black/white are skipped. */
+/** The picture's glow colours ([pickGlow]): its strongest hue, not its average. */
 fun glowColors(bitmap: android.graphics.Bitmap): ArtworkGlow? {
-    fun avg(rows: IntRange): Color? {
-        var r = 0.0; var g = 0.0; var b = 0.0; var n = 0.0
-        for (y in rows) for (x in 0 until bitmap.width) {
-            val p = bitmap.getPixel(x, y)
-            val pr = p shr 16 and 0xFF; val pg = p shr 8 and 0xFF; val pb = p and 0xFF
-            val max = maxOf(pr, pg, pb); val min = minOf(pr, pg, pb)
-            if (max < 20 || min > 240) continue
-            val w = 0.15 + (max - min) / 255.0
-            r += pr * w; g += pg * w; b += pb * w; n += w
-        }
-        if (n == 0.0) return null
-        return Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
-    }
-    val half = bitmap.height / 2
-    val top = avg(0 until half) ?: avg(0 until bitmap.height) ?: return null
-    val bottom = avg(half until bitmap.height) ?: top
-    return ArtworkGlow(top, bottom)
+    val w = bitmap.width; val h = bitmap.height
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    return pickGlow(pixels, w, h)
 }
 
 private object AmbientCache {
@@ -98,50 +84,47 @@ private object AmbientCache {
     @Synchronized fun put(url: String, c: ArtworkGlow) { map[url] = c }
 }
 
-/** The same hue at a set saturation and brightness: a deep, rich shade that white text reads well on. */
-fun Color.shade(satMin: Float, satMax: Float, briMin: Float, briMax: Float): Color {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(toArgb(), hsv)
-    hsv[1] = (hsv[1] * 1.25f).coerceIn(satMin, satMax)
-    hsv[2] = (hsv[2] * 0.7f).coerceIn(briMin, briMax)
-    return Color(android.graphics.Color.HSVToColor(hsv))
-}
-
 /** The wash's upper colour, for bars drawn over the page (null: the plain page colour). */
-fun ArtworkGlow.barColor(): Color = top.shade(0.45f, 0.8f, 0.22f, 0.34f)
+fun ArtworkGlow.barColor(): Color = glowShade(top, 0.45f, 0.8f, 0.22f, 0.34f)
 
 /**
- * The page background in the artwork's colours. Dark themes: a deep wash from the picture's upper colour to its
- * lower one, with a soft brighter glow near the top that drifts very slowly. Light themes: two pale pools of the
- * colour on the theme background. The colours ease over about a second when the artwork changes.
+ * The page background in the artwork's colours: a gradient from its strongest colour at the top to its second one
+ * lower down, and two clear pools of them (one at the top left under the picture, one at the right edge halfway down)
+ * drifting slowly down and across. Dark pages get deep, rich shades; light pages clear, light ones. [glowGuard] keeps
+ * the page's words readable on the brightest spot (wrap the page's words in [GlowInk] so its quieter colours lean
+ * toward the main text colour). The colours ease over about a second when the artwork changes.
  *
  * Battery: the motion is so slow that 10 redraws a second look the same as 60 or 120, so it runs on its
  * own 10 fps clock instead of every display frame. It holds still while [moving] is false (e.g. while
  * the page scrolls), while the screen isn't in the foreground, after two minutes on the same page, and
- * when the system's animations are turned off.
+ * when the system's animations are turned off. Always still on TV.
  */
 @Composable
 fun AmbientGlow(
     glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true,
-    /** Cinema Journal: on dark pages a slightly deeper wash than the classic one; on light pages clearer tinted pools. */
+    /** Cinema Journal: on light pages a clearer tint under the head of the page. */
     editorial: Boolean = false,
 ) {
     val bg = MaterialTheme.colorScheme.background
+    val scheme = MaterialTheme.colorScheme
     val palette = Dipash.palette
     val dark = palette.dark
-    val (topTarget, bottomTarget) = washTargets(
-        bg, glow, dark, editorial,
-        // "Your theme" in the Journal: the wash carries the theme's own colour as well as the cover's.
-        themeColour = palette.accent.takeIf { editorial && !com.dipash.app.core.design.LocalJournalOwnColours.current },
-    )
-    val lightTarget = glow?.top?.shade(0.4f, 0.75f, 0.5f, 0.65f) ?: bg
+    val themeColour = palette.accent.takeIf { editorial && !com.dipash.app.core.design.LocalJournalOwnColours.current }
+    val (topTarget, bottomTarget) = washTargets(palette.background, glow, dark, themeColour)
+    // The words on this page: the main text and the second text (as GlowInk leaves them).
+    val guard = remember(topTarget, bottomTarget, palette.background, dark, editorial, scheme.onBackground, scheme.onSurfaceVariant) {
+        if (glow == null) GlowGuard(1f, 21.0)
+        else glowGuard(palette.background, topTarget, bottomTarget, dark, editorial, listOf(scheme.onBackground, scheme.onSurfaceVariant))
+    }
     // TV: the colours change at once. Easing them over 900 ms redrew the whole screen every frame, which weaker TV
     // boxes couldn't keep up with while the remote moved (owner: "it hangs too much").
     val tv = LocalTv.current
     val spec: androidx.compose.animation.core.AnimationSpec<Color> = if (tv) androidx.compose.animation.core.snap() else tween(900)
     val top by animateColorAsState(topTarget, spec, label = "washTop")
     val bottom by animateColorAsState(bottomTarget, spec, label = "washBottom")
-    val light by animateColorAsState(lightTarget, spec, label = "washLight")
+    val strengthSpec: androidx.compose.animation.core.AnimationSpec<Float> = if (tv) androidx.compose.animation.core.snap() else tween(900)
+    val guardedTop by androidx.compose.animation.core.animateFloatAsState(guard.strength, strengthSpec, label = "washStrength")
+    val guardedBottom by androidx.compose.animation.core.animateFloatAsState(guard.bottomStrength, strengthSpec, label = "washStrengthBottom")
     val context = LocalContext.current
     val still = remember {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
@@ -170,7 +153,7 @@ fun AmbientGlow(
             val bitmap = androidx.compose.ui.graphics.ImageBitmap(w, h)
             val small = androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat())
             androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, ld, androidx.compose.ui.graphics.Canvas(bitmap), small) {
-                paintGlow(bg, glow != null, dark, top, bottom, light, strength, clock.floatValue, still)
+                paintGlow(bg, glow != null, dark, top, bottom, strength * guardedTop, strength * guardedBottom, clock.floatValue, true, editorial)
             }
             val dst = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
             onDrawBehind { drawImage(bitmap, dstSize = dst, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low) }
@@ -178,65 +161,72 @@ fun AmbientGlow(
         return
     }
     Canvas(modifier.fillMaxSize()) {
-        paintGlow(bg, glow != null, dark, top, bottom, light, if (editorial && dark) strength * 0.85f else strength, clock.floatValue, still, editorial)
+        paintGlow(bg, glow != null, dark, top, bottom, strength * guardedTop, strength * guardedBottom, clock.floatValue, still, editorial)
     }
 }
+
+/** The accent as it was before [GlowInk] leaned it: brass buttons keep their own colour (only words lean). */
+val LocalButtonBrass = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 
 /**
- * The wash's upper and lower colours. Dark pages lean from the page colour toward a deep shade of the artwork's
- * (all the way normally, 80% for the Journal); light pages take the artwork's colours as they are.
- *
- * [themeColour] (the Journal in "Your theme"): the shade is mixed half-and-half with the same deep shade of the
- * theme's own colour, so two dark themes stay recognisably different under the same cover (owner: Forest and
- * Violet looked alike). The shades keep the same brightness range, so text over them reads as well as before.
- * Ink, Paper and Noir pass null and are unchanged.
+ * The page's words over a glow: the second text colour and the accent (brass kickers) lean [INK_LEAN] of the way to
+ * the main text colour, so they keep reading as the colours behind them brighten. Without a glow, nothing changes.
+ * Put [AmbientGlow] inside it too, so its readability guard checks the colours the words really have.
  */
-fun washTargets(bg: Color, glow: ArtworkGlow?, dark: Boolean, editorial: Boolean, themeColour: Color? = null): Pair<Color, Color> {
-    if (glow == null) return bg to bg
-    if (!dark) return glow.top to glow.bottom
-    val lean = if (editorial) 0.8f else 1f
-    fun deep(c: Color, briMin: Float, briMax: Float): Color {
-        val cover = c.shade(0.5f, 0.85f, briMin, briMax)
-        return themeColour?.let { androidx.compose.ui.graphics.lerp(cover, it.shade(0.5f, 0.85f, briMin, briMax), THEME_SHARE) } ?: cover
+@Composable
+fun GlowInk(glow: ArtworkGlow?, content: @Composable () -> Unit) {
+    if (glow == null) return content()
+    val scheme = MaterialTheme.colorScheme
+    val palette = Dipash.palette
+    val leaned = scheme.copy(onSurfaceVariant = glowInk(scheme.onSurfaceVariant, scheme.onBackground), primary = glowInk(scheme.primary, scheme.onBackground))
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.dipash.app.core.design.LocalPalette provides palette.copy(textSecondary = glowInk(palette.textSecondary, palette.text)),
+        LocalButtonBrass provides scheme.primary,
+    ) {
+        MaterialTheme(colorScheme = leaned, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
     }
-    return androidx.compose.ui.graphics.lerp(bg, deep(glow.top, 0.3f, 0.46f), lean) to
-        androidx.compose.ui.graphics.lerp(bg, deep(glow.bottom, 0.24f, 0.38f), lean * 0.85f)
 }
-
-/** How much of the theme's own colour the Journal's wash takes in "Your theme" (the rest is the cover's). */
-const val THEME_SHARE = 0.5f
 
 /** Width in pixels of the TV glow's picture (stretched over the screen). */
 private const val GLOW_TV_PX = 192
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.paintGlow(
-    bg: Color, hasGlow: Boolean, dark: Boolean, top: Color, bottom: Color, light: Color, strength: Float, sec: Float, still: Boolean,
+    bg: Color, hasGlow: Boolean, dark: Boolean, top: Color, bottom: Color, sTop: Float, sBottom: Float, sec: Float, still: Boolean,
     editorial: Boolean = false,
 ) {
-        drawRect(bg)
-        if (!hasGlow) return
-        val k = if (still) 0.3f else triangle(sec / 26f)
-        val p = if (still) 0.5f else (1 - cos(sec / 9f * 3.1416f)) / 2
-        val w = size.width
-        val h = size.height.coerceAtMost(w * 2.4f)
-        val a = Offset(w * (0.25f + 0.5f * k), h * (0.25f + 0.06f * sin(k * 6.283f)))
-        val b = Offset(w * (0.9f - 0.4f * k), h * (0.6f + 0.1f * cos(k * 6.283f)))
-        val ra = w * (0.95f + 0.1f * p)
-        val rb = w * (0.8f + 0.1f * (1 - p))
-        if (dark) {
-            drawRect(Brush.verticalGradient(0f to top, 0.35f to top.copy(alpha = 0.85f), 0.75f to bottom.copy(alpha = 0.8f), 1f to bottom.copy(alpha = 0.6f)))
-            drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.32f * strength), Color.Transparent), a, ra), ra, a)
-            drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.5f * strength), Color.Transparent), b, rb), rb, b)
-        } else if (editorial) {
-            // Cinema Journal on paper: a clear tint of the cover under the head of the page, fading out lower down,
-            // with two large pools of its colours drifting over it.
-            drawRect(Brush.verticalGradient(0f to top.copy(alpha = 0.22f * strength), 0.45f to bottom.copy(alpha = 0.1f * strength), 0.8f to Color.Transparent), size = androidx.compose.ui.geometry.Size(w, h))
-            drawCircle(Brush.radialGradient(listOf(top.copy(alpha = 0.28f * strength), Color.Transparent), a, ra * 1.15f), ra * 1.15f, a)
-            drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.22f * strength), Color.Transparent), b, rb * 1.15f), rb * 1.15f, b)
-        } else {
-            drawCircle(Brush.radialGradient(listOf(top.copy(alpha = 0.16f * strength), Color.Transparent), a, ra), ra, a)
-            drawCircle(Brush.radialGradient(listOf(bottom.copy(alpha = 0.12f * strength), Color.Transparent), b, rb), rb, b)
-        }
+    drawRect(bg)
+    if (!hasGlow || (sTop <= 0f && sBottom <= 0f)) return
+    val l = GlowLayout.of(dark, editorial)
+    // The drift: each pool moves across and down on its own slow cycle, so the two colours trickle past each other.
+    val ax = if (still) 0.3f else triangle(sec / 30f)
+    val ay = if (still) 0.4f else triangle(sec / 22f + 0.25f)
+    val bx = if (still) 0.3f else triangle(sec / 26f + 0.5f)
+    val by = if (still) 0.5f else triangle(sec / 34f)
+    val p = if (still) 0.5f else (1 - cos(sec / 9f * 3.1416f)) / 2
+    val w = size.width
+    val h = size.height.coerceAtMost(w * 2.4f)
+    val a = Offset(w * (GlowPath.A_X0 + (GlowPath.A_X1 - GlowPath.A_X0) * ax), h * (GlowPath.A_Y0 + (GlowPath.A_Y1 - GlowPath.A_Y0) * ay) + 0.02f * h * sin(ax * 6.283f))
+    val b = Offset(w * (GlowPath.B_X0 + (GlowPath.B_X1 - GlowPath.B_X0) * bx), h * (GlowPath.B_Y0 + (GlowPath.B_Y1 - GlowPath.B_Y0) * by))
+    val ra = w * (0.85f + 0.1f * p) * l.radius
+    val rb = w * (0.8f + 0.1f * (1 - p)) * l.radius
+    if (l.gradTop > 0f || l.gradMid > 0f) {
+        drawRect(
+            Brush.verticalGradient(
+                0f to top.copy(alpha = l.gradTop * sTop), 0.5f to bottom.copy(alpha = l.gradMid * sBottom), 1f to bottom.copy(alpha = l.gradEnd * sBottom),
+            ),
+            size = androidx.compose.ui.geometry.Size(w, size.height),
+        )
+    }
+    // A clear pool: full colour in the middle, fading softly to nothing at its edge.
+    fun pool(c: Color, alpha: Float, centre: Offset, r: Float) = drawCircle(
+        Brush.radialGradient(
+            0f to c.copy(alpha = alpha), 0.35f to c.copy(alpha = alpha * 0.75f), 0.7f to c.copy(alpha = alpha * 0.3f), 1f to Color.Transparent,
+            center = centre, radius = r,
+        ),
+        r, centre,
+    )
+    pool(top, l.poolA * sTop, a, ra)
+    pool(bottom, l.poolB * sBottom, b, rb)
 }
 
 /** After this long on one page the glow comes to rest, so a page left open doesn't keep drawing. */

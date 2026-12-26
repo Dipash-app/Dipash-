@@ -35,8 +35,8 @@ class GlowAndRatingInkTest {
     private val forest = AppPalette.Forest.darkVariant!!
     private val violet = AppPalette.Violet.darkVariant!!
 
-    private fun yours(p: com.dipash.app.core.design.CinemaPalette, g: ArtworkGlow) = washTargets(p.background, g, dark = true, editorial = true, themeColour = p.accent)
-    private fun before(p: com.dipash.app.core.design.CinemaPalette, g: ArtworkGlow) = washTargets(p.background, g, dark = true, editorial = true)
+    private fun yours(p: com.dipash.app.core.design.CinemaPalette, g: ArtworkGlow) = washTargets(p.background, g, dark = true, themeColour = p.accent)
+    private fun before(p: com.dipash.app.core.design.CinemaPalette, g: ArtworkGlow) = washTargets(p.background, g, dark = true)
 
     @Test fun twoDarkThemesDifferUnderTheSameCover() = covers.forEach { g ->
         val f = yours(forest, g).first; val v = yours(violet, g).first
@@ -51,16 +51,20 @@ class GlowAndRatingInkTest {
         }
     }
 
-    @Test fun textReadsAtLeastAsWellAsBefore() = covers.forEach { g ->
+    /** The words read on the glow's brightest spot at the strength the guard allows, with the theme's colour mixed in. */
+    @Test fun textReadsOnTheGuardedGlow() = covers.forEach { g ->
         listOf(forest, violet).forEach { p ->
-            val now = contrast(p.text, yours(p, g).first); val was = contrast(p.text, before(p, g).first)
-            assertTrue("text over the glow: ${"%.2f".format(now)} (was ${"%.2f".format(was)})", now >= minOf(was, 7.0) - 0.05)
+            val (top, bottom) = yours(p, g)
+            val inks = listOf(p.text, com.dipash.app.core.design.components.glowInk(p.textSecondary, p.text))
+            val guard = com.dipash.app.core.design.components.glowGuard(p.background, top, bottom, dark = true, editorial = true, inks = inks)
+            val worst = com.dipash.app.core.design.components.glowSpots(p.background, top, bottom, true, true, guard.strength, guard.bottomStrength).minOf { s -> inks.minOf { contrast(it, s) } }
+            assertTrue("text over the glow: ${"%.2f".format(worst)} at ${guard.strength}", worst >= 4.5)
         }
     }
 
     @Test fun inkPaperAndNoirAreUnchanged() {
         val ink = Palettes.Journal
-        covers.forEach { g -> assertEquals(before(ink, g), washTargets(ink.background, g, dark = true, editorial = true, themeColour = null)) }
+        covers.forEach { g -> assertEquals(before(ink, g), washTargets(ink.background, g, dark = true, themeColour = null)) }
     }
 
     // ---------- Rating numbers ----------

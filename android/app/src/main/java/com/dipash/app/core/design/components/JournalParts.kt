@@ -44,7 +44,7 @@ fun JournalButton(text: String, filled: Boolean, modifier: Modifier = Modifier, 
     val c = MaterialTheme.colorScheme
     Box(
         modifier.clip(RoundedCornerShape(2.dp))
-            .then(if (filled) Modifier.background(c.primary) else Modifier.background(c.onBackground.copy(alpha = 0.06f)))
+            .then(if (filled) Modifier.background(LocalButtonBrass.current ?: c.primary) else Modifier.background(c.onBackground.copy(alpha = 0.06f)))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {

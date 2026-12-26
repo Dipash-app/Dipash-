@@ -1,6 +1,28 @@
 # Development status
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
+
+## After 2.13.17 (not built yet): a brighter artwork glow
+Owner: "In Dipash background glow color always look same faded, dull, and in other app bright glow trickles of the brightest color."
+- **Colours by hue, not by average** (`GlowColours.kt`, `pickGlow`): the 24-pixel copy of the artwork votes by hue (24 bins; vivid,
+  bright pixels count most; greys, near-blacks and skin tones little or nothing). The winning hue's own colour is the first glow colour;
+  the strongest hue at least 45 degrees away is the second if it has a real share. A red, yellow and green cover no longer averages to brown.
+  Pictures without colour (black and white films) keep the old average and now stay neutral (before, a grey turned into a reddish wash).
+- **Rich shades** (`washTargets`): dark pages (Journal Ink, Noir, Your theme, classic) saturation 0.75-0.95, brightness 0.50-0.62 for the
+  first colour, 0.70-0.95 / 0.32-0.46 for the second; light pages 0.70-0.90 / 0.70-0.85. The Journal's 80% / 68% lean toward the page is gone.
+  Your theme still mixes in the theme's own colour (Forest and Violet stay apart).
+- **Two clear pools** over a gradient: one at the top left under the picture, one at the right edge halfway down, each drifting slowly
+  across and down on its own cycle. Battery rules unchanged: 10 fps; still while scrolling, after two minutes, in the background, with
+  animations off; always still on TV.
+- **Readability guard** (`glowGuard`): the glow is turned down in steps of 0.05 (on dark pages the first colour first, then the second)
+  until the main text and the second text read at 4.5:1 on the brightest spots. Over a glow (`GlowInk`, on the title page, Journal home,
+  Beyond the Frame and the classic home) the second text and the brass kickers lean 35% toward the text colour; brass buttons keep their colour.
+  Rating numbers on light pages are checked against the glow's darkest spot.
+- Previews: `GlowPreviewShotsTest` (five drawn covers in Ink, Paper and Noir; pictures only with -Proborazzi.test.record=true).
+- **Untested**: on a phone (only rendered in the test sandbox); how real covers pick (only drawn covers and pixel tests); TV screens get
+  the new colours and guard but not the leaning words, so their glow is turned down a little more. Brass kickers are leaned but not part of
+  the guard: on the brightest spot they can sit near 4:1 on Ink.
+- Tests: 968, all passing (plain run; 953 before, +12 glow colour tests, +3 preview pages).
 - **Two builds of 2.6.0 (owner: "Build both").** The normal build has Ask the Movie. The build made with `./gradlew assembleRelease -PnoAsk` (version name "2.6.0-noai") leaves Ask the Movie and the whole ML Kit library out, so nothing is sent to Google; Find a line is in both. Same package and version code, so either installs over the other. The choice is in `app/src/ask` (real) and `app/src/noask` (no AI); the player only sees `AskStatus`.
 
 ## Build status
