@@ -138,7 +138,16 @@ fun TrailerWebView(state: TrailerState, videoId: String, modifier: Modifier = Mo
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            WebView(context).apply {
+            // Android System WebView can be missing, disabled or in the middle of an update, and then creating or setting
+            // up a WebView throws. That must never take the title page down: report Failed (the cover stays) and put an
+            // empty view in its place.
+            var made: WebView? = null
+            TrailerGuard.build(onFailed = {
+                made?.let { w -> runCatching { w.destroy() } }
+                if (state.view === made) state.view = null
+                Handler(Looper.getMainLooper()).post { state.send(TrailerEvent.Failed) }
+            }) {
+            WebView(context).also { made = it }.apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 visibility = View.INVISIBLE
                 setBackgroundColor(android.graphics.Color.BLACK)
@@ -175,19 +184,39 @@ fun TrailerWebView(state: TrailerState, videoId: String, modifier: Modifier = Mo
                 state.view = this
                 loadDataWithBaseURL("${SilentTrailer.ORIGIN}/", html, "text/html", "utf-8", null)
             }
+            } ?: View(context)
         },
-        update = { w -> w.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
+        update = { w -> if (w is WebView) w.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
         onRelease = { w ->
+            if (w !is WebView) return@AndroidView
             if (state.view === w) state.view = null
-            w.evaluateJavascript("dipashStop()", null)
-            w.stopLoading()
-            w.onPause()
-            w.loadUrl("about:blank")
-            w.removeJavascriptInterface("Dipash")
-            w.webViewClient = WebViewClient()
-            w.destroy()
+            runCatching {
+                w.evaluateJavascript("dipashStop()", null)
+                w.stopLoading()
+                w.onPause()
+                w.loadUrl("about:blank")
+                w.removeJavascriptInterface("Dipash")
+                w.webViewClient = WebViewClient()
+            }
+            runCatching { w.destroy() }
         },
     )
+}
+
+/** Creating the player can fail on a phone whose Android System WebView is missing, disabled or updating. */
+object TrailerGuard {
+    /**
+     * Runs [create]; if it throws anything but the VM running out of memory or stack, [onFailed] runs once and the
+     * result is null, so the caller keeps the cover instead of crashing the page.
+     */
+    inline fun <T : Any> build(onFailed: () -> Unit, create: () -> T): T? = try {
+        create()
+    } catch (e: VirtualMachineError) {
+        throw e
+    } catch (e: Throwable) {
+        onFailed()
+        null
+    }
 }
 
 /** What the page reports back. Only numbers and YouTube's error codes come in; nothing goes out. */

@@ -129,4 +129,22 @@ class SilentTrailerTest {
         val paused = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(1), TrailerEvent.State(2))
         assertEquals(TrailerPhase.Playing, paused)
     }
+
+    @Test fun aMissingWebViewFailsQuietly() {
+        // Android System WebView missing, disabled or updating: creating it throws. The page keeps its cover.
+        var failed = 0
+        val made = com.dipash.app.feature.trailer.TrailerGuard.build(onFailed = { failed++ }) { throw RuntimeException("No WebView installed") }
+        assertNull(made)
+        assertEquals(1, failed)
+        assertEquals(TrailerPhase.Done, TrailerMachine.next(TrailerPhase.Loading, TrailerEvent.Failed))
+        // Also errors that aren't exceptions (a broken WebView package can fail to link).
+        assertNull(com.dipash.app.feature.trailer.TrailerGuard.build(onFailed = { failed++ }) { throw UnsatisfiedLinkError("libwebviewchromium") })
+        assertEquals(2, failed)
+        // Created fine: no failure.
+        assertEquals("ok", com.dipash.app.feature.trailer.TrailerGuard.build(onFailed = { failed++ }) { "ok" })
+        assertEquals(2, failed)
+        // Running out of memory isn't swallowed.
+        try { com.dipash.app.feature.trailer.TrailerGuard.build(onFailed = { failed++ }) { throw OutOfMemoryError() }; org.junit.Assert.fail() } catch (_: OutOfMemoryError) {}
+        assertEquals(2, failed)
+    }
 }

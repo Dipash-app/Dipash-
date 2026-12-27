@@ -2,6 +2,12 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.18 (not built yet): the trailer can't crash a page without System WebView
+From the key window's review: `TrailerWebView` created `WebView(context)` unguarded, which throws when Android System WebView is
+missing, disabled or updating. Creating and setting up the WebView now goes through `TrailerGuard.build`: any failure (not out of
+memory) reports Failed, an empty view takes the player's place and the cover stays. Releasing it is guarded too.
+Untested on a device (no phone without WebView here). Tests: 988 (+1, `SilentTrailerTest.aMissingWebViewFailsQuietly`).
+
 ## 2.13.18 (versionCode 75; owner said "Build for android only first"): silent trailer with a mute button (phones)
 Built from 7883c91 by the key window (full and -noai, permanent certificate): 987 tests, 0 failures. Not yet tried by the owner: the trailer playing in YouTube's player, the mute button, whether the old black strips are gone, and the new glow on real covers.
 Owner: "What happened to the trailer playing silently on movie page at top background." / "Silent trailor with a mute button, tapping that will give audio too".
