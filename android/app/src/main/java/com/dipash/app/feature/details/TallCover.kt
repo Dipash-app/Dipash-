@@ -172,9 +172,11 @@ object TallCover {
 
     /**
      * The opt-in zoomed trailer (it knowingly departs from YouTube's rules at the owner's request): the video fills the
-     * whole header from the top edge, behind the status bar, centred, its sides cut off, its bottom [ZOOM_FADE] fading
-     * into the glow. [videoW] by [videoH] is the WebView's own size (16:9, so YouTube draws no black bars inside it), placed
-     * at [left] and [top] (negative: cut off) in a [windowW] by [windowH] window that clips it. In dp.
+     * whole header from the top edge, behind the status bar, centred both ways, its sides (about half the width) and a
+     * little of its top and bottom cut off, its bottom [ZOOM_FADE] fading into the glow. [videoW] by [videoH] is the
+     * WebView's own size: a 16:9 frame [ZOOM_SCALE] times taller than the header, so the black bars YouTube draws inside it
+     * for 2.39:1 and 1.85:1 trailers fall outside the window. It sits at [left] and [top] (negative: cut off) in a
+     * [windowW] by [windowH] window that clips it to a plain rectangle. In dp.
      */
     data class Zoom(
         val windowW: Float, val windowH: Float, val videoW: Float, val videoH: Float, val left: Float, val top: Float,
@@ -182,15 +184,33 @@ object TallCover {
     )
     /** The share of the header the zoomed video's bottom fades over. */
     const val ZOOM_FADE = 0.32f
+    /**
+     * How much taller than the header the zoomed 16:9 frame is. A 2.39:1 picture fills 16/9 / 2.39 = 74.4% of a 16:9
+     * frame's height, so the frame has to be at least 1 / 0.744 = 1.344 times the window's height for its bars to fall
+     * outside; 1.35 leaves a little margin.
+     */
+    const val ZOOM_SCALE = 1.35f
+    /** The widest picture whose black bars must stay outside the zoomed window. */
+    const val WIDEST_FILM = 2.39f
+    /** The shade over the top of the zoomed video, so the white clock, back button and label read on bright scenes. */
+    const val CLOCK_SHADE_TOP = 0.45f
+    /** It reaches this far below the status bar, past the back button and the label. */
+    const val CLOCK_SHADE_BELOW_DP = 64f
     /** The mute button's size, for placing it just above the fade. */
     const val MUTE_DP = 48f
 
     fun zoom(widthDp: Float, layout: Layout): Zoom {
         val h = layout.headerDp
-        var vw = h * 16f / 9f
-        var vh = h
-        if (vw < widthDp) { vw = widthDp; vh = widthDp * 9f / 16f }
+        var vh = h * ZOOM_SCALE
+        var vw = vh * 16f / 9f
+        if (vw < widthDp * ZOOM_SCALE) { vw = widthDp * ZOOM_SCALE; vh = vw * 9f / 16f }
         val fade = h * ZOOM_FADE
         return Zoom(widthDp, h, vw, vh, (widthDp - vw) / 2f, (h - vh) / 2f, fade, h - fade - MUTE_DP - 4f)
     }
+
+    /** The black bar YouTube draws at the top (and bottom) of a [videoW] by [videoH] frame for a [ratio]:1 picture, in dp. */
+    fun barDp(videoW: Float, videoH: Float, ratio: Float): Float = ((videoH - videoW / ratio) / 2f).coerceAtLeast(0f)
+
+    /** Whether a [ratio]:1 picture's bars stay outside the zoomed window (above its top and below its bottom). */
+    fun barsOutside(z: Zoom, ratio: Float): Boolean = barDp(z.videoW, z.videoH, ratio) <= -z.top + 0.01f
 }

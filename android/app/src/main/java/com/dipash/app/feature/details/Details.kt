@@ -112,6 +112,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -563,6 +565,7 @@ fun DetailsContent(
                 else if (zoom != null) ZoomedHeader(
                     zoom, cover.statusBarDp, trailer, trailerId, previewTrailerPhase, playerShown, glowShare!!,
                     itemTop = { list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "backdrop" }?.offset?.toFloat() ?: 0f },
+                    previewPicture = d?.title?.background,
                 )
                 else if (tall) TallHeader(cover, trailer, trailerId, onBack, previewTrailerPhase, playerShown)
                 else Backdrop(d?.title, sharedKey)
@@ -954,17 +957,17 @@ private fun TallCoverLayer(
 private fun ZoomedHeader(
     zoom: TallCover.Zoom, statusBarDp: Float, trailer: com.dipash.app.feature.trailer.TrailerState, videoId: String?,
     preview: com.dipash.app.feature.trailer.TrailerPhase?, playerShown: Boolean, share: com.dipash.app.core.design.components.GlowShare,
-    itemTop: () -> Float,
+    itemTop: () -> Float, previewPicture: String? = null,
 ) {
     val phase = trailer.phase
     val previewPlaying = preview == com.dipash.app.feature.trailer.TrailerPhase.Playing
     val density = androidx.compose.ui.platform.LocalDensity.current
     val context = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxWidth().height(zoom.windowH.dp).testTag("tallHeader")) {
-        if (previewPlaying) Box(Modifier.fillMaxSize().testTag("trailerBox")) { TrailerPreviewPlaceholder(zoomed = true) }
+        if (previewPlaying) Box(Modifier.fillMaxSize().testTag("trailerBox")) { ZoomPreviewPlaceholder(zoom, previewPicture) }
         else if (videoId != null && com.dipash.app.feature.trailer.TrailerMachine.hasPlayer(phase)) {
             val px = with(density) {
-                com.dipash.app.feature.trailer.TrailerZoomPx(zoom.videoW.dp.roundToPx(), zoom.videoH.dp.roundToPx(), zoom.left.dp.roundToPx())
+                com.dipash.app.feature.trailer.TrailerZoomPx(zoom.videoW.dp.roundToPx(), zoom.videoH.dp.roundToPx(), zoom.left.dp.roundToPx(), zoom.top.dp.roundToPx())
             }
             Box(Modifier.fillMaxSize().testTag("trailerBox")) {
                 com.dipash.app.feature.trailer.TrailerWebView(trailer, videoId, Modifier.fillMaxSize(), zoom = px)
@@ -975,6 +978,20 @@ private fun ZoomedHeader(
             Box(Modifier.matchParentSize().testTag("zoomShield").pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent() }
             })
+            // A plain shade at the top, so the white clock, the back button and the label read on bright scenes.
+            val shadeH = statusBarDp + TallCover.CLOCK_SHADE_BELOW_DP
+            val k = TallCover.CLOCK_SHADE_TOP
+            Box(
+                Modifier.fillMaxWidth().height(shadeH.dp).testTag("zoomClockShade").background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = k),
+                        (statusBarDp / shadeH) to Color.Black.copy(alpha = k * 0.82f),
+                        ((statusBarDp + 24f) / shadeH) to Color.Black.copy(alpha = k * 0.5f),
+                        ((statusBarDp + 44f) / shadeH) to Color.Black.copy(alpha = k * 0.18f),
+                        1f to Color.Transparent,
+                    ),
+                ),
+            )
             val fadePx = with(density) { zoom.fadeDp.dp.toPx() }
             val windowPx = with(density) { zoom.windowH.dp.toPx() }
             com.dipash.app.core.design.components.GlowFade(
@@ -1068,6 +1085,24 @@ private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {
         out[y * w + x] = (0xFF shl 24) or ((r / 9) shl 16) or ((g / 9) shl 8) or (b / 9)
     }
     return out
+}
+
+/**
+ * Previews only: where the zoomed WebView would be, at its real size and offsets, clipped to the window, showing
+ * [picture] (the title's backdrop in previews) stretched over the 16:9 frame as YouTube would draw a frame of the trailer.
+ */
+@Composable
+private fun ZoomPreviewPlaceholder(zoom: TallCover.Zoom, picture: String?) {
+    Box(Modifier.fillMaxSize().drawWithContent { val scope = this; scope.clipRect(0f, 0f, size.width, size.height) { scope.drawContent() } }) {
+        Box(Modifier.layout { m, _ ->
+                val w = zoom.videoW.dp.roundToPx(); val h = zoom.videoH.dp.roundToPx()
+                val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+                layout(zoom.windowW.dp.roundToPx(), zoom.windowH.dp.roundToPx()) { p.place(zoom.left.dp.roundToPx(), zoom.top.dp.roundToPx()) }
+            }.background(Color(0xFF0E0E0E))) {
+            if (picture != null) Artwork(picture, "", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, showFallbackText = false)
+            Text("YouTube video, zoomed (preview only)", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center))
+        }
+    }
 }
 
 /** Previews only: Robolectric can't draw a WebView, so the previews mark where YouTube's player would be. Never in the app. */

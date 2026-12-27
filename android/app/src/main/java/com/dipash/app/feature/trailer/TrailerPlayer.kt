@@ -218,10 +218,9 @@ fun TrailerWebView(
             }
             }?.let { web ->
                 if (zoom == null) web
-                else android.widget.FrameLayout(context).apply {
-                    clipChildren = true
+                else ZoomWindow(context).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    addView(web, android.widget.FrameLayout.LayoutParams(zoom.width, zoom.height).apply { leftMargin = zoom.left })
+                    addView(web, android.widget.FrameLayout.LayoutParams(zoom.width, zoom.height).apply { leftMargin = zoom.left; topMargin = zoom.top })
                 }
             } ?: View(context)
         },
@@ -242,8 +241,22 @@ fun TrailerWebView(
     )
 }
 
-/** The zoomed trailer's WebView size and left edge (negative: its sides are cut off), in px. */
-data class TrailerZoomPx(val width: Int, val height: Int, val left: Int)
+/** The zoomed trailer's WebView size, left and top edges (negative: cut off), in px. */
+data class TrailerZoomPx(val width: Int, val height: Int, val left: Int, val top: Int = 0)
+
+/**
+ * The zoomed trailer's window: a FrameLayout whose larger WebView child is clipped to the window with a plain rectangle
+ * (canvas.clipRect; clipChildren alone clips a child to its own bounds, not the parent's), so nothing of the video draws
+ * outside the header. No outline, rounded or offscreen clip.
+ */
+private class ZoomWindow(context: Context) : android.widget.FrameLayout(context) {
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        val save = canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(save)
+    }
+}
 
 private fun webOf(v: View): WebView? = v as? WebView ?: ((v as? ViewGroup)?.takeIf { it.childCount > 0 }?.getChildAt(0) as? WebView)
 

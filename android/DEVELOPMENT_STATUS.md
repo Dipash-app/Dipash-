@@ -11,8 +11,12 @@ provider rule still holds. It is a separate commit and can be reverted on its ow
   are cut off and YouTube's controls are hidden. This goes against YouTube's rules for its player, so YouTube could stop trailers from
   playing. Turn it off if you see black strips."
 - **What it does**: the cover shows for 5 s as usual. Then the video fills the whole tall header (status bar plus first item, the same
-  height, so the title and Watch don't move) from the top edge, behind the status bar, centred, 16:9 at the header's height with its sides
-  cut off (411 x 891 dp with a 48 dp bar: a 631 x 355 dp video, about 110 dp off each side). Its bottom 32% fades into the glow. The back
+  height, so the title and Watch don't move) from the top edge, behind the status bar, centred both ways: a 16:9 frame 1.35 times the
+  header's height, so the black bars YouTube draws for 2.39:1 and 1.85:1 trailers fall outside the window (411 x 891 dp with a 48 dp bar:
+  an 853 x 480 dp frame in a 411 x 355 dp window, about 221 dp off each side and 62 dp top and bottom; about half the width shows). The
+  first version made the frame exactly as tall as the header, which left about 45 dp of a scope trailer's black bar behind the clock.
+  A plain black-to-transparent shade (45% at the top, gone 64 dp below the status bar) keeps the white clock, the back button and the
+  label readable on bright scenes. Its bottom 32% fades into the glow. The back
   button stays top left, the mute button sits at the right just above the fade, and a "YouTube" label at the top right opens the trailer on
   YouTube, outside the app. A transparent shield over the video keeps taps from reaching YouTube's hidden controls (the page still scrolls).
   When the trailer ends or fails the player is destroyed and the cover returns.
@@ -21,13 +25,16 @@ provider rule still holds. It is a separate commit and can be reverted on its ow
 - **What stays**: YouTube's official embedded player with the same page, id check, Referer and origin; no stream addresses, no other video
   source, no ad blocking or skipping. Muted start, once, starts only when more than half of the header is visible, Wi-Fi and battery-saver
   rules, stops on Watch, on leaving and in the background, destroyed afterwards.
-- **Against black strips**: the WebView itself is larger than the header and a plain FrameLayout (clipChildren, rectangular) clips it; no
+- **Against black strips**: the WebView itself is larger than the header (negative left and top margins) and its FrameLayout clips it to
+  the window with a plain `canvas.clipRect` in `dispatchDraw` (clipChildren alone clips a child to its own bounds), so nothing of the video
+  draws outside the header; no outline or rounded clip, no
   CSS scaling, and no scale, alpha, graphicsLayer, offscreen or rounded clip, or shared transition on it or its parents. The fade is a
   sibling above it: the page's own glow painted again into a small picture with an opaque-to-transparent alpha ramp, drawn as is (no
   layer or blend mode), ending exactly in the glow behind, so no line shows. The glow holds still while the trailer plays.
 - **Untried on a device**: all of it (YouTube can't be reached from here), including whether YouTube keeps playing it.
-- Tests: 1006, all passing (plain run; +6 from 1000: setting default and visibility, zoomed player parameters, size and crop maths on five phone sizes, three zoomed
-  previews; the normal-mode previews now also check that nothing is drawn over the player). Previews: `TrailerPreviewShotsTest` zoomed*.
+- Tests: 1007, all passing (plain run; +7 from 1000: setting default and visibility, zoomed player parameters, size, offsets and bars on
+  five phone sizes, three zoomed previews and a scope-trailer preview (`zoomBars`); the normal-mode previews now also check that nothing is
+  drawn over the player). Previews: `TrailerPreviewShotsTest` zoomed* and zoomBars.
 
 ## After 2.13.18 (not built yet): the tall cover, with the trailer over its blurred self (phones)
 Owner on 2.13.18 (trailer plays, mute shows, no strips): "It need to be like the this merging seamlessly behind like the other app, not a

@@ -145,27 +145,36 @@ class TallCoverTest {
     }
 
     @Test fun zoomedTrailerSizeAndCrop() {
-        // Common phones (width, status bar): the video is 16:9 at the header's full height, centred, sides cut off evenly.
-        for ((w, bar) in listOf(360f to 24f, 393f to 48f, 411f to 48f, 412f to 32f, 430f to 54f)) {
+        // Common phones (width, status bar): a 16:9 frame 1.35 times the header's height, centred both ways.
+        for ((w, bar) in listOf(360f to 24f, 393f to 48f, 411f to 48f, 430f to 54f, 412f to 32f)) {
             val l = TallCover.layout(w, bar)
             val z = TallCover.zoom(w, l)
             assertEquals(l.headerDp, z.windowH, 0.01f)
             assertEquals(w, z.windowW, 0.01f)
-            assertEquals(z.windowH, z.videoH, 0.01f)
+            assertEquals(z.windowH * TallCover.ZOOM_SCALE, z.videoH, 0.01f)
             assertEquals(z.videoH * 16 / 9, z.videoW, 0.01f)
-            assertTrue("wider than the screen", z.videoW > w)
-            assertEquals(0f, z.top, 0.01f)
+            // Centred: the same cut off left and right, and top and bottom.
             assertEquals(-(z.videoW - w) / 2, z.left, 0.01f)
-            // What is cut off is the same on both sides, and the visible part is the video's centre.
-            assertEquals(z.videoW - w, -2 * z.left, 0.01f)
+            assertEquals(-(z.videoH - z.windowH) / 2, z.top, 0.01f)
+            assertTrue(z.top < 0f)
+            // About half the width shows ("almost half the width gets cut off").
+            assertTrue("shows ${w / z.videoW}", w / z.videoW in 0.44f..0.52f)
+            // YouTube's black bars for 2.39:1 and 1.85:1 trailers fall outside the window; plain 16:9 has none.
+            assertTrue(TallCover.barsOutside(z, TallCover.WIDEST_FILM))
+            assertTrue(TallCover.barsOutside(z, 1.85f))
+            assertEquals(0f, TallCover.barDp(z.videoW, z.videoH, 16f / 9f), 0.01f)
+            assertTrue(TallCover.barDp(z.videoW, z.videoH, 2.39f) > 0f)
             // The mute button sits just above the fade, under the status bar.
             assertTrue(z.muteTopDp + TallCover.MUTE_DP <= z.windowH - z.fadeDp)
             assertTrue(z.muteTopDp > bar)
         }
-        // 411 x 891 with a 48 dp bar: a 355 x 631 dp video, about 110 dp cut off each side.
+        // 411 x 891 with a 48 dp bar: an 853 x 480 dp frame in a 411 x 355 window, 221 dp off each side, 62 dp top and bottom.
         val z = TallCover.zoom(411f, TallCover.layout(411f, 48f))
-        assertEquals(355.2f, z.videoH, 0.1f)
-        assertEquals(631.3f, z.videoW, 0.2f)
-        assertEquals(-110.1f, z.left, 0.2f)
+        assertEquals(479.5f, z.videoH, 0.2f)
+        assertEquals(852.5f, z.videoW, 0.3f)
+        assertEquals(-220.7f, z.left, 0.3f)
+        assertEquals(-62.2f, z.top, 0.2f)
+        // The old frame (exactly the header's height) left 2.39:1 bars inside the window, behind the clock.
+        assertTrue(TallCover.barDp(355.2f * 16 / 9, 355.2f, 2.39f) > 40f)
     }
 }

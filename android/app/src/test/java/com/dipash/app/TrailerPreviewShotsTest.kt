@@ -91,6 +91,20 @@ class TrailerPreviewShotsTest {
     /** Its backdrop (would be used without the textless poster). */
     private val brightBackdrop by lazy { file("bright-bd", 1280, 720) { c, w, h -> gradient(c, w, h, 0xFFF6F3E6, 0xFFF0C878) } }
 
+    /** A bright trailer frame with 2.39:1 black bars baked in (as YouTube draws a scope trailer in a 16:9 frame). */
+    private val barredFrame by lazy {
+        file("barred", 1280, 720) { c, w, h ->
+            c.drawColor(0xFF000000.toInt())
+            val bar = (h - w / 2.39f) / 2
+            c.save(); c.clipRect(0f, bar, w, h - bar)
+            gradient(c, w, h, 0xFFFFFFFF, 0xFFFFF3C8, 0xFFF2D27A)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = 0xFFE53935.toInt(); c.drawCircle(w * 0.5f, h * 0.5f, h * 0.14f, p)
+            p.color = 0xFF1E88E5.toInt(); c.drawRect(w * 0.08f, h * 0.4f, w * 0.18f, h * 0.6f, p); c.drawRect(w * 0.82f, h * 0.4f, w * 0.92f, h * 0.6f, p)
+            c.restore()
+        }
+    }
+
     /** A dark backdrop (no textless poster): night, a lit window, a deep blue sky. */
     private val darkBackdrop by lazy {
         file("dark", 1280, 720) { c, w, h ->
@@ -103,11 +117,11 @@ class TrailerPreviewShotsTest {
 
     private enum class Look(val journal: Boolean, val palette: JournalPalette) { Classic(false, JournalPalette.Ink), Noir(true, JournalPalette.Noir), Paper(true, JournalPalette.Paper) }
 
-    private fun state(bright: Boolean): DetailsState {
+    private fun state(bright: Boolean, backdrop: String? = null): DetailsState {
         val film = Title(
             "tt9100002", TitleType.Movie, "The Long Summer", year = "2024", rating = 7.4, genres = listOf("Drama", "Adventure", "Family"),
             overview = "Three cousins spend one long summer restoring their grandfather's boat, and find out why he never sailed it.",
-            background = if (bright) brightBackdrop else darkBackdrop, poster = if (bright) brightPoster else darkBackdrop,
+            background = backdrop ?: if (bright) brightBackdrop else darkBackdrop, poster = if (bright) brightPoster else darkBackdrop,
         )
         return DetailsState(
             loading = false,
@@ -216,6 +230,33 @@ class TrailerPreviewShotsTest {
     }
 
     private var currentPhase: androidx.compose.runtime.MutableState<TrailerPhase?>? = null
+
+    /** A bright scope trailer zoomed: its black bars fall outside, the top is shaded for the clock and the buttons. */
+    @Test fun zoomBars() {
+        val phase = mutableStateOf<TrailerPhase?>(null)
+        compose.setContent {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature) {
+                DetailsContent(
+                    state(true, backdrop = barredFrame), PaddingValues(), {}, {}, {}, {}, { _, _ -> }, {},
+                    silentTrailer = true, previewTrailerPhase = phase.value, zoomedTrailer = true,
+                )
+            }
+        }
+        statusBar(48)
+        settle(35)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/zoom_bars_1cover.png")
+        phase.value = TrailerPhase.Playing
+        settle(15)
+        val box = bounds("trailerBox"); val shade = bounds("zoomClockShade")
+        val density = compose.activity.resources.displayMetrics.density
+        assertEquals(0f, shade.top, 1f)
+        // The shade reaches past the back button and the label.
+        assertTrue(shade.bottom >= bounds("coverBack").bottom && shade.bottom >= bounds("youtubeLabel").bottom)
+        assertTrue(shade.bottom <= box.bottom)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/zoom_bars_2trailer.png")
+        // Nothing of the video draws below the header: the pixel rows just under it show the page, not the frame's colours.
+        println("ZOOMBARS header=${box.bottom / density}dp")
+    }
 
     @Test fun zoomedClassicBright() { assertTrue(states(Look.Classic, true, 48, "", zoomed = true) <= 891 - 48) }
     @Test fun zoomedNoirDark() { assertTrue(states(Look.Noir, false, 48, "", zoomed = true) <= 891 - 48) }
