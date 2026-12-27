@@ -2,6 +2,33 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.18 (not built yet): "Zoomed trailer" (opt-in; knowingly departs from YouTube's player rules at the owner's request)
+The owner was asked "Should I add the 'Zoomed trailer' setting to the Android phone app, knowing it breaks YouTube's player rules?" and
+answered "Yes". This one opt-in setting is that exception; the default (normal) mode below still follows YouTube's rules, and every other
+provider rule still holds. It is a separate commit and can be reverted on its own.
+- **Setting**: Settings → Appearance, under "Silent trailer on title pages", only while that isn't Off; off by default; phones only, this
+  device only (not in backups or Send my setup), never on TV. Text: "Fills the top of the page and fades into it, like a cover. The sides
+  are cut off and YouTube's controls are hidden. This goes against YouTube's rules for its player, so YouTube could stop trailers from
+  playing. Turn it off if you see black strips."
+- **What it does**: the cover shows for 5 s as usual. Then the video fills the whole tall header (status bar plus first item, the same
+  height, so the title and Watch don't move) from the top edge, behind the status bar, centred, 16:9 at the header's height with its sides
+  cut off (411 x 891 dp with a 48 dp bar: a 631 x 355 dp video, about 110 dp off each side). Its bottom 32% fades into the glow. The back
+  button stays top left, the mute button sits at the right just above the fade, and a "YouTube" label at the top right opens the trailer on
+  YouTube, outside the app. A transparent shield over the video keeps taps from reaching YouTube's hidden controls (the page still scrolls).
+  When the trailer ends or fails the player is destroyed and the cover returns.
+- **What departs from YouTube's rules**: YouTube's controls hidden (`controls=0`, `disablekb=1`), the player's sides cropped, and our fade,
+  buttons, label and shield over it.
+- **What stays**: YouTube's official embedded player with the same page, id check, Referer and origin; no stream addresses, no other video
+  source, no ad blocking or skipping. Muted start, once, starts only when more than half of the header is visible, Wi-Fi and battery-saver
+  rules, stops on Watch, on leaving and in the background, destroyed afterwards.
+- **Against black strips**: the WebView itself is larger than the header and a plain FrameLayout (clipChildren, rectangular) clips it; no
+  CSS scaling, and no scale, alpha, graphicsLayer, offscreen or rounded clip, or shared transition on it or its parents. The fade is a
+  sibling above it: the page's own glow painted again into a small picture with an opaque-to-transparent alpha ramp, drawn as is (no
+  layer or blend mode), ending exactly in the glow behind, so no line shows. The glow holds still while the trailer plays.
+- **Untried on a device**: all of it (YouTube can't be reached from here), including whether YouTube keeps playing it.
+- Tests: 1006, all passing (plain run; +6 from 1000: setting default and visibility, zoomed player parameters, size and crop maths on five phone sizes, three zoomed
+  previews; the normal-mode previews now also check that nothing is drawn over the player). Previews: `TrailerPreviewShotsTest` zoomed*.
+
 ## After 2.13.18 (not built yet): the tall cover, with the trailer over its blurred self (phones)
 Owner on 2.13.18 (trailer plays, mute shows, no strips): "It need to be like the this merging seamlessly behind like the other app, not a
 box..and initial 5 seconds van show the usual poster/cover of movie, then the trailer starts" and "The upper strip isnt needed either, it
@@ -21,7 +48,7 @@ can go behind the notification bar too". Replaces the 16:9 box of 7883c91.
   video show the cover's own colours. The row under the player holds the back button (left) and the mute button (right) on the blurred
   cover. When the trailer ends, fails or is stopped the player is destroyed, the back button returns to the top left and the cover eases back.
   The first item keeps one height in every state (checked in the previews), so the title and Watch never move.
-- **YouTube's rules**: unchanged player (official IFrame player, Referer, origin, YouTube's controls). Nothing of ours over it: no fade,
+- **YouTube's rules** (this normal mode, the default; the opt-in zoomed trailer in the section above departs from them): unchanged player (official IFrame player, Referer, origin, YouTube's controls). Nothing of ours over it: no fade,
   title, back or mute button; the back button is never over it, even mid-animation (it is gone before the player shows and fades in
   at the top only after the player is gone). No cropping or oversizing. The cover layers are siblings behind the list; the WebView and its
   ancestors have no alpha, graphicsLayer or mask (the easing and the fade mask are on the cover layer only). The more-than-half rule

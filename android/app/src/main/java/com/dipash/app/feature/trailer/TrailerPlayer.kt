@@ -149,15 +149,23 @@ fun TrailerDriver(state: TrailerState, videoId: String?, fraction: () -> Float) 
 }
 
 /**
- * YouTube's embedded player in a plain WebView of a fixed size. Nothing is drawn over it, and on purpose nothing
- * composites it offscreen: no alpha, no graphicsLayer, no fade, no shared-element transition, no view layer (WebView
+ * YouTube's embedded player in a plain WebView of a fixed size. In the normal mode nothing is drawn over it (the opt-in
+ * zoomed trailer draws its fade and buttons over it, in siblings), and in both modes nothing composites it offscreen: no alpha, no graphicsLayer, no fade, no shared-element transition, no view layer (WebView
  * content inside an offscreen layer is the likely cause of the black strips in 0.9–0.11). While loading it is laid out
  * but INVISIBLE (not drawn at all) and the still shows beside nothing; YouTube is asked to play only once it is shown.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
-fun TrailerWebView(state: TrailerState, videoId: String, modifier: Modifier = Modifier) {
-    val html = SilentTrailer.page(videoId) ?: return
+fun TrailerWebView(
+    state: TrailerState, videoId: String, modifier: Modifier = Modifier,
+    /**
+     * Zoomed trailer only (opt-in; departs from YouTube's rules at the owner's request): the WebView's own size and left
+     * edge in px, larger than this view, which clips it with a plain rectangular bound (a FrameLayout clipping its child),
+     * so no CSS scaling, layer or rounded clip is involved.
+     */
+    zoom: TrailerZoomPx? = null,
+) {
+    val html = SilentTrailer.page(videoId, zoomed = zoom != null) ?: return
     val shown = TrailerMachine.playerShown(state.phase)
     AndroidView(
         modifier = modifier,
@@ -208,11 +216,18 @@ fun TrailerWebView(state: TrailerState, videoId: String, modifier: Modifier = Mo
                 state.view = this
                 loadDataWithBaseURL("${SilentTrailer.ORIGIN}/", html, "text/html", "utf-8", null)
             }
+            }?.let { web ->
+                if (zoom == null) web
+                else android.widget.FrameLayout(context).apply {
+                    clipChildren = true
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    addView(web, android.widget.FrameLayout.LayoutParams(zoom.width, zoom.height).apply { leftMargin = zoom.left })
+                }
             } ?: View(context)
         },
-        update = { w -> if (w is WebView) w.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
-        onRelease = { w ->
-            if (w !is WebView) return@AndroidView
+        update = { v -> webOf(v)?.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
+        onRelease = { v ->
+            val w = webOf(v) ?: return@AndroidView
             if (state.view === w) state.view = null
             runCatching {
                 w.evaluateJavascript("dipashStop()", null)
@@ -226,6 +241,11 @@ fun TrailerWebView(state: TrailerState, videoId: String, modifier: Modifier = Mo
         },
     )
 }
+
+/** The zoomed trailer's WebView size and left edge (negative: its sides are cut off), in px. */
+data class TrailerZoomPx(val width: Int, val height: Int, val left: Int)
+
+private fun webOf(v: View): WebView? = v as? WebView ?: ((v as? ViewGroup)?.takeIf { it.childCount > 0 }?.getChildAt(0) as? WebView)
 
 /** Creating the player can fail on a phone whose Android System WebView is missing, disabled or updating. */
 object TrailerGuard {

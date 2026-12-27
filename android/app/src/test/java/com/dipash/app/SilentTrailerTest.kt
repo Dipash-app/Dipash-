@@ -158,4 +158,27 @@ class SilentTrailerTest {
         try { com.dipash.app.feature.trailer.TrailerGuard.build(onFailed = { failed++ }) { throw OutOfMemoryError() }; org.junit.Assert.fail() } catch (_: OutOfMemoryError) {}
         assertEquals(2, failed)
     }
+
+    @Test fun zoomedTrailerSetting() {
+        assertFalse(com.dipash.app.core.data.settings.AppSettings().zoomedTrailer)
+        assertFalse(com.dipash.app.feature.settings.ZoomedTrailerSetting.DEFAULT)
+        // Offered only while the silent trailer can play.
+        assertFalse(com.dipash.app.feature.settings.ZoomedTrailerSetting.shown(SilentTrailerMode.Off))
+        assertTrue(com.dipash.app.feature.settings.ZoomedTrailerSetting.shown(SilentTrailerMode.WifiOnly))
+        assertTrue(com.dipash.app.feature.settings.ZoomedTrailerSetting.shown(SilentTrailerMode.Always))
+        assertTrue(com.dipash.app.feature.settings.ZOOMED_TRAILER_NOTE.contains("This goes against YouTube's rules for its player"))
+    }
+
+    @Test fun onlyTheZoomedTrailerHidesYouTubesControls() {
+        val normal = SilentTrailer.playerVars().toMap()
+        assertFalse(normal.containsKey("controls"))
+        val zoomed = SilentTrailer.playerVars(zoomed = true).toMap()
+        assertEquals("0", zoomed["controls"])
+        // Everything that identifies the app and keeps it muted and once stays the same.
+        for (k in listOf("origin", "enablejsapi", "mute", "autoplay", "playsinline")) assertEquals(normal[k], zoomed[k])
+        assertTrue(SilentTrailer.page("abcdefghijk")!!.let { !it.contains("controls:0") })
+        assertTrue(SilentTrailer.page("abcdefghijk", zoomed = true)!!.contains("controls:0"))
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk", SilentTrailer.watchUrl("abcdefghijk"))
+        assertNull(SilentTrailer.watchUrl("bad id"))
+    }
 }

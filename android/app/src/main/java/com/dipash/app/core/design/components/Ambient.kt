@@ -9,6 +9,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -104,6 +107,8 @@ fun AmbientGlow(
     glow: ArtworkGlow?, modifier: Modifier = Modifier, strength: Float = 1f, moving: Boolean = true,
     /** Cinema Journal: on light pages a clearer tint under the head of the page. */
     editorial: Boolean = false,
+    /** Lets a [GlowFade] paint this very glow (same colours, same moment) as a fade over something in front of it. */
+    share: GlowShare? = null,
 ) {
     val bg = MaterialTheme.colorScheme.background
     val scheme = MaterialTheme.colorScheme
@@ -160,10 +165,60 @@ fun AmbientGlow(
         })
         return
     }
+    share?.paint = { paintGlow(bg, glow != null, dark, top, bottom, strength * guardedTop, strength * guardedBottom, clock.floatValue, still, editorial) }
     Canvas(modifier.fillMaxSize()) {
+        if (share != null && share.size != size) share.size = size
         paintGlow(bg, glow != null, dark, top, bottom, strength * guardedTop, strength * guardedBottom, clock.floatValue, still, editorial)
     }
 }
+
+/** The glow's painter and size, shared with a [GlowFade] in front of it. */
+class GlowShare {
+    var paint by mutableStateOf<(androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit)?>(null)
+    var size by mutableStateOf(androidx.compose.ui.geometry.Size.Zero)
+}
+
+/**
+ * The page's own glow painted again, in front of something (the zoomed trailer), from fully see-through at the top of this
+ * box to fully opaque at its bottom, where it meets the same glow behind with no line. [top] is this box's top in the
+ * glow's coordinates (px). It is one ordinary picture with an alpha ramp, drawn as is: no layer, mask or blend mode.
+ * The glow holds still while it is in use, so this is rebuilt only when the page scrolls.
+ */
+@Composable
+fun GlowFade(share: GlowShare, modifier: Modifier, top: () -> Float) {
+    val ld = androidx.compose.ui.platform.LocalLayoutDirection.current
+    androidx.compose.foundation.layout.Spacer(modifier.drawWithCache {
+        val paint = share.paint
+        val full = share.size
+        val y0 = top()
+        if (paint == null || full.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind { }
+        val k = GLOW_FADE_PX / full.width
+        val gw = GLOW_FADE_PX.toInt()
+        val gh = (full.height * k).toInt().coerceAtLeast(1)
+        val glowBmp = androidx.compose.ui.graphics.ImageBitmap(gw, gh)
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, ld, androidx.compose.ui.graphics.Canvas(glowBmp), full) {
+            scale(k, k, pivot = Offset.Zero) { paint() }
+        }
+        val src = glowBmp.asAndroidBitmap()
+        val bh = (size.height * k).toInt().coerceAtLeast(2)
+        val px = IntArray(gw * bh)
+        for (row in 0 until bh) {
+            val sy = ((y0 * k) + row).toInt().coerceIn(0, gh - 1)
+            val t = row / (bh - 1).toFloat()
+            val a = (t * t * (3 - 2 * t)).coerceIn(0f, 1f)
+            for (x in 0 until gw) {
+                val c = src.getPixel(x, sy)
+                px[row * gw + x] = (((a * 255).toInt() and 0xFF) shl 24) or (c and 0xFFFFFF)
+            }
+        }
+        val band = android.graphics.Bitmap.createBitmap(px, gw, bh, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        val dst = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+        onDrawBehind { drawImage(band, dstSize = dst, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low) }
+    })
+}
+
+/** Width in pixels of the copy of the glow a [GlowFade] paints. */
+private const val GLOW_FADE_PX = 128f
 
 /**
  * The page colours behind the words where the glow is strongest ([glowSpots] at the strengths [AmbientGlow]'s guard

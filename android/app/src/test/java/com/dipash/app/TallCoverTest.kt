@@ -143,4 +143,29 @@ class TallCoverTest {
         assertNull(Tmdb.textlessPoster(Json.parseToJsonElement("""{"images":{"posters":[{"file_path":"/en.jpg","iso_639_1":"en"}]}}""").jsonObject))
         assertNull(Tmdb.textlessPoster(Json.parseToJsonElement("""{}""").jsonObject))
     }
+
+    @Test fun zoomedTrailerSizeAndCrop() {
+        // Common phones (width, status bar): the video is 16:9 at the header's full height, centred, sides cut off evenly.
+        for ((w, bar) in listOf(360f to 24f, 393f to 48f, 411f to 48f, 412f to 32f, 430f to 54f)) {
+            val l = TallCover.layout(w, bar)
+            val z = TallCover.zoom(w, l)
+            assertEquals(l.headerDp, z.windowH, 0.01f)
+            assertEquals(w, z.windowW, 0.01f)
+            assertEquals(z.windowH, z.videoH, 0.01f)
+            assertEquals(z.videoH * 16 / 9, z.videoW, 0.01f)
+            assertTrue("wider than the screen", z.videoW > w)
+            assertEquals(0f, z.top, 0.01f)
+            assertEquals(-(z.videoW - w) / 2, z.left, 0.01f)
+            // What is cut off is the same on both sides, and the visible part is the video's centre.
+            assertEquals(z.videoW - w, -2 * z.left, 0.01f)
+            // The mute button sits just above the fade, under the status bar.
+            assertTrue(z.muteTopDp + TallCover.MUTE_DP <= z.windowH - z.fadeDp)
+            assertTrue(z.muteTopDp > bar)
+        }
+        // 411 x 891 with a 48 dp bar: a 355 x 631 dp video, about 110 dp cut off each side.
+        val z = TallCover.zoom(411f, TallCover.layout(411f, 48f))
+        assertEquals(355.2f, z.videoH, 0.1f)
+        assertEquals(631.3f, z.videoW, 0.2f)
+        assertEquals(-110.1f, z.left, 0.2f)
+    }
 }

@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.flowOf
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -447,6 +448,11 @@ fun DetailsContent(
      * would be (Robolectric can't draw a WebView), with the back and mute buttons under it; Done draws the cover after it.
      */
     previewTrailerPhase: com.dipash.app.feature.trailer.TrailerPhase? = null,
+    /**
+     * Settings → Appearance → "Zoomed trailer" (opt-in, off by default; it knowingly departs from YouTube's rules at the
+     * owner's request): the video fills the tall header from the top edge, sides cut off, fading into the page.
+     */
+    zoomedTrailer: Boolean = false,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -467,9 +473,12 @@ fun DetailsContent(
         val cover = TallCover.layout(config.screenWidthDp.toFloat(), statusBar.value)
         val playerPx = with(density) { cover.playerDp.dp.roundToPx() }
         val boxWidthPx = with(density) { config.screenWidthDp.dp.roundToPx() }
+        // The opt-in zoomed trailer: the video fills the whole header (from the top edge, behind the status bar).
+        val zoom = if (tall && zoomedTrailer && (silentTrailer || previewTrailerPhase != null)) TallCover.zoom(config.screenWidthDp.toFloat(), cover) else null
+        val headerPx = with(density) { cover.headerDp.dp.roundToPx() }
         val trailerId = officialTrailer(state.extras?.videos, null)?.takeIf {
             tall && silentTrailer && previewTrailerPhase == null && com.dipash.app.feature.trailer.SilentTrailer.validId(it) &&
-                com.dipash.app.feature.trailer.SilentTrailer.bigEnough(boxWidthPx, playerPx)
+                com.dipash.app.feature.trailer.SilentTrailer.bigEnough(boxWidthPx, if (zoom != null) headerPx else playerPx)
         }
         val trailer = com.dipash.app.feature.trailer.rememberTrailerState(trailerId)
         // YouTube's more-than-half rule is measured on the player itself (at the top of the first item), not the header.
@@ -477,7 +486,8 @@ fun DetailsContent(
             val info = list.layoutInfo
             val item = info.visibleItemsInfo.firstOrNull { it.key == "backdrop" }
             if (item == null) 0f
-            else com.dipash.app.feature.trailer.SilentTrailer.visibleFraction(item.offset, playerPx, info.viewportStartOffset, info.viewportEndOffset)
+            // Zoomed: the whole header is the video's window.
+            else com.dipash.app.feature.trailer.SilentTrailer.visibleFraction(item.offset, if (zoom != null) item.size else playerPx, info.viewportStartOffset, info.viewportEndOffset)
         }
         // Watch stops the trailer and destroys the player (the page going to the background does too, see TrailerDriver).
         LaunchedEffect(startingId) { if (startingId != null) trailer.send(com.dipash.app.feature.trailer.TrailerEvent.Watch) }
@@ -485,10 +495,12 @@ fun DetailsContent(
         val previewPlaying = previewTrailerPhase == com.dipash.app.feature.trailer.TrailerPhase.Playing
         val playerShown = previewPlaying || com.dipash.app.feature.trailer.TrailerMachine.playerShown(trailer.phase)
         // The back button floats at the top left over the cover; while the player is shown (or about to be) it sits in the row under it.
-        val backOnTop = if (previewTrailerPhase != null) !previewPlaying else trailer.backOnTop
+        // (Zoomed: it stays at the top left, over the video.)
+        val backOnTop = zoom != null || if (previewTrailerPhase != null) !previewPlaying else trailer.backOnTop
         // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.
         val journal = com.dipash.app.core.design.LocalJournal.current && !tv
-        AmbientGlow(wash, moving = !list.isScrollInProgress && !playerShown, editorial = journal)
+        val glowShare = remember(zoom != null) { if (zoom != null) com.dipash.app.core.design.components.GlowShare() else null }
+        AmbientGlow(wash, moving = !list.isScrollInProgress && !playerShown, editorial = journal, share = glowShare)
         if (tall) {
             // A textless poster (the title is written below), else the backdrop, else the poster. TMDB's textless poster
             // comes with the extras; it takes over (crossfading) only once its picture has loaded.
@@ -514,18 +526,20 @@ fun DetailsContent(
                 }
             }
             val end by animateFloatAsState(fadeEnd, androidx.compose.animation.core.tween(600), label = "coverFadeEnd")
-            val blur by animateFloatAsState(if (playerShown) 1f else 0f, androidx.compose.animation.core.tween(700), label = "coverBlur")
+            val blur by animateFloatAsState(if (playerShown && zoom == null) 1f else 0f, androidx.compose.animation.core.tween(700), label = "coverBlur")
+            // Zoomed: the video covers the header, so the cover eases away (its faint tail would show below the video's fade).
+            val coverShown by animateFloatAsState(if (playerShown && zoom != null) 0f else 1f, androidx.compose.animation.core.tween(500), label = "coverShown")
             // The clock and icons: light or dark, whichever reads on the cover's top (darker while the trailer plays).
             val iconsOwner = remember { Any() }
             val light = sample?.let { sm ->
                 val until = if (cover.statusBarDp > 0f) cover.statusBarDp / cover.coverDp else 0.06f
                 TallCover.topColour(sm.pixels, sm.w, sm.h, until, dimmed = playerShown)?.let(TallCover::lightIcons)
-            }
+            }.let { if (zoom != null && playerShown) true else it }
             LaunchedEffect(light) { com.dipash.app.core.design.components.StatusBarArt.setLightIcons(iconsOwner, light) }
             androidx.compose.runtime.DisposableEffect(iconsOwner) { onDispose { com.dipash.app.core.design.components.StatusBarArt.clearLightIcons(iconsOwner) } }
-            val itemPx = with(density) { cover.itemDp.dp.toPx() }
+            val itemPx = with(density) { (if (zoom != null) cover.headerDp else cover.itemDp).dp.toPx() }
             TallCoverLayer(
-                d?.title, pick, sample, blur = { blur }, fadeEnd = { end }, coverHeight = cover.coverDp.dp, sharedKey = sharedKey,
+                d?.title, pick, sample, blur = { blur }, fadeEnd = { end }, coverHeight = cover.coverDp.dp, sharedKey = sharedKey, shown = { coverShown },
                 // It scrolls with the page (the list's first item is the header).
                 offset = {
                     when (list.firstVisibleItemIndex) {
@@ -542,9 +556,14 @@ fun DetailsContent(
         val scope = rememberCoroutineScope()
         // With the tall cover the list stays below the status bar (the cover behind it runs under the bar), so nothing,
         // not even the clock, is ever over the player.
-        LazyColumn(Modifier.fillMaxSize().then(if (tall) Modifier.statusBarsPadding() else Modifier), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
+        // (The zoomed trailer is the exception: its video runs behind the status bar, so its list starts at the top edge.)
+        LazyColumn(Modifier.fillMaxSize().then(if (tall && zoom == null) Modifier.statusBarsPadding() else Modifier), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
             item("backdrop") {
                 if (tv) Spacer(Modifier.height(TV_TOP))
+                else if (zoom != null) ZoomedHeader(
+                    zoom, cover.statusBarDp, trailer, trailerId, previewTrailerPhase, playerShown, glowShare!!,
+                    itemTop = { list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "backdrop" }?.offset?.toFloat() ?: 0f },
+                )
                 else if (tall) TallHeader(cover, trailer, trailerId, onBack, previewTrailerPhase, playerShown)
                 else Backdrop(d?.title, sharedKey)
             }
@@ -831,7 +850,8 @@ private const val BACK_FADE_OUT_MS = 150
  * Phones held upright: the list's first item over the tall cover. It keeps one height in every state, so the title and
  * buttons under it never move. With the silent trailer, YouTube's player sits at its top (directly under the status bar,
  * full width, 16:9), and the row under it holds the back button at the left and the mute button at the right, on the
- * blurred cover. Nothing is drawn over any part of the player: no fade, gradient, title or button, and nothing above it
+ * blurred cover. In this (normal, default) mode nothing is drawn over any part of the player (the opt-in zoomed trailer,
+ * [ZoomedHeader], is the exception): no fade, gradient, title or button, and nothing above it
  * has an alpha, layer or shared transition (the cover is a separate layer behind the list).
  */
 @Composable
@@ -885,13 +905,13 @@ private fun TallHeader(
 @Composable
 private fun TallCoverLayer(
     title: Title?, pick: TallCover.Pick, sample: CoverSample?, blur: () -> Float, fadeEnd: () -> Float, coverHeight: androidx.compose.ui.unit.Dp,
-    sharedKey: String?, offset: () -> Float?,
+    sharedKey: String?, offset: () -> Float?, shown: () -> Float = { 1f },
 ) {
     Box(
         Modifier.fillMaxWidth().height(coverHeight).sharedArt(sharedKey)
             .graphicsLayer {
                 val o = offset()
-                if (o == null) alpha = 0f else translationY = o
+                if (o == null) alpha = 0f else { translationY = o; alpha = shown() }
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
             }
             .then(Modifier.drawWithCache {
@@ -918,6 +938,74 @@ private fun TallCoverLayer(
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
             )
             drawRect(Color.Black, alpha = TallCover.DIM * t)
+        }
+    }
+}
+
+/**
+ * The opt-in zoomed trailer's header (it knowingly departs from YouTube's rules at the owner's request): YouTube's player,
+ * larger than the header and clipped by a plain rectangular FrameLayout to it, from the top edge, centred, sides cut off.
+ * Over it, as siblings: a shield so taps never reach YouTube's hidden controls, the page's own glow fading in over its
+ * bottom ([GlowFade], an ordinary picture with an alpha ramp ending in the glow behind), the mute button just above the
+ * fade at the right, and a "YouTube" label in the top right corner that opens the trailer on YouTube, outside the app.
+ * No scale, alpha, layer, offscreen or rounded clip, or shared transition on the player or anything around it.
+ */
+@Composable
+private fun ZoomedHeader(
+    zoom: TallCover.Zoom, statusBarDp: Float, trailer: com.dipash.app.feature.trailer.TrailerState, videoId: String?,
+    preview: com.dipash.app.feature.trailer.TrailerPhase?, playerShown: Boolean, share: com.dipash.app.core.design.components.GlowShare,
+    itemTop: () -> Float,
+) {
+    val phase = trailer.phase
+    val previewPlaying = preview == com.dipash.app.feature.trailer.TrailerPhase.Playing
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Box(Modifier.fillMaxWidth().height(zoom.windowH.dp).testTag("tallHeader")) {
+        if (previewPlaying) Box(Modifier.fillMaxSize().testTag("trailerBox")) { TrailerPreviewPlaceholder(zoomed = true) }
+        else if (videoId != null && com.dipash.app.feature.trailer.TrailerMachine.hasPlayer(phase)) {
+            val px = with(density) {
+                com.dipash.app.feature.trailer.TrailerZoomPx(zoom.videoW.dp.roundToPx(), zoom.videoH.dp.roundToPx(), zoom.left.dp.roundToPx())
+            }
+            Box(Modifier.fillMaxSize().testTag("trailerBox")) {
+                com.dipash.app.feature.trailer.TrailerWebView(trailer, videoId, Modifier.fillMaxSize(), zoom = px)
+            }
+        }
+        if (playerShown) {
+            // Taps on the video never reach YouTube's hidden controls (the page still scrolls from here).
+            Box(Modifier.matchParentSize().testTag("zoomShield").pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent() }
+            })
+            val fadePx = with(density) { zoom.fadeDp.dp.toPx() }
+            val windowPx = with(density) { zoom.windowH.dp.toPx() }
+            com.dipash.app.core.design.components.GlowFade(
+                share, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(zoom.fadeDp.dp).testTag("zoomFade"),
+                top = { itemTop() + windowPx - fadePx },
+            )
+            val url = videoId?.let { com.dipash.app.feature.trailer.SilentTrailer.watchUrl(it) }
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(top = statusBarDp.dp + 8.dp, end = 12.dp).testTag("youtubeLabel")
+                    .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f))
+                    .clickable(onClickLabel = "Open this trailer on YouTube") {
+                        url?.let { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Text("YouTube", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+        if (previewPlaying || com.dipash.app.feature.trailer.TrailerMachine.showsMute(phase)) {
+            val muted = trailer.muted
+            IconButton(
+                onClick = { if (preview == null) trailer.toggleSound() },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = zoom.muteTopDp.dp, end = 8.dp).testTag("trailerMute").clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
+            ) {
+                Icon(
+                    ImageVector.vectorResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_on),
+                    if (muted) "Turn trailer sound on" else "Turn trailer sound off", tint = Color.White,
+                )
+            }
         }
     }
 }
@@ -984,9 +1072,9 @@ private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {
 
 /** Previews only: Robolectric can't draw a WebView, so the previews mark where YouTube's player would be. Never in the app. */
 @Composable
-private fun TrailerPreviewPlaceholder() {
+private fun TrailerPreviewPlaceholder(zoomed: Boolean = false) {
     Box(Modifier.fillMaxSize().background(Color(0xFF0E0E0E)), contentAlignment = Alignment.Center) {
-        Text("YouTube player area\n(preview only)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(if (zoomed) "YouTube video, zoomed\n(preview only)" else "YouTube player area\n(preview only)", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

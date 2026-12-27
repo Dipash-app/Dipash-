@@ -191,6 +191,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
     var castOpen by remember { mutableStateOf(false) }
     val appSettings by container.settings.settings.collectAsStateWithLifecycle(com.dipash.app.core.data.settings.AppSettings())
     val silentTrailerMode = appSettings.silentTrailer
+    val zoomedTrailerSetting = appSettings.zoomedTrailer
     if (castState != null) LaunchedEffect(castOpen) { while (true) { container.cast.refresh(); kotlinx.coroutines.delay(if (castOpen) 1_000 else 5_000) } }
     if (castState == null) castOpen = false
     // One-tap Play finding a stream, by stream host: drives the "Hunting for sources…" line at the lower centre.
@@ -558,6 +559,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onJournal = vm::setJournal,
                     onJournalPalette = vm::setJournalPalette,
                     onSilentTrailer = vm::setSilentTrailer,
+                    onZoomedTrailer = vm::setZoomedTrailer,
                     learned = learned,
                     onForgetLearned = { container.assistant.forget(); learned = emptyList() },
                     addonCount = addons.size,
@@ -684,6 +686,8 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                     onToggleWatched = vm::toggleWatched,
                     sharedKey = SharedArt.key(id),
                     silentTrailer = silentTrailer,
+                    // Read as the page opens, like the rest of the trailer's settings, so the layout never changes under the reader.
+                    zoomedTrailer = remember(id) { zoomedTrailerSetting },
                     onShowConnections = vm::showConnections,
                     onLinkSearch = vm::searchLink,
                     onLinkPick = vm::pickLink,

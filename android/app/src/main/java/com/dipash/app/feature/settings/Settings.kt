@@ -161,6 +161,7 @@ class SettingsViewModel(
     fun setJournal(on: Boolean) { viewModelScope.launch { settings.setJournal(on) } }
     fun setJournalPalette(p: com.dipash.app.core.data.settings.JournalPalette) { viewModelScope.launch { settings.setJournalPalette(p) } }
     fun setSilentTrailer(m: com.dipash.app.feature.trailer.SilentTrailerMode) { viewModelScope.launch { settings.setSilentTrailer(m) } }
+    fun setZoomedTrailer(on: Boolean) { viewModelScope.launch { settings.setZoomedTrailer(on) } }
     fun setAudioLanguages(codes: List<String>) { viewModelScope.launch { settings.setAudioLanguages(codes) } }
     fun setPreferredDebrid(id: String) { viewModelScope.launch { settings.setPreferredDebrid(id) } }
     fun setOneTapOrder(codes: List<String>) { viewModelScope.launch { settings.setOneTapOrder(codes) } }
@@ -247,6 +248,8 @@ fun SettingsContent(
     onJournalPalette: (com.dipash.app.core.data.settings.JournalPalette) -> Unit = {},
     /** Appearance (phones): the silent trailer on title pages. */
     onSilentTrailer: (com.dipash.app.feature.trailer.SilentTrailerMode) -> Unit = {},
+    /** Appearance (phones): the opt-in zoomed trailer, shown only while the silent trailer isn't Off. */
+    onZoomedTrailer: (Boolean) -> Unit = {},
     /** Appearance: a new look (mode and palettes), with the accent that comes with it when there is one. */
     onLook: (com.dipash.app.core.design.Look, Accent?) -> Unit = { _, _ -> },
     /** The dice's Undo: the look, accent and Journal colours from before the roll. */
@@ -336,6 +339,7 @@ fun SettingsContent(
                 if (!tvPane && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600) {
                     Divider()
                     SilentTrailerRow(state.silentTrailer, onSilentTrailer)
+                    if (ZoomedTrailerSetting.shown(state.silentTrailer)) ZoomedTrailerRow(state.zoomedTrailer, onZoomedTrailer)
                 }
             }
         }
@@ -1004,6 +1008,21 @@ internal fun SilentTrailerRow(mode: com.dipash.app.feature.trailer.SilentTrailer
         )
     }
 }
+
+/** The opt-in zoomed trailer: only offered while the silent trailer isn't Off; off by default. */
+object ZoomedTrailerSetting {
+    const val DEFAULT = false
+    fun shown(mode: com.dipash.app.feature.trailer.SilentTrailerMode) = mode != com.dipash.app.feature.trailer.SilentTrailerMode.Off
+}
+
+@Composable
+internal fun ZoomedTrailerRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    Box(Modifier.testTag("zoomedTrailerSetting")) { ToggleRow("Zoomed trailer", ZOOMED_TRAILER_NOTE, on, onChange) }
+}
+
+internal const val ZOOMED_TRAILER_NOTE =
+    "Fills the top of the page and fades into it, like a cover. The sides are cut off and YouTube's controls are hidden. " +
+        "This goes against YouTube's rules for its player, so YouTube could stop trailers from playing. Turn it off if you see black strips."
 
 internal const val SILENT_TRAILER_NOTE =
     "Plays the studio's official trailer once, without sound, at the top of a title page, in YouTube's own player. " +

@@ -18,12 +18,16 @@ enum class SilentTrailerMode(val label: String) {
  * Trailer button) in YouTube's own embedded player, muted, once. These are the pure rules; the WebView is in
  * TrailerPlayer.kt.
  *
- * YouTube's rules this follows (Required Minimum Functionality, Developer Policies, Player Parameters):
+ * YouTube's rules the normal (default) mode follows (Required Minimum Functionality, Developer Policies, Player Parameters):
  * - the official IFrame player in an OS WebView, identified by the Referer (the page is loaded with [ORIGIN] as its base
  *   URL) and the `origin` player parameter with `enablejsapi=1`;
  * - YouTube's own controls, links and branding stay (no `controls=0`); nothing of ours is drawn over the player;
  * - playback starts only once the player is on screen and more than half of it is visible ([mayPlay]);
  * - at least 200 by 200 px ([bigEnough]).
+ *
+ * Exception: the opt-in "Zoomed trailer" setting (off by default) knowingly departs from those rules at the owner's
+ * request: it crops the player's sides, hides YouTube's controls, and draws a fade, the mute button and a "YouTube"
+ * label over the video. It keeps the same player, page, id check, Referer and origin, and the same start rules.
  */
 object SilentTrailer {
     /** The page's base URL and the `origin` parameter: the app's id as a fully qualified URL, as YouTube suggests. */
@@ -76,7 +80,7 @@ object SilentTrailer {
      * the player is visible. `fs=0` (YouTube's own parameter) leaves out the full-screen button, which an embedded
      * WebView can't honour; every other control, link and the branding are YouTube's defaults. Null for a bad id.
      */
-    fun page(videoId: String): String? {
+    fun page(videoId: String, zoomed: Boolean = false): String? {
         if (!validId(videoId)) return null
         return """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -86,7 +90,7 @@ object SilentTrailer {
 var player=null,ready=false,lastMuted=true;
 function onYouTubeIframeAPIReady(){
  player=new YT.Player('player',{width:'100%',height:'100%',videoId:'$videoId',
-  playerVars:{${playerVars().joinToString(",") { (k, v) -> "$k:$v" }}},
+  playerVars:{${playerVars(zoomed).joinToString(",") { (k, v) -> "$k:$v" }}},
   events:{
    onReady:function(){ready=true;player.mute();Dipash.ready();},
    onStateChange:function(e){Dipash.state(e.data);},
@@ -102,8 +106,12 @@ function dipashStop(){if(ready){player.stopVideo();}}
 </body></html>"""
     }
 
-    /** The player parameters, as JavaScript values. No `controls=0`: YouTube's controls stay. */
-    fun playerVars(): List<Pair<String, String>> = listOf(
+    /**
+     * The player parameters, as JavaScript values. Normally no `controls=0`: YouTube's controls stay. Only the opt-in
+     * zoomed trailer ([zoomed], which knowingly departs from YouTube's rules at the owner's request) hides them, with
+     * YouTube's own `controls=0` and `disablekb=1`.
+     */
+    fun playerVars(zoomed: Boolean = false): List<Pair<String, String>> = listOf(
         "autoplay" to "0",
         "mute" to "1",
         "playsinline" to "1",
@@ -111,7 +119,10 @@ function dipashStop(){if(ready){player.stopVideo();}}
         "origin" to "'$ORIGIN'",
         "fs" to "0",
         "rel" to "0",
-    )
+    ) + (if (zoomed) listOf("controls" to "0", "disablekb" to "1") else emptyList())
+
+    /** The trailer on YouTube itself, opened outside the app from the zoomed trailer's "YouTube" label. Null for a bad id. */
+    fun watchUrl(videoId: String): String? = if (validId(videoId)) "https://www.youtube.com/watch?v=$videoId" else null
 }
 
 /**

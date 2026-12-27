@@ -131,13 +131,14 @@ class TrailerPreviewShotsTest {
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Cover, trailer and after-trailer for one look and cover; returns Watch's bottom in dp. */
-    private fun states(look: Look, bright: Boolean, bar: Int, prefix: String): Float {
+    private fun states(look: Look, bright: Boolean, bar: Int, prefix: String, zoomed: Boolean = false): Float {
         val phase = mutableStateOf<TrailerPhase?>(null)
+        currentPhase = phase
         compose.setContent {
             DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = look.journal, journalPalette = look.palette) {
                 DetailsContent(
                     state(bright), PaddingValues(), {}, {}, {}, {}, { _, _ -> }, {},
-                    silentTrailer = true, previewTrailerPhase = phase.value,
+                    silentTrailer = true, previewTrailerPhase = phase.value, zoomedTrailer = zoomed,
                 )
             }
         }
@@ -145,7 +146,7 @@ class TrailerPreviewShotsTest {
         settle(35)
         val density = compose.activity.resources.displayMetrics.density
         val barPx = bar * density
-        val name = "${prefix}${look.name.lowercase()}_${if (bright) "bright" else "dark"}"
+        val name = "${prefix}${if (zoomed) "zoomed_" else ""}${look.name.lowercase()}_${if (bright) "bright" else "dark"}"
         // Cover: from the very top, the back button floating at the top left over it, no player and no mute row.
         val coverBox = bounds("tallCover")
         assertEquals(0f, coverBox.top, 1f)
@@ -158,6 +159,7 @@ class TrailerPreviewShotsTest {
 
         phase.value = TrailerPhase.Playing
         settle(12)
+        if (zoomed) { zoomedPlaying(barPx, watch, name); return finish(name, watch, bar, density) }
         val box = bounds("trailerBox")
         // Directly under the real status bar, full width, 16:9, at least 200 by 200 px.
         assertEquals(barPx, box.top, 1f)
@@ -171,10 +173,36 @@ class TrailerPreviewShotsTest {
         assertEquals(tb.top, mute.top, 1f)
         assertTrue(tb.left < box.width / 4 && mute.right > box.width * 3 / 4)
         compose.onNodeWithContentDescription("Turn trailer sound on", useUnmergedTree = true).assertIsDisplayed()
+        // Normal mode: nothing at all of ours over the player (no zoomed fade, shield or label, no button overlapping it).
+        assertTrue(!exists("zoomFade") && !exists("zoomShield") && !exists("youtubeLabel"))
+        for (t in listOf("trailerBack", "trailerMute", "coverBack")) if (exists(t)) assertTrue("$t over the player", !bounds(t).overlaps(box))
         // The title and buttons don't move.
         assertEquals(watch.top, bounds("detailsPlay").top, 0.5f)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/${name}_2trailer.png")
+        return finish(name, watch, bar, density)
+    }
 
+    /** The zoomed trailer: the video fills the header from the top edge, the back button stays, label and mute over it. */
+    private fun zoomedPlaying(barPx: Float, watch: Rect, name: String) {
+        val box = bounds("trailerBox")
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals(0f, box.top, 1f)
+        assertEquals(root.width, box.width, 1f)
+        assertTrue(box.height > root.width * 9 / 16)
+        compose.onNodeWithTag("coverBack", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(!exists("trailerBack"))
+        val fade = bounds("zoomFade"); val mute = bounds("trailerMute"); val label = bounds("youtubeLabel")
+        assertEquals(box.bottom, fade.bottom, 1f)
+        assertTrue("mute above the fade", mute.bottom <= fade.top + 1f)
+        assertTrue(mute.right > box.width * 3 / 4)
+        assertTrue("label under the status bar, top right", label.top >= barPx && label.right > box.width * 3 / 4)
+        assertTrue(exists("zoomShield"))
+        assertEquals(watch.top, bounds("detailsPlay").top, 0.5f)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/${name}_2trailer.png")
+    }
+
+    private fun finish(name: String, watch: Rect, bar: Int, density: Float): Float {
+        val phase = currentPhase!!
         phase.value = TrailerPhase.Done
         settle(12)
         assertTrue(!exists("trailerBox") && !exists("trailerMute") && !exists("trailerBack"))
@@ -186,6 +214,12 @@ class TrailerPreviewShotsTest {
             "statusIcons=${if (com.dipash.app.core.design.components.StatusBarArt.lightIcons == false) "dark" else "light"}")
         return bottomDp
     }
+
+    private var currentPhase: androidx.compose.runtime.MutableState<TrailerPhase?>? = null
+
+    @Test fun zoomedClassicBright() { assertTrue(states(Look.Classic, true, 48, "", zoomed = true) <= 891 - 48) }
+    @Test fun zoomedNoirDark() { assertTrue(states(Look.Noir, false, 48, "", zoomed = true) <= 891 - 48) }
+    @Test fun zoomedPaperBright() { assertTrue(states(Look.Paper, true, 48, "", zoomed = true) <= 891 - 48) }
 
     private fun normal(look: Look, bright: Boolean) {
         val bottom = states(look, bright, 48, "")

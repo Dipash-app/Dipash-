@@ -169,4 +169,28 @@ object TallCover {
 
     private fun mixSrgb(a: Color, b: Color, f: Float): Color =
         Color(a.red + (b.red - a.red) * f, a.green + (b.green - a.green) * f, a.blue + (b.blue - a.blue) * f)
+
+    /**
+     * The opt-in zoomed trailer (it knowingly departs from YouTube's rules at the owner's request): the video fills the
+     * whole header from the top edge, behind the status bar, centred, its sides cut off, its bottom [ZOOM_FADE] fading
+     * into the glow. [videoW] by [videoH] is the WebView's own size (16:9, so YouTube draws no black bars inside it), placed
+     * at [left] and [top] (negative: cut off) in a [windowW] by [windowH] window that clips it. In dp.
+     */
+    data class Zoom(
+        val windowW: Float, val windowH: Float, val videoW: Float, val videoH: Float, val left: Float, val top: Float,
+        val fadeDp: Float, val muteTopDp: Float,
+    )
+    /** The share of the header the zoomed video's bottom fades over. */
+    const val ZOOM_FADE = 0.32f
+    /** The mute button's size, for placing it just above the fade. */
+    const val MUTE_DP = 48f
+
+    fun zoom(widthDp: Float, layout: Layout): Zoom {
+        val h = layout.headerDp
+        var vw = h * 16f / 9f
+        var vh = h
+        if (vw < widthDp) { vw = widthDp; vh = widthDp * 9f / 16f }
+        val fade = h * ZOOM_FADE
+        return Zoom(widthDp, h, vw, vh, (widthDp - vw) / 2f, (h - vh) / 2f, fade, h - fade - MUTE_DP - 4f)
+    }
 }
