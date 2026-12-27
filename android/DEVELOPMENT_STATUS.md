@@ -2,7 +2,7 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
-## After 2.13.18 (not built yet): "Zoomed trailer" (opt-in; knowingly departs from YouTube's player rules at the owner's request)
+## 2.13.19 (versionCode 76; owner said "Build"): "Zoomed trailer" (opt-in; knowingly departs from YouTube's player rules at the owner's request)
 The owner was asked "Should I add the 'Zoomed trailer' setting to the Android phone app, knowing it breaks YouTube's player rules?" and
 answered "Yes". This one opt-in setting is that exception; the default (normal) mode below still follows YouTube's rules, and every other
 provider rule still holds. It is a separate commit and can be reverted on its own.
@@ -36,7 +36,8 @@ provider rule still holds. It is a separate commit and can be reverted on its ow
   five phone sizes, three zoomed previews and a scope-trailer preview (`zoomBars`); the normal-mode previews now also check that nothing is
   drawn over the player). Previews: `TrailerPreviewShotsTest` zoomed* and zoomBars.
 
-## After 2.13.18 (not built yet): the tall cover, with the trailer over its blurred self (phones)
+## 2.13.19 (versionCode 76; owner said "Build"): the tall cover, with the trailer over its blurred self (phones)
+Built from 8abf2a0 by the key window (full and -noai, permanent certificate), together with the "Zoomed trailer" setting and the System WebView guard below: 1007 tests, 0 failures. Not yet tried by the owner on a phone.
 Owner on 2.13.18 (trailer plays, mute shows, no strips): "It need to be like the this merging seamlessly behind like the other app, not a
 box..and initial 5 seconds van show the usual poster/cover of movie, then the trailer starts" and "The upper strip isnt needed either, it
 can go behind the notification bar too". Replaces the 16:9 box of 7883c91.
@@ -71,7 +72,7 @@ can go behind the notification bar too". Replaces the 16:9 box of 7883c91.
   360x640; 64 dp cutout). Pure rules: `TallCoverTest`, `SilentTrailerTest`.
 - Tests: 1000, all passing (plain run, after deleting probe files; 988 before, +9 `TallCoverTest`, previews 6 -> 9).
 
-## After 2.13.18 (not built yet): the trailer can't crash a page without System WebView
+## 2.13.19 (versionCode 76; owner said "Build"): the trailer can't crash a page without System WebView
 From the key window's review: `TrailerWebView` created `WebView(context)` unguarded, which throws when Android System WebView is
 missing, disabled or updating. Creating and setting up the WebView now goes through `TrailerGuard.build`: any failure (not out of
 memory) reports Failed, an empty view takes the player's place and the cover stays. Releasing it is guarded too.
