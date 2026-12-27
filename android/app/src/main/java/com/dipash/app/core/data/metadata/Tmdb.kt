@@ -61,6 +61,8 @@ data class TmdbExtras(
     val originalLanguage: String? = null,
     /** Films: each country's release dates (premieres with their festival note, cinemas, digital …). */
     val releases: List<TmdbRelease> = emptyList(),
+    /** A poster with no words on it (TMDB language "none" or "xx"), for the tall cover on phones; null if TMDB has none. */
+    val textlessPoster: String? = null,
 )
 
 /** One release from TMDB's release_dates: type 1 premiere, 2 limited, 3 cinemas, 4 digital, 5 physical, 6 TV. */
@@ -295,7 +297,11 @@ class Tmdb(
         val ratings = if (type == TitleType.Movie) "release_dates" else "content_ratings"
         // Trailers in English, Hindi or with no language set (TMDB otherwise lists only the request language's).
         // Keywords ride along in the same request (credit scenes for films, Déjà vu for both).
-        val root = get("${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,videos,$ratings,keywords", "include_video_language" to "en,hi,null")
+        // Textless posters ride along too (images limited to pictures without a language), for the phone's tall cover.
+        val root = get(
+            "${path(type)}/$tmdbId", "append_to_response" to "credits,recommendations,similar,videos,$ratings,keywords,images",
+            "include_video_language" to "en,hi,null", "include_image_language" to "xx,null",
+        )
         val recs = root.obj("recommendations")?.arr("results").orEmpty().mapNotNull { (it as? JsonObject)?.toTitle(type) }.filter { it.poster != null }
         val credits = root.obj("credits")
         val cast = credits?.arr("cast").orEmpty().mapNotNull { (it as? JsonObject)?.toPerson("character") }.take(20)
@@ -322,6 +328,7 @@ class Tmdb(
             keywords = root.obj("keywords")?.let { parseKeywords(it) }.orEmpty(),
             originalLanguage = root.str("original_language"),
             releases = if (type == TitleType.Movie) parseReleases(root) else emptyList(),
+            textlessPoster = textlessPoster(root),
             seasons = root.arr("seasons").mapNotNull { it as? JsonObject }.map { s ->
                 SeasonInfo(
                     number = s.int("season_number") ?: 0, name = s.str("name") ?: "Season", poster = img(s.str("poster_path"), "w342"),
@@ -872,6 +879,19 @@ class Tmdb(
         }
 
         fun img(path: String?, size: String): String? = path?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+        /**
+         * The best-rated poster with no words on it (TMDB's language null or "xx"), from `images` appended to the details
+         * request, so it costs no extra request. Null when there is none.
+         */
+        fun textlessPoster(root: JsonObject): String? {
+            val posters = ((root["images"] as? JsonObject)?.get("posters") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            return posters.filter { it.s("iso_639_1").let { l -> l == null || l == "xx" } && it.s("file_path") != null }
+                .sortedWith(compareByDescending<JsonObject> { (it["vote_average"] as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
+                    .thenByDescending { (it["vote_count"] as? JsonPrimitive)?.intOrNull ?: 0 })
+                .firstOrNull()?.let { img(it.s("file_path"), "w780") }
+        }
 
         fun tmdbTitleId(type: TitleType, id: Int) = "tmdb:${type.key}:$id"
 

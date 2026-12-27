@@ -2,6 +2,41 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.18 (not built yet): the tall cover, with the trailer over its blurred self (phones)
+Owner on 2.13.18 (trailer plays, mute shows, no strips): "It need to be like the this merging seamlessly behind like the other app, not a
+box..and initial 5 seconds van show the usual poster/cover of movie, then the trailer starts" and "The upper strip isnt needed either, it
+can go behind the notification bar too". Replaces the 16:9 box of 7883c91.
+- **Where**: phones held upright (`TallCover.applies`: not TV, width up to 600 dp, taller than wide), every title page, with or without a
+  trailer, setting Off, mobile data: all pages match. Tablets, landscape and TV keep their headers. Classic and every Journal palette.
+- **Cover**: from pixel 0, behind the status bar and the floating back button, full width, 1.08 times the width tall, fading into the glow
+  with a cosine fade over 62% of its height (24 gradient stops, no line). It is a layer behind the list that scrolls with it (the list
+  itself starts under the status bar, so nothing in it, the player included, ever goes under the clock). The title starts 80% down the
+  cover (lower when the trailer's player and button row need it), on the end of the fade. Picture: a textless TMDB poster (language
+  none or "xx"; it rides in the extras request via `append_to_response=images` with `include_image_language=xx,null`, so no extra
+  request; it crossfades in only once loaded), else the backdrop cropped to fill, else the poster. Posters are cropped keeping more of their top.
+- **Trailer**: the hidden player loads from 1.5 s (Play's prefetch first, as before) and waits, ready, until the cover has had 5 s in
+  front (`SilentTrailer.SHOW_AFTER_MS`, new phase `Cued`). Then the back button fades out at the top left, and only after that (200 ms)
+  is the player shown, directly under the real status bar inset, full width, 16:9. The cover behind eases (700 ms) into a blurred, 30%
+  darker copy of itself (a 10-pixel copy stretched, smoothed once; no RenderEffect), so the status bar area and the space under the
+  video show the cover's own colours. The row under the player holds the back button (left) and the mute button (right) on the blurred
+  cover. When the trailer ends, fails or is stopped the player is destroyed, the back button returns to the top left and the cover eases back.
+  The first item keeps one height in every state (checked in the previews), so the title and Watch never move.
+- **YouTube's rules**: unchanged player (official IFrame player, Referer, origin, YouTube's controls). Nothing of ours over it: no fade,
+  title, back or mute button; the back button is never over it, even mid-animation (it is gone before the player shows and fades in
+  at the top only after the player is gone). No cropping or oversizing. The cover layers are siblings behind the list; the WebView and its
+  ancestors have no alpha, graphicsLayer or mask (the easing and the fade mask are on the cover layer only). The more-than-half rule
+  is measured on the player's own bounds. A missing System WebView keeps the cover (section below).
+- **Checks**: the words on the fade (main and second text, the accent) read at 4.5:1 over the glow's strongest spots with the cover's own
+  colours under the title, sharp and darker (`TallCover.guard`; where they wouldn't, the fade ends earlier, at the latest where the title
+  starts; until checked it ends there). Status bar icons: light or dark from the cover's top under the bar (darker while the trailer
+  plays), via `StatusBarArt.lightIcons`. Watch's bottom in the previews: 508 dp (classic) / 528 dp (Journal) on 411x891 with a 48 dp bar
+  and with a 64 dp cutout bar; 464 dp on 360x640 with a 24 dp bar, so no scrolling needed on either.
+- **Not tried on a device**: the look on real covers and real status bars, the textless poster choice on real TMDB data, the blur's
+  look at full size, the status bar icon switch, and the 5 s timing with YouTube's real ready event.
+- Previews: `TrailerPreviewShotsTest` (cover, trailer placeholder, after; classic, Noir, Paper; bright textless poster and dark backdrop;
+  360x640; 64 dp cutout). Pure rules: `TallCoverTest`, `SilentTrailerTest`.
+- Tests: 1000, all passing (plain run, after deleting probe files; 988 before, +9 `TallCoverTest`, previews 6 -> 9).
+
 ## After 2.13.18 (not built yet): the trailer can't crash a page without System WebView
 From the key window's review: `TrailerWebView` created `WebView(context)` unguarded, which throws when Android System WebView is
 missing, disabled or updating. Creating and setting up the WebView now goes through `TrailerGuard.build`: any failure (not out of

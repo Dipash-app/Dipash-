@@ -29,8 +29,12 @@ object SilentTrailer {
     /** The page's base URL and the `origin` parameter: the app's id as a fully qualified URL, as YouTube suggests. */
     const val ORIGIN = "https://com.dipash.app"
 
-    /** The page settles (Play's sources are already being fetched) before the trailer starts loading. */
+    /** The page settles (Play's sources are already being fetched) before the hidden player starts loading. */
     const val SETTLE_MS = 1_500L
+    /** The cover shows for this long after the page comes to the front; only then does the player take over. */
+    const val SHOW_AFTER_MS = 5_000L
+    /** The back button fades out at the top left this long before the player is shown (it must never be over it). */
+    const val BACK_OUT_MS = 200L
     /** No "ready" from YouTube in this time: the still stays. */
     const val LOAD_TIMEOUT_MS = 15_000L
     /** Ready but not playing in this time (e.g. YouTube held it back): the still comes back. */
@@ -110,14 +114,19 @@ function dipashStop(){if(ready){player.stopVideo();}}
     )
 }
 
-/** Where the trailer is on the page. Only [Playing] shows the mute button; [Done] lasts for this visit. */
-enum class TrailerPhase { Waiting, Loading, Starting, Playing, Done }
+/**
+ * Where the trailer is on the page. [Loading] and [Cued] have a hidden player (laid out, not drawn) while the cover
+ * shows; [Cued] waits for the cover's 5 seconds. Only [Playing] shows the mute button; [Done] lasts for this visit.
+ */
+enum class TrailerPhase { Waiting, Loading, Cued, Starting, Playing, Done }
 
 sealed interface TrailerEvent {
     /** Settled, allowed, and more than half of the player visible: build the (hidden) player. */
     data object Load : TrailerEvent
     /** YouTube's onReady. */
     data object Ready : TrailerEvent
+    /** The cover's 5 seconds are over (and more than half of the player is visible): show the player. */
+    data object Show : TrailerEvent
     /** YouTube's onStateChange: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued. */
     data class State(val code: Int) : TrailerEvent
     /** YouTube's onError (region block, embedding off, removed…), the page failing to load, or a timeout. */
@@ -137,17 +146,20 @@ object TrailerMachine {
         // Not started yet: nothing to stop; it may still start once the page is back and settled.
         e is TrailerEvent.Leave || e is TrailerEvent.Hidden -> if (p == TrailerPhase.Waiting) p else TrailerPhase.Done
         e is TrailerEvent.Load -> if (p == TrailerPhase.Waiting) TrailerPhase.Loading else p
-        e is TrailerEvent.Ready -> if (p == TrailerPhase.Loading) TrailerPhase.Starting else p
+        e is TrailerEvent.Ready -> if (p == TrailerPhase.Loading) TrailerPhase.Cued else p
+        e is TrailerEvent.Show -> if (p == TrailerPhase.Cued) TrailerPhase.Starting else p
         e is TrailerEvent.State && e.code == 0 -> TrailerPhase.Done
         e is TrailerEvent.State && e.code == 1 -> if (p == TrailerPhase.Starting) TrailerPhase.Playing else p
         else -> p
     }
 
-    /** The still picture fills the 16:9 box. */
-    fun showsStill(p: TrailerPhase) = p == TrailerPhase.Waiting || p == TrailerPhase.Loading || p == TrailerPhase.Done
+    /** The cover shows sharp, with nothing over it but the back button (no player is shown). */
+    fun showsStill(p: TrailerPhase) = !playerShown(p)
     /** A WebView exists (it is destroyed in every other phase). */
-    fun hasPlayer(p: TrailerPhase) = p == TrailerPhase.Loading || p == TrailerPhase.Starting || p == TrailerPhase.Playing
-    /** The WebView is shown (in Loading it is laid out but invisible, under nothing). */
+    fun hasPlayer(p: TrailerPhase) = p == TrailerPhase.Loading || p == TrailerPhase.Cued || p == TrailerPhase.Starting || p == TrailerPhase.Playing
+    /** The cover behind is blurred and darker: exactly while the player is shown. */
+    fun blursCover(p: TrailerPhase) = playerShown(p)
+    /** The WebView is shown (in Loading and Cued it is laid out but invisible, under nothing). */
     fun playerShown(p: TrailerPhase) = p == TrailerPhase.Starting || p == TrailerPhase.Playing
     fun showsMute(p: TrailerPhase) = p == TrailerPhase.Playing
 }

@@ -17,6 +17,21 @@ object StatusBarArt {
     var over by mutableStateOf(true)
         internal set
 
+    /**
+     * Over a phone's tall cover: whether its clock and icons are light (true) or dark (false), chosen from the cover's
+     * own top; null leaves the usual rule (light over art). Set and cleared by the page that owns it ([owner]).
+     */
+    var lightIcons by mutableStateOf<Boolean?>(null)
+        private set
+    private var owner: Any? = null
+
+    fun setLightIcons(owner: Any, light: Boolean?) { this.owner = owner; lightIcons = light }
+    fun clearLightIcons(owner: Any) { if (this.owner === owner) { this.owner = null; lightIcons = null } }
+
+    /** The status bar's icons: over art they follow the art ([art], null meaning light), elsewhere the page ([dark]). */
+    fun lightIcons(dark: Boolean, artworkScreen: Boolean, over: Boolean, art: Boolean?): Boolean =
+        if (artworkScreen && over) art ?: true else dark
+
     /** Art is behind the status bar while at least half of the first item (the header picture) is still on screen. */
     fun overArt(hasArt: Boolean, firstIndex: Int, firstOffset: Int, firstSize: Int): Boolean =
         hasArt && firstIndex == 0 && (firstSize <= 0 || firstOffset < firstSize / 2)

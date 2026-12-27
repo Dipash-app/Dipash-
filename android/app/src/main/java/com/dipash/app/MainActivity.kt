@@ -54,9 +54,10 @@ class MainActivity : ComponentActivity() {
             val systemDark = isSystemInDarkTheme()
             val dark = settings.look.palette(systemDark).dark
             var route by remember { mutableStateOf<String?>(null) }
-            // Light status-bar icons over artwork and in dark mode; dark icons on light pages, and once a page's header
-            // picture has scrolled away from under them.
-            val lightIcons = dark || (isArtworkScreen(route) && com.dipash.app.core.design.components.StatusBarArt.over)
+            // Over artwork the icons follow the picture (light, or dark on a bright tall cover); elsewhere the page: light in
+            // dark mode, dark on light pages, also once a page's header picture has scrolled away from under them.
+            val art = com.dipash.app.core.design.components.StatusBarArt
+            val lightIcons = art.lightIcons(dark, isArtworkScreen(route), art.over, art.lightIcons)
             LaunchedEffect(lightIcons, dark) {
                 enableEdgeToEdge(
                     statusBarStyle = if (lightIcons) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),

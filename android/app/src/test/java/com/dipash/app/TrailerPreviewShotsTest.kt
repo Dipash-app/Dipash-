@@ -5,17 +5,25 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dipash.app.core.data.metadata.TmdbExtras
 import com.dipash.app.core.data.settings.JournalPalette
 import com.dipash.app.core.data.settings.ThemeMode
 import com.dipash.app.core.design.Accent
@@ -26,7 +34,9 @@ import com.dipash.app.core.model.TitleType
 import com.dipash.app.feature.details.DetailsContent
 import com.dipash.app.feature.details.DetailsState
 import com.dipash.app.feature.trailer.SilentTrailerMode
+import com.dipash.app.feature.trailer.TrailerPhase
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -37,79 +47,169 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * Previews of the silent trailer on a phone's title page, classic and Journal: the still in the 16:9 box under the back
- * button, and the box while the trailer plays with the mute button under it. Robolectric can't draw a WebView, so the
- * playing previews show a placeholder marked "preview only" where YouTube's player goes. Plus the setting's row.
- * Pictures are written only with -Proborazzi.test.record=true; the plain run renders the screens and compares nothing.
+ * Previews of a phone's title page with the tall cover (classic, Journal Noir and Paper; a bright and a dark cover): the
+ * cover from the top edge, the trailer playing over the blurred cover (Robolectric can't draw a WebView, so a placeholder
+ * marked "preview only" stands where YouTube's player goes) with the back and mute buttons under it, and the cover after
+ * the trailer. With a real status bar inset (48 dp, 24 dp on the small phone, 64 dp for a cutout). It checks that the
+ * header doesn't move between states, that the player starts right under the status bar with nothing over it, where the
+ * back button is, and where Watch lands. Pictures are written only with -Proborazzi.test.record=true; the plain run
+ * renders the screens and compares nothing.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
 class TrailerPreviewShotsTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Before fun warmUpNativeGraphics() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.IntBuffer.allocate(1))
     }
 
-    private val cover by lazy {
-        val w = 1280; val h = 720
+    private fun file(name: String, w: Int, h: Int, draw: (Canvas, Float, Float) -> Unit): String {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(0xFF0B3D91.toInt(), 0xFF1478C8.toInt(), 0xFFE0A040.toInt()), null, Shader.TileMode.CLAMP)
-        })
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = 0xFF14161C.toInt(); c.drawRect(w * 0.1f, h * 0.55f, w * 0.9f, h.toFloat(), p)
-        p.color = 0xFFF2C12E.toInt(); c.drawCircle(w * 0.72f, h * 0.3f, h * 0.12f, p)
-        val f = File(System.getProperty("java.io.tmpdir"), "trailer-cover.png")
+        draw(Canvas(bmp), w.toFloat(), h.toFloat())
+        val f = File(System.getProperty("java.io.tmpdir"), "tallcover-$name.png")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        android.net.Uri.fromFile(f).toString()
+        return android.net.Uri.fromFile(f).toString()
     }
 
-    private val film by lazy {
-        Title(
+    private fun gradient(c: Canvas, w: Float, h: Float, vararg colours: Long) {
+        c.drawRect(0f, 0f, w, h, Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, colours.map { it.toInt() }.toIntArray(), null, Shader.TileMode.CLAMP) })
+    }
+
+    /** A bright textless poster: a pale summer sky over a sunlit field and a red boat (as TMDB's textless poster). */
+    private val brightPoster by lazy {
+        file("bright", 600, 900) { c, w, h ->
+            gradient(c, w, h, 0xFFF6F3E6, 0xFFCFE6F5, 0xFFF0C878, 0xFF8A6A2A)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = 0xFFFFF4C0.toInt(); c.drawCircle(w * 0.72f, h * 0.18f, w * 0.1f, p)
+            p.color = 0xFFC62828.toInt(); c.drawRect(w * 0.25f, h * 0.55f, w * 0.75f, h * 0.65f, p)
+            p.color = 0xFF2E5E8C.toInt(); c.drawCircle(w * 0.42f, h * 0.42f, w * 0.08f, p)
+            p.color = 0xFF2E5E8C.toInt(); c.drawRect(w * 0.36f, h * 0.48f, w * 0.48f, h * 0.6f, p)
+        }
+    }
+    /** Its backdrop (would be used without the textless poster). */
+    private val brightBackdrop by lazy { file("bright-bd", 1280, 720) { c, w, h -> gradient(c, w, h, 0xFFF6F3E6, 0xFFF0C878) } }
+
+    /** A dark backdrop (no textless poster): night, a lit window, a deep blue sky. */
+    private val darkBackdrop by lazy {
+        file("dark", 1280, 720) { c, w, h ->
+            gradient(c, w, h, 0xFF0B1A3A, 0xFF15182A, 0xFF050506)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = 0xFF1E2238.toInt(); c.drawRect(w * 0.3f, h * 0.35f, w * 0.7f, h, p)
+            p.color = 0xFFF2C12E.toInt(); c.drawRect(w * 0.46f, h * 0.5f, w * 0.54f, h * 0.62f, p)
+        }
+    }
+
+    private enum class Look(val journal: Boolean, val palette: JournalPalette) { Classic(false, JournalPalette.Ink), Noir(true, JournalPalette.Noir), Paper(true, JournalPalette.Paper) }
+
+    private fun state(bright: Boolean): DetailsState {
+        val film = Title(
             "tt9100002", TitleType.Movie, "The Long Summer", year = "2024", rating = 7.4, genres = listOf("Drama", "Adventure", "Family"),
             overview = "Three cousins spend one long summer restoring their grandfather's boat, and find out why he never sailed it.",
-            background = cover, poster = cover,
+            background = if (bright) brightBackdrop else darkBackdrop, poster = if (bright) brightPoster else darkBackdrop,
+        )
+        return DetailsState(
+            loading = false,
+            details = TitleDetails(film, "1h 58m", listOf("Ava Stone"), listOf("Mara Quinn"), emptyList(), emptyList(), null),
+            extras = TmdbExtras(tmdbId = 1, textlessPoster = if (bright) brightPoster else null),
         )
     }
 
-    private fun page(journal: Boolean, playing: Boolean, name: String) {
+    /** Gives the window a status bar of [dp] (as a phone would), so the page uses the real inset. */
+    private fun statusBar(dp: Int) {
+        val px = (dp * compose.activity.resources.displayMetrics.density).toInt()
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, px, 0, 0)).build()
+        compose.runOnUiThread {
+            val content = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            ViewCompat.dispatchApplyWindowInsets(content.getChildAt(0), insets)
+        }
+    }
+
+    private fun settle(steps: Int = 25) = repeat(steps) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20); compose.waitForIdle() }
+    private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** Cover, trailer and after-trailer for one look and cover; returns Watch's bottom in dp. */
+    private fun states(look: Look, bright: Boolean, bar: Int, prefix: String): Float {
+        val phase = mutableStateOf<TrailerPhase?>(null)
         compose.setContent {
-            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = journal, journalPalette = JournalPalette.Ink) {
+            DipashTheme(ThemeMode.Obsidian, Accent.Signature, journal = look.journal, journalPalette = look.palette) {
                 DetailsContent(
-                    DetailsState(loading = false, details = TitleDetails(film, "1h 58m", listOf("Ava Stone"), listOf("Mara Quinn"), emptyList(), emptyList(), null)),
-                    PaddingValues(), {}, {}, {}, {}, { _, _ -> }, {},
-                    silentTrailer = true, previewTrailerPlaying = playing,
+                    state(bright), PaddingValues(), {}, {}, {}, {}, { _, _ -> }, {},
+                    silentTrailer = true, previewTrailerPhase = phase.value,
                 )
             }
         }
-        repeat(20) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20); compose.waitForIdle() }
-        compose.onNodeWithTag("trailerBox").assertIsDisplayed()
-        // YouTube's minimum: 200 by 200 px (here 822 by 462 px).
-        val box = compose.onNodeWithTag("trailerBox").fetchSemanticsNode().boundsInRoot
+        statusBar(bar)
+        settle(35)
+        val density = compose.activity.resources.displayMetrics.density
+        val barPx = bar * density
+        val name = "${prefix}${look.name.lowercase()}_${if (bright) "bright" else "dark"}"
+        // Cover: from the very top, the back button floating at the top left over it, no player and no mute row.
+        val coverBox = bounds("tallCover")
+        assertEquals(0f, coverBox.top, 1f)
+        compose.onNodeWithTag("coverBack", useUnmergedTree = true).assertIsDisplayed()
+        val back = bounds("coverBack")
+        assertTrue("back under the status bar: ${back.top} vs $barPx", back.top >= barPx)
+        assertTrue(!exists("trailerBox") && !exists("trailerMute") && !exists("trailerBack"))
+        val watch = bounds("detailsPlay")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/${name}_1cover.png")
+
+        phase.value = TrailerPhase.Playing
+        settle(12)
+        val box = bounds("trailerBox")
+        // Directly under the real status bar, full width, 16:9, at least 200 by 200 px.
+        assertEquals(barPx, box.top, 1f)
+        assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.width, box.width, 1f)
+        assertEquals(box.width * 9 / 16, box.height, 2f)
         assertTrue(box.width >= 200f && box.height >= 200f)
-        if (playing) {
-            val mute = compose.onNodeWithTag("trailerMute", useUnmergedTree = true)
-            mute.assertIsDisplayed()
-            // Below the player, never over it.
-            val m = mute.fetchSemanticsNode().boundsInRoot
-            assertTrue("mute button ${m.top} must start below the player ${box.bottom}", m.top >= box.bottom)
-            assertTrue(m.right > box.right - 200f)
-        }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer/$name.png")
+        // Nothing of ours over it: the top back button is gone, the back and mute buttons sit in the row under it.
+        assertTrue("top back button must be gone while the player shows", !exists("coverBack"))
+        val tb = bounds("trailerBack"); val mute = bounds("trailerMute")
+        assertTrue(tb.top >= box.bottom && mute.top >= box.bottom)
+        assertEquals(tb.top, mute.top, 1f)
+        assertTrue(tb.left < box.width / 4 && mute.right > box.width * 3 / 4)
+        compose.onNodeWithContentDescription("Turn trailer sound on", useUnmergedTree = true).assertIsDisplayed()
+        // The title and buttons don't move.
+        assertEquals(watch.top, bounds("detailsPlay").top, 0.5f)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/${name}_2trailer.png")
+
+        phase.value = TrailerPhase.Done
+        settle(12)
+        assertTrue(!exists("trailerBox") && !exists("trailerMute") && !exists("trailerBack"))
+        compose.onNodeWithTag("coverBack", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(watch.top, bounds("detailsPlay").top, 0.5f)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/trailer2/${name}_3after.png")
+        val bottomDp = watch.bottom / density
+        println("TALLCOVER $name bar=${bar}dp watchBottom=${"%.0f".format(bottomDp)}dp of ${compose.activity.resources.configuration.screenHeightDp}dp " +
+            "statusIcons=${if (com.dipash.app.core.design.components.StatusBarArt.lightIcons == false) "dark" else "light"}")
+        return bottomDp
     }
 
-    @Test fun classicStill() = page(journal = false, playing = false, "classic_still")
-    @Test fun classicPlaying() = page(journal = false, playing = true, "classic_playing")
-    @Test fun journalStill() = page(journal = true, playing = false, "journal_still")
-    @Test fun journalPlaying() = page(journal = true, playing = true, "journal_playing")
+    private fun normal(look: Look, bright: Boolean) {
+        val bottom = states(look, bright, 48, "")
+        // A normal phone: Watch on screen without scrolling (above the 48 dp gesture/nav area).
+        assertTrue("Watch at $bottom dp", bottom <= 891 - 48)
+    }
 
-    @Test fun muteButtonSaysWhatItDoes() {
-        page(journal = false, playing = true, "classic_playing_label")
-        // Starts muted, so the button offers to turn the sound on.
-        compose.onNodeWithContentDescription("Turn trailer sound on", useUnmergedTree = true).assertIsDisplayed()
+    @Test fun classicBright() = normal(Look.Classic, true)
+    @Test fun classicDark() = normal(Look.Classic, false)
+    @Test fun noirBright() = normal(Look.Noir, true)
+    @Test fun noirDark() = normal(Look.Noir, false)
+    @Test fun paperBright() = normal(Look.Paper, true)
+    @Test fun paperDark() = normal(Look.Paper, false)
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun smallPhone() {
+        val bottom = states(Look.Classic, true, 24, "small360_")
+        // Little scrolling on a small phone: Watch ends at most a short scroll below the screen's usable bottom.
+        assertTrue("Watch at $bottom dp", bottom <= 640 - 48 + 80)
+    }
+
+    @Test fun cutoutTallStatusBar() {
+        val bottom = states(Look.Noir, false, 64, "cutout64_")
+        assertTrue("Watch at $bottom dp", bottom <= 891 - 48)
     }
 
     @Test fun settingRow() {

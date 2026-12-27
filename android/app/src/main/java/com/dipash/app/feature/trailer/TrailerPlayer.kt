@@ -54,13 +54,22 @@ class TrailerState internal constructor(initial: TrailerPhase) {
         private set
     var muted by mutableStateOf(true)
         internal set
+    /**
+     * The player is about to be shown: the back button at the top left (where the player will be) fades out first, and
+     * only then is the player made visible. It comes back once the player is hidden or gone.
+     */
+    var showing by mutableStateOf(false)
+        internal set
     internal var view: WebView? = null
+
+    /** The back button may float at the top left: no player is shown there and none is about to be. */
+    val backOnTop: Boolean get() = !showing && !TrailerMachine.playerShown(phase)
 
     fun send(e: TrailerEvent) {
         val n = TrailerMachine.next(phase, e)
         if (n == phase) return
         phase = n
-        if (n == TrailerPhase.Done) { muted = true }
+        if (n == TrailerPhase.Done) { muted = true; showing = false }
     }
 
     internal fun js(code: String) { view?.evaluateJavascript(code, null) }
@@ -83,14 +92,17 @@ fun rememberTrailerState(videoId: String?): TrailerState {
 }
 
 /**
- * Drives [state]: waits for the page to settle and be in front, loads the player only while more than half of it is
- * visible ([fraction]), stops it when half or more scrolls away, when the page leaves the front, and on timeouts.
+ * Drives [state]: waits for the page to settle and be in front, loads the hidden player only while more than half of it
+ * is visible ([fraction]), shows it once the cover has had its 5 seconds in front ([SilentTrailer.SHOW_AFTER_MS]), stops
+ * it when half or more scrolls away, when the page leaves the front, and on timeouts.
  */
 @Composable
 fun TrailerDriver(state: TrailerState, videoId: String?, fraction: () -> Float) {
     if (videoId == null || !SilentTrailer.validId(videoId)) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentFraction by rememberUpdatedState(fraction)
+    // When the page came to the front (the cover's 5 seconds count from here).
+    val frontSince = androidx.compose.runtime.remember(state) { longArrayOf(0L) }
     // Background, another screen on top, the player or YouTube opening: stop and destroy (it doesn't restart).
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) state.send(TrailerEvent.Leave) }
@@ -102,12 +114,24 @@ fun TrailerDriver(state: TrailerState, videoId: String?, fraction: () -> Float) 
             TrailerPhase.Waiting -> {
                 // Off the critical path: only once the page is in front and has settled, and only while visible enough.
                 lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                frontSince[0] = android.os.SystemClock.uptimeMillis()
                 delay(SilentTrailer.SETTLE_MS)
                 lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
                 snapshotFlow { SilentTrailer.mayPlay(currentFraction()) }.first { it }
                 state.send(TrailerEvent.Load)
             }
             TrailerPhase.Loading -> { delay(SilentTrailer.LOAD_TIMEOUT_MS); state.send(TrailerEvent.Failed) }
+            TrailerPhase.Cued -> {
+                // Ready and hidden: the cover keeps its 5 seconds in front, then the back button leaves the top left
+                // before the player is shown there.
+                val left = SilentTrailer.SHOW_AFTER_MS - (android.os.SystemClock.uptimeMillis() - frontSince[0])
+                if (left > 0) delay(left)
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                snapshotFlow { SilentTrailer.mayPlay(currentFraction()) }.first { it }
+                state.showing = true
+                delay(SilentTrailer.BACK_OUT_MS)
+                state.send(TrailerEvent.Show)
+            }
             TrailerPhase.Starting -> {
                 // The player is shown from this frame; playback is asked for only once it is on screen and over half visible.
                 androidx.compose.runtime.withFrameNanos { }

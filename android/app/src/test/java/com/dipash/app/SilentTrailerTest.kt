@@ -93,9 +93,17 @@ class SilentTrailerTest {
         assertEquals(TrailerPhase.Loading, run(TrailerEvent.Load))
         assertTrue(TrailerMachine.showsStill(TrailerPhase.Loading))
         assertFalse(TrailerMachine.playerShown(TrailerPhase.Loading))
-        assertEquals(TrailerPhase.Starting, run(TrailerEvent.Load, TrailerEvent.Ready))
-        assertEquals(TrailerPhase.Starting, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(3)))
-        val playing = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(1))
+        // Ready but hidden until the cover's 5 seconds are over; only Show makes the player visible.
+        assertEquals(TrailerPhase.Cued, run(TrailerEvent.Load, TrailerEvent.Ready))
+        assertTrue(TrailerMachine.hasPlayer(TrailerPhase.Cued))
+        assertFalse(TrailerMachine.playerShown(TrailerPhase.Cued))
+        assertFalse(TrailerMachine.blursCover(TrailerPhase.Cued))
+        assertEquals(TrailerPhase.Cued, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(1)))
+        assertEquals(TrailerPhase.Starting, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Show))
+        assertTrue(TrailerMachine.blursCover(TrailerPhase.Starting))
+        assertEquals(TrailerPhase.Waiting, run(TrailerEvent.Show))
+        assertEquals(TrailerPhase.Starting, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Show, TrailerEvent.State(3)))
+        val playing = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Show, TrailerEvent.State(1))
         assertEquals(TrailerPhase.Playing, playing)
         assertTrue(TrailerMachine.showsMute(playing))
         assertFalse(TrailerMachine.showsStill(playing))
@@ -110,12 +118,15 @@ class SilentTrailerTest {
     @Test fun errorsLeaveTheStill() {
         assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Failed))
         assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Failed))
-        assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(1), TrailerEvent.Failed))
+        assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Show, TrailerEvent.State(1), TrailerEvent.Failed))
     }
 
     @Test fun scrollingAwayOrLeavingStopsIt() {
-        val playing = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(1))
+        val playing = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Show, TrailerEvent.State(1))
         assertEquals(TrailerPhase.Done, TrailerMachine.next(playing, TrailerEvent.Hidden))
+        // A hidden, ready player is stopped and destroyed the same way.
+        assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Hidden))
+        assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Leave))
         assertEquals(TrailerPhase.Done, TrailerMachine.next(playing, TrailerEvent.Leave))
         assertEquals(TrailerPhase.Done, TrailerMachine.next(playing, TrailerEvent.Watch))
         assertEquals(TrailerPhase.Done, run(TrailerEvent.Load, TrailerEvent.Hidden))
@@ -126,7 +137,7 @@ class SilentTrailerTest {
     }
 
     @Test fun userPauseKeepsThePlayer() {
-        val paused = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.State(1), TrailerEvent.State(2))
+        val paused = run(TrailerEvent.Load, TrailerEvent.Ready, TrailerEvent.Show, TrailerEvent.State(1), TrailerEvent.State(2))
         assertEquals(TrailerPhase.Playing, paused)
     }
 

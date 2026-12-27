@@ -165,6 +165,25 @@ fun AmbientGlow(
     }
 }
 
+/**
+ * The page colours behind the words where the glow is strongest ([glowSpots] at the strengths [AmbientGlow]'s guard
+ * leaves), plus the plain page: what a picture fading into the glow has to be checked against. Call it inside [GlowInk].
+ */
+@Composable
+fun glowBehind(glow: ArtworkGlow?, editorial: Boolean): List<Color> {
+    val scheme = MaterialTheme.colorScheme
+    val palette = Dipash.palette
+    val themeColour = palette.accent.takeIf { editorial && !com.dipash.app.core.design.LocalJournalOwnColours.current }
+    return remember(glow, palette.background, palette.dark, editorial, themeColour, scheme.onBackground, scheme.onSurfaceVariant) {
+        if (glow == null) listOf(palette.background)
+        else {
+            val (top, bottom) = washTargets(palette.background, glow, palette.dark, themeColour)
+            val g = glowGuard(palette.background, top, bottom, palette.dark, editorial, listOf(scheme.onBackground, scheme.onSurfaceVariant))
+            glowSpots(palette.background, top, bottom, palette.dark, editorial, g.strength, g.bottomStrength) + palette.background
+        }
+    }
+}
+
 /** The accent as it was before [GlowInk] leaned it: brass buttons keep their own colour (only words lean). */
 val LocalButtonBrass = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 

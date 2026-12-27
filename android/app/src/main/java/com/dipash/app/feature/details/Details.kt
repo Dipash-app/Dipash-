@@ -1,5 +1,9 @@
 package com.dipash.app.feature.details
 
+import coil3.request.allowHardware
+import coil3.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.toArgb
 import com.dipash.app.core.design.components.menuKey
 import androidx.compose.ui.platform.testTag
@@ -434,12 +438,15 @@ fun DetailsContent(
     /** Watched (finished or 90% played): the Beyond the Frame link mentions After the Credits. */
     frameWatched: Boolean = false,
     /**
-     * Silent trailer allowed on this page (setting, battery saver and Wi-Fi read as it opened; phones only): the picture
-     * becomes a plain 16:9 box under the status bar and back button, where YouTube's player may take the still's place.
+     * Silent trailer allowed on this page (setting, battery saver and Wi-Fi read as it opened; phones only): after the
+     * cover's 5 seconds YouTube's player sits directly under the status bar, over the blurred cover (see [TallCover]).
      */
     silentTrailer: Boolean = false,
-    /** Previews only (tests): a labelled placeholder where YouTube's player would be, with the mute button under it. */
-    previewTrailerPlaying: Boolean = false,
+    /**
+     * Previews only (tests): the trailer's phase to draw. Playing draws a labelled placeholder where YouTube's player
+     * would be (Robolectric can't draw a WebView), with the back and mute buttons under it; Done draws the cover after it.
+     */
+    previewTrailerPhase: com.dipash.app.feature.trailer.TrailerPhase? = null,
 ) {
     val s = Dipash.spacing
     val c = MaterialTheme.colorScheme
@@ -452,39 +459,93 @@ fun DetailsContent(
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         val tv = LocalTv.current
-        // Silent trailer (phones, never TV): a plain 16:9 box below the status bar and back button; nothing is drawn over it.
+        // Phones held upright: the tall cover from the very top, behind the status bar, melting into the glow (TallCover).
         val config = androidx.compose.ui.platform.LocalConfiguration.current
-        val boxed = (silentTrailer || previewTrailerPlaying) && !tv && config.screenWidthDp <= 600
+        val tall = TallCover.applies(tv, config.screenWidthDp, config.screenHeightDp)
         val density = androidx.compose.ui.platform.LocalDensity.current
+        val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val cover = TallCover.layout(config.screenWidthDp.toFloat(), statusBar.value)
+        val playerPx = with(density) { cover.playerDp.dp.roundToPx() }
         val boxWidthPx = with(density) { config.screenWidthDp.dp.roundToPx() }
         val trailerId = officialTrailer(state.extras?.videos, null)?.takeIf {
-            boxed && !previewTrailerPlaying && com.dipash.app.feature.trailer.SilentTrailer.validId(it) &&
-                com.dipash.app.feature.trailer.SilentTrailer.bigEnough(boxWidthPx, boxWidthPx * 9 / 16)
+            tall && silentTrailer && previewTrailerPhase == null && com.dipash.app.feature.trailer.SilentTrailer.validId(it) &&
+                com.dipash.app.feature.trailer.SilentTrailer.bigEnough(boxWidthPx, playerPx)
         }
         val trailer = com.dipash.app.feature.trailer.rememberTrailerState(trailerId)
-        val headPx = with(density) { TRAILER_BACK_ROW.roundToPx() }
-        val muteRowPx = with(density) { TRAILER_MUTE_ROW.roundToPx() }
+        // YouTube's more-than-half rule is measured on the player itself (at the top of the first item), not the header.
         com.dipash.app.feature.trailer.TrailerDriver(trailer, trailerId) {
             val info = list.layoutInfo
             val item = info.visibleItemsInfo.firstOrNull { it.key == "backdrop" }
             if (item == null) 0f
-            else com.dipash.app.feature.trailer.SilentTrailer.visibleFraction(item.offset + headPx, item.size - headPx - muteRowPx, info.viewportStartOffset, info.viewportEndOffset)
+            else com.dipash.app.feature.trailer.SilentTrailer.visibleFraction(item.offset, playerPx, info.viewportStartOffset, info.viewportEndOffset)
         }
         // Watch stops the trailer and destroys the player (the page going to the background does too, see TrailerDriver).
         LaunchedEffect(startingId) { if (startingId != null) trailer.send(com.dipash.app.feature.trailer.TrailerEvent.Watch) }
-        com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = !tv && !boxed)
+        com.dipash.app.core.design.components.ReportStatusBarArt(list, hasArt = !tv)
+        val previewPlaying = previewTrailerPhase == com.dipash.app.feature.trailer.TrailerPhase.Playing
+        val playerShown = previewPlaying || com.dipash.app.feature.trailer.TrailerMachine.playerShown(trailer.phase)
+        // The back button floats at the top left over the cover; while the player is shown (or about to be) it sits in the row under it.
+        val backOnTop = if (previewTrailerPhase != null) !previewPlaying else trailer.backOnTop
         // Cinema Journal (Settings → Appearance; never on TV): the same page and functions, set like a film journal.
         val journal = com.dipash.app.core.design.LocalJournal.current && !tv
-        AmbientGlow(wash, moving = !list.isScrollInProgress && trailer.phase != com.dipash.app.feature.trailer.TrailerPhase.Playing, editorial = journal)
+        AmbientGlow(wash, moving = !list.isScrollInProgress && !playerShown, editorial = journal)
+        if (tall) {
+            // A textless poster (the title is written below), else the backdrop, else the poster. TMDB's textless poster
+            // comes with the extras; it takes over (crossfading) only once its picture has loaded.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val textless = state.extras?.textlessPoster
+            var readyTextless by remember(d?.title?.id) { mutableStateOf<String?>(null) }
+            LaunchedEffect(textless) {
+                if (textless == null) return@LaunchedEffect
+                val ok = coil3.SingletonImageLoader.get(context).execute(coil3.request.ImageRequest.Builder(context).data(textless).build()) is coil3.request.SuccessResult
+                if (ok) readyTextless = textless
+            }
+            val pick = TallCover.pick(readyTextless, d?.title?.background, d?.title?.poster)
+            val sample = rememberCoverSample(pick.url, pick.biasY)
+            // The words on the end of the fade read at 4.5:1 on the cover's own colours there, sharp or blurred: until
+            // that is checked the fade ends before the title starts.
+            val behind = com.dipash.app.core.design.components.glowBehind(wash, journal)
+            val inks = listOf(c.onBackground, c.onSurfaceVariant, c.primary)
+            var fadeEnd by remember(pick.url) { mutableStateOf(cover.textFrom.coerceAtMost(1f)) }
+            LaunchedEffect(sample, behind, inks, cover.textFrom) {
+                val sm = sample ?: return@LaunchedEffect
+                fadeEnd = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    TallCover.guard(sm.pixels, sm.w, sm.h, cover.textFrom, behind, inks).end
+                }
+            }
+            val end by animateFloatAsState(fadeEnd, androidx.compose.animation.core.tween(600), label = "coverFadeEnd")
+            val blur by animateFloatAsState(if (playerShown) 1f else 0f, androidx.compose.animation.core.tween(700), label = "coverBlur")
+            // The clock and icons: light or dark, whichever reads on the cover's top (darker while the trailer plays).
+            val iconsOwner = remember { Any() }
+            val light = sample?.let { sm ->
+                val until = if (cover.statusBarDp > 0f) cover.statusBarDp / cover.coverDp else 0.06f
+                TallCover.topColour(sm.pixels, sm.w, sm.h, until, dimmed = playerShown)?.let(TallCover::lightIcons)
+            }
+            LaunchedEffect(light) { com.dipash.app.core.design.components.StatusBarArt.setLightIcons(iconsOwner, light) }
+            androidx.compose.runtime.DisposableEffect(iconsOwner) { onDispose { com.dipash.app.core.design.components.StatusBarArt.clearLightIcons(iconsOwner) } }
+            val itemPx = with(density) { cover.itemDp.dp.toPx() }
+            TallCoverLayer(
+                d?.title, pick, sample, blur = { blur }, fadeEnd = { end }, coverHeight = cover.coverDp.dp, sharedKey = sharedKey,
+                // It scrolls with the page (the list's first item is the header).
+                offset = {
+                    when (list.firstVisibleItemIndex) {
+                        0 -> -list.firstVisibleItemScrollOffset.toFloat()
+                        1 -> -(itemPx + list.firstVisibleItemScrollOffset)
+                        else -> null
+                    }
+                },
+            )
+        }
         // TV: the picture stays behind the page on the right, fading into it on the left and bottom, and the title, buttons
         // and story sit in a left column over it (owner: the phone layout stretched across the TV).
         if (tv) TvBackdrop(d?.title, scrolled = list.firstVisibleItemIndex > 1)
         val scope = rememberCoroutineScope()
-        // With the trailer box the list stays below the status bar, so nothing (not even the clock) is ever over the player.
-        LazyColumn(Modifier.fillMaxSize().then(if (boxed) Modifier.statusBarsPadding() else Modifier), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
+        // With the tall cover the list stays below the status bar (the cover behind it runs under the bar), so nothing,
+        // not even the clock, is ever over the player.
+        LazyColumn(Modifier.fillMaxSize().then(if (tall) Modifier.statusBarsPadding() else Modifier), state = list, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl)) {
             item("backdrop") {
                 if (tv) Spacer(Modifier.height(TV_TOP))
-                else if (boxed) TrailerHeader(d?.title, sharedKey, trailer, trailerId, onBack, previewTrailerPlaying)
+                else if (tall) TallHeader(cover, trailer, trailerId, onBack, previewTrailerPhase, playerShown)
                 else Backdrop(d?.title, sharedKey)
             }
             when {
@@ -729,8 +790,8 @@ fun DetailsContent(
             }
         }
         // Past the artwork, a solid bar keeps the list from running under the clock and the back button.
-        // With the trailer box, only once the whole box has scrolled away, so the bar is never over the player.
-        val scrolled by androidx.compose.runtime.remember(boxed) { androidx.compose.runtime.derivedStateOf { if (boxed) list.firstVisibleItemIndex >= 1 else list.firstVisibleItemIndex >= 2 || (list.firstVisibleItemIndex == 1 && list.firstVisibleItemScrollOffset > 160) } }
+        // (The header, and so the player, has scrolled away by then.)
+        val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex >= 2 || (list.firstVisibleItemIndex == 1 && list.firstVisibleItemScrollOffset > 160) } }
         androidx.compose.animation.AnimatedVisibility(scrolled, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
             // The logo in the middle, back on the left, My List on the right, on the page's own colour.
             Box(
@@ -747,64 +808,178 @@ fun DetailsContent(
                 }
             }
         }
-        // Over the artwork, the back button floats, clear of the status bar (with the trailer box it sits above the box instead).
-        if (!scrolled && !boxed) IconButton(
-            onClick = onBack,
-            modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+        // Over the artwork, the back button floats, clear of the status bar. With the tall cover it fades out before the
+        // player is shown where it sits, and fades back in only once the player is hidden or gone (it is never over it).
+        androidx.compose.animation.AnimatedVisibility(
+            !scrolled && (!tall || backOnTop),
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(BACK_FADE_OUT_MS)),
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 4.dp).testTag("coverBack").clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
+            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+        }
     }
     }
 }
 
-/** Silent trailer box: the row with the back button above it, and the row below it that holds the mute button. */
-private val TRAILER_BACK_ROW = 56.dp
-private val TRAILER_MUTE_ROW = 56.dp
+/** The top back button's fade-out, shorter than SilentTrailer.BACK_OUT_MS, so it is gone before the player shows. */
+private const val BACK_FADE_OUT_MS = 150
 
 /**
- * Phones with the silent trailer allowed: the back button on its own row, then a plain 16:9 box (the still, or YouTube's
- * player once it is ready), then a row with the mute button at the right while the trailer plays. Nothing is drawn over
- * any part of the box: no fade, gradient, title or button, and the box has no alpha, layer or shared transition around
- * the player (the still alone keeps the shared transition from the poster).
+ * Phones held upright: the list's first item over the tall cover. It keeps one height in every state, so the title and
+ * buttons under it never move. With the silent trailer, YouTube's player sits at its top (directly under the status bar,
+ * full width, 16:9), and the row under it holds the back button at the left and the mute button at the right, on the
+ * blurred cover. Nothing is drawn over any part of the player: no fade, gradient, title or button, and nothing above it
+ * has an alpha, layer or shared transition (the cover is a separate layer behind the list).
  */
 @Composable
-private fun TrailerHeader(
-    title: Title?, sharedKey: String?, trailer: com.dipash.app.feature.trailer.TrailerState, videoId: String?, onBack: () -> Unit, preview: Boolean,
+private fun TallHeader(
+    layout: TallCover.Layout, trailer: com.dipash.app.feature.trailer.TrailerState, videoId: String?, onBack: () -> Unit,
+    preview: com.dipash.app.feature.trailer.TrailerPhase?, playerShown: Boolean,
 ) {
-    val c = MaterialTheme.colorScheme
     val phase = trailer.phase
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(TRAILER_BACK_ROW)) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onBackground)
+    val previewPlaying = preview == com.dipash.app.feature.trailer.TrailerPhase.Playing
+    Box(Modifier.fillMaxWidth().height(layout.itemDp.dp).testTag("tallHeader")) {
+        if (previewPlaying) Box(Modifier.fillMaxWidth().height(layout.playerDp.dp).testTag("trailerBox")) { TrailerPreviewPlaceholder() }
+        else if (videoId != null && com.dipash.app.feature.trailer.TrailerMachine.hasPlayer(phase)) {
+            Box(Modifier.fillMaxWidth().height(layout.playerDp.dp).testTag("trailerBox")) {
+                com.dipash.app.feature.trailer.TrailerWebView(trailer, videoId, Modifier.fillMaxSize())
             }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("trailerBox")) {
-            if (preview) TrailerPreviewPlaceholder()
-            else {
-                if (com.dipash.app.feature.trailer.TrailerMachine.showsStill(phase)) {
-                    if (title != null) Artwork(title.background ?: title.poster, title.name, Modifier.fillMaxSize().sharedArt(sharedKey), showFallbackText = false)
-                    else Shimmer(Modifier.fillMaxSize())
-                }
-                if (videoId != null && com.dipash.app.feature.trailer.TrailerMachine.hasPlayer(phase)) {
-                    com.dipash.app.feature.trailer.TrailerWebView(trailer, videoId, Modifier.fillMaxSize())
+        Box(Modifier.padding(top = layout.playerDp.dp).fillMaxWidth().height(TallCover.BUTTON_ROW_DP.dp).padding(horizontal = 8.dp)) {
+            // The back button comes here (fading in) only while the player is shown; it leaves when the cover comes back.
+            androidx.compose.animation.AnimatedVisibility(
+                playerShown, Modifier.align(Alignment.CenterStart),
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(BACK_FADE_OUT_MS)),
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("trailerBack").clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
                 }
             }
-        }
-        Box(Modifier.fillMaxWidth().height(TRAILER_MUTE_ROW).padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
-            if (preview || com.dipash.app.feature.trailer.TrailerMachine.showsMute(phase)) {
+            if (previewPlaying || com.dipash.app.feature.trailer.TrailerMachine.showsMute(phase)) {
                 val muted = trailer.muted
                 IconButton(
-                    onClick = { if (!preview) trailer.toggleSound() },
-                    modifier = Modifier.testTag("trailerMute").clip(CircleShape).background(c.onBackground.copy(alpha = 0.12f)),
+                    onClick = { if (preview == null) trailer.toggleSound() },
+                    modifier = Modifier.align(Alignment.CenterEnd).testTag("trailerMute").clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)),
                 ) {
                     Icon(
                         ImageVector.vectorResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_on),
-                        if (muted) "Turn trailer sound on" else "Turn trailer sound off", tint = c.onBackground,
+                        if (muted) "Turn trailer sound on" else "Turn trailer sound off", tint = Color.White,
                     )
                 }
             }
         }
     }
+}
+
+/**
+ * The tall cover, a layer behind the list (a sibling behind YouTube's player, never around it): the picture cropped to
+ * fill the screen's width and [coverHeight], fading into the glow with a long cosine fade ending at [fadeEnd], scrolled
+ * with the page by [offset] (null: scrolled away). While the trailer plays ([blur] towards 1) a tiny copy of the picture
+ * stretched over it (soft as a blur, the same on every Android version, nothing computed per frame) and a black veil ease
+ * in over it. All easing happens on this layer.
+ */
+@Composable
+private fun TallCoverLayer(
+    title: Title?, pick: TallCover.Pick, sample: CoverSample?, blur: () -> Float, fadeEnd: () -> Float, coverHeight: androidx.compose.ui.unit.Dp,
+    sharedKey: String?, offset: () -> Float?,
+) {
+    Box(
+        Modifier.fillMaxWidth().height(coverHeight).sharedArt(sharedKey)
+            .graphicsLayer {
+                val o = offset()
+                if (o == null) alpha = 0f else translationY = o
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            }
+            .then(Modifier.drawWithCache {
+                val fade = Brush.verticalGradient(*TallCover.stops(fadeEnd()), startY = 0f, endY = size.height)
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(fade, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                }
+            })
+            .testTag("tallCover"),
+    ) {
+        androidx.compose.animation.Crossfade(pick, animationSpec = androidx.compose.animation.core.tween(450), label = "coverPick") { p ->
+            when {
+                title == null -> Shimmer(Modifier.fillMaxSize())
+                p.url != null -> Artwork(p.url, title.name, Modifier.fillMaxSize(), alignment = androidx.compose.ui.BiasAlignment(0f, p.biasY), showFallbackText = false)
+                else -> Box(Modifier.fillMaxSize())
+            }
+        }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val t = blur()
+            if (t <= 0f) return@Canvas
+            if (sample != null) drawImage(
+                sample.blur, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()), alpha = t,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+            drawRect(Color.Black, alpha = TallCover.DIM * t)
+        }
+    }
+}
+
+/** The cover as the box shows it, small: [pixels] ([w] by [h]) for the checks, [blur] for the blurred layer. */
+private class CoverSample(val pixels: IntArray, val w: Int, val h: Int, val blur: androidx.compose.ui.graphics.ImageBitmap)
+
+/** Loads a 64-pixel copy of the cover (the disk copy the picture itself used) and cuts it as the box shows it. */
+@Composable
+private fun rememberCoverSample(url: String?, biasY: Float): CoverSample? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var sample by remember(url, biasY) { mutableStateOf<CoverSample?>(null) }
+    LaunchedEffect(url, biasY) {
+        if (url == null) return@LaunchedEffect
+        val loader = coil3.SingletonImageLoader.get(context)
+        fun request(cachedOnly: Boolean) = coil3.request.ImageRequest.Builder(context).data(url).size(coil3.size.Size(64, 64))
+            .allowHardware(false)
+            .apply { if (cachedOnly) networkCachePolicy(coil3.request.CachePolicy.DISABLED) }.build()
+        var result = loader.execute(request(cachedOnly = true))
+        if (result !is coil3.request.SuccessResult) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.dipash.app.core.design.components.ArtworkLoaded.await(url, timeoutMs = 6_000) }
+            result = loader.execute(request(cachedOnly = false))
+        }
+        val bitmap = (result as? coil3.request.SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
+        sample = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { coverSample(bitmap, biasY) }.getOrNull() }
+    }
+    return sample
+}
+
+private fun coverSample(src: android.graphics.Bitmap, biasY: Float): CoverSample {
+    val win = TallCover.window(src.width, src.height, 1f, TallCover.HEIGHT, biasY)
+    val x = (win[0] * src.width).toInt().coerceIn(0, src.width - 1)
+    val y = (win[1] * src.height).toInt().coerceIn(0, src.height - 1)
+    val cw = ((win[2] - win[0]) * src.width).toInt().coerceIn(1, src.width - x)
+    val ch = ((win[3] - win[1]) * src.height).toInt().coerceIn(1, src.height - y)
+    val crop = android.graphics.Bitmap.createBitmap(src, x, y, cw, ch)
+    val w = 24; val h = (w * TallCover.HEIGHT).toInt()
+    val small = android.graphics.Bitmap.createScaledBitmap(crop, w, h, true)
+    val pixels = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
+    // The blur: down to a few pixels, up to a small size, smoothed twice (so the stretch shows no creases).
+    val bw = TallCover.BLUR_PX; val bh = (bw * TallCover.HEIGHT).toInt()
+    val tiny = android.graphics.Bitmap.createScaledBitmap(small, bw, bh, true)
+    val up = android.graphics.Bitmap.createScaledBitmap(tiny, bw * 4, bh * 4, true)
+    val uw = up.width; val uh = up.height
+    var px = IntArray(uw * uh).also { up.getPixels(it, 0, uw, 0, 0, uw, uh) }
+    repeat(2) { px = boxBlur(px, uw, uh) }
+    val blurred = android.graphics.Bitmap.createBitmap(px, uw, uh, android.graphics.Bitmap.Config.ARGB_8888)
+    return CoverSample(pixels, w, h, blurred.asImageBitmap())
+}
+
+/** A 3 by 3 box blur (edges clamped). */
+private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {
+    val out = IntArray(src.size)
+    for (y in 0 until h) for (x in 0 until w) {
+        var r = 0; var g = 0; var b = 0
+        for (dy in -1..1) for (dx in -1..1) {
+            val p = src[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+            r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF
+        }
+        out[y * w + x] = (0xFF shl 24) or ((r / 9) shl 16) or ((g / 9) shl 8) or (b / 9)
+    }
+    return out
 }
 
 /** Previews only: Robolectric can't draw a WebView, so the previews mark where YouTube's player would be. Never in the app. */
