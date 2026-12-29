@@ -357,7 +357,15 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onNeedReady = vm::needReady, onTmdbSettings = { nav.navigate("tmdb") },
                         onAnother = vm::anotherTonight,
                     )
-                } else
+                } else {
+                // The theme dice (phones): the same roll, Undo and long-press as in Settings → Appearance, saved the same way.
+                // Only the theme changes: Home's view model, rows, daily film and scroll position stay as they are.
+                val diceScope = rememberCoroutineScope()
+                val homeDice = com.dipash.app.core.design.components.rememberThemeDice(
+                    appSettings, androidx.compose.foundation.isSystemInDarkTheme(),
+                    onLook = { l, a -> diceScope.launch { container.settings.chooseLook(l, a) } },
+                    onRestoreLook = { l, a, j -> diceScope.launch { container.settings.restoreLook(l, a, j) } },
+                )
                 CompositionLocalProvider(com.dipash.app.feature.streams.LocalStartingId provides homeStreams.starting, com.dipash.app.core.design.components.LocalCoverPlay provides { t -> streamsVm.autoPlay(com.dipash.app.feature.streams.StreamTarget.forMovie(t)) }) {
                     HomeContent(
                         state, padding, open, vm::toggleWatchlist, vm::refresh, onPlay = { play(it.toPlayable()) },
@@ -374,6 +382,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                         onNeedReady = vm::needReady, onTmdbSettings = { nav.navigate("tmdb") },
                         onAnother = vm::anotherTonight,
                         onPerson = { nav.navigate("person/$it") },
+                        dice = homeDice,
                         scenes = com.dipash.app.feature.home.ScenesUi(
                             moments = homeMoments,
                             picture = { container.moments.picture(it) },
@@ -385,6 +394,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                             },
                         ),
                     )
+                }
                 }
             }
             screen(Tab.Discover.route) {

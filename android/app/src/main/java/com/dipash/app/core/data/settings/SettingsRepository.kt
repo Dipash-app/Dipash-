@@ -432,6 +432,13 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { writeLook(it, look); if (accent != null) it[accentKey] = accent.name; pick.apply(it) }
     }
 
+    /** The user's own pick of a look (Settings, or the theme dice in Settings and on Home): see [LookPick.Chosen]. */
+    suspend fun chooseLook(look: com.dipash.app.core.design.Look, accent: Accent?) = setLook(look, accent, LookPick.Chosen)
+
+    /** The theme dice's Undo and long-press: the look, accent and, when saved, the Journal colours from before the roll. */
+    suspend fun restoreLook(look: com.dipash.app.core.design.Look, accent: Accent, journal: JournalPalette?) =
+        setLook(look, accent, journal?.let { LookPick.Restore(it) } ?: LookPick.Keep)
+
     /**
      * What a theme choice does to the Journal's colours, in the same write (no frame in between). [Keep] for
      * restores and sync; [Chosen] when the user picks a theme, accent or mode or rolls the dice, so with the Journal

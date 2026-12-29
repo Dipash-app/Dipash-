@@ -148,10 +148,10 @@ class SettingsViewModel(
     }
     // The user's own choices: with the Journal on, they also switch its colours to "Your theme" (see LookPick).
     fun setTheme(m: ThemeMode) { viewModelScope.launch { settings.setThemeMode(m, SettingsRepository.LookPick.Chosen) } }
-    fun setLook(look: com.dipash.app.core.design.Look, accent: Accent?) { viewModelScope.launch { settings.setLook(look, accent, SettingsRepository.LookPick.Chosen) } }
+    fun setLook(look: com.dipash.app.core.design.Look, accent: Accent?) { viewModelScope.launch { settings.chooseLook(look, accent) } }
     /** The dice's Undo and long-press: the look, accent and Journal colours from before the roll. */
     fun restoreLook(look: com.dipash.app.core.design.Look, accent: Accent, journal: com.dipash.app.core.data.settings.JournalPalette?) {
-        viewModelScope.launch { settings.setLook(look, accent, journal?.let { SettingsRepository.LookPick.Restore(it) } ?: SettingsRepository.LookPick.Keep) }
+        viewModelScope.launch { settings.restoreLook(look, accent, journal) }
     }
     fun setDns(choice: com.dipash.app.core.network.DnsChoice) { dns?.select(choice) }
     fun setAccent(a: Accent) { viewModelScope.launch { settings.setAccent(a, SettingsRepository.LookPick.Chosen) } }
@@ -1142,55 +1142,25 @@ private fun ThemeDiceRow(
     onRestoreLook: (com.dipash.app.core.design.Look, Accent, com.dipash.app.core.data.settings.JournalPalette?) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    var message by remember { mutableStateOf<String?>(null) }
-    var undoable by remember { mutableStateOf(false) }
-    val back = {
-        com.dipash.app.core.design.ThemeDice.previous?.let { onRestoreLook(it.look, it.accent, it.journal); message = "Back to your previous look"; undoable = false }
-    }
-    androidx.compose.runtime.LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(6_000); message = null } }
+    // The same dice as on Home (core/design/components/ThemeDiceUi.kt).
+    val dice = com.dipash.app.core.design.components.rememberThemeDice(state, systemDark, onLook, onRestoreLook)
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(
                 onClickLabel = "Roll a random theme", onLongClickLabel = "Back to the previous theme",
-                onLongClick = { back() },
-                onClick = {
-                    val roll = com.dipash.app.core.design.ThemeDice.roll(state.look, state.accent, systemDark, journal = state.journalPalette.takeIf { state.journal })
-                    onLook(roll.look, roll.accent); message = roll.name; undoable = true
-                },
+                onLongClick = dice::back, onClick = dice::roll,
             )
             .padding(horizontal = 16.dp, vertical = 12.dp).testTag("themeDice"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DiceIcon(c.primary, Modifier.size(28.dp))
+        com.dipash.app.core.design.components.DiceIcon(c.primary, Modifier.size(28.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text("Theme dice", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
             Text("A random readable look: palette and accent. Long-press to go back.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }
-    message?.let { m ->
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(MaterialTheme.shapes.small)
-                .background(c.surfaceVariant).padding(start = 14.dp, end = 4.dp).testTag("themeDiceMessage"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(m, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
-            if (undoable) TextButton(onClick = { back() }, modifier = Modifier.testTag("themeDiceUndo")) { Text("Undo") }
-        }
-    }
-}
-
-/** A die showing five, drawn in [color]. */
-@Composable
-private fun DiceIcon(color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.minDimension
-        drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.09f))
-        val r = w * 0.085f
-        listOf(0.3f to 0.3f, 0.7f to 0.3f, 0.5f to 0.5f, 0.3f to 0.7f, 0.7f to 0.7f).forEach { (x, y) ->
-            drawCircle(color, r, androidx.compose.ui.geometry.Offset(w * x, w * y))
-        }
-    }
+    com.dipash.app.core.design.components.ThemeDiceMessage(dice, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** A small preview of a mode: the page of the palette it shows, a card and its accent. */

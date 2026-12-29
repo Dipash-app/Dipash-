@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -105,6 +106,8 @@ import com.dipash.app.core.design.components.PosterRow
 import com.dipash.app.core.design.components.PosterRowPlaceholder
 import com.dipash.app.core.design.components.SectionHeader
 import com.dipash.app.core.design.components.Shimmer
+import com.dipash.app.core.design.components.ThemeDiceButton
+import com.dipash.app.core.design.components.ThemeDiceMessage
 import com.dipash.app.core.model.Title
 import com.dipash.app.core.model.TitleType
 import kotlinx.coroutines.delay
@@ -139,11 +142,62 @@ fun HomeContent(
     onTmdbSettings: () -> Unit = {},
     /** One film tonight's "Another". */
     onAnother: () -> Unit = {},
+    /** The theme dice (phones; never on TV): beside the wordmark, its message floating over the page above the bar. */
+    dice: com.dipash.app.core.design.components.ThemeDiceControl? = null,
+) {
+    val homeDice = dice?.takeUnless { com.dipash.app.core.design.components.LocalTv.current }
+    Box(Modifier.fillMaxSize()) {
+        HomeBody(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse, journalExtras,
+            onPerson, onOrganise, yearCard, onNeedReady, onTmdbSettings, onAnother, homeDice)
+        // Over the page, not in it: nothing moves down when it shows. Above the bottom bar, or the system's own bar.
+        if (homeDice != null) {
+            val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            ThemeDiceMessage(
+                homeDice,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = maxOf(contentPadding.calculateBottomPadding(), bar) + 12.dp)
+                    .padding(horizontal = 16.dp).widthIn(max = 560.dp).fillMaxWidth(),
+                floating = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeBody(
+    state: HomeUiState,
+    contentPadding: PaddingValues,
+    onOpen: (Title) -> Unit,
+    onToggleWatchlist: (Title) -> Unit,
+    onRetry: () -> Unit,
+    onPlay: (PlaybackEntry) -> Unit = {},
+    onUpNext: (UpNext) -> Unit = {},
+    /** Films: open the stream page straight away. */
+    onWatch: (Title) -> Unit = onOpen,
+    /** Batch F: small cards at the top of the rows (On this day, Save a memory), only when they exist. */
+    topCards: (@Composable () -> Unit)? = null,
+    /** Batch G: "Your scenes", saved moments after Continue Watching (only when there are some). */
+    scenes: ScenesUi = ScenesUi(),
+    /** Cinema Journal: "Discover more" opens a full catalogue page. */
+    onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
+    /** Cinema Journal: blocks made from your own films (null until loaded, or off). */
+    journalExtras: com.dipash.app.core.data.journal.JournalExtras? = null,
+    onPerson: (Int) -> Unit = {},
+    /** Organise Home rows, offered at the end of Home. */
+    onOrganise: (() -> Unit)? = null,
+    /** Your Year in Film's card (December and January), where the user placed it in Organise Home rows. */
+    yearCard: com.dipash.app.feature.memories.YearCardUi? = null,
+    /** A ready-made row came near the screen: load it (once). */
+    onNeedReady: (String) -> Unit = {},
+    /** A ready-made row needs a TMDB key: open where it's added. */
+    onTmdbSettings: () -> Unit = {},
+    /** One film tonight's "Another". */
+    onAnother: () -> Unit = {},
+    dice: com.dipash.app.core.design.components.ThemeDiceControl? = null,
 ) {
     if (com.dipash.app.core.design.LocalJournal.current) {
         PrefetchArtwork(state.feeds, visiblePerRow = 6) { JournalRows }
         JournalHome(state, contentPadding, onOpen, onToggleWatchlist, onRetry, onPlay, onUpNext, onWatch, topCards, scenes, onBrowse = onBrowse, extras = journalExtras, onPerson = onPerson, onOrganise = onOrganise, yearCard = yearCard,
-            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings, onAnother = onAnother)
+            onNeedReady = onNeedReady, onTmdbSettings = onTmdbSettings, onAnother = onAnother, dice = dice)
         return
     }
     val s = Dipash.spacing
@@ -171,10 +225,22 @@ fun HomeContent(
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + s.xl),
     ) {
         item("hero") {
-            when {
-                f.featured.isNotEmpty() -> Hero(f.featured, state.watchlistIds, glow, onOpen, onWatch, onToggleWatchlist) { heroArt = it }
-                f.loading -> HeroPlaceholder()
-                else -> Spacer(Modifier.statusBarsPadding().height(s.xl))
+            Box {
+                when {
+                    f.featured.isNotEmpty() -> Hero(f.featured, state.watchlistIds, glow, onOpen, onWatch, onToggleWatchlist) { heroArt = it }
+                    f.loading -> HeroPlaceholder()
+                    else -> Spacer(Modifier.statusBarsPadding().height(if (dice != null) maxOf(s.xl, 48.dp) else s.xl))
+                }
+                // The theme dice, at the top beside the DIPASH wordmark and clear of the clock. Over the cover it is white
+                // on a soft dark disc (the wordmark's own veil, made sure of), so it reads on the brightest picture.
+                if (dice != null) {
+                    val overArt = f.featured.isNotEmpty()
+                    ThemeDiceButton(
+                        dice, tint = if (overArt) Color.White else c.primary,
+                        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = s.screen - 12.dp).testTag("homeThemeDice"),
+                        backdrop = if (overArt) Color.Black.copy(alpha = 0.34f) else null, iconSize = 18.dp,
+                    )
+                }
             }
         }
         if (topCards != null) item("topCards") { Column(Modifier.padding(start = s.screen, end = s.screen, top = s.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) { topCards() } }
