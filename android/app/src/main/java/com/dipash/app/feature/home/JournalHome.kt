@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -84,7 +85,8 @@ internal fun JournalHome(
     onWatch: (Title) -> Unit,
     topCards: (@Composable () -> Unit)?,
     scenes: ScenesUi,
-    today: LocalDate = LocalDate.now(),
+    /** The edition's date; null: the day the banner was made for (so the date and the day's film always agree). */
+    today: LocalDate? = null,
     onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
     extras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
@@ -93,8 +95,11 @@ internal fun JournalHome(
     onNeedReady: (String) -> Unit = {},
     onTmdbSettings: () -> Unit = {},
     onAnother: () -> Unit = {},
+    /** The theme dice in the masthead, beside the date (phones). */
+    dice: com.dipash.app.core.design.components.ThemeDiceControl? = null,
 ) {
     val f = state.feeds
+    val today = today ?: f.day ?: LocalDate.now()
     val c = MaterialTheme.colorScheme
     val feature = f.featured.firstOrNull()
     // Films already given a place on the page aren't repeated lower down.
@@ -125,7 +130,7 @@ internal fun JournalHome(
         Modifier.fillMaxSize().testTag("journalHome"), state = list,
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 32.dp),
     ) {
-        item("masthead") { Masthead(today) }
+        item("masthead") { Masthead(today, dice) }
         if (topCards != null) item("topCards") { Column(Modifier.padding(start = Edge, end = Edge, top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { topCards() } }
         // Your Year in Film (December and January): near the top, as an invitation; hidden in Organise Home rows hides it.
         state.yearCard?.let { y -> if (yearCard != null) item("year") {
@@ -209,9 +214,13 @@ internal fun JournalHome(
 internal val Edge = 22.dp
 internal val Gap = 44.dp
 
-/** "SUNDAY, 20 DECEMBER" over a thin rule; the edition number is the day of the year. */
+/**
+ * "SUNDAY, 20 DECEMBER" over a thin rule; the edition number is the day of the year. With [dice], a quiet die in the
+ * accent colour ends the "Dipash." line; a long date on a narrow screen or with large text wraps (two lines at most)
+ * rather than running into it or the name.
+ */
 @Composable
-private fun Masthead(today: LocalDate) {
+private fun Masthead(today: LocalDate, dice: com.dipash.app.core.design.components.ThemeDiceControl? = null) {
     val c = MaterialTheme.colorScheme
     val date = remember(today) { today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())).uppercase() }
     Column(
@@ -219,10 +228,22 @@ private fun Masthead(today: LocalDate) {
             .statusBarsPadding().padding(start = Edge, end = Edge, top = 18.dp, bottom = 22.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("Dipash", style = TextStyle(fontFamily = SerifDisplay, fontSize = 34.sp, lineHeight = 36.sp), color = c.onBackground)
-            Text(".", style = TextStyle(fontFamily = SerifDisplay, fontSize = 34.sp, lineHeight = 36.sp), color = c.primary)
-            Spacer(Modifier.weight(1f))
-            Text(date, style = Kicker, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+            Text("Dipash", style = TextStyle(fontFamily = SerifDisplay, fontSize = 34.sp, lineHeight = 36.sp), color = c.onBackground,
+                maxLines = 1, softWrap = false, modifier = Modifier.testTag("mastheadName"))
+            Text(".", style = TextStyle(fontFamily = SerifDisplay, fontSize = 34.sp, lineHeight = 36.sp), color = c.primary, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                date, style = Kicker, color = c.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(bottom = 6.dp).testTag("mastheadDate"),
+            )
+            if (dice != null) {
+                // The 48 dp target reaches past the text's edge, so the die itself lines up with the page's margin.
+                com.dipash.app.core.design.components.ThemeDiceButton(
+                    dice, tint = c.primary, iconSize = 18.dp,
+                    modifier = Modifier.padding(start = 2.dp).offset(x = 15.dp, y = 9.dp).testTag("homeThemeDice"),
+                )
+            }
         }
         HorizontalDivider(Modifier.padding(top = 12.dp), color = c.outline, thickness = 0.5.dp)
         Text("THE DAILY EDITION · Nº ${today.dayOfYear.toString().padStart(3, '0')}", style = Kicker, color = c.primary, modifier = Modifier.padding(top = 12.dp))

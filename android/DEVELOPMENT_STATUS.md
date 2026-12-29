@@ -2,6 +2,45 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.19 (not built yet): Theme dice on Home
+Owner: "Wait, the theme dice like Audioyam can be there on home screen". Phones only; the TV homes don't show it.
+- **Where**: Journal Home, a small die in the accent colour at the end of the "Dipash." line beside the date; classic Home, top right
+  beside the DIPASH wordmark, white on a soft dark disc so it reads over the brightest cover, below the status bar. 48 dp target; spoken
+  as "Theme dice", "Roll a random theme", long-press "Back to the previous theme".
+- **What**: the same dice as Settings → Appearance, now one shared piece (`core/design/components/ThemeDiceUi.kt`: `rememberThemeDice`,
+  `ThemeDiceButton`, `ThemeDiceMessage`, `DiceIcon`) used by both. A tap rolls a random readable look at once and names it with Undo
+  (about 6 s); Undo or a long-press brings back the look, accent and the exact Journal palette. With the Journal on, a roll switches it
+  to "Your theme" so it shows (same `SettingsRepository.chooseLook` / `restoreLook` writes as Settings). The Settings row looks the same.
+- On Home the message floats over the page above the bottom bar (and the system's bar), so nothing moves down.
+- **Kept**: a roll only changes colours. MainActivity re-themes by recomposing (no recreate), the Journal/classic choice doesn't
+  change, and `HomeViewModel`'s settings flow is `homeLayout` with `distinctUntilChanged`, so no reload, the same daily film and the
+  same scroll position (tested on both Homes).
+- Masthead: the date wraps to two lines (then ellipsis) instead of running into the name or the die (360 dp, 1.3x text, "Wednesday,
+  30 September" tested). One quick turn of the die on a roll, none with the system's animations off; nothing moves while idle.
+- **Untried on a device.** Previews: `HomeDiceShotsTest` (Journal and classic before/after a roll, a bright cover, 360 dp at 1.3x;
+  pictures only with -Proborazzi.test.record=true).
+- Tests: 1032, all passing (plain run; +17: `HomeThemeDiceTest` 10, `HomeDiceShotsTest` 7).
+
+## After 2.13.19 (not built yet): Daily Edition lead changes every day
+Owner's report on 2.13.19: "The daily edition movie stays the same". Cause: Home shows the saved copy at once, and every fresh banner
+then kept the slide on screen first (`HeroLogic.keepFirst`, there so nothing is swapped under the user). The result was saved again, so
+the saved copy's first title led every day; it only changed once that film was finished or became tonight's film. The day-seeded pick
+worked but its first title never reached slot one.
+- **One lead per calendar day** (the phone's local date), the same all day across reopening and refreshes, another the next day.
+- **No visible swap**: a saved copy from an earlier day gets the new lead before it is drawn, chosen from its other banner titles (then
+  its popular rows); fresh rows keep it for the rest of the day. With no saved copy, the first fresh pick becomes the day's lead.
+- **No repeats**: the last 14 days' leads (date and title id, a few hundred bytes in `files/home/leads.json`, this device only, never sent
+  anywhere) are skipped while anything else can lead; finished films, tonight's film and titles without wide art never lead. If every
+  candidate led recently, the one led longest ago leads.
+- **Left open past midnight**: back in front on a new day, the lead, the masthead date and the edition number change together (the
+  masthead now shows the banner's day, `HomeFeeds.day`, not the clock at drawing time), then rows reload quietly. Works offline (the new
+  lead comes from what is on screen). A clock or time zone that goes back turns the page too; leads dated after today are dropped.
+- Same feed for the classic Home banner and both TV homes. The classic phone banner goes back to its first slide when a new day's lead
+  arrives; its other slides keep their order for the opening. The Journal's extra blocks are now asked for the banner's day.
+- **Untried on a device**; no preview (nothing new is drawn).
+- Tests: 1015, all passing (plain run; +8: `DailyLeadTest`. The first test, a saved copy from yesterday led by A with A among the
+  fresh rows, failed on 2.13.19's code before the fix).
+
 ## 2.13.19 (versionCode 76; owner said "Build"): "Zoomed trailer" (opt-in; knowingly departs from YouTube's player rules at the owner's request)
 The owner was asked "Should I add the 'Zoomed trailer' setting to the Android phone app, knowing it breaks YouTube's player rules?" and
 answered "Yes". This one opt-in setting is that exception; the default (normal) mode below still follows YouTube's rules, and every other

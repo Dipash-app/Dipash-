@@ -107,13 +107,15 @@ internal fun TvJournalHome(
     extras: JournalExtras?,
     onPerson: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    today: LocalDate = LocalDate.now(),
+    /** The edition's date; null: the day the banner was made for (so the date and the day's film always agree). */
+    today: LocalDate? = null,
     onOrganise: () -> Unit = {},
     onYear: (Int, Boolean) -> Unit = { _, _ -> },
     onNeedReady: (String) -> Unit = {},
     onTmdbSettings: () -> Unit = {},
     onAnother: () -> Unit = {},
 ) {
+    val today = today ?: state.feeds.day ?: LocalDate.now()
     val c = MaterialTheme.colorScheme
     val blocks = remember(state, extras, today) { tvJournalBlocks(state, extras, today) }
     val feature = (blocks.firstOrNull() as? TvJournalBlock.Top)?.feature
