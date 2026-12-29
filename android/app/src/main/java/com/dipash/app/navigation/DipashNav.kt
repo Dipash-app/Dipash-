@@ -305,7 +305,7 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
             screen(Tab.Home.route) {
                 val vm = viewModel { HomeViewModel(container.metadata, container.library, container.playback, container.addons, container.tmdb, container.homeFeeds,
                     layoutFlow = container.settings.settings.map { it.homeLayout }, yearCard = container.yearOffer.year, readyRows = container.readyRows,
-                    tonightStore = container.tonightStore) }
+                    tonightStore = container.tonightStore, leadStore = container.dailyLeads) }
                 // A key added (or removed) changes what TMDB's ready-made rows can show: ask them again.
                 val tmdbOn by container.tmdb.connected.collectAsStateWithLifecycle()
                 LaunchedEffect(tmdbOn) { vm.retryReady() }
@@ -315,8 +315,9 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 LaunchedEffect(netBack) { if (netBack != netAtStart) vm.retryReady() }
                 val yearCard = remember { com.dipash.app.feature.memories.YearCardUi({ nav.navigate("year/$it") }, container.yearOffer::dismiss) }
                 val state by vm.state.collectAsStateWithLifecycle()
-                // Back in front (a TV left on overnight): One film tonight checks whether a new evening has begun.
-                androidx.lifecycle.compose.LifecycleResumeEffect(vm) { vm.recheckTonight(); onPauseOrDispose { } }
+                // Back in front (a TV left on overnight): One film tonight checks whether a new evening has begun, and
+                // past midnight the Daily Edition turns to the new day (its lead and its date together).
+                androidx.lifecycle.compose.LifecycleResumeEffect(vm) { vm.onResume(); onPauseOrDispose { } }
                 // Organise Home rows says when an added row is hidden for now (its titles are all on Home already).
                 LaunchedEffect(state) {
                     val t = state.readyTitles(state.order(tv).map { it.id })
@@ -335,11 +336,13 @@ fun DipashNav(version: String, onRouteChange: (String?) -> Unit) {
                 val tvJournal = com.dipash.app.core.design.LocalTvJournal.current
                 val journalOn = (journal && !tv) || tvJournal
                 val journalFeature = state.feeds.featured.firstOrNull()
+                // The edition's day is the banner's (see HomeFeeds.day), so its blocks change with the day's film.
+                val journalDay = state.feeds.day ?: java.time.LocalDate.now()
                 val journalExtras by androidx.compose.runtime.produceState(
-                    if (journalOn) container.journalEditions.peek(state.watchlist, journalFeature) else null,
-                    journalOn, state.watchlist.size, journalFeature?.id, state.feeds.loading,
+                    if (journalOn) container.journalEditions.peek(state.watchlist, journalFeature, journalDay) else null,
+                    journalOn, state.watchlist.size, journalFeature?.id, state.feeds.loading, journalDay,
                 ) {
-                    value = if (journalOn && !state.feeds.loading) runCatching { container.journalEditions.load(state.watchlist, journalFeature) }.getOrNull() else null
+                    value = if (journalOn && !state.feeds.loading) runCatching { container.journalEditions.load(state.watchlist, journalFeature, journalDay) }.getOrNull() else null
                 }
                 // TV: its own Home, made for the remote (feature/tv); phones and tablets keep theirs.
                 if (tv) CompositionLocalProvider(com.dipash.app.feature.tv.LocalTvMenu provides openMenu) {

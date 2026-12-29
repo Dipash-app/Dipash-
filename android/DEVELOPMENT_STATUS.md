@@ -2,6 +2,26 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.19 (not built yet): Daily Edition lead changes every day
+Owner's report on 2.13.19: "The daily edition movie stays the same". Cause: Home shows the saved copy at once, and every fresh banner
+then kept the slide on screen first (`HeroLogic.keepFirst`, there so nothing is swapped under the user). The result was saved again, so
+the saved copy's first title led every day; it only changed once that film was finished or became tonight's film. The day-seeded pick
+worked but its first title never reached slot one.
+- **One lead per calendar day** (the phone's local date), the same all day across reopening and refreshes, another the next day.
+- **No visible swap**: a saved copy from an earlier day gets the new lead before it is drawn, chosen from its other banner titles (then
+  its popular rows); fresh rows keep it for the rest of the day. With no saved copy, the first fresh pick becomes the day's lead.
+- **No repeats**: the last 14 days' leads (date and title id, a few hundred bytes in `files/home/leads.json`, this device only, never sent
+  anywhere) are skipped while anything else can lead; finished films, tonight's film and titles without wide art never lead. If every
+  candidate led recently, the one led longest ago leads.
+- **Left open past midnight**: back in front on a new day, the lead, the masthead date and the edition number change together (the
+  masthead now shows the banner's day, `HomeFeeds.day`, not the clock at drawing time), then rows reload quietly. Works offline (the new
+  lead comes from what is on screen). A clock or time zone that goes back turns the page too; leads dated after today are dropped.
+- Same feed for the classic Home banner and both TV homes. The classic phone banner goes back to its first slide when a new day's lead
+  arrives; its other slides keep their order for the opening. The Journal's extra blocks are now asked for the banner's day.
+- **Untried on a device**; no preview (nothing new is drawn).
+- Tests: 1015, all passing (plain run; +8: `DailyLeadTest`. The first test, a saved copy from yesterday led by A with A among the
+  fresh rows, failed on 2.13.19's code before the fix).
+
 ## 2.13.19 (versionCode 76; owner said "Build"): "Zoomed trailer" (opt-in; knowingly departs from YouTube's player rules at the owner's request)
 The owner was asked "Should I add the 'Zoomed trailer' setting to the Android phone app, knowing it breaks YouTube's player rules?" and
 answered "Yes". This one opt-in setting is that exception; the default (normal) mode below still follows YouTube's rules, and every other

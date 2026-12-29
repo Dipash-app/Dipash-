@@ -79,6 +79,8 @@ class AppContainer(context: Context) {
     /** Optional: only used once the user adds their own TMDB key. */
     /** One film tonight: the evening's choice, kept on this device only (not backed up: it's only tonight's). */
     val tonightStore by lazy { com.dipash.app.core.data.home.TonightStore(java.io.File(context.filesDir, "tonight.json")) }
+    /** The Daily Edition's recent leads (dates and title ids), on this device only. */
+    val dailyLeads by lazy { com.dipash.app.feature.home.DailyLeadStore(context.filesDir.resolve("home/leads.json")) }
 
     /** Ready-made rows Home has loaded but isn't showing, because their titles are all on Home already. */
     val readyHiddenNow = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())

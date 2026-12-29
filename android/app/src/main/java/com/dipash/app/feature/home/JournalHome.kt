@@ -84,7 +84,8 @@ internal fun JournalHome(
     onWatch: (Title) -> Unit,
     topCards: (@Composable () -> Unit)?,
     scenes: ScenesUi,
-    today: LocalDate = LocalDate.now(),
+    /** The edition's date; null: the day the banner was made for (so the date and the day's film always agree). */
+    today: LocalDate? = null,
     onBrowse: (com.dipash.app.feature.discover.BrowseSpec) -> Unit = {},
     extras: com.dipash.app.core.data.journal.JournalExtras? = null,
     onPerson: (Int) -> Unit = {},
@@ -95,6 +96,7 @@ internal fun JournalHome(
     onAnother: () -> Unit = {},
 ) {
     val f = state.feeds
+    val today = today ?: f.day ?: LocalDate.now()
     val c = MaterialTheme.colorScheme
     val feature = f.featured.firstOrNull()
     // Films already given a place on the page aren't repeated lower down.

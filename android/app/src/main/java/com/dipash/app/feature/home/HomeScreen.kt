@@ -338,6 +338,11 @@ private fun Hero(
         }
     }
     LaunchedEffect(pager.settledPage, featured) { onArtwork(featured.getOrNull(pager.settledPage)?.background) }
+    // A new day's lead (Home left open past midnight): the banner starts again from it, rather than staying on
+    // yesterday's lead wherever the pager followed it to. The other slides keep their order.
+    val lead = featured.firstOrNull()?.id
+    var shownLead by remember { mutableStateOf(lead) }
+    LaunchedEffect(lead) { if (lead != shownLead) { shownLead = lead; if (featured.isNotEmpty()) pager.scrollToPage(0) } }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth > 600.dp
         // TV: a lower banner, so the first row already peeks in from the bottom of the screen.

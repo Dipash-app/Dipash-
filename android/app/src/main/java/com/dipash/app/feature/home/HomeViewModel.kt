@@ -46,6 +46,12 @@ data class HomeFeeds(
     val trendingSeries: List<Title> = emptyList(),
     val newReleases: List<Title> = emptyList(),
     val topRated: List<Title> = emptyList(),
+    /**
+     * The edition's day (the phone's local date) these rows, and the banner's first slide, were made for: the Journal's
+     * masthead shows this date and number, so the date never changes without the film, or the film without the date.
+     * Null: nothing to show yet.
+     */
+    val day: LocalDate? = null,
 )
 
 /** The next episode of a show the user is watching. */
@@ -115,7 +121,12 @@ class HomeViewModel(
     /** One film tonight's choice for the evening, kept on this device (null keeps it only while the app runs). */
     private val tonightStore: com.dipash.app.core.data.home.TonightStore = com.dipash.app.core.data.home.TonightStore(null),
     private val clock: () -> java.time.LocalDateTime = java.time.LocalDateTime::now,
+    /** The Daily Edition's recent leads, kept on this device (null file: only while the app runs). */
+    private val leadStore: DailyLeadStore = DailyLeadStore(null),
 ) : ViewModel() {
+    /** The Daily Edition's lead history is written one write at a time, in order (an older one never wins). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val leadWrites = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
     private val layout = MutableStateFlow(HomeLayout())
     private val catalogs = MutableStateFlow<List<AddonCatalog>>(emptyList())
     private val feeds = MutableStateFlow(HomeFeeds())
@@ -305,6 +316,21 @@ class HomeViewModel(
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { updateTonight() }
     }
 
+    /**
+     * Home is back in front. Left open (or in memory) past midnight, the page turns to the new day's edition: its new
+     * lead and its date together, chosen from what is on screen (so it works offline too), then rows load again quietly.
+     */
+    fun onResume() {
+        recheckTonight()
+        viewModelScope.launch {
+            val day = today()
+            val shown = feeds.value.day ?: return@launch
+            if (shown == day) return@launch
+            turnTheDay(day, finishedSoon())
+            refresh()
+        }
+    }
+
     /** "Another": the next of the evening's few others (the button is gone when none is left). */
     fun anotherTonight() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { updateTonight { com.dipash.app.core.data.home.Tonight.another(it) } }
@@ -429,6 +455,59 @@ class HomeViewModel(
 
     /** The saved Home from the last launch, shown until fresh rows replace it; null when there is none. */
     private var saved: HomeFeeds? = null
+
+    /** The Daily Edition's recent leads (read once off the main thread, then kept here; main thread only). */
+    private var leadHistory: List<Lead>? = null
+
+    private suspend fun leads(): List<Lead> =
+        leadHistory ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { leadStore.read() }.also { leadHistory = it }
+
+    /** Remembers [id] as [day]'s lead (on this device), unless it already is. */
+    private suspend fun keepLead(day: Long, id: String) {
+        val history = leads()
+        if (DailyLead.of(history, day) == id) return
+        val next = DailyLead.record(history, day, id)
+        leadHistory = next
+        viewModelScope.launch(leadWrites) { leadStore.write(next) }
+    }
+
+    /** Films finished, for choosing a lead before anything is drawn: a local read, bounded (empty if it's slow). */
+    private suspend fun finishedSoon(): Set<String> =
+        kotlinx.coroutines.withTimeoutOrNull(TONIGHT_WAIT_MS) { finishedFilms() }.orEmpty()
+
+    private suspend fun finishedFilms(): Set<String> =
+        runCatching { playback.portable() }.getOrDefault(emptyList()).filter { it.finished && ':' !in it.key }.map { it.key }.toSet()
+
+    /**
+     * [f] (made for [fromDay], an epoch day) as [day]'s edition. Its lead is [day]'s lead if one was already chosen and
+     * is here; else, made for that same day, its first slide stays; else (made on an earlier day, or a later one after
+     * the clock went back) a new lead from its banner's other titles (then its popular rows), skipping recent leads.
+     * Titles in [exclude] (finished, tonight's film) never lead. The choice is remembered for the rest of the day.
+     */
+    private suspend fun forToday(f: HomeFeeds, fromDay: Long?, day: LocalDate, exclude: Set<String>): HomeFeeds {
+        val d = day.toEpochDay()
+        val history = leads()
+        val banner = f.featured
+        val more = f.trendingMovies + f.trendingSeries
+        fun ok(t: Title) = t.background != null && t.id !in exclude
+        val lead = DailyLead.of(history, d)?.let { id -> (banner + more).firstOrNull { it.id == id && ok(it) } }
+            ?: banner.firstOrNull()?.takeIf { fromDay == d && ok(it) }
+            ?: DailyLead.choose(listOf(banner.drop(1), more), banner, history, d, exclude)
+            ?: return f.copy(day = day)
+        keepLead(d, lead.id)
+        return f.copy(
+            day = day, featured = DailyLead.lead(banner, lead),
+            trendingMovies = f.trendingMovies.filter { it.id != lead.id }, trendingSeries = f.trendingSeries.filter { it.id != lead.id },
+        )
+    }
+
+    /** What's on screen (and the saved copy still waiting under it), made for another day, becomes [day]'s edition. */
+    private suspend fun turnTheDay(day: LocalDate, exclude: Set<String>) {
+        leads() // read first, so what's on screen is taken as it is now
+        val shown = feeds.value
+        if (shown.hasRows && shown.day != null && shown.day != day) feeds.value = forToday(shown, shown.day.toEpochDay(), day, exclude + notInBanner())
+        saved?.let { s -> if (s.day != day) saved = forToday(s, s.day?.toEpochDay(), day, exclude + notInBanner()) }
+    }
     private var loadJob: kotlinx.coroutines.Job? = null
 
     private fun start() {
@@ -466,7 +545,7 @@ class HomeViewModel(
             val s = async { runCatching { api.trending(TitleType.Series) }.getOrNull().orEmpty() }
             m.await() to s.await()
         } }
-        val finished = async { runCatching { playback.portable() }.getOrDefault(emptyList()).filter { it.finished && ':' !in it.key }.map { it.key }.toSet() }
+        val finished = async { finishedFilms() }
         val feedsFor = mapOf(
             Slot.Movies to Feed.Popular(TitleType.Movie), Slot.Series to Feed.Popular(TitleType.Series),
             Slot.Fresh to Feed.Year(TitleType.Movie, day.year), Slot.Top to Feed.TopRated(TitleType.Movie),
@@ -480,10 +559,15 @@ class HomeViewModel(
         }
         val pending = feedsFor.filterKeys { it !in skip }.mapValues { (_, feed) -> async { load(feed) } }
 
+        // A refresh on a new day (or left open past midnight): the page turns to today's edition before new rows land.
+        if (savedRead == null) turnTheDay(day, kotlinx.coroutines.withTimeoutOrNull(TONIGHT_WAIT_MS) { finished.await() }.orEmpty())
         // The saved copy first, if nothing newer is on screen.
         savedRead?.await()?.let { copy ->
-            // Before it's drawn: tonight's film isn't also a banner slide.
-            val shown = copy.feeds.let { f -> f.copy(featured = f.featured.filter { it.id !in notInBanner() }) }
+            // Before it's drawn: tonight's film isn't also a banner slide, and a copy from another day gets today's lead
+            // (so the Daily Edition changes every day, and nothing is swapped under the user).
+            val out = notInBanner()
+            val exclude = kotlinx.coroutines.withTimeoutOrNull(TONIGHT_WAIT_MS) { finished.await() }.orEmpty() + out
+            val shown = forToday(copy.feeds.let { f -> f.copy(featured = f.featured.filter { it.id !in out }) }, copy.day, day, exclude)
             saved = shown
             if (!feeds.value.hasRows) feeds.value = shown
         }
@@ -503,13 +587,34 @@ class HomeViewModel(
                 trendingSeries = (rows[Slot.Series] ?: base?.trendingSeries.orEmpty()).filter { it.id !in ids },
                 newReleases = rows[Slot.Fresh] ?: base?.newReleases.orEmpty(),
                 topRated = rows[Slot.Top] ?: base?.topRated.orEmpty(),
+                day = day,
             )
         }
 
-        suspend fun cinemetaHero(): List<Title> = tonightKnown().let { HeroLogic.keepFirst(
-            feeds.value.featured.firstOrNull(),
+        /**
+         * A banner made from fresh titles ([next]) with today's lead first: the slide on screen when it is today's (so
+         * nothing jumps), else today's lead already chosen (if it's here), else the first title not led recently.
+         */
+        suspend fun withLead(next: List<Title>): List<Title> {
+            val d = day.toEpochDay()
+            val fin = finished.await()
+            val shown = feeds.value
+            val first = shown.featured.firstOrNull()
+            val out = if (first != null && shown.day == day) HeroLogic.keepFirst(first, next, fin)
+            else {
+                val history = leads()
+                val exclude = fin + notInBanner()
+                val more = rows[Slot.Movies].orEmpty() + rows[Slot.Series].orEmpty()
+                val lead = DailyLead.of(history, d)?.let { id -> (next + more).firstOrNull { it.id == id && it.background != null && it.id !in exclude } }
+                    ?: DailyLead.choose(listOf(next), next, history, d, exclude)
+                if (lead == null) next else DailyLead.lead(next, lead)
+            }
+            out.firstOrNull()?.let { keepLead(d, it.id) }
+            return out
+        }
+
+        suspend fun cinemetaHero(): List<Title> = tonightKnown().let { withLead(
             HeroLogic.pick(rows[Slot.Movies].orEmpty(), rows[Slot.Series].orEmpty(), rows[Slot.Fresh].orEmpty(), null, null, finished.await() + notInBanner(), day, openSeed) { _, _ -> null },
-            finished.await(),
         ) }
 
         var upgrade: kotlinx.coroutines.Job? = null
@@ -527,7 +632,7 @@ class HomeViewModel(
                     // TMDB's trending titles (asked at the start) join within the cap, the slide on screen kept.
                     val better = kotlinx.coroutines.withTimeoutOrNull(trendingCapMs) { trending.await()?.let { withTrending(it, rows, finished.await() + notInBanner(), day) } }
                     if (!better.isNullOrEmpty()) {
-                        hero = HeroLogic.keepFirst(feeds.value.featured.firstOrNull(), better, finished.await())
+                        hero = withLead(better)
                         publish(loading = feeds.value.loading)
                     }
                 }
