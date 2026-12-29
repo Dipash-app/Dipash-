@@ -4,7 +4,7 @@
 - **Repo:** `Dipash-app/Dipash-` (moved from dipash-app/dipash-; pushes still work). In this session it is checked out at `/home/user/dipash-`, branch `main`.
   - `android/` is the Android app (current release line 2.x).
   - `ios/` is the iOS app: SwiftUI, iOS 17, MobileVLCKit 3.6 through CocoaPods, XcodeGen `project.yml`, built on Codemagic.
-- **Old repo** `drdilips1/bytewatch-stremio-addon`: don't touch.
+- **The owner's old add-on repository** (bytewatch-stremio-addon): don't touch.
 - **iOS docs:**
   - `ios/DEVELOPMENT_STATUS.md` has an honest status for each version.
   - `ios/PARITY.md` is the full iOS-vs-Android checklist (444 features).
