@@ -2,6 +2,13 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.20 (not built yet): theme dice taken off Home for now
+The owner said "Leave dice out for now" after 2.13.20, so the dice no longer shows on either phone Home (Journal or
+classic). It stays in Settings → Appearance → Theme dice, as before 2.13.20. Only DipashNav changed: it no longer hands
+the dice to Home. The shared dice code (ThemeDiceUi.kt) and its tests stay, since Settings uses it and Home can get it
+back by passing it again. The Journal masthead keeps the 2.13.20 date wrapping (a long date wraps instead of crowding).
+Not tried on a device.
+
 ## 2.13.20 (versionCode 77; owner said "Build when dice is ready"): Theme dice on Home
 Built from ca9fefd by the key window (phone and -noai, permanent certificate), together with the Daily Edition fix and the licence notice: 1032 tests, 0 failures. Not yet tried by the owner on a phone.
 Owner: "Wait, the theme dice like Audioyam can be there on home screen". Phones only; the TV homes don't show it.
