@@ -2,7 +2,8 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
-## After 2.13.19 (not built yet): Theme dice on Home
+## 2.13.20 (versionCode 77; owner said "Build when dice is ready"): Theme dice on Home
+Built from ca9fefd by the key window (phone and -noai, permanent certificate), together with the Daily Edition fix and the licence notice: 1032 tests, 0 failures. Not yet tried by the owner on a phone.
 Owner: "Wait, the theme dice like Audioyam can be there on home screen". Phones only; the TV homes don't show it.
 - **Where**: Journal Home, a small die in the accent colour at the end of the "Dipash." line beside the date; classic Home, top right
   beside the DIPASH wordmark, white on a soft dark disc so it reads over the brightest cover, below the status bar. 48 dp target; spoken
@@ -21,7 +22,7 @@ Owner: "Wait, the theme dice like Audioyam can be there on home screen". Phones 
   pictures only with -Proborazzi.test.record=true).
 - Tests: 1032, all passing (plain run; +17: `HomeThemeDiceTest` 10, `HomeDiceShotsTest` 7).
 
-## After 2.13.19 (not built yet): Daily Edition lead changes every day
+## 2.13.20 (versionCode 77; owner said "Build when dice is ready"): Daily Edition lead changes every day
 Owner's report on 2.13.19: "The daily edition movie stays the same". Cause: Home shows the saved copy at once, and every fresh banner
 then kept the slide on screen first (`HeroLogic.keepFirst`, there so nothing is swapped under the user). The result was saved again, so
 the saved copy's first title led every day; it only changed once that film was finished or became tonight's film. The day-seeded pick
