@@ -1,0 +1,17 @@
+Copyright © 2026 the Dipash project. All rights reserved.
+
+This code is public to view only. No permission is given to copy, modify, reuse or redistribute it.
+
+Third-party parts
+
+The notice above covers only the Dipash project's own code. These parts belong to their authors and stay under
+their own licences; the Dipash project doesn't claim them:
+
+- VLCKit and libVLC (VideoLAN), used by the iPhone, iPad, Apple TV and Mac apps through CocoaPods: GNU LGPL 2.1 or later.
+- FFmpeg, through the Jellyfin Media3 FFmpeg decoder in the Android app: GNU LGPL 2.1 or later.
+- The DM Serif Display and Manrope fonts: SIL Open Font License 1.1. Their licence texts sit next to the font files
+  (ios/Dipash/Resources/Fonts and android/app/src/main/assets/licenses).
+- AndroidX, Jetpack Compose, Media3, Room, WorkManager, Kotlin and kotlinx libraries, OkHttp, Coil, smbj and dcerpc:
+  Apache License 2.0.
+- Google Cast SDK and ML Kit: Google's own terms.
+- Other libraries fetched at build time by Gradle or CocoaPods: their own licences.

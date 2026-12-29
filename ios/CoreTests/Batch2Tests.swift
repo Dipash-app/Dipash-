@@ -24,8 +24,8 @@ func runBatch2Tests() {
     check((try? trakt.saveApp(clientId: "short", clientSecret: String(repeating: "b", count: 64))) == nil, "trakt rejects bad id")
     try? trakt.saveApp(clientId: String(repeating: "a", count: 64), clientSecret: String(repeating: "b", count: 64))
     check(trakt.hasApp && ts.get("trakt_client_id")?.count == 64, "trakt app saved under Android's names")
-    ts.put("trakt_access", "x"); ts.put("trakt_user", "dilip")
-    check(trakt.isConnected && trakt.user == "dilip", "trakt sign-in from Android works")
+    ts.put("trakt_access", "x"); ts.put("trakt_user", "sam")
+    check(trakt.isConnected && trakt.user == "sam", "trakt sign-in from Android works")
     trakt.signOut()
     check(!trakt.isConnected && trakt.hasApp, "sign out keeps the app")
 
