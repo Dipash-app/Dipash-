@@ -25,6 +25,8 @@ final class AppModel: ObservableObject, PortableHost {
     let readyRows: ReadyRowsStore
     /// One film tonight's choice for the evening (one small file on this device; not in backups, setup or sync).
     let tonightStore: TonightStore
+    /// The Daily Edition's recent leads (dates and title ids; home/leads.json, this device only, never sent anywhere).
+    let dailyLeads: DailyLeadStore
     /// Organise Home rows: the order, names and hidden rows (stored in settings.json as `homeRows`).
     @Published private(set) var homeLayout: HomeLayout
     /// Batch E: keywords of finished titles for Déjà vu (kept for good).
@@ -108,6 +110,7 @@ final class AppModel: ObservableObject, PortableHost {
         homeFeeds = HomeFeedCache(file: caches.appendingPathComponent("home", isDirectory: true).appendingPathComponent("feeds.json"))
         readyRows = ReadyRowsStore(dir: caches.appendingPathComponent("home", isDirectory: true).appendingPathComponent("ready-rows", isDirectory: true))
         tonightStore = TonightStore(file: base.appendingPathComponent("tonight.json"))
+        dailyLeads = DailyLeadStore(file: base.appendingPathComponent("home", isDirectory: true).appendingPathComponent("leads.json"))
         keywords = KeywordStore(file: base.appendingPathComponent("keywords.json"))
         wikidata = Wikidata(dir: caches.appendingPathComponent("wikidata", isDirectory: true),
                             version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1")

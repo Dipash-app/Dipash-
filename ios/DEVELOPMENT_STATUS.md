@@ -7,6 +7,38 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.13.0 build 31 (iPhone/iPad) and Apple TV build 15: the iPhone catch-up with the Android phone app.
 - Apple TV 0.14.0 build 16: the Apple TV catch-up with the iPhone app (the "Apple TV 0.14.0" sections below).
 
+## After 0.14.1 (not built yet): Daily Edition lead changes every day (iPhone, iPad, Apple TV)
+The owner's Android report "The daily edition movie stays the same" (fixed there in 2.13.20) was the same on iPhone, iPad
+and Apple TV. Cause: Home drew the saved copy as it was, every fresh banner kept the slide on screen first
+(`HeroLogic.keepFirst`) and the result was saved again, so one title led day after day. The saved copy kept no day, the
+banner's "day" was a UTC day, and the Journal's masthead read the clock when drawn, so after midnight the date could
+change while the old film stayed. Ported from Android's `DailyLead`:
+- **One lead per calendar day** (the device's local date), the same all day across reopening and refreshes, another the
+  next day. Same feed for the classic Home banner, the Journal, and both Apple TV Homes (classic hero and Journal feature).
+- **No visible swap**: a saved copy from another day gets the new lead before it is drawn, chosen from its other banner
+  titles (then its popular rows); fresh rows keep it for the rest of the day. With no saved copy, the first fresh pick
+  becomes the day's lead. The saved Home now keeps its day (`day` in Caches/home/feeds.json; an older copy without it
+  still reads and gets a new lead).
+- **No repeats**: the last 14 days' leads (date and title id, a few hundred bytes in Application Support
+  `Dipash/home/leads.json`, the same JSON shape as Android's `files/home/leads.json`; this device only, never sent
+  anywhere, not in backups or Send my setup) are skipped while anything else can lead; finished films, tonight's film and
+  titles without wide art never lead. If every candidate led recently, the one led longest ago leads.
+- **Left open past midnight**: back in front (scenePhase active) on a new day, the lead, the masthead date and the edition
+  number change together, then rows load again quietly. Works offline (the new lead comes from what is on screen). One
+  value, `HomeModel.day`, drives the masthead date and number on iPhone, iPad and Apple TV and the Journal's extra
+  blocks (asked for that day). A clock or time zone that goes back turns the page too; leads dated after today are
+  dropped and never hold a title back.
+- The classic iPhone banner and the classic Apple TV hero go back to the first slide when a new day's lead arrives; the
+  other slides keep their order for the launch.
+- **Differs from Android:** Home loads one at a time now (a refresh or a new day seen while a load runs waits for it and
+  loads again after), where Android cancels the running load. Logic is in Core (`DailyLead.swift`: `DailyLead`,
+  `DailyEdition`, `DailyLeadStore`); HomeModel only calls it.
+- **Untested on a device** (no iPhone, iPad or Apple TV here; nothing new is drawn, so no preview): the midnight turn on
+  a real scene phase change and the pager going back to the first slide are compile-checked only.
+- Core tests on Linux: 1997/1997 (+56, `CoreTests/DailyLeadTests.swift`, the same cases as Android's DailyLeadTest,
+  run through a small stand-in for HomeModel with real files). The first case, a saved copy from yesterday led by A with
+  A among the fresh rows, also checks that the old logic (saved banner kept first) leads with A, i.e. it failed before.
+
 ## 0.14.1 (owner said "Fix and build"): resume places after a resumed start
 - The bug: with VLCKit 4.0.0a26, the ":start-time" option makes VLC report time and length from the start point.
   Checked on the iPhone and Apple TV simulators (branch vlc-starttime-probe): started at 20 s, after 5 s VLC said 5 s,

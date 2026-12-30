@@ -54,6 +54,18 @@ final class HomeModel: ObservableObject {
     /// The rows on screen are the last launch's (HomeFeedCache), shown while fresh ones load.
     @Published private(set) var showingSaved = false
     private var readSaved = false
+    /// The Daily Edition's day (local calendar day, `DailyLead.epochDay`) the rows and the banner's first slide on
+    /// screen are for: the Journal's masthead shows this date and number, so the date never changes without the
+    /// film, or the film without the date. Nil: nothing shown yet.
+    @Published private(set) var day: Int?
+    /// The masthead's date: noon on the edition's day (today when nothing is shown yet).
+    var editionDate: Date { day.map { DailyLead.date(epochDay: $0) } ?? Date() }
+    /// The Daily Edition's recent leads (read once off the main thread, then kept here).
+    private var edition: DailyEdition?
+    private var leadStore = DailyLeadStore(file: nil)
+    /// A load is running; a new day seen meanwhile reloads once it ends.
+    private var inFlight = false
+    private var reloadAfter = false
 
     /// Whether Home should load: nothing shown yet, or only the last launch's rows.
     var needsLoad: Bool { featured.isEmpty || showingSaved }
@@ -80,37 +92,118 @@ final class HomeModel: ObservableObject {
     /// What stays on screen until each fresh row replaces it: the saved copy, or (a refresh) the rows shown now.
     private var base: HomeFeedCache.Feeds?
     private var loadLayout = HomeLayout()
+    /// The day the load running now is for (its rows are that day's edition).
+    private var loadDay: Int?
 
     func load(_ app: AppModel) async {
+        if inFlight { reloadAfter = true; return }
+        inFlight = true
+        await loadOnce(app)
+        inFlight = false
+        if reloadAfter { reloadAfter = false; await load(app) }
+    }
+
+    /// The rows on screen as one edition.
+    private var shownFeeds: HomeFeedCache.Feeds {
+        HomeFeedCache.Feeds(featured: featured, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated, day: day)
+    }
+
+    private func show(_ f: HomeFeedCache.Feeds) {
+        featured = f.featured
+        movies = f.movies
+        series = f.series
+        newThisYear = f.newThisYear
+        topRated = f.topRated
+        day = f.day
+    }
+
+    /// The recent leads, read from this device once.
+    private func leads(_ app: AppModel) async -> DailyEdition {
+        if let e = edition { return e }
+        let store = app.dailyLeads
+        leadStore = store
+        let read = await Task.detached(priority: .userInitiated, operation: { store.read() }).value
+        if let e = edition { return e }
+        let e = DailyEdition(history: read)
+        edition = e
+        return e
+    }
+
+    /// Keeps `e` and writes its leads to the device when they changed.
+    private func keep(_ e: DailyEdition) {
+        let before = edition?.history
+        edition = e
+        guard e.history != before else { return }
+        let store = leadStore, list = e.history
+        Task.detached(priority: .utility) { store.write(list) }
+    }
+
+    private static func finished(_ app: AppModel) -> Set<String> {
+        Set(app.library.progress.values.filter { $0.finished && !$0.key.contains(":") }.map(\.key))
+    }
+
+    /// What's on screen, made for another day, becomes `today`'s edition (its new lead and its date together), chosen
+    /// from what is there, so it works offline too. A clock that went back turns the page as well.
+    private func turnTheDay(_ today: Int, app: AppModel) async {
+        var e = await leads(app)
+        let shown = shownFeeds
+        guard shown.hasRows, let d = shown.day, d != today else { return }
+        show(e.edition(shown, madeFor: d, day: today, exclude: Self.finished(app).union(notInBanner())))
+        keep(e)
+    }
+
+    /// Home is back in front (scenePhase active). Left open past midnight, the page turns to the new day's edition at
+    /// once, then rows load again quietly.
+    func resumed(_ app: AppModel) {
+        updateTonight(app)
+        retryReady()
+        let today = DailyLead.epochDay()
+        guard let d = day, d != today else { return }
+        if inFlight { reloadAfter = true; return }
+        Task {
+            await turnTheDay(today, app: app)
+            await load(app)
+        }
+    }
+
+    private func loadOnce(_ app: AppModel) async {
         ImageLoader.tmdb = app.tmdb
         error = nil
         retryReady()
         updateTonight(app)
+        let today = DailyLead.epochDay()
+        let finished = Self.finished(app)
         // First load of this launch: the last Home that loaded (a small file on this device, at most 14 days old)
         // shows at once; the catalogues below replace it as they arrive (Android 2.13.12).
         if !readSaved {
             readSaved = true
             let file = app.homeFeeds.file
-            if let saved = await Task.detached(priority: .userInitiated, operation: { HomeFeedCache(file: file).read() }).value, featured.isEmpty {
-                // Before it's drawn: tonight's film isn't also a banner slide.
+            let savedCopy = await Task.detached(priority: .userInitiated, operation: { HomeFeedCache(file: file).read() }).value
+            var e = await leads(app)
+            if let saved = savedCopy, featured.isEmpty {
+                // Before it's drawn: tonight's film isn't also a banner slide, and a copy from another day gets
+                // today's lead (so the Daily Edition changes every day, and nothing is swapped under the user).
                 let skip = notInBanner()
-                featured = saved.featured.filter { !skip.contains($0.id) }
-                movies = saved.movies
-                series = saved.series
-                newThisYear = saved.newThisYear
-                topRated = saved.topRated
+                var f = saved
+                f.featured = saved.featured.filter { !skip.contains($0.id) }
+                show(e.edition(f, madeFor: saved.day, day: today, exclude: finished.union(skip)))
+                keep(e)
                 showingSaved = true
             }
+        } else {
+            // A refresh on a new day (or left open past midnight): the page turns to today's edition first.
+            await turnTheDay(today, app: app)
         }
-        let shownNow = HomeFeedCache.Feeds(featured: featured, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated)
+        _ = await leads(app)
+        let shownNow = shownFeeds
         base = shownNow.hasRows ? shownNow : nil
         if base == nil { loading = true }
         let layout = app.homeLayout
         loadLayout = layout
+        loadDay = today
         got = [:]; settled = []; hero = nil
         let year = Calendar(identifier: .gregorian).component(.year, from: Date())
-        let finished = Set(app.library.progress.values.filter { $0.finished && !$0.key.contains(":") }.map(\.key))
-        let day = Int(Date().timeIntervalSince1970 / 86_400)
+        let day = today
         // TMDB's trending titles (with a key) are asked at the very start; they join the banner only if they're ready
         // within 1.5 s of it appearing.
         let tmdb: Tmdb? = app.tmdbConnected ? app.tmdb : nil
@@ -142,7 +235,7 @@ final class HomeModel: ObservableObject {
                                 await HomeModel.trendingHero(trending: tr, tmdb: t, movies: m, series: s, fresh: f, exclude: exclude, day: day, seed: seed)
                             }
                             if let b = better, !b.isEmpty {
-                                self.hero = HeroLogic.keepFirst(self.featured.first, b, finished: finished)
+                                self.hero = self.withLead(b, finished: finished, day: day)
                                 self.publish(done: false)
                             }
                         }
@@ -164,10 +257,10 @@ final class HomeModel: ObservableObject {
         showingSaved = false
         base = nil
         updateTonight(app)
-        // Kept for the next launch: catalogue data only, on this device (Caches, not backed up).
-        let keep = HomeFeedCache.Feeds(featured: featured, movies: movies, series: series, newThisYear: newThisYear, topRated: topRated)
+        // Kept for the next launch: catalogue data only, on this device (Caches, not backed up), with its day.
+        let saved = shownFeeds
         let file = app.homeFeeds.file
-        Task.detached(priority: .utility) { HomeFeedCache(file: file).write(keep) }
+        Task.detached(priority: .utility) { HomeFeedCache(file: file).write(saved) }
         await fillRatings(app)
     }
 
@@ -180,6 +273,7 @@ final class HomeModel: ObservableObject {
         series = (got[.series] ?? base?.series ?? []).filter { !ids.contains($0.id) }
         newThisYear = loadLayout.fetchNew ? (got[.fresh] ?? base?.newThisYear ?? []) : []
         topRated = loadLayout.fetchTop ? (got[.top] ?? base?.topRated ?? []) : []
+        if hero != nil || base != nil { day = loadDay ?? day }
         loading = !done && base == nil
     }
 
@@ -187,7 +281,17 @@ final class HomeModel: ObservableObject {
         let exclude = finished.union(notInBanner())
         let picks = HeroPicker.pick(movies: (got[.movies] ?? []) + Array((got[.fresh] ?? []).prefix(10)), series: got[.series] ?? [],
                                     exclude: exclude, day: day, seed: openSeed)
-        return HeroLogic.keepFirst(featured.first, picks, finished: finished)
+        return withLead(picks, finished: finished, day: day)
+    }
+
+    /// A banner made from fresh titles with the day's lead first: the slide on screen when the page is the day's
+    /// (so nothing jumps), else the day's lead already chosen (if it's here), else the first title not led recently.
+    private func withLead(_ next: [Title], finished: Set<String>, day: Int) -> [Title] {
+        guard var e = edition else { return HeroLogic.keepFirst(featured.first, next, finished: finished) }
+        let out = e.banner(next, shown: featured.first, shownDay: self.day, more: (got[.movies] ?? []) + (got[.series] ?? []), day: day,
+                           finished: finished, exclude: notInBanner())
+        keep(e)
+        return out
     }
 
     /// Films a newly built banner leaves out: tonight's film, so it isn't twice at the top.
@@ -449,7 +553,7 @@ struct HomeFollows: ViewModifier {
             .onChange(of: app.homeLayout) { before, after in Task { await model.layoutChanged(from: before, to: after, app: app) } }
             .onChange(of: tonightKey) { _, _ in model.updateTonight(app) }
             .onChange(of: app.tmdbConnected) { _, _ in model.retryReady() }
-            .onChange(of: phase) { _, p in if p == .active { model.updateTonight(app); model.retryReady() } }
+            .onChange(of: phase) { _, p in if p == .active { model.resumed(app) } }
     }
 
     private var tonightKey: String {

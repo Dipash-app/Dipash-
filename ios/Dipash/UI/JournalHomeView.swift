@@ -48,7 +48,8 @@ struct JournalHomeView: View {
         // The page takes its colour from the day's feature.
         .task(id: glowSource(plan)) { if let a = glowSource(plan) { glow = await ArtworkTint.glow(a) } else { glow = nil } }
         // Once a day per watchlist size and feature (as Android's produceState); kept in memory, facts cached on disk.
-        .task(id: "\(app.library.watchlist.count)|\(plan.feature?.id ?? "")|\(model.loading)") { await loadEditions(plan.feature) }
+        // Asked for the edition's day (the banner's), so its blocks change with the day's film.
+        .task(id: "\(app.library.watchlist.count)|\(plan.feature?.id ?? "")|\(model.loading)|\(model.day ?? 0)") { await loadEditions(plan.feature) }
         .refreshable { await model.load(app) }
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -63,7 +64,7 @@ struct JournalHomeView: View {
         if feature == nil && model.loading { return }
         let sources = JournalEditionsSources.live(tmdb: app.tmdbConnected ? app.tmdb : nil)
         let found = await JournalEditions.shared.load(watched: app.finishedTitles, listed: app.library.watchlist, feature: feature,
-                                                      sources: sources, today: JournalDay(Date()))
+                                                      sources: sources, today: JournalDay(model.editionDate))
         if !Task.isCancelled { extras = found }
     }
 
@@ -93,7 +94,7 @@ private struct JHPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            JHMasthead()
+            JHMasthead(now: model.editionDate)
             topCards
             if let e = model.error, plan.feature == nil {
                 ErrorState(message: e) { Task { await model.load(app) } }
@@ -262,11 +263,12 @@ private struct JHPage: View {
 
 // ---------- Masthead ----------
 
-/// "Dipash." with today's date, the edition number (the day of the year) and the line under it.
+/// "Dipash." with the edition's date, its number (the day of the year) and the line under it. `now`: the edition's
+/// day (HomeModel.editionDate), so the date and number change only with the day's film.
 private struct JHMasthead: View {
     @Environment(\.journalWide) private var wide
+    let now: Date
     var body: some View {
-        let now = Date()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
                 Text("Dipash").font(Theme.display(wide ? 42 : 34)).foregroundStyle(Theme.text)

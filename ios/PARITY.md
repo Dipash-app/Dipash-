@@ -33,6 +33,10 @@ order with the One film tonight and ready-made blocks; TMDB-only titles opening 
 person pages, Discover); rows appearing one by one with the 1.5 s TMDB-trending limit; logo tinted when it's too dark
 (or light) for the page. Apple TV: done in the TV Home batch (see "iPhone → Apple TV").
 
+Done after 0.14.1 (catch-up with Android 2.13.18–2.13.20, batch 1; not built yet): the Daily Edition lead changes
+every day (Android 2.13.20's fix: one lead per local day, chosen before it's drawn, no lead again within 14 days,
+masthead date and number from the edition's day, a new day on coming back to the front), on iPhone, iPad and Apple TV.
+
 ## 2. Memories (Android 2.13.x Memories 1–3)
 Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
 the table; what still differs:

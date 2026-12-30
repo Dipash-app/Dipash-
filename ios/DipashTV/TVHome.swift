@@ -20,6 +20,8 @@ struct TVHomeView: View {
         .task(id: "\(app.tmdbConnected)|\(progressKey)|\(app.library.watchlist.count)|\(app.homeLayout.fetchRecommendations)") { await home.refreshBecause(app) }
         .task(id: "\(app.addons.map(\.url).joined(separator: ","))|\(app.homeLayout.encode())") { await home.refreshAddons(app) }
         .modifier(HomeFollows(model: home))
+        // A new day's lead (left on past midnight): the hero starts again from it; the other slides keep their order.
+        .onChange(of: home.featured.first?.id) { _, _ in heroIndex = 0 }
     }
 
     /// Changes when something is watched, so Continue Series and the recommendations follow.

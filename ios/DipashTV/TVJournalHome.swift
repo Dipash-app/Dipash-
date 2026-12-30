@@ -53,7 +53,8 @@ struct TVJournalHome: View {
             glow = src == nil ? nil : await ArtworkTint.glow(src)
         }
         // Once a day per watchlist size and feature (as the phone Journal); kept in memory, facts cached on disk.
-        .task(id: "\(app.library.watchlist.count)|\(f?.id ?? "")|\(home.loading)") { await loadEditions(f) }
+        // Asked for the edition's day (the banner's), so its blocks change with the day's film.
+        .task(id: "\(app.library.watchlist.count)|\(f?.id ?? "")|\(home.loading)|\(home.day ?? 0)") { await loadEditions(f) }
     }
 
     /// The block the remote enters comes up to the top, heading and all, so the eye never chases the focus. The
@@ -113,7 +114,7 @@ struct TVJournalHome: View {
         if f == nil && home.loading { return }
         let sources = JournalEditionsSources.live(tmdb: app.tmdbConnected ? app.tmdb : nil)
         let found = await JournalEditions.shared.load(watched: app.finishedTitles, listed: app.library.watchlist, feature: f,
-                                                      sources: sources, today: JournalDay(Date()))
+                                                      sources: sources, today: JournalDay(home.editionDate))
         if !Task.isCancelled { extras = found }
     }
 
@@ -123,7 +124,7 @@ struct TVJournalHome: View {
         switch b {
         case .top:
             VStack(alignment: .leading, spacing: 0) {
-                TVJMasthead()
+                TVJMasthead(now: home.editionDate)
                 if let f {
                     TVJFeature(title: f, focus: $focus)
                 } else {
@@ -284,10 +285,11 @@ struct TVJWideCard: View {
 
 // ---------- Masthead and feature ----------
 
-/// "Dipash." and today's date over a thin rule; the edition number is the day of the year.
+/// "Dipash." and the edition's date over a thin rule; the edition number is the day of the year. `now`: the
+/// edition's day (HomeModel.editionDate), so the date and number change only with the day's film.
 private struct TVJMasthead: View {
+    let now: Date
     var body: some View {
-        let now = Date()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
                 Text("Dipash").font(Theme.display(58)).foregroundStyle(Theme.text)

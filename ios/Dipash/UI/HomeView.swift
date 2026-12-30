@@ -248,6 +248,9 @@ struct HeroCarousel: View {
             onArtwork(titles.first?.background)
             prefetch(index)
         }
+        // A new day's lead (Home left open past midnight): the banner starts again from it, rather than staying on
+        // yesterday's lead wherever the pager followed it to. The other slides keep their order.
+        .onChange(of: titles.first?.id) { _, _ in if (pos ?? 0) != 0 { pos = 0 } }
         .onChange(of: pos) { _, p in
             let i = p ?? 0
             onArtwork(titles.indices.contains(i) ? titles[i].background : nil)

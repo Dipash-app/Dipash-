@@ -17,6 +17,9 @@ struct HomeFeedCache {
         var series: [Title] = []
         var newThisYear: [Title] = []
         var topRated: [Title] = []
+        /// The Daily Edition's day (local calendar day, `DailyLead.epochDay`) these rows and the banner's first slide
+        /// were made for; nil in copies saved before the day was kept (such a copy gets a new lead).
+        var day: Int?
 
         /// Whether there is anything to show.
         var hasRows: Bool { !featured.isEmpty || !movies.isEmpty || !series.isEmpty || !newThisYear.isEmpty || !topRated.isEmpty }
@@ -31,7 +34,7 @@ struct HomeFeedCache {
         guard let saved = try? JSONDecoder().decode(Stored.self, from: data), saved.v == Self.version else { drop(); return nil }
         let age = now() - saved.savedAt
         let feeds = Feeds(featured: saved.featured, pick: saved.pick, movies: saved.movies, series: saved.series,
-                          newThisYear: saved.new, topRated: saved.top)
+                          newThisYear: saved.new, topRated: saved.top, day: saved.day)
         guard age >= 0, age <= Self.maxAgeMs, feeds.hasRows else { drop(); return nil }
         return feeds
     }
@@ -41,7 +44,8 @@ struct HomeFeedCache {
         guard feeds.hasRows else { return }
         func trim(_ l: [Title]) -> [Title] { l.prefix(Self.maxPerRow).map(Self.slim) }
         let s = Stored(v: Self.version, savedAt: now(), featured: trim(feeds.featured), pick: feeds.pick.map(Self.slim),
-                       movies: trim(feeds.movies), series: trim(feeds.series), new: trim(feeds.newThisYear), top: trim(feeds.topRated))
+                       movies: trim(feeds.movies), series: trim(feeds.series), new: trim(feeds.newThisYear), top: trim(feeds.topRated),
+                       day: feeds.day)
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
@@ -66,5 +70,6 @@ struct HomeFeedCache {
         var series: [Title]
         var new: [Title]
         var top: [Title]
+        var day: Int?
     }
 }
