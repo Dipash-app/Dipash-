@@ -32,6 +32,19 @@ struct DetailsView: View {
     /// Batch F: the capsule editor, and the capsule page.
     @State private var editingCapsule = false
     @State private var showCapsule = false
+    /// The tall cover (upright iPhone) and its silent trailer (TallCover, SilentTrailer).
+    @StateObject private var trailer = TrailerController()
+    @State private var coverScroll = CoverScroll()
+    /// The page's window is upright and narrow (TallCover.applies), and how wide it is.
+    @State private var tallNow = false
+    @State private var coverWidth: CGFloat = 0
+    /// The setting, Low Power Mode, Low Data Mode, Wi-Fi and TMDB, read once as the page opens.
+    @State private var trailerOK = false
+    /// The glow's strongest spots and the page, for the cover's fade guard.
+    @State private var coverBehind: [UInt32] = []
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
 
     private var t: Title { details?.title ?? title }
     /// Cinema Journal with an iPad's room (JournalRoot sets it; false on the classic page and in narrow Split View).
@@ -48,10 +61,21 @@ struct DetailsView: View {
     var body: some View {
         // No system top bar here (it left a dark band above the picture); a round back button floats instead.
         GeometryReader { geo in
+        let inset = geo.safeAreaInsets.top
+        // Upright iPhone (or as narrow an iPad window): the tall cover from the very top, behind the status bar.
+        let tall = TallCover.applies(tv: false, width: geo.size.width, height: geo.size.height)
+        let cover = TallCover.layout(width: geo.size.width, statusBar: inset)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // The status bar height, read live outside the scroll view (like Home): the picture reaches up under it.
-                backdrop(top: geo.safeAreaInsets.top)
+                if tall {
+                    // The page starts under the status bar (nothing in it, the player included, ever goes under the
+                    // clock); the cover behind it runs up under the bar.
+                    TallHeader(layout: cover, trailer: trailer, videoId: trailerId, back: { dismiss() })
+                        .background(GeometryReader { g in Color.clear.preference(key: DetailScrollKey.self, value: g.frame(in: .named("detailScroll")).minY - inset) })
+                } else {
+                    // The status bar height, read live outside the scroll view (like Home): the picture reaches up under it.
+                    backdrop(top: inset)
+                }
                 if let e = error, details == nil {
                     ErrorState(message: e) { error = nil; reload += 1 }
                 } else if let d = details {
@@ -67,11 +91,18 @@ struct DetailsView: View {
             .frame(width: geo.size.width)
             .clipped()
         }
+        .padding(.top, tall ? inset : 0)
         .background {
             ZStack {
                 Theme.background
-                // The Journal's glow is the editorial one (clearer on paper, "Your theme" mixed in); still behind the player.
-                AmbientGlow(glow: glow, editorial: Theme.journal, moving: !scrolling && play.playing == nil)
+                // The Journal's glow is the editorial one (clearer on paper, "Your theme" mixed in); still behind the player
+                // and the trailer.
+                AmbientGlow(glow: glow, editorial: Theme.journal, moving: !scrolling && play.playing == nil && !trailer.playerShown)
+                if tall {
+                    TallCoverLayer(textless: extras?.textlessPoster, backdrop: t.background, poster: t.poster, width: geo.size.width,
+                                   layout: cover, blurred: trailer.playerShown, behind: coverBehind.isEmpty ? [Theme.palette.background] : coverBehind,
+                                   inks: coverInks, iconsLight: colorScheme == .dark, scroll: coverScroll)
+                }
             }
             .ignoresSafeArea()
         }
@@ -79,14 +110,21 @@ struct DetailsView: View {
         .ignoresSafeArea(edges: .top)
         .coordinateSpace(name: "detailScroll")
         .onPreferenceChange(DetailScrollKey.self) { y in
+            coverScroll.set(y)
             let now = y < -(phone ? 180 : 440)
             if now != collapsed { withAnimation(.easeOut(duration: 0.2)) { collapsed = now } }
         }
         .overlay(alignment: .top) { if collapsed { slimBar(top: geo.safeAreaInsets.top).transition(.opacity) } }
+        .onChange(of: "\(tall)|\(geo.size.width)|\(geo.size.height)|\(inset)", initial: true) {
+            tallNow = tall
+            coverWidth = geo.size.width
+            coverScroll.measure(inset: inset, player: cover.player, bottom: inset + geo.size.height + geo.safeAreaInsets.bottom)
+        }
         }
         // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
         .environment(\.glowLean, glow != nil)
-        .floatingBackButton()
+        // With the tall cover the back button leaves the top left before the trailer's player shows there.
+        .floatingBackButton(shown: !tallNow || trailer.backOnTop)
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) { await load() }
         .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
@@ -96,6 +134,25 @@ struct DetailsView: View {
             if let p = playTarget { play.prefetch(p, app: app) }
         }
         .task(id: t.background ?? t.poster ?? "") { glow = await ArtworkTint.glow(t.background ?? t.poster) }
+        .task(id: "\(glow?.top ?? 0)|\(glow?.bottom ?? 0)|\(Theme.key)|\(Theme.journal)") { coverBehind = behindCover() }
+        // The silent trailer: the setting, Low Power Mode, Low Data Mode and Wi-Fi are read once as the page opens, so
+        // nothing changes under the reader. Needs TMDB (the official-trailer rule).
+        .task(id: "\(t.id)|\(app.settings.silentTrailer.rawValue)|\(app.tmdbConnected)") {
+            let mode = app.settings.silentTrailer
+            guard mode != .off, app.tmdbConnected else { trailerOK = false; return }
+            let net = await TrailerNetwork.conditions()
+            trailerOK = SilentTrailer.allowed(mode, tv: false, phone: true, powerSave: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                              unmeteredWifi: net.unmeteredWifi, lowData: net.lowData)
+        }
+        .task(id: trailerId.map { "\($0)|\(trailer.key)" } ?? "none") { if trailerId != nil { await trailer.drive() } }
+        .onReceive(coverScroll.$playerVisible.removeDuplicates()) { trailer.setVisible($0) }
+        .onChange(of: trailerId) { _, id in if id == nil { trailer.send(.leave) } }
+        .onAppear { trailer.setAppeared(true) }
+        .onDisappear { trailer.setAppeared(false) }
+        .onChange(of: scenePhase, initial: true) { _, p in trailer.setActive(p == .active) }
+        // Watch stops the trailer for good; another screen over the page stops it too.
+        .onChange(of: play.finding != nil || play.playing != nil) { _, busy in if busy { trailer.send(.watch) } }
+        .onChange(of: play.sourcesFor != nil) { _, open in if open { trailer.send(.leave) } }
         .sheet(isPresented: $editingCapsule) { CapsuleEditor(title: t, existing: app.capsule(t.id)).environmentObject(app) }
         .navigationDestination(isPresented: $showCapsule) { CapsulePage(key: CapsuleMath.showKey(t.id)) }
         .sheet(isPresented: $connectTwo) {
@@ -106,6 +163,27 @@ struct DetailsView: View {
     }
 
     // ---------- Header ----------
+
+    /// The silent trailer's video: TMDB's official trailer, on the tall cover, with the trailer allowed and room for
+    /// YouTube's 200 by 200 minimum.
+    private var trailerId: String? {
+        guard tallNow, trailerOK, SilentTrailer.bigEnough(width: coverWidth, height: coverWidth * 9 / 16) else { return nil }
+        return SilentTrailer.pick((extras?.videos ?? []).map { (key: $0.key, type: $0.type) })
+    }
+
+    /// The words that sit on the end of the cover's fade, as the page shows them (leaned over a glow).
+    private var coverInks: [UInt32] {
+        let p = Theme.palette
+        let lean = glow != nil
+        return [p.text, lean ? Glow.ink(p.textSecondary, text: p.text) : p.textSecondary, lean ? Glow.ink(Theme.accentHex, text: p.text) : Theme.accentHex]
+    }
+
+    /// The glow's strongest spots (as AmbientGlow paints them) and the page.
+    private func behindCover() -> [UInt32] {
+        let p = Theme.palette
+        return TallCover.glowBehind(bg: p.background, glow: glow?.hexes, dark: p.dark, editorial: Theme.journal,
+                                    themeColour: Theme.journal ? Theme.glowTheme : nil, inks: [p.text, Glow.ink(p.textSecondary, text: p.text)])
+    }
 
     /// Shown once the picture has scrolled away: the logo in the middle, My List on the right, over a blurred band
     /// in the page's colour. The floating back button sits on its left.
@@ -317,6 +395,7 @@ struct DetailsView: View {
                     let starting = play.finding?.key == target.key
                     let up = nextUp
                     Button {
+                        trailer.send(.watch)
                         if starting { play.cancel() } else { play.play(target, app: app) }
                     } label: {
                         playFace(target, up, starting)

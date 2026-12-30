@@ -145,6 +145,21 @@ struct AppearanceSettings: View {
             Section {
                 Toggle("Safe Story Mode", isOn: $app.settings.safeStory)
             } footer: { Text("Hides the names, descriptions and pictures of episodes past where you are.") }
+            // iPhone and iPad (Android: phones), kept on this device only like the Journal. Apple TV has no web view.
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Silent trailer on title pages").foregroundStyle(Theme.text)
+                    Picker("Silent trailer on title pages", selection: $app.settings.silentTrailer) {
+                        ForEach(SilentTrailerMode.allCases) { m in Text(m.label).tag(m) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                .padding(.vertical, 4)
+            } footer: {
+                Text(SilentTrailer.note(device: Theme.isPhone ? "iPhone" : "iPad")
+                     + (Theme.isPhone ? "" : " On iPad it plays only in a window as narrow as a phone's, held upright."))
+            }
             Section {
                 Toggle("Slide the Home carousel", isOn: $app.settings.carouselAutoSlide)
             } footer: { Text("The films at the top of Home move on every 7 seconds. Off: they only change when you swipe.") }

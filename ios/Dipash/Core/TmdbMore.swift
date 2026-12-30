@@ -42,6 +42,9 @@ struct TmdbTitleExtras {
     var videos: [TmdbVideo] = []
     /// TMDB keywords (Déjà vu); asked for in the same request.
     var keywords: [TmdbKeyword] = []
+    /// A poster with no words on it (TMDB language none or "xx"), for the tall cover; nil if TMDB has none. Asked for in
+    /// the same request (TallCover).
+    var textlessPoster: String? = nil
 }
 
 /// A trailer or teaser on YouTube.
@@ -196,9 +199,11 @@ extension Tmdb {
     }
 
     func titleExtras(type: TitleType, tmdbId: Int) async throws -> TmdbTitleExtras {
-        let more = type == .movie ? "credits,recommendations,similar,videos,release_dates,keywords" : "credits,recommendations,similar,videos,content_ratings,keywords"
+        let more = type == .movie ? "credits,recommendations,similar,videos,release_dates,keywords,images" : "credits,recommendations,similar,videos,content_ratings,keywords,images"
         // Trailers in English, Hindi or with no language set (TMDB otherwise lists only the request language's).
-        let root = try await query("\(Tmdb.kind(type))/\(tmdbId)", ["append_to_response": more, "include_video_language": "en,hi,null"])
+        // Textless posters ride along too (images limited to pictures without a language), for the tall cover.
+        let root = try await query("\(Tmdb.kind(type))/\(tmdbId)", ["append_to_response": more, "include_video_language": "en,hi,null",
+                                                                    "include_image_language": "xx,null"])
         let cast = Tmdb.parseCredits(root, type).cast
         let recs = (root.obj("recommendations") ?? [:]).objs("results").compactMap { Tmdb.parseTitle($0, type) }.filter { $0.poster != nil }
         let recIds = Set(recs.map(\.id))
@@ -208,7 +213,8 @@ extension Tmdb {
         return TmdbTitleExtras(tmdbId: tmdbId, cast: cast, crew: Tmdb.parseCrew(root), recommendations: Array(recs.prefix(20)), similar: Array(sim.prefix(20)),
                                collection: col, seasons: Tmdb.parseSeasons(root), score: Tmdb.score(root),
                                rating: Tmdb.contentRating(root), creditScenes: type == .movie ? Tmdb.creditScenes(root) : nil,
-                               videos: Tmdb.parseVideos(root), keywords: DejaVu.parseKeywords(root))
+                               videos: Tmdb.parseVideos(root), keywords: DejaVu.parseKeywords(root),
+                               textlessPoster: Tmdb.textlessPoster(root))
     }
 
     func collection(_ id: Int) async throws -> TitleCollection {

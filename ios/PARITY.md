@@ -41,6 +41,13 @@ Done after 0.14.1 (batch 2; not built yet): the brighter artwork glow (Android 2
 shades, two drifting pools, the 4.5:1 readability guard, quieter words leaning toward the text) on iPhone and iPad; on
 Apple TV the new colours and guard, held still, on the Journal Home (the only Apple TV page with a glow so far).
 
+Done after 0.14.1 (batch 3; not built yet): the tall cover and the silent trailer (Android 2.13.18 and 2.13.19) on
+iPhone and iPad: the tall cover from the top edge with a textless TMDB poster and the 4.5:1 fade guard on every upright
+title page; YouTube's official player under the status bar after the cover's 5 s, over the blurred, darker cover, with
+the back and mute buttons under it; Settings → Appearance → "Silent trailer on title pages" (Off / Wi-Fi only / Always,
+this device only). Differs: a shade behind the status bar instead of switching its colour; Low Data Mode also counts as
+Off. Not ported (owner's decision): Android's "Zoomed trailer". Apple TV: nothing (tvOS has no web view).
+
 ## 2. Memories (Android 2.13.x Memories 1–3)
 Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
 the table; what still differs:

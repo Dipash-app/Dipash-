@@ -904,10 +904,12 @@ extension View {
     /// Pages whose artwork runs to the top edge (title and person pages): no system top bar (it drew a dark band
     /// above the picture), and a round back button floating over the page instead. Swiping back from the edge
     /// still works (see the navigation controller extension below).
-    func floatingBackButton() -> some View { modifier(FloatingBackButton()) }
+    /// `shown` false fades it out (0.15 s) and back in (0.22 s): a title page's silent trailer takes its place.
+    func floatingBackButton(shown: Bool = true) -> some View { modifier(FloatingBackButton(shown: shown)) }
 }
 
 struct FloatingBackButton: ViewModifier {
+    var shown = true
     @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
@@ -927,6 +929,10 @@ struct FloatingBackButton: ViewModifier {
                 .padding(.leading, 16)
                 .padding(.top, 6)
                 .accessibilityLabel("Back")
+                .opacity(shown ? 1 : 0)
+                .allowsHitTesting(shown)
+                .accessibilityHidden(!shown)
+                .animation(.easeOut(duration: shown ? 0.22 : 0.15), value: shown)
             }
     }
 }

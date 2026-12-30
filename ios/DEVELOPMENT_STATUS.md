@@ -7,6 +7,74 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.13.0 build 31 (iPhone/iPad) and Apple TV build 15: the iPhone catch-up with the Android phone app.
 - Apple TV 0.14.0 build 16: the Apple TV catch-up with the iPhone app (the "Apple TV 0.14.0" sections below).
 
+## After 0.14.1 (not built yet): the tall cover and the silent trailer (iPhone, iPad)
+Android 2.13.18 ("Silent trailor with a mute button, tapping that will give audio too") and 2.13.19 (the owner's "merging
+seamlessly behind ... initial 5 seconds can show the usual poster/cover of movie, then the trailer starts", and "it can go
+behind the notification bar too"), with 2.13.19's guard (a missing web view keeps the cover). Apple TV: nothing (tvOS has
+no web view, so no trailer, and its title page is unchanged). Ported:
+- **Where** (`TallCover.applies`): an iPhone held upright, and an iPad only in a window as narrow (up to 600 points wide,
+  taller than wide: Slide Over, narrow Split View). Every such title page, with or without a trailer, classic and
+  Journal. iPads with room, landscape and Apple TV keep their headers.
+- **The tall cover** (`Dipash/Core/TallCover.swift`, `TallCoverLayer` in `Dipash/UI/SilentTrailerView.swift`): from pixel 0,
+  behind the status bar and the floating back button, full width, 1.08 times the width tall, fading into the glow with a
+  cosine fade over 62% of its height (24 stops). It is a layer behind the page that moves with it as it scrolls; the page
+  itself starts under the status bar, so nothing in it, the player included, ever goes under the clock. The title starts
+  80% down the cover (lower when the player and its button row need it). The first item keeps one height in every
+  state, so the title and Watch never move. Picture: a textless TMDB poster (language none or "xx"; it rides in the
+  extras request with `append_to_response=…,images` and `include_image_language=xx,null`, so no extra request; it
+  crossfades in only once loaded), else the backdrop, else the poster; posters are cropped keeping more of their top.
+- **The fade guard** (`TallCover.guardFade`, Android's `TallCover.guard`): the main text, the second text and the
+  accent (as leaned over the glow) read at 4.5:1 over the glow's strongest spots and the page (`TallCover.glowBehind`),
+  with the cover's own colours under the title, sharp and darker; where they wouldn't, the fade ends earlier, at the
+  latest where the title starts; until checked it ends there. Worked out off the main thread from a 24-pixel copy.
+- **The trailer** (`Dipash/Core/SilentTrailer.swift`, `TrailerController` and `TrailerWebView`): only TMDB's official
+  trailer (the first "Trailer", else the first video; the catalogue's isn't used), in YouTube's official IFrame player
+  (www.youtube.com/iframe_api, as Android) inside a `WKWebView`. The same page as Android's, loaded with
+  `loadHTMLString(…, baseURL: "https://com.dipash.app/")` (Android's `loadDataWithBaseURL`, which gives the Referer
+  YouTube asks for), with `enablejsapi=1`, `origin=https://com.dipash.app`, muted, `playsinline`, `fs=0`, `rel=0`, and
+  YouTube's own controls, links and branding (no `controls=0`). Links in the player open in Safari. Timing as Android:
+  the hidden player loads 1.5 s after the page is in front (Play's prefetch first) and waits, ready, until the cover
+  has had 5 s; the back button then fades out (150 ms) and 200 ms later the player shows, directly under the real
+  status bar, full width, 16:9; only then is YouTube asked to play. The cover behind eases (0.7 s) into a blurred, 30%
+  darker copy (a 10-pixel copy brought up to 40 and smoothed twice, drawn once; no live blur). The row under the player
+  holds the back button (left) and the mute button (right): "Turn trailer sound on" / "Turn trailer sound off" calls
+  YouTube's `unMute()` / `mute()`; if YouTube's own mute control is used, the button follows it.
+- **YouTube's rules**: nothing of ours over the player (the back button is gone before it shows and comes back only after
+  it is gone; the slim top bar appears only after it has scrolled away); at least 200 by 200 points (iPhones 375 points
+  wide and up; a 320-point Slide Over window gets the cover only); plays only while more than half of it is inside the
+  page (the area under the status bar counts as outside).
+- **Stops and is torn down**: at the end, on any YouTube error, if it isn't ready in 15 s or playing 10 s after that, if
+  the page fails to load or the web view's content process ends, when half or more scrolls out of view, when the page
+  leaves the front (another page on top, the app not active), when the source list opens, and on Watch. It doesn't come
+  back on that page. Failure is quiet: the cover just stays. Nothing animates while idle (the glow holds still while the
+  trailer plays; nothing polls; the network monitor only hears changes).
+- **Setting**: Settings → Appearance → "Silent trailer on title pages": Off / Wi-Fi only / Always, default Wi-Fi only
+  (Wi-Fi or Ethernet not marked expensive, so a phone's hotspot counts as mobile data). Low Power Mode counts as Off
+  (Android: battery saver). Read once as a page opens. Needs the TMDB key. Kept on this device only (`silentTrailer` in
+  settings.json by Android's names Off / WifiOnly / Always; Portable leaves it out, so backups, Send my setup and the sync
+  file never carry it, as on Android). Android's text, with battery saver as Low Power Mode and "this phone" as this
+  iPhone or iPad; on iPad it adds that it plays only in a phone-narrow upright window.
+- **Differs from Android, and why:**
+  - The status bar's colour can't be switched by one page on iOS (it follows the app's light or dark look), so instead of
+    Android's `StatusBarArt.lightIcons` a soft shade of the other colour is laid on the cover behind the status bar,
+    just strong enough for the clock to read at 3:1, only where the cover's top would want the other colour
+    (`TallCover.statusShade`; `TallCover.lightIcons` and `topColour` are Android's).
+  - Low Data Mode also counts as Off (the user asked apps to use less data; Android has no such check).
+  - Reduce Motion doesn't stop the trailer (Android doesn't honour animations-off for it either).
+  - "A missing System WebView" can't happen on iOS (WebKit is part of the system); the same quiet failure covers a load
+    failure or the content process ending.
+  - Android's opt-in **"Zoomed trailer"** (which knowingly departs from YouTube's player rules) is **not ported**: the
+    owner kept it Android only.
+- **Untested on a device** (no iPhone or iPad here, SwiftUI can't be drawn on Linux and YouTube can't be reached): the
+  look on real covers and status bars, the textless poster choice on real TMDB data, the blur at full size, the shade
+  behind the clock, YouTube accepting the Referer, the ready/playing events from a hidden web view, unmute, and the 5 s
+  timing are compile-checked only.
+- Core tests on Linux: 2645/2645 (+618: `CoreTests/TallTrailerTests.swift`, the cases of Android's SilentTrailerTest and
+  TallCoverTest less the zoomed trailer: the setting and its storage, Low Power and Low Data Mode, the visibility rule,
+  200 by 200, the page and its identity, bad ids, the bridge messages, links, the phases; the layout on every status bar,
+  the picture choice, crops, the fade, the 4.5:1 guard on every look and cover colour checked row by row, the status bar
+  colour and shade, the blur and the textless poster).
+
 ## After 0.14.1 (not built yet): a brighter artwork glow (iPhone, iPad; still on Apple TV)
 Android 2.13.18 (owner: "In Dipash background glow color always look same faded, dull, and in other app bright glow
 trickles of the brightest color"). The iPhone had the same dull glow (each half's average colour, capped dark) and it

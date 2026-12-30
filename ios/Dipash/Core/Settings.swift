@@ -16,6 +16,9 @@ struct AppSettings: Codable, Equatable {
     /// setup transfer or sync (Portable lists its keys one by one and leaves these out).
     var journal = false
     var journalPalette = JournalPalette.ink
+    /// Silent trailer on title pages (iPhone and iPad; Android phones the same): Off, Wi-Fi only (default) or Always.
+    /// Kept on this device only, like the Journal: Portable lists its keys one by one and leaves this out.
+    var silentTrailer = SilentTrailerMode.defaultMode
     /// Organise Home rows (HomeLayout JSON, Android's shape). Travels in backups and Send my setup as "homeRows", never
     /// in the sync file (Portable lists settings keys one by one and leaves this out).
     var homeRows = ""
@@ -137,6 +140,7 @@ struct AppSettings: Codable, Equatable {
         accent = AccentChoice.parse((try? c.decodeIfPresent(String.self, forKey: .accent)) ?? nil)
         journal = v(.journal, d.journal)
         journalPalette = JournalPalette.parse((try? c.decodeIfPresent(String.self, forKey: .journalPalette)) ?? nil)
+        silentTrailer = SilentTrailerMode.parse((try? c.decodeIfPresent(String.self, forKey: .silentTrailer)) ?? nil)
         homeRows = v(.homeRows, d.homeRows)
         oneTap = v(.oneTap, d.oneTap)
         maxSizeGb = v(.maxSizeGb, d.maxSizeGb)
