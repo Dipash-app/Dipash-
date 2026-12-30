@@ -60,7 +60,31 @@ struct DetailsView: View {
 
     var body: some View {
         // No system top bar here (it left a dark band above the picture); a round back button floats instead.
-        GeometryReader { geo in
+        trailerWiring(GeometryReader { geo in page(geo) }
+        // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
+        .environment(\.glowLean, glow != nil)
+        // With the tall cover the back button leaves the top left before the trailer's player shows there.
+        .floatingBackButton(shown: !tallNow || trailer.backOnTop)
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: reload) { await load() }
+        .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
+        .task(id: "\(app.mdbListConnected)") { await loadScores() }
+        .task(id: playTarget?.key ?? "") {
+            // Streams are looked up as soon as the Play target is known, so Play starts at once.
+            if let p = playTarget { play.prefetch(p, app: app) }
+        }
+        .task(id: t.background ?? t.poster ?? "") { glow = await ArtworkTint.glow(t.background ?? t.poster) })
+        .sheet(isPresented: $editingCapsule) { CapsuleEditor(title: t, existing: app.capsule(t.id)).environmentObject(app) }
+        .navigationDestination(isPresented: $showCapsule) { CapsulePage(key: CapsuleMath.showKey(t.id)) }
+        .sheet(isPresented: $connectTwo) {
+            if let ex = extras {
+                ConnectTwoSheet(a: t, aCast: ex.cast, aCrew: ex.crew, aKey: "\(t.type.rawValue):\(ex.tmdbId)").environmentObject(app)
+            }
+        }
+    }
+
+    /// The page inside the window's geometry (the status bar's height, the width, upright or not).
+    @ViewBuilder private func page(_ geo: GeometryProxy) -> some View {
         let inset = geo.safeAreaInsets.top
         // Upright iPhone (or as narrow an iPad window): the tall cover from the very top, behind the status bar.
         let tall = TallCover.applies(tv: false, width: geo.size.width, height: geo.size.height)
@@ -92,20 +116,7 @@ struct DetailsView: View {
             .clipped()
         }
         .padding(.top, tall ? inset : 0)
-        .background {
-            ZStack {
-                Theme.background
-                // The Journal's glow is the editorial one (clearer on paper, "Your theme" mixed in); still behind the player
-                // and the trailer.
-                AmbientGlow(glow: glow, editorial: Theme.journal, moving: !scrolling && play.playing == nil && !trailer.playerShown)
-                if tall {
-                    TallCoverLayer(textless: extras?.textlessPoster, backdrop: t.background, poster: t.poster, width: geo.size.width,
-                                   layout: cover, blurred: trailer.playerShown, behind: coverBehind.isEmpty ? [Theme.palette.background] : coverBehind,
-                                   inks: coverInks, iconsLight: colorScheme == .dark, scroll: coverScroll)
-                }
-            }
-            .ignoresSafeArea()
-        }
+        .background { pageBackground(tall ? cover : nil, width: geo.size.width) }
         .glowScrollWatch($scrolling)
         .ignoresSafeArea(edges: .top)
         .coordinateSpace(name: "detailScroll")
@@ -120,20 +131,29 @@ struct DetailsView: View {
             coverWidth = geo.size.width
             coverScroll.measure(inset: inset, player: cover.player, bottom: inset + geo.size.height + geo.safeAreaInsets.bottom)
         }
+    }
+
+    /// The page's colour and glow, and the tall cover over them (`cover` nil: no tall cover).
+    private func pageBackground(_ cover: TallCover.Layout?, width: CGFloat) -> some View {
+        let behind: [UInt32] = coverBehind.isEmpty ? [Theme.palette.background] : coverBehind
+        let moving: Bool = !scrolling && play.playing == nil && !trailer.playerShown
+        return ZStack {
+            Theme.background
+            // The Journal's glow is the editorial one (clearer on paper, "Your theme" mixed in); still behind the player
+            // and the trailer.
+            AmbientGlow(glow: glow, editorial: Theme.journal, moving: moving)
+            if let c = cover {
+                TallCoverLayer(textless: extras?.textlessPoster, backdrop: t.background, poster: t.poster, width: width,
+                               layout: c, blurred: trailer.playerShown, behind: behind,
+                               inks: coverInks, iconsLight: colorScheme == .dark, scroll: coverScroll)
+            }
         }
-        // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
-        .environment(\.glowLean, glow != nil)
-        // With the tall cover the back button leaves the top left before the trailer's player shows there.
-        .floatingBackButton(shown: !tallNow || trailer.backOnTop)
-        .toolbar(.hidden, for: .tabBar)
-        .task(id: reload) { await load() }
-        .task(id: "\(reload)|\(app.tmdbConnected)|\(details != nil)") { await loadExtras() }
-        .task(id: "\(app.mdbListConnected)") { await loadScores() }
-        .task(id: playTarget?.key ?? "") {
-            // Streams are looked up as soon as the Play target is known, so Play starts at once.
-            if let p = playTarget { play.prefetch(p, app: app) }
-        }
-        .task(id: t.background ?? t.poster ?? "") { glow = await ArtworkTint.glow(t.background ?? t.poster) }
+        .ignoresSafeArea()
+    }
+
+    /// The tall cover's fade guard and the silent trailer: when it may play, what drives it and what stops it.
+    private func trailerWiring<V: View>(_ content: V) -> some View {
+        content
         .task(id: "\(glow?.top ?? 0)|\(glow?.bottom ?? 0)|\(Theme.key)|\(Theme.journal)") { coverBehind = behindCover() }
         // The silent trailer: the setting, Low Power Mode, Low Data Mode and Wi-Fi are read once as the page opens, so
         // nothing changes under the reader. Needs TMDB (the official-trailer rule).
@@ -153,13 +173,6 @@ struct DetailsView: View {
         // Watch stops the trailer for good; another screen over the page stops it too.
         .onChange(of: play.finding != nil || play.playing != nil) { _, busy in if busy { trailer.send(.watch) } }
         .onChange(of: play.sourcesFor != nil) { _, open in if open { trailer.send(.leave) } }
-        .sheet(isPresented: $editingCapsule) { CapsuleEditor(title: t, existing: app.capsule(t.id)).environmentObject(app) }
-        .navigationDestination(isPresented: $showCapsule) { CapsulePage(key: CapsuleMath.showKey(t.id)) }
-        .sheet(isPresented: $connectTwo) {
-            if let ex = extras {
-                ConnectTwoSheet(a: t, aCast: ex.cast, aCrew: ex.crew, aKey: "\(t.type.rawValue):\(ex.tmdbId)").environmentObject(app)
-            }
-        }
     }
 
     // ---------- Header ----------
@@ -395,7 +408,7 @@ struct DetailsView: View {
                     let starting = play.finding?.key == target.key
                     let up = nextUp
                     Button {
-                        trailer.send(.watch)
+                        self.trailer.send(.watch)
                         if starting { play.cancel() } else { play.play(target, app: app) }
                     } label: {
                         playFace(target, up, starting)
