@@ -2,7 +2,8 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
-## After 2.13.20 (not built yet): Cinema Journal on for new installs (phones and tablets)
+## 2.13.21 (versionCode 78; owner said "Build with the magazine look on for new installs"): Cinema Journal on for new installs (phones and tablets)
+Built from 0340ef0 by the key window (phone and -noai, permanent certificate): 1044 tests, 0 failures. The dice stays on Home as in 2.13.20. Tablets keep the classic look (the 600 dp limit stays, owner told). Not yet tried by the owner on a phone.
 Owner: "Build with the magazine look on for new installs". No version bump yet (the key window makes it 2.13.21 / 78).
 The theme dice stays on Home as in 2.13.20 (the fe05e72 removal was reverted at the owner's choice, eb08d12).
 - **Who gets it**: a genuinely new install on a phone or tablet starts with the Journal on (its Ink colours). Anyone updating keeps
