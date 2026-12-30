@@ -99,16 +99,18 @@ extension Theme {
 /// Small capitals with wide spacing, for kickers ("THE FEATURE PRESENTATION") and meta lines.
 struct JournalKicker: View {
     let text: String
-    var color: Color = Theme.gold
+    /// A colour of its own; nil: brass (or the second text colour when `quiet`), leaned over a glow (GlowInkStyle).
+    var color: Color? = nil
+    var quiet = false
     var weight: Font.Weight = .semibold
-    init(_ text: String, color: Color = Theme.gold, weight: Font.Weight = .semibold) {
-        self.text = text; self.color = color; self.weight = weight
+    init(_ text: String, color: Color? = nil, quiet: Bool = false, weight: Font.Weight = .semibold) {
+        self.text = text; self.color = color; self.quiet = quiet; self.weight = weight
     }
     var body: some View {
         Text(text.uppercased())
             .font(Theme.ui(11, weight, relativeTo: .caption))
             .tracking(1.6)
-            .foregroundStyle(color)
+            .foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(quiet ? GlowInkStyle.quiet : GlowInkStyle.brassInk))
     }
 }
 
@@ -143,7 +145,7 @@ struct JournalHeading: View {
             Text(title).font(Theme.display(24)).foregroundStyle(Theme.text).padding(.top, 6)
                 .fixedSize(horizontal: false, vertical: true)
             if let s = sub {
-                Text(s).font(Theme.ui(14)).foregroundStyle(Theme.secondary).padding(.top, 4)
+                Text(s).font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet).padding(.top, 4)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -176,7 +178,7 @@ struct JournalLink: View {
                 Text(arrow)
             }
             .font(Theme.ui(14, .medium, relativeTo: .subheadline)).tracking(0.3)
-            .foregroundStyle(Theme.gold)
+            .foregroundStyle(GlowInkStyle.brassInk)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
         }

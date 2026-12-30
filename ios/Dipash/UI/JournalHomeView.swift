@@ -22,6 +22,8 @@ struct JournalHomeView: View {
     @EnvironmentObject var play: PlayCoordinator
     @ObservedObject var model: HomeModel
     @State private var glow: ArtworkGlow?
+    /// The page is being scrolled (iOS 18): the glow holds still meanwhile.
+    @State private var scrolling = false
     /// Phase 2 blocks made from your own films (JournalEditions.swift); nil until loaded.
     @State private var extras: JournalExtras?
 
@@ -34,11 +36,14 @@ struct JournalHomeView: View {
             .background {
                 ZStack {
                     Theme.background
-                    JournalGlow(glow: glow)
+                    AmbientGlow(glow: glow, editorial: true, moving: !scrolling && play.playing == nil)
                 }
                 .ignoresSafeArea()
             }
+            .glowScrollWatch($scrolling)
         }
+        // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
+        .environment(\.glowLean, glow != nil)
         // The same loading as the classic Home (HomeView): nothing new runs in the background.
         .task { if model.needsLoad { await model.load(app) } }
         .task(id: progressKey) { await model.refreshUpNext(app) }
@@ -272,9 +277,9 @@ private struct JHMasthead: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
                 Text("Dipash").font(Theme.display(wide ? 42 : 34)).foregroundStyle(Theme.text)
-                Text(".").font(Theme.display(wide ? 42 : 34)).foregroundStyle(Theme.gold)
+                Text(".").font(Theme.display(wide ? 42 : 34)).foregroundStyle(GlowInkStyle.brassInk)
                 Spacer(minLength: 8)
-                JournalKicker(JournalMasthead.date(now), color: Theme.secondary)
+                JournalKicker(JournalMasthead.date(now), quiet: true)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             Rectangle().fill(Theme.divider).frame(height: 0.5).padding(.top, 12)
@@ -354,7 +359,7 @@ private struct JHFeature: View {
                 .padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)
             if let m = journalMeta(title) {
-                Text(m).font(Theme.kicker).tracking(1.2).foregroundStyle(Theme.secondary).padding(.top, 10)
+                Text(m).font(Theme.kicker).tracking(1.2).foregroundStyle(GlowInkStyle.quiet).padding(.top, 10)
             }
             if let o = story {
                 Text(o).font(Theme.ui(wide ? 17 : 16)).foregroundStyle(Theme.text.opacity(0.86))
@@ -430,7 +435,7 @@ private struct JHLinkLabel: View {
             Text(arrow)
         }
         .font(Theme.ui(14, .medium, relativeTo: .subheadline)).tracking(0.3)
-        .foregroundStyle(Theme.gold)
+        .foregroundStyle(GlowInkStyle.brassInk)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
@@ -529,10 +534,10 @@ private struct JHLandscape: View {
                 .padding(.top, 8)
             }
             Text(kicker.uppercased()).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.6)
-                .foregroundStyle(Theme.gold).padding(.top, 8)
+                .foregroundStyle(GlowInkStyle.brassInk).padding(.top, 8)
             Text(name).font(Theme.ui(16, .medium)).foregroundStyle(Theme.text).lineLimit(1).padding(.top, 2)
             if let l = line {
-                Text(l).font(Theme.ui(12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                Text(l).font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet).lineLimit(1)
             }
         }
         .frame(width: width, alignment: .leading)
@@ -606,7 +611,7 @@ private struct JHSceneCard: View {
             Text(moment.cardTitle).font(Theme.ui(14, .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(2).multilineTextAlignment(.leading)
                 .padding(.top, 10)
-            Text(subline).font(Theme.ui(12)).foregroundStyle(Theme.secondary).lineLimit(1)
+            Text(subline).font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet).lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
     }
@@ -733,7 +738,7 @@ private struct JHShelf: View {
             if let first = items.first {
                 JHPoster(title: first, width: leftWidth)
                 if let o = first.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !o.isEmpty {
-                    Text(o).font(Theme.ui(12)).foregroundStyle(Theme.secondary)
+                    Text(o).font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet)
                         .lineLimit(6).fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
@@ -753,13 +758,13 @@ private struct JHShelf: View {
     private func numbered(_ n: Int, _ t: Title, edge: CGFloat) -> some View {
         TitleLink(title: t) {
             HStack(alignment: .top, spacing: 0) {
-                Text(String(format: "%02d", n)).font(Theme.display(22)).foregroundStyle(Theme.gold)
+                Text(String(format: "%02d", n)).font(Theme.display(22)).foregroundStyle(GlowInkStyle.brassInk)
                     .frame(width: 40, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t.name).font(Theme.display(20)).foregroundStyle(Theme.text)
                         .lineLimit(2).multilineTextAlignment(.leading)
                     if let m = journalMeta(t) {
-                        Text(m).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.6).foregroundStyle(Theme.secondary)
+                        Text(m).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.6).foregroundStyle(GlowInkStyle.quiet)
                     }
                 }
                 Spacer(minLength: 0)
@@ -889,7 +894,7 @@ private struct JHSpread: View {
             Text(t.name).font(Theme.display(20)).foregroundStyle(Theme.text)
                 .multilineTextAlignment(.leading).padding(.top, 10)
             if let o = t.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !o.isEmpty {
-                Text(o).font(Theme.ui(14)).foregroundStyle(Theme.secondary)
+                Text(o).font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet)
                     .lineLimit(sideBySide ? 3 : 2).multilineTextAlignment(.leading)
                     .padding(.top, 4)
             }
@@ -974,7 +979,7 @@ private struct JHFresh: View {
                     .lineLimit(2).multilineTextAlignment(.leading)
                 if let m = journalMeta(t) {
                     Text(m).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.6)
-                        .foregroundStyle(Theme.secondary).padding(.top, 4)
+                        .foregroundStyle(GlowInkStyle.quiet).padding(.top, 4)
                 }
                 if let o = t.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !o.isEmpty {
                     Text(o).font(Theme.ui(13)).foregroundStyle(Theme.text.opacity(0.75))
@@ -1012,66 +1017,5 @@ private struct JHRow: View {
             }
         }
         .padding(.top, topPad)
-    }
-}
-
-// ---------- The glow ----------
-
-/// The day feature's colours behind the whole page, in the Journal's "editorial" strength (Android AmbientGlow with
-/// editorial = true, 2.13.9 / 2.13.10). Dark palettes (Ink, Noir, dark themes): the wash leans 80% of the way from
-/// the page colour toward the artwork's (the lower colour 68%), its light pools at 85%. Light palettes (Paper,
-/// Lumière): a clear tint of the cover under the head of the page (22%, gone by 80% of the height) with two large
-/// pools of its colours (28% / 22%). Still: it holds the drift's resting position and only eases (0.9 s) when the
-/// feature changes, so once drawn it costs nothing.
-struct JournalGlow: View {
-    let glow: ArtworkGlow?
-
-    var body: some View {
-        GeometryReader { g in
-            ZStack {
-                if let c = glow {
-                    if Theme.isDark { dark(c, g.size) } else { light(c, g.size) }
-                }
-            }
-            .animation(.easeInOut(duration: 0.9), value: glow)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// The pools' resting centres (Android's still positions), within the first 2.4 widths of the page.
-    private func centres(_ size: CGSize) -> (UnitPoint, UnitPoint) {
-        let h = min(size.height, size.width * 2.4)
-        let full = max(1, size.height)
-        return (UnitPoint(x: 0.4, y: h * 0.307 / full), UnitPoint(x: 0.78, y: h * 0.569 / full))
-    }
-
-    @ViewBuilder private func dark(_ c: ArtworkGlow, _ size: CGSize) -> some View {
-        // Core's washTargets: page 80% / 68% toward the cover's deep shade; in "Your theme" that shade is mixed
-        // half-and-half with the palette's own colour, so two dark themes differ under one cover. Ink and Noir as before.
-        let wash = Glow.washTargets(bg: Theme.palette.background, glow: c.hexes, dark: true, editorial: true, themeColour: Theme.glowTheme)
-        let top = Color(hex: wash.top)
-        let bottom = Color(hex: wash.bottom)
-        let lightPool = c.top.shade(sat: 0.4...0.75, bri: 0.5...0.65)
-        let ab = centres(size)
-        LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.85), location: 0.35),
-                               .init(color: bottom.opacity(0.8), location: 0.75), .init(color: bottom.opacity(0.6), location: 1)],
-                       startPoint: .top, endPoint: .bottom)
-        RadialGradient(colors: [lightPool.opacity(0.32 * 0.85), .clear], center: ab.0, startRadius: 0, endRadius: size.width)
-        RadialGradient(colors: [bottom.opacity(0.5 * 0.85), .clear], center: ab.1, startRadius: 0, endRadius: size.width * 0.85)
-    }
-
-    @ViewBuilder private func light(_ c: ArtworkGlow, _ size: CGSize) -> some View {
-        let top = Color(uiColor: c.top)
-        let bottom = Color(uiColor: c.bottom)
-        let h = min(size.height, size.width * 2.4)
-        let ab = centres(size)
-        LinearGradient(stops: [.init(color: top.opacity(0.22), location: 0), .init(color: bottom.opacity(0.1), location: 0.45),
-                               .init(color: .clear, location: 0.8)],
-                       startPoint: .top, endPoint: .bottom)
-            .frame(height: h)
-            .frame(maxHeight: .infinity, alignment: .top)
-        RadialGradient(colors: [top.opacity(0.28), .clear], center: ab.0, startRadius: 0, endRadius: size.width * 1.15)
-        RadialGradient(colors: [bottom.opacity(0.22), .clear], center: ab.1, startRadius: 0, endRadius: size.width * 0.85 * 1.15)
     }
 }

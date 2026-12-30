@@ -73,7 +73,7 @@ struct FrameHead: View {
 struct FrameLabel: View {
     let text: String
     var body: some View {
-        Text(text.uppercased()).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.2).foregroundStyle(Theme.gold)
+        Text(text.uppercased()).font(Theme.ui(10, .semibold, relativeTo: .caption2)).tracking(1.2).foregroundStyle(GlowInkStyle.brassInk)
     }
 }
 
@@ -182,7 +182,7 @@ struct FrameHero: View {
                 VStack(alignment: .leading, spacing: 8) {
                     JournalKicker("Beyond the Frame")
                     Text(name).font(Theme.display(wide ? 54 : 38)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-                    Text("Every film has another story.").font(Theme.display(wide ? 24 : 20)).foregroundStyle(Theme.secondary)
+                    Text("Every film has another story.").font(Theme.display(wide ? 24 : 20)).foregroundStyle(GlowInkStyle.quiet)
                 }
                 .frame(maxWidth: wide ? 760 : nil, alignment: .leading)
                 .padding(.horizontal, wide ? JournalEdge * 2 : JournalEdge).padding(.bottom, wide ? 20 : 8)
@@ -197,7 +197,7 @@ struct FrameContents: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Theme.divider).frame(height: 0.5)
             JournalKicker("In this issue").padding(.top, 12)
-            Text(chapters.joined(separator: "  ·  ")).font(Theme.ui(14)).foregroundStyle(Theme.secondary)
+            Text(chapters.joined(separator: "  ·  ")).font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 6).padding(.bottom, 12)
             Rectangle().fill(Theme.divider).frame(height: 0.5)
         }
@@ -244,9 +244,9 @@ struct FrameMoneySpread: View {
             .padding(.horizontal, JournalEdge).padding(.top, 16)
             if let m = multiple {
                 HStack(alignment: .lastTextBaseline, spacing: 12) {
-                    Text("×" + String(format: "%.1f", m)).font(Theme.display(54)).foregroundStyle(Theme.gold)
+                    Text("×" + String(format: "%.1f", m)).font(Theme.display(54)).foregroundStyle(GlowInkStyle.brassInk)
                     Text(m >= 1 ? "its budget back at the box office" : "of its budget back at the box office")
-                        .font(Theme.ui(14)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, JournalEdge).padding(.top, 14)
             }
@@ -256,7 +256,7 @@ struct FrameMoneySpread: View {
                     FrameDiscoverList(kind: .earners(y))
                 } label: {
                     HStack(spacing: 6) { Text("The biggest earners of \(String(y))"); Text("→") }
-                        .font(Theme.ui(14, .medium)).foregroundStyle(Theme.gold).padding(.vertical, 6)
+                        .font(Theme.ui(14, .medium)).foregroundStyle(GlowInkStyle.brassInk).padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, JournalEdge)
@@ -277,7 +277,7 @@ struct FrameFigureView: View {
     let value: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(Theme.ui(10, .semibold)).tracking(1.4).foregroundStyle(Theme.secondary)
+            Text(label.uppercased()).font(Theme.ui(10, .semibold)).tracking(1.4).foregroundStyle(GlowInkStyle.quiet)
             Text(value).font(Theme.display(30)).foregroundStyle(Theme.text).minimumScaleFactor(0.6).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -324,7 +324,7 @@ struct FrameFace: View {
             FrameAvatar(name: name, photo: photo, size: size)
             Text(name).font(Theme.ui(13, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.center).padding(.top, 8)
             if let r = role {
-                Text(r.uppercased()).font(Theme.ui(9, .semibold)).tracking(1).foregroundStyle(Theme.gold)
+                Text(r.uppercased()).font(Theme.ui(9, .semibold)).tracking(1).foregroundStyle(GlowInkStyle.brassInk)
                     .lineLimit(2).multilineTextAlignment(.center).padding(.top, 2)
             }
         }
@@ -446,7 +446,7 @@ struct FrameSoundBlock: View {
             FrameAvatar(name: c.name, photo: c.photo, size: 96)
             FrameLabel(text: "Music by").padding(.top, 10)
             Text(c.name).font(Theme.display(19)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-            if c.id > 0 { Text("Their films  →").font(Theme.ui(12, .medium)).foregroundStyle(Theme.gold).padding(.top, 6) }
+            if c.id > 0 { Text("Their films  →").font(Theme.ui(12, .medium)).foregroundStyle(GlowInkStyle.brassInk).padding(.top, 6) }
         }
         .frame(maxWidth: .infinity).padding(14)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4))
@@ -461,8 +461,8 @@ struct FrameSoundBlock: View {
                 Artwork(url: a.cover, fallback: a.name, requestWidth: 250).frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 3))
                 FrameLabel(text: "The soundtrack").padding(.top, 10)
                 Text(a.name).font(Theme.display(17)).foregroundStyle(Theme.text).lineLimit(3).multilineTextAlignment(.center)
-                if let y = a.year { Text(String(y)).font(Theme.ui(12)).foregroundStyle(Theme.secondary) }
-                if a.page != nil { Text("MusicBrainz  ↗").font(Theme.ui(12, .medium)).foregroundStyle(Theme.gold).padding(.top, 6) }
+                if let y = a.year { Text(String(y)).font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet) }
+                if a.page != nil { Text("MusicBrainz  ↗").font(Theme.ui(12, .medium)).foregroundStyle(GlowInkStyle.brassInk).padding(.top, 6) }
             }
             .frame(maxWidth: .infinity).padding(14)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4))
@@ -475,7 +475,7 @@ struct FrameSoundBlock: View {
     private var listenRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
-                Text("LISTEN").font(Theme.ui(10, .semibold)).tracking(1.4).foregroundStyle(Theme.secondary)
+                Text("LISTEN").font(Theme.ui(10, .semibold)).tracking(1.4).foregroundStyle(GlowInkStyle.quiet)
                 ForEach(listen, id: \.label) { l in
                     JournalLink(text: l.label, arrow: "↗") { openFirst(l.uris) }
                 }
@@ -508,10 +508,10 @@ struct FrameBookBlock: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(work.name).font(Theme.display(22)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                         let by = work.authors.map(\.name).joined(separator: ", ")
-                        if !by.isEmpty { Text("by \(by)").font(Theme.ui(14)).foregroundStyle(Theme.secondary) }
-                        if let y = work.year { Text("First published \(String(y))").font(Theme.ui(12)).foregroundStyle(Theme.secondary) }
+                        if !by.isEmpty { Text("by \(by)").font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet) }
+                        if let y = work.year { Text("First published \(String(y))").font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet) }
                         if target != nil {
-                            Text(work.openLibraryUrl != nil ? "Open Library  ↗" : "Wikipedia  ↗").font(Theme.ui(14, .medium)).foregroundStyle(Theme.gold).padding(.top, 6)
+                            Text(work.openLibraryUrl != nil ? "Open Library  ↗" : "Wikipedia  ↗").font(Theme.ui(14, .medium)).foregroundStyle(GlowInkStyle.brassInk).padding(.top, 6)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -576,7 +576,7 @@ struct FrameWorldBlock: View {
                 Text([p.flag, p.name].compactMap { $0 }.joined(separator: "  ")).font(Theme.display(18)).foregroundStyle(Theme.text)
                     .lineLimit(2).padding(.top, 8)
                 if target != nil {
-                    Text(p.maps != nil ? "Open in Maps  ↗" : "Wikipedia  ↗").font(Theme.ui(12, .medium)).foregroundStyle(Theme.gold)
+                    Text(p.maps != nil ? "Open in Maps  ↗" : "Wikipedia  ↗").font(Theme.ui(12, .medium)).foregroundStyle(GlowInkStyle.brassInk)
                 }
                 if p.image != nil { Text(WikidataQuery.photoCredit).font(Theme.ui(10)).foregroundStyle(Theme.secondary.opacity(0.7)) }
             }
@@ -652,7 +652,7 @@ struct FrameMakingOf: View {
                             .frame(width: 44, height: 44).background(Color.black.opacity(0.55), in: Circle())
                     }
                 Text(v.name).font(Theme.ui(13, .semibold)).foregroundStyle(Theme.text).lineLimit(2).padding(.top, 8)
-                Text("\(v.type) · YouTube  ↗").font(Theme.ui(11)).foregroundStyle(Theme.secondary)
+                Text("\(v.type) · YouTube  ↗").font(Theme.ui(11)).foregroundStyle(GlowInkStyle.quiet)
             }
             .frame(width: 250, alignment: .leading)
         }
@@ -669,7 +669,7 @@ struct FramePullQuote: View {
     var small = false
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("“").font(Theme.display(72)).foregroundStyle(Theme.gold).frame(height: 50, alignment: .top)
+            Text("“").font(Theme.display(72)).foregroundStyle(GlowInkStyle.brassInk).frame(height: 50, alignment: .top)
             Text(text).font(Theme.display(small ? 21 : 26)).foregroundStyle(Theme.text).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             SourceLink(label: "— \(credit)", url: url).padding(.top, 8)
         }
@@ -689,7 +689,7 @@ struct FrameVerdict: View {
                 ForEach(Array(ratings.prefix(4).enumerated()), id: \.offset) { _, r in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(r.display).font(Theme.display(30)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(r.source.label.uppercased()).font(Theme.ui(9, .semibold)).tracking(1).foregroundStyle(Theme.secondary).lineLimit(2)
+                        Text(r.source.label.uppercased()).font(Theme.ui(9, .semibold)).tracking(1).foregroundStyle(GlowInkStyle.quiet).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -715,7 +715,7 @@ struct FrameHonours: View {
             }
             .padding(.top, 10)
             if awards.count > 10 {
-                Text("and \(awards.count - 10) more").font(Theme.ui(12)).foregroundStyle(Theme.secondary).padding(.leading, JournalEdge + 44)
+                Text("and \(awards.count - 10) more").font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet).padding(.leading, JournalEdge + 44)
             }
             FrameCaption(text: "From Wikidata").padding(.horizontal, JournalEdge).padding(.top, 6)
         }
@@ -725,14 +725,14 @@ struct FrameHonours: View {
     private func row(_ i: Int, _ aw: FrameAward) -> some View {
         Button { frameOpen(openURL, aw.wiki) } label: {
             HStack(alignment: .top, spacing: 0) {
-                Text(String(format: "%02d", i + 1)).font(Theme.display(22)).foregroundStyle(Theme.gold).frame(width: 44, alignment: .leading)
+                Text(String(format: "%02d", i + 1)).font(Theme.display(22)).foregroundStyle(GlowInkStyle.brassInk).frame(width: 44, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(aw.name).font(Theme.ui(16)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                     let line = [aw.ceremony, aw.year.map { String($0) }].compactMap { $0 }.joined(separator: " · ")
-                    if !line.isEmpty { Text(line).font(Theme.ui(12)).foregroundStyle(Theme.secondary) }
+                    if !line.isEmpty { Text(line).font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if aw.wiki != nil { Text("↗").font(Theme.ui(14)).foregroundStyle(Theme.gold).padding(.leading, 8) }
+                if aw.wiki != nil { Text("↗").font(Theme.ui(14)).foregroundStyle(GlowInkStyle.brassInk).padding(.leading, 8) }
             }
             .padding(.horizontal, JournalEdge).padding(.vertical, 9)
             .contentShape(Rectangle())
@@ -774,7 +774,7 @@ struct FrameCollectionBlock: View {
         TitleLink(title: p) {
             VStack(alignment: .leading, spacing: 2) {
                 FrameBox(url: p.poster, ratio: 2.0 / 3.0, fallback: p.name, width: ImageUrls.poster).clipShape(RoundedRectangle(cornerRadius: 4))
-                Text(String(format: "%02d", i + 1) + "  " + String((p.year ?? "").prefix(4))).font(Theme.ui(10, .semibold)).tracking(1).foregroundStyle(Theme.gold).padding(.top, 6)
+                Text(String(format: "%02d", i + 1) + "  " + String((p.year ?? "").prefix(4))).font(Theme.ui(10, .semibold)).tracking(1).foregroundStyle(GlowInkStyle.brassInk).padding(.top, 6)
                 Text(p.name).font(Theme.ui(13, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
             }
             .frame(width: 112, alignment: .leading)
@@ -884,7 +884,7 @@ struct FrameIfYouLoved: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 FrameBox(url: l.title.poster, ratio: 2.0 / 3.0, fallback: l.title.name, width: ImageUrls.poster).clipShape(RoundedRectangle(cornerRadius: 4))
                                 Text(l.title.name).font(Theme.ui(13, .semibold)).foregroundStyle(Theme.text).lineLimit(2).padding(.top, 8)
-                                Text(l.reason).font(Theme.ui(11)).foregroundStyle(Theme.gold).lineLimit(2)
+                                Text(l.reason).font(Theme.ui(11)).foregroundStyle(GlowInkStyle.brassInk).lineLimit(2)
                             }
                             .frame(width: 132, alignment: .leading)
                         }
@@ -909,7 +909,7 @@ struct FrameCredit: View {
             Rectangle().fill(Theme.divider).frame(height: 0.5).padding(.bottom, 8)
             JournalKicker("Sources")
             ForEach(lines, id: \.self) { l in
-                Text(l).font(Theme.ui(12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(l).font(Theme.ui(12)).foregroundStyle(GlowInkStyle.quiet).fixedSize(horizontal: false, vertical: true)
             }
             if let u = article.articleUrl {
                 JournalLink(text: "Read the whole article on Wikipedia", arrow: "↗") { frameOpen(openURL, u) }
@@ -991,7 +991,7 @@ struct FrameDiscoverList: View {
             ErrorState(message: e) { error = nil; Task { await load() } }
         } else if let list = titles {
             if list.isEmpty {
-                Text("TMDB lists nothing here yet.").font(Theme.ui(14)).foregroundStyle(Theme.secondary).padding(.horizontal, JournalEdge)
+                Text("TMDB lists nothing here yet.").font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet).padding(.horizontal, JournalEdge)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: card), spacing: wide ? 18 : 12, alignment: .top)], spacing: wide ? 22 : 16) {
                     ForEach(list) { t in TitleLink(title: t) { PosterCard(title: t, width: card) } }

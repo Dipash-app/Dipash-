@@ -7,7 +7,7 @@ import SwiftUI
  * the remote enters it, and moving up to the feature always brings the whole top of the page, masthead included,
  * back into view. Same data as the classic TV Home and the phone Journal: nothing invented, every block hides when
  * it has nothing real, and everything that takes focus does something. No moving glow and no carousel: the page tint
- * is one still picture from the feature's colours. Android TV: feature/tv/TvJournalHome.kt.
+ * is the artwork glow held still (its two pools at rest), from the feature's colours. Android TV: feature/tv/TvJournalHome.kt.
  */
 struct TVJournalHome: View {
     @EnvironmentObject var app: AppModel
@@ -43,7 +43,8 @@ struct TVJournalHome: View {
         .background {
             ZStack {
                 Theme.background
-                TVJStillTint(glow: glow)
+                // The phone's glow (Core's colours and guard), painted once and never moving on TV.
+                AmbientGlow(glow: glow, editorial: true, moving: false)
             }
             .ignoresSafeArea()
         }

@@ -203,7 +203,7 @@ struct YearInFilmPage: View {
 
     private func tile(_ t: YearTitle, _ label: String, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            JournalKicker(label, color: Theme.secondary)
+            JournalKicker(label, quiet: true)
             poster(t, width: width)
         }
     }

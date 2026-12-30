@@ -215,6 +215,7 @@ runTVSourcesTests()
 runTVMemoriesTests()
 runTVSettingsTests()
 runDailyLeadTests()
+runGlowColoursTests()
 
 print("\(Tally.count - Tally.failures)/\(Tally.count) passed")
 exit(Tally.failures == 0 ? 0 : 1)

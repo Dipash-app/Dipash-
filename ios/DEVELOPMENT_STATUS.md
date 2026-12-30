@@ -7,6 +7,47 @@ Codemagic refused builds (billing not enabled), so TestFlight uploads now run on
 - 0.13.0 build 31 (iPhone/iPad) and Apple TV build 15: the iPhone catch-up with the Android phone app.
 - Apple TV 0.14.0 build 16: the Apple TV catch-up with the iPhone app (the "Apple TV 0.14.0" sections below).
 
+## After 0.14.1 (not built yet): a brighter artwork glow (iPhone, iPad; still on Apple TV)
+Android 2.13.18 (owner: "In Dipash background glow color always look same faded, dull, and in other app bright glow
+trickles of the brightest color"). The iPhone had the same dull glow (each half's average colour, capped dark) and it
+never moved. Ported:
+- **Colours by hue, not by average** (Core `Glow.pick`, `Dipash/Core/GlowColours.swift`): the 24-pixel copy of the
+  artwork (was 12) votes by hue in 24 bins; vivid, bright pixels count most, greys, near-blacks and skin tones little or
+  nothing. The winning hue's own colour is the first glow colour; the strongest hue at least 45 degrees away is the
+  second if it has a real share (12% of the winner's). Pictures without colour (black and white films) keep the old
+  average and stay neutral.
+- **Rich shades** (`Glow.washTargets`, now the same for every page kind): dark pages saturation 0.75-0.95, brightness
+  0.50-0.62 for the first colour, 0.70-0.95 / 0.32-0.46 for the second; light pages 0.70-0.90 / 0.70-0.85. The
+  Journal's 80% / 68% lean toward the page is gone. "Your theme" still mixes in the theme's own colour (half and half).
+- **Two clear pools over a gradient** (`AmbientGlow` in Theme.swift, used by the title page, the classic Home, the
+  Journal Home and Beyond the Frame; the Journal's own `JournalGlow` is gone): one at the top left under the picture, one
+  at the right edge halfway down, each drifting across and down on its own cycle (Android's paths, cycles and sizes,
+  `Glow.Layout`, `Glow.Path`, `Glow.Drift`). The colours ease over 0.9 s when the artwork changes.
+- **Battery:** a `TimelineView` asking for at most 10 redraws a second, paused: while the page scrolls (iOS 18 and later,
+  `onScrollPhaseChange`), after two minutes on the page, when the app isn't active (scenePhase), with Reduce Motion (the
+  pools then rest in one place), while the player covers the title page or Home, and always on Apple TV. While
+  paused nothing is redrawn.
+- **Readability guard** (`Glow.guardStrength`): the glow is turned down in steps of 0.05 (dark pages: the first colour
+  first, then the second; light pages both together) until the main text and the second text read at 4.5:1 on the
+  glow's brightest spots (`Glow.spots`). Over a glow (title page, both Homes, Beyond the Frame) the second text and the
+  brass words (kickers, links) lean 35% toward the text colour (`GlowInkStyle`, through the environment); brass buttons
+  keep their colour. Rating numbers on light pages are checked against the glow's darkest spot (`RatingInk.behind`).
+- **Apple TV:** the Journal Home's tint is now the same glow (new colours and guard), held still with its pools at
+  rest, as on Android TV. TV words don't lean, so the guard checks the plain second text and the glow is turned down a
+  little more.
+- **Differs from Android:** on iOS 17 the glow can't tell that the page is scrolling, so it keeps drifting (at 10 fps)
+  while scrolling; still after two minutes. Leaning reaches the words that use `GlowInkStyle` (every plain second-text
+  and brass text on those pages and in the Journal parts they use); a few words drawn in brass or second text inside a
+  choice (for example "watched / not watched" lines) keep the theme's colour. Picked colours are rounded rather than
+  cut down to whole numbers (a hue of exactly 45 degrees stayed 45 degrees). Classic Apple TV pages still have no glow
+  (they had none before; Android TV's Home, title and sources pages have one): not added in this batch.
+- **Untested on a device** (no iPhone, iPad or Apple TV here; SwiftUI can't be drawn on Linux): the drift, its pauses,
+  how real covers pick and how bright the pools look are compile-checked only.
+- Core tests on Linux: 2027/2027 (+30: `CoreTests/GlowColoursTests.swift`, the cases of Android's GlowColoursTest: hue
+  voting beats averaging for a red/yellow/green cover, skin loses, black and white stays neutral, shades within the
+  targets, the guard reaches 4.5:1 on every palette, red and blue keep most of the glow, yellow less, leaning; plus the
+  drift paths and easing. The glow checks in ThemesTests follow Android's new GlowAndRatingInkTest).
+
 ## After 0.14.1 (not built yet): Daily Edition lead changes every day (iPhone, iPad, Apple TV)
 The owner's Android report "The daily edition movie stays the same" (fixed there in 2.13.20) was the same on iPhone, iPad
 and Apple TV. Cause: Home drew the saved copy as it was, every fresh banner kept the slide on screen first

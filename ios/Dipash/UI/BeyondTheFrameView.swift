@@ -125,6 +125,8 @@ struct BeyondTheFrameView: View {
     @Environment(\.journalWide) private var wide
     @StateObject private var model = FrameModel()
     @State private var progress = FrameReadingProgress()
+    /// The page is being scrolled (iOS 18): the glow holds still meanwhile.
+    @State private var scrolling = false
 
     private var title: Title { link.title }
     private var stills: [String] {
@@ -151,12 +153,15 @@ struct BeyondTheFrameView: View {
             .background {
                 ZStack {
                     Theme.background
-                    AmbientGlow(glow: model.glow)
+                    AmbientGlow(glow: model.glow, editorial: true, moving: !scrolling)
                 }
                 .ignoresSafeArea()
             }
+            .glowScrollWatch($scrolling)
             .ignoresSafeArea(edges: .top)
         }
+        // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
+        .environment(\.glowLean, model.glow != nil)
         .overlay(alignment: .top) { FrameReadingLine(progress: progress) }
         .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
@@ -187,7 +192,7 @@ struct BeyondTheFrameView: View {
             }
         } else {
             Text("There isn't enough reliable material about this film yet. Beyond the Frame only shows what its Wikipedia article, Wikidata and TMDB really say.")
-                .font(Theme.ui(14)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(Theme.ui(14)).foregroundStyle(GlowInkStyle.quiet).fixedSize(horizontal: false, vertical: true)
                 .padding(JournalEdge)
                 .modifier(FrameColumn(on: wide))
         }
@@ -292,7 +297,7 @@ struct FrameTeaser: View {
                 Text(after ? "Now you've seen it: After the Credits" : "\(n) \(n == 1 ? "story" : "stories"), facts and more")
                 Text("→")
             }
-            .font(Theme.ui(14, .medium)).foregroundStyle(Theme.gold).padding(.vertical, 6)
+            .font(Theme.ui(14, .medium)).foregroundStyle(GlowInkStyle.brassInk).padding(.vertical, 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -394,7 +399,7 @@ struct BeforeYouWatchBody: View {
                 if let first = b.startWith {
                     TitleLink(title: first) {
                         HStack(spacing: 6) { Text("It begins with \(first.name)"); Text("→") }
-                            .font(Theme.ui(14, .medium)).foregroundStyle(Theme.gold).padding(.vertical, 6)
+                            .font(Theme.ui(14, .medium)).foregroundStyle(GlowInkStyle.brassInk).padding(.vertical, 6)
                     }
                 }
             }
@@ -407,7 +412,7 @@ struct BeforeYouWatchBody: View {
 
     private func row<V: View>(_ label: String, @ViewBuilder _ value: () -> V) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            Text(label.uppercased()).font(Theme.ui(9, .semibold)).tracking(1).foregroundStyle(Theme.secondary)
+            Text(label.uppercased()).font(Theme.ui(9, .semibold)).tracking(1).foregroundStyle(GlowInkStyle.quiet)
                 .frame(width: 104, alignment: .leading).padding(.top, 3)
             value().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
         }

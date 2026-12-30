@@ -212,33 +212,29 @@ func runThemesTests() {
     let covers: [(top: UInt32, bottom: UInt32)] = [(0x6FBF9A, 0x1E4A3C), (0xE08A3C, 0x5A2A12), (0x4A78C8, 0x16264A), (0x8A8A8A, 0x3A3A3A)]
     let forest = AppPalette.forest.darkVariant!, violet = AppPalette.violet.darkVariant!
     func yours(_ p: PaletteValues, _ g: (top: UInt32, bottom: UInt32)) -> (top: UInt32, bottom: UInt32) {
-        Glow.washTargets(bg: p.background, glow: g, dark: true, editorial: true, themeColour: p.accent)
+        Glow.washTargets(bg: p.background, glow: g, dark: true, themeColour: p.accent)
     }
     func before(_ p: PaletteValues, _ g: (top: UInt32, bottom: UInt32)) -> (top: UInt32, bottom: UInt32) {
-        Glow.washTargets(bg: p.background, glow: g, dark: true, editorial: true)
+        Glow.washTargets(bg: p.background, glow: g, dark: true)
     }
     for g in covers {
         let was = distance(before(forest, g).top, before(violet, g).top)
         let now = distance(yours(forest, g).top, yours(violet, g).top)
         check(now >= 0.08 && now >= was * 3, "cover \(String(g.top, radix: 16)): Forest and Violet \(String(format: "%.3f", now)) apart (was \(String(format: "%.3f", was)))")
-        // The classic (non-Journal) wash too.
-        let classicWas = distance(Glow.deep(g.top, bri: 0.3...0.46), Glow.deep(g.top, bri: 0.3...0.46))
-        let classicNow = distance(Glow.deep(g.top, bri: 0.3...0.46, theme: forest.accent), Glow.deep(g.top, bri: 0.3...0.46, theme: violet.accent))
-        check(classicNow >= 0.08 && classicNow > classicWas, "classic wash differs too")
         for p in [forest, violet] {
             check(distance(yours(p, g).top, p.background) >= 0.1, "the glow is still there over \(String(p.background, radix: 16))")
-            let nowC = ColorMath.contrast(p.text, yours(p, g).top), wasC = ColorMath.contrast(p.text, before(p, g).top)
-            check(nowC >= min(wasC, 7) - 0.05, "text over the glow reads: \(String(format: "%.2f", nowC)) (was \(String(format: "%.2f", wasC)))")
+            // The words read on the glow's brightest spot at the strength the guard allows (2.13.18).
+            let w = yours(p, g)
+            let inks = [p.text, Glow.ink(p.textSecondary, text: p.text)]
+            let gd = Glow.guardStrength(bg: p.background, top: w.top, bottom: w.bottom, dark: true, editorial: true, inks: inks)
+            let worst = Glow.spots(bg: p.background, top: w.top, bottom: w.bottom, dark: true, editorial: true, sTop: gd.strength, sBottom: gd.bottomStrength)
+                .map { s in inks.map { ColorMath.contrast($0, s) }.min()! }.min()!
+            check(worst >= 4.5, "text over the guarded glow: \(String(format: "%.2f", worst)) at \(gd.strength)")
         }
         let ink = PaletteValues.journalInk
-        let inkNow = Glow.washTargets(bg: ink.background, glow: g, dark: true, editorial: true, themeColour: nil)
-        // What the iPhone's Journal glow worked out before (page mixed 80% / 68% toward the cover's deep shade).
-        let inkWas = (ColorMath.mix(ink.background, ColorMath.shade(g.top, sat: 0.5...0.85, bri: 0.3...0.46), 0.8),
-                      ColorMath.mix(ink.background, ColorMath.shade(g.bottom, sat: 0.5...0.85, bri: 0.24...0.38), 0.68))
-        check(inkNow.top == inkWas.0 && inkNow.bottom == inkWas.1, "Ink, Paper and Noir unchanged")
+        check(before(ink, g) == Glow.washTargets(bg: ink.background, glow: g, dark: true, themeColour: nil), "Ink, Paper and Noir take no theme colour")
     }
-    check(Glow.washTargets(bg: 0x123456, glow: nil, dark: true, editorial: true, themeColour: 0xFF0000) == (0x123456, 0x123456), "no cover: the page")
-    check(Glow.washTargets(bg: 0xFFFFFF, glow: covers[0], dark: false, editorial: true, themeColour: 0xFF0000) == covers[0], "light pages: the cover as it is")
+    check(Glow.washTargets(bg: 0x123456, glow: nil, dark: true, themeColour: 0xFF0000) == (0x123456, 0x123456), "no cover: the page")
     // UIKit's own shade and this one agree on a known colour (HSV round trip).
     check(ColorMath.fromHSV(ColorMath.hsv(0x6FBF9A).h, ColorMath.hsv(0x6FBF9A).s, ColorMath.hsv(0x6FBF9A).v) == 0x6FBF9A, "HSV round trip")
     check(ColorMath.lerp(0x336699, 0x336699, 0.5) == 0x336699 && ColorMath.lerp(0x000000, 0xFFFFFF, 1) == 0xFFFFFF, "Oklab lerp ends")

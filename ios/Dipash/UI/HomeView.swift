@@ -6,6 +6,8 @@ struct HomeView: View {
     @StateObject private var model = HomeModel()
     @State private var heroArt: String?
     @State private var glow: ArtworkGlow?
+    /// The page is being scrolled (iOS 18): the glow holds still meanwhile.
+    @State private var scrolling = false
 
     /// Top padding for the DIPASH mark (16 pt tall). When the safe area reaches well below the status bar, the tab bar
     /// is up there (iPad): centre the mark in that band so it shares the row with Home / Discover / Watch.
@@ -60,12 +62,15 @@ struct HomeView: View {
             .background {
                 ZStack {
                     Theme.background
-                    AmbientGlow(glow: glow)
+                    AmbientGlow(glow: glow, moving: !scrolling && play.playing == nil)
                 }
                 .ignoresSafeArea()
             }
+            .glowScrollWatch($scrolling)
             .ignoresSafeArea(edges: .top)
             .noTopScrollEdgeEffect()
+            // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
+            .environment(\.glowLean, glow != nil)
           }
             .titleDestinations()
             .task { if model.needsLoad { await model.load(app) } }
@@ -456,7 +461,7 @@ struct ScenesRow: View {
                 Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
                 Spacer()
                 NavigationLink { MomentsListView() } label: {
-                    Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                    Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(GlowInkStyle.brassInk)
                 }
             }
             .padding(.horizontal, 20)
@@ -497,7 +502,7 @@ struct SceneCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text(moment.cardTitle).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                     .lineLimit(2).multilineTextAlignment(.leading)
-                Text(moment.cardDetail).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary).lineLimit(1)
+                Text(moment.cardDetail).font(.caption.monospacedDigit()).foregroundStyle(GlowInkStyle.quiet).lineLimit(1)
             }
             .frame(width: width, alignment: .leading)
         }
@@ -538,7 +543,7 @@ struct SceneSheet: View {
                     ForEach(Array(moment.scene.enumerated()), id: \.offset) { _, l in
                         Button { start(l.ms) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(Moment.clock(l.ms)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
+                                Text(Moment.clock(l.ms)).font(.caption.monospacedDigit()).foregroundStyle(GlowInkStyle.quiet)
                                     .frame(width: 64, alignment: .leading)
                                 Text(l.text).foregroundStyle(l.text == moment.line ? Theme.gold : Theme.text)
                                     .multilineTextAlignment(.leading)
@@ -573,7 +578,7 @@ struct MomentsListView: View {
         ScrollView {
             if app.momentList.isEmpty {
                 Text("While watching, tap Moment under the timeline in the player to save a moment, and it will appear here.")
-                    .font(.subheadline).foregroundStyle(Theme.secondary).padding(20)
+                    .font(.subheadline).foregroundStyle(GlowInkStyle.quiet).padding(20)
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                 ForEach(app.momentList) { m in MomentCard(moment: m) }

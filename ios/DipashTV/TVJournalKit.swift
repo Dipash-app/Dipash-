@@ -239,39 +239,6 @@ extension View {
     func tvjReadingStop() -> some View { modifier(TVJReadingStop()) }
 }
 
-/// The page's tint from a picture's colours: painted once and never moving (no glow animation on TV).
-struct TVJStillTint: View {
-    let glow: ArtworkGlow?
-
-    var body: some View {
-        GeometryReader { g in
-            ZStack {
-                if let c = glow {
-                    if Theme.isDark { dark(c, g.size) } else { light(c, g.size) }
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private func dark(_ c: ArtworkGlow, _ size: CGSize) -> some View {
-        let wash = Glow.washTargets(bg: Theme.palette.background, glow: c.hexes, dark: true, editorial: true, themeColour: Theme.glowTheme)
-        let top = Color(hex: wash.top)
-        let bottom = Color(hex: wash.bottom)
-        LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.8), location: 0.4),
-                               .init(color: bottom.opacity(0.6), location: 1)],
-                       startPoint: .top, endPoint: .bottom)
-        RadialGradient(colors: [c.top.shade(sat: 0.4...0.75, bri: 0.5...0.65).opacity(0.25), .clear],
-                       center: UnitPoint(x: 0.7, y: 0.18), startRadius: 0, endRadius: size.width * 0.7)
-    }
-
-    @ViewBuilder private func light(_ c: ArtworkGlow, _ size: CGSize) -> some View {
-        RadialGradient(colors: [Color(uiColor: c.top).opacity(0.22), .clear], center: UnitPoint(x: 0.3, y: 0.1), startRadius: 0, endRadius: size.width * 0.9)
-        RadialGradient(colors: [Color(uiColor: c.bottom).opacity(0.16), .clear], center: UnitPoint(x: 0.85, y: 0.5), startRadius: 0, endRadius: size.width * 0.8)
-    }
-}
-
 /// Long text to read in full with the remote (Full story): a kicker, the heading in the display face, then each
 /// paragraph as a reading stop so the page scrolls. Back closes it.
 struct TVJReader: View {

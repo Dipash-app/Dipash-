@@ -19,6 +19,8 @@ struct DetailsView: View {
     @State private var scores: [ExternalRating] = []
     @State private var scoreNote: String?
     @State private var glow: ArtworkGlow?
+    /// The page is being scrolled (iOS 18): the glow holds still meanwhile.
+    @State private var scrolling = false
     /// The page has scrolled past the picture: a slim bar with the logo shows at the top.
     @State private var collapsed = false
     @State private var storyOpen = false
@@ -68,10 +70,12 @@ struct DetailsView: View {
         .background {
             ZStack {
                 Theme.background
-                AmbientGlow(glow: glow)
+                // The Journal's glow is the editorial one (clearer on paper, "Your theme" mixed in); still behind the player.
+                AmbientGlow(glow: glow, editorial: Theme.journal, moving: !scrolling && play.playing == nil)
             }
             .ignoresSafeArea()
         }
+        .glowScrollWatch($scrolling)
         .ignoresSafeArea(edges: .top)
         .coordinateSpace(name: "detailScroll")
         .onPreferenceChange(DetailScrollKey.self) { y in
@@ -80,6 +84,8 @@ struct DetailsView: View {
         }
         .overlay(alignment: .top) { if collapsed { slimBar(top: geo.safeAreaInsets.top).transition(.opacity) } }
         }
+        // Over a glow the second text and brass words lean toward the main text (GlowInkStyle).
+        .environment(\.glowLean, glow != nil)
         .floatingBackButton()
         .toolbar(.hidden, for: .tabBar)
         .task(id: reload) { await load() }
@@ -123,7 +129,7 @@ struct DetailsView: View {
         .background {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
-                (glow.map { $0.top.shade(sat: 0.45...0.8, bri: 0.22...0.34) } ?? Theme.background).opacity(0.75)
+                (glow.map { Color(hex: Glow.shade($0.top, sat: 0.45...0.8, val: 0.22...0.34)) } ?? Theme.background).opacity(0.75)
             }
             .ignoresSafeArea(edges: .top)
         }
@@ -184,20 +190,20 @@ struct DetailsView: View {
             facts.padding(.top, 22)
             if let r = dejaVu {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Why you might like it").font(.caption.weight(.semibold)).foregroundStyle(Theme.gold)
+                    Text("Why you might like it").font(.caption.weight(.semibold)).foregroundStyle(GlowInkStyle.brassInk)
                     Text(r).font(.subheadline).foregroundStyle(Theme.text.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 12)
             }
             if !badges.isEmpty { RatingBadges(scores: badges, behind: RatingInk.behind(page: Theme.palette.background, glow: glow?.hexes, dark: Theme.isDark)).padding(.top, 12) }
-            else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 12) }
+            else if let n = scoreNote { Text(n).font(.caption).foregroundStyle(GlowInkStyle.quiet).padding(.top, 12) }
             if Theme.journal {
                 journalStory(d)
             } else {
                 classicStory(d)
             }
             if let n = tmdbNote {
-                Text(n).font(.caption).foregroundStyle(Theme.secondary).padding(.top, 10)
+                Text(n).font(.caption).foregroundStyle(GlowInkStyle.quiet).padding(.top, 10)
             }
         }
         .frame(maxWidth: journalPad ? 720 : .infinity, alignment: .leading)
@@ -491,7 +497,7 @@ struct DetailsView: View {
                                 }
                                 Text(v.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(2)
                                     .multilineTextAlignment(.leading).frame(width: 236, alignment: .leading)
-                                if let y = v.published?.prefix(4) { Text(String(y)).font(.caption2).foregroundStyle(Theme.secondary) }
+                                if let y = v.published?.prefix(4) { Text(String(y)).font(.caption2).foregroundStyle(GlowInkStyle.quiet) }
                             }
                         }
                         .buttonStyle(PressableStyle())
@@ -511,7 +517,7 @@ struct DetailsView: View {
             HStack {
                 Text(heading).font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
                 Spacer()
-                if hint && !app.tmdbConnected { Text("Photos: add a TMDB key in Settings").font(.caption).foregroundStyle(Theme.secondary) }
+                if hint && !app.tmdbConnected { Text("Photos: add a TMDB key in Settings").font(.caption).foregroundStyle(GlowInkStyle.quiet) }
             }
             .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -553,7 +559,7 @@ struct DetailsView: View {
                 SeasonCard(info: info, episodes: list.count, watched: list.filter { watched.contains(EpisodeKey(season: $0.season, number: $0.number)) }.count)
                     .padding(.horizontal, 20).padding(.top, 4)
             }
-            Text("Tap to play · list button for all files · hold to mark watched.").font(.caption).foregroundStyle(Theme.secondary)
+            Text("Tap to play · list button for all files · hold to mark watched.").font(.caption).foregroundStyle(GlowInkStyle.quiet)
                 .padding(.horizontal, 20).padding(.top, 4)
             if journalPad {
                 // Journal on an iPad with room: the episodes in two columns.
@@ -770,7 +776,7 @@ struct AgeBadge: View {
                 .padding(.horizontal, 7).padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.text.opacity(0.55), lineWidth: 1))
             if let r = rating.reasonLine {
-                Text(r).font(.caption.weight(.medium)).foregroundStyle(Theme.secondary).lineLimit(2).multilineTextAlignment(.center)
+                Text(r).font(.caption.weight(.medium)).foregroundStyle(GlowInkStyle.quiet).lineLimit(2).multilineTextAlignment(.center)
             }
         }
         .accessibilityElement(children: .combine)
@@ -826,9 +832,9 @@ struct SeasonCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(info.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
                 Text([info.airDate.map { String($0.prefix(4)) }, "\(episodes) episodes", watched > 0 ? "\(watched) watched" : nil].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Theme.secondary)
+                    .font(.caption).foregroundStyle(GlowInkStyle.quiet)
                 if let o = info.overview, !o.isEmpty {
-                    Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(4).padding(.top, 4)
+                    Text(o).font(.caption).foregroundStyle(GlowInkStyle.quiet).lineLimit(4).padding(.top, 4)
                 }
             }
             Spacer(minLength: 0)
@@ -849,7 +855,7 @@ struct EpisodeRow: View {
                 if hidden {
                     // Safe Story Mode: the picture is withheld, not blurred, so nothing leaks.
                     Theme.surfaceHigh
-                    Text("E\(episode.number)").font(.headline).foregroundStyle(Theme.secondary)
+                    Text("E\(episode.number)").font(.headline).foregroundStyle(GlowInkStyle.quiet)
                 } else {
                     Artwork(url: episode.thumbnail, fallback: "E\(episode.number)", requestWidth: 300, maxPixels: 400)
                 }
@@ -878,8 +884,8 @@ struct EpisodeRow: View {
                     .foregroundStyle(watched ? Theme.secondary : Theme.text).lineLimit(2)
                 let line = [episode.released, watched ? "Watched" : nil, starting ? "Starting…" : nil].compactMap { $0 }.joined(separator: " · ")
                 if !line.isEmpty { Text(line).font(.caption).foregroundStyle(watched || starting ? Theme.gold : Theme.secondary) }
-                if hidden { Text("Hidden until you get here").font(.caption).foregroundStyle(Theme.secondary).padding(.top, 2) }
-                else if let o = episode.overview, !o.isEmpty { Text(o).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2).padding(.top, 2) }
+                if hidden { Text("Hidden until you get here").font(.caption).foregroundStyle(GlowInkStyle.quiet).padding(.top, 2) }
+                else if let o = episode.overview, !o.isEmpty { Text(o).font(.caption).foregroundStyle(GlowInkStyle.quiet).lineLimit(2).padding(.top, 2) }
             }
             Spacer(minLength: 0)
         }

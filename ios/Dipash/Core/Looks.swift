@@ -335,33 +335,6 @@ extension AppSettings {
     }
 }
 
-/// The page wash behind covers (Android `washTargets` in Ambient.kt).
-enum Glow {
-    /// How much of the theme's own colour the Journal's wash takes in "Your theme" (the rest is the cover's).
-    static let themeShare = 0.5
-
-    /// A deep shade of the cover's colour `c` for dark pages; with `theme` (the Journal in "Your theme": the palette's
-    /// own accent) mixed half-and-half with the same deep shade of that colour, so two dark themes stay recognisably
-    /// different under one cover. Same saturation and brightness limits, so text over it reads as well as before.
-    static func deep(_ c: UInt32, bri: ClosedRange<Double>, theme: UInt32? = nil) -> UInt32 {
-        let cover = ColorMath.shade(c, sat: 0.5...0.85, bri: bri)
-        guard let t = theme else { return cover }
-        return ColorMath.lerp(cover, ColorMath.shade(t, sat: 0.5...0.85, bri: bri), themeShare)
-    }
-
-    /// The wash's upper and lower colours. Dark pages lean from the page colour toward a deep shade of the artwork's
-    /// (all the way normally, 80% for the Journal, the lower colour 85% of that); light pages take the artwork's
-    /// colours as they are. Ink, Paper and Noir pass no `themeColour` and are unchanged.
-    static func washTargets(bg: UInt32, glow: (top: UInt32, bottom: UInt32)?, dark: Bool, editorial: Bool,
-                            themeColour: UInt32? = nil) -> (top: UInt32, bottom: UInt32) {
-        guard let g = glow else { return (bg, bg) }
-        if !dark { return (g.top, g.bottom) }
-        let lean = editorial ? 0.8 : 1
-        return (ColorMath.mix(bg, deep(g.top, bri: 0.3...0.46, theme: themeColour), lean),
-                ColorMath.mix(bg, deep(g.bottom, bri: 0.24...0.38, theme: themeColour), lean * 0.85))
-    }
-}
-
 /// Each rating site's colours (Android `ratingStyle`): the label's plate and ink, and the number's brand colour.
 struct RatingStyle: Equatable {
     let label: String
@@ -405,12 +378,14 @@ enum RatingInk {
         return 0x000000
     }
 
-    /// The darkest the page gets under the numbers: on light pages the cover's colour drifts over the page at up to
-    /// about 45%, so that mix is what the number must read on. Dark pages: the page itself.
+    /// The darkest the page gets under the numbers: on light pages the cover's colours drift over the page in two
+    /// pools, so the darkest spot of that glow (at full strength) is what the number must read on. Dark pages: the
+    /// page itself. The Journal's paper glow is the stronger of the two light ones, so it stands for both (Android 2.13.18).
     static func behind(page: UInt32, glow: (top: UInt32, bottom: UInt32)?, dark: Bool) -> UInt32 {
         guard !dark, let g = glow else { return page }
-        let darker = ColorMath.contrast(g.top, 0xFFFFFF) >= ColorMath.contrast(g.bottom, 0xFFFFFF) ? g.top : g.bottom
-        return ColorMath.lerp(page, darker, 0.45)
+        let wash = Glow.washTargets(bg: page, glow: g, dark: false)
+        let spots = Glow.spots(bg: page, top: wash.top, bottom: wash.bottom, dark: false, editorial: true, sTop: 1)
+        return spots.max { ColorMath.contrast($0, 0xFFFFFF) < ColorMath.contrast($1, 0xFFFFFF) } ?? page
     }
 }
 

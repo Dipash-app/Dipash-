@@ -37,6 +37,10 @@ Done after 0.14.1 (catch-up with Android 2.13.18–2.13.20, batch 1; not built y
 every day (Android 2.13.20's fix: one lead per local day, chosen before it's drawn, no lead again within 14 days,
 masthead date and number from the edition's day, a new day on coming back to the front), on iPhone, iPad and Apple TV.
 
+Done after 0.14.1 (batch 2; not built yet): the brighter artwork glow (Android 2.13.18: colours voted by hue, rich
+shades, two drifting pools, the 4.5:1 readability guard, quieter words leaning toward the text) on iPhone and iPad; on
+Apple TV the new colours and guard, held still, on the Journal Home (the only Apple TV page with a glow so far).
+
 ## 2. Memories (Android 2.13.x Memories 1–3)
 Closed by the iPhone catch-up batch 1 (after 0.12.0, not built yet; see DEVELOPMENT_STATUS.md). Moved to "Done" below
 the table; what still differs:

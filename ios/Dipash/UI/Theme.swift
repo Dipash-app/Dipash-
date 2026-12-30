@@ -21,7 +21,7 @@ extension UIColor {
 
 extension ArtworkGlow {
     /// The two colours as 0xRRGGBB, for Core's glow and rating sums.
-    var hexes: (top: UInt32, bottom: UInt32) { (top.hex, bottom.hex) }
+    var hexes: (top: UInt32, bottom: UInt32) { (top, bottom) }
 }
 
 /// The palettes of the Android app (Looks.swift: Light, Dark, Black or Auto, AudioHub's palettes) with its accents.
@@ -34,7 +34,7 @@ enum Theme {
 
     /// True while the Cinema Journal design is on (iPhone, iPad, and Apple TV with its own TV screens).
     private(set) static var journal = false
-    /// True while the Journal shows "Your theme": its glow also carries the palette's own colour (Glow.deep).
+    /// True while the Journal shows "Your theme": its glow also carries the palette's own colour (Glow.washTargets).
     private(set) static var journalYours = false
 
     /// An iPhone (by device; the Journal's layouts follow size classes instead, JournalWideReader).
@@ -688,11 +688,11 @@ struct BackdropCard: View {
     }
 }
 
-/// Two colours from a piece of artwork (its upper and lower half), for the coloured wash behind Home and title
-/// pages. Reads a 12×12 copy; vivid pixels count more than grey ones, so the wash takes the picture's real colour.
+/// Two colours from a piece of artwork for the coloured page wash: its strongest hue and a second one (Core's
+/// Glow.pick, Android 2.13.18), as 0xRRGGBB. Read from a 24 x 24 copy of the picture.
 struct ArtworkGlow: Equatable {
-    var top: UIColor
-    var bottom: UIColor
+    var top: UInt32
+    var bottom: UInt32
 }
 
 @MainActor
@@ -704,82 +704,199 @@ enum ArtworkTint {
         if let m = memo[s] { return m }
         let sized = ImageUrls.sized(s, 342) ?? s
         guard case .image(let img) = await ImageLoader.fetch(sized, maxPixels: 600), let cg = img.cgImage else { return nil }
-        let w = 12, h = 12
-        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let n = Glow.sample
+        var px = [UInt8](repeating: 0, count: n * n * 4)
         let drawn: Bool = px.withUnsafeMutableBytes { buf in
-            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            guard let ctx = CGContext(data: buf.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
             return true
         }
-        guard drawn else { return nil }
-        // Row 0 of the buffer is the top of the picture.
-        func average(rows: Range<Int>) -> UIColor? {
-            var r = 0.0, g = 0.0, b = 0.0, n = 0.0
-            for y in rows {
-                for x in 0..<w {
-                    let i = (y * w + x) * 4
-                    let pr = Double(px[i]), pg = Double(px[i + 1]), pb = Double(px[i + 2])
-                    let mx = max(pr, pg, pb), mn = min(pr, pg, pb)
-                    if mx < 20 || mn > 240 { continue }
-                    let weight = 0.15 + (mx - mn) / 255   // colourful pixels lead
-                    r += pr * weight; g += pg * weight; b += pb * weight; n += weight
-                }
-            }
-            guard n > 0 else { return nil }
-            return UIColor(red: r / n / 255, green: g / n / 255, blue: b / n / 255, alpha: 1)
-        }
-        guard let top = average(rows: 0..<(h / 2)) ?? average(rows: 0..<h) else { return nil }
-        let bottom = average(rows: (h / 2)..<h) ?? top
-        let glow = ArtworkGlow(top: top, bottom: bottom)
+        // Row 0 of the buffer is the top of the picture; the colours are voted by hue, not averaged.
+        guard drawn, let picked = Glow.pick(rgba: px, width: n, height: n) else { return nil }
+        let glow = ArtworkGlow(top: picked.top, bottom: picked.bottom)
         if memo.count > 64 { memo.removeAll() }
         memo[s] = glow
         return glow
     }
 }
 
-extension UIColor {
-    /// The same hue, set to a saturation and brightness range: a deep, rich shade that white text reads well on.
-    func shade(sat: ClosedRange<CGFloat>, bri: ClosedRange<CGFloat>) -> Color {
-        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-        return Color(uiColor: UIColor(hue: h, saturation: min(sat.upperBound, max(sat.lowerBound, s * 1.25)),
-                                      brightness: min(bri.upperBound, max(bri.lowerBound, b * 0.7)), alpha: 1))
+private struct GlowLeanKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True on a page drawn over an artwork glow (iPhone and iPad): its quieter words lean toward the main text.
+    var glowLean: Bool {
+        get { self[GlowLeanKey.self] }
+        set { self[GlowLeanKey.self] = newValue }
     }
 }
 
-/// The page's background in the artwork's colours (dark theme): a deep wash from the picture's upper colour to its
-/// lower one, with a soft brighter glow near the top where the picture fades in. It changes with the cover, easing
-/// over a second. Still, so once drawn it costs nothing. Light theme: two pale pools of the colour.
+/// The page's quieter words over a glow (Android `GlowInk`, 2.13.18): the second text colour and the brass words lean
+/// 35% of the way to the main text colour, so they keep reading as the colours behind them brighten. Without a glow
+/// (`glowLean` false, every page but the four with a glow) they are the theme's own colours. Brass buttons (fills)
+/// keep their colour: only words use this.
+struct GlowInkStyle: ShapeStyle {
+    enum Kind { case secondary, brass }
+    let kind: Kind
+
+    /// The second text colour (Theme.secondary), leaned over a glow.
+    static let quiet = GlowInkStyle(kind: .secondary)
+    /// Brass words: kickers and links (Theme.gold), leaned over a glow.
+    static let brassInk = GlowInkStyle(kind: .brass)
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        let p = Theme.palette
+        let own = kind == .secondary ? p.textSecondary : Theme.accentHex
+        return Color(hex: environment.glowLean ? Glow.ink(own, text: p.text) : own)
+    }
+}
+
+extension View {
+    /// Sets `scrolling` while the page is being scrolled or still gliding, so the glow holds still meanwhile (as
+    /// Android's). Needs iOS 18; on iOS 17 the glow keeps drifting (at 10 fps) while the page scrolls.
+    @ViewBuilder func glowScrollWatch(_ scrolling: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, tvOS 18.0, *) {
+            self.onScrollPhaseChange { _, phase in
+                if scrolling.wrappedValue != phase.isScrolling { scrolling.wrappedValue = phase.isScrolling }
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// The page background in the artwork's colours (Android `AmbientGlow`, 2.13.18): a gradient from its strongest
+/// colour at the top to its second one lower down, and two clear pools of them (one at the top left under the
+/// picture, one at the right edge halfway down) drifting slowly across and down, each on its own cycle. Dark pages
+/// get deep, rich shades; light pages clear, light ones. Core's guard turns the glow down (steps of 0.05) until the
+/// main text and the second text read at 4.5:1 on its brightest spots. The colours ease over 0.9 s when the artwork
+/// changes. `editorial`: the Cinema Journal (a clearer tint on paper, and "Your theme" mixed in).
+///
+/// Battery: the drift is so slow that 10 redraws a second look the same as 60 or 120, so the timeline asks for at
+/// most 10. It holds still while `moving` is false or the page scrolls (iOS 18), when the app isn't active, after
+/// two minutes on the page, and with Reduce Motion (then the pools rest in one place). Always still on Apple TV.
 struct AmbientGlow: View {
     let glow: ArtworkGlow?
+    var editorial = false
+    var moving = true
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The paint the colours ease from and to, and when the last change began.
+    @State private var from: Glow.Paint?
+    @State private var to: Glow.Paint?
+    @State private var changedAt = Date.distantPast
+    @State private var easing = false
+    /// Seconds of drift so far (while paused), and when the drift last started again.
+    @State private var base = Glow.clockStart
+    @State private var resumedAt: Date?
+
+    private static let easeSeconds = 0.9
+
+    #if os(tvOS)
+    private let tv = true
+    #else
+    private let tv = false
+    #endif
+
+    private var still: Bool { tv || reduceMotion }
+    private var drifting: Bool {
+        !still && moving && scenePhase == .active && glow != nil && base < Glow.clockRest
+    }
+    /// What the target paint depends on: the cover, the look and the page kind.
+    private var key: String { "\(glow?.top ?? 0)|\(glow?.bottom ?? 0)|\(Theme.key)|\(editorial)" }
+
     var body: some View {
         GeometryReader { g in
-            ZStack {
-                if let c = glow {
-                    if Theme.isDark {
-                        // The Journal in "Your theme": the deep shades also carry the palette's own colour, so two
-                        // dark themes differ under the same cover (Android washTargets). Otherwise as before.
-                        let theme = Theme.glowTheme
-                        let top = theme.map { Color(hex: Glow.deep(c.top.hex, bri: 0.3...0.46, theme: $0)) } ?? c.top.shade(sat: 0.5...0.85, bri: 0.3...0.46)
-                        let bottom = theme.map { Color(hex: Glow.deep(c.bottom.hex, bri: 0.24...0.38, theme: $0)) } ?? c.bottom.shade(sat: 0.5...0.85, bri: 0.24...0.38)
-                        LinearGradient(stops: [.init(color: top, location: 0), .init(color: top.opacity(0.85), location: 0.35),
-                                               .init(color: bottom.opacity(0.8), location: 0.75), .init(color: bottom.opacity(0.6), location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                        RadialGradient(colors: [c.top.shade(sat: 0.4...0.75, bri: 0.5...0.65).opacity(0.35), .clear],
-                                       center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: g.size.width * 0.9)
-                        RadialGradient(colors: [c.bottom.shade(sat: 0.4...0.75, bri: 0.45...0.6).opacity(0.22), .clear],
-                                       center: UnitPoint(x: 0.9, y: 0.75), startRadius: 0, endRadius: g.size.width * 0.8)
-                    } else {
-                        RadialGradient(colors: [Color(uiColor: c.top).opacity(0.16), .clear], center: UnitPoint(x: 0.2, y: 0.12), startRadius: 0, endRadius: g.size.width * 0.9)
-                        RadialGradient(colors: [Color(uiColor: c.bottom).opacity(0.12), .clear], center: UnitPoint(x: 0.85, y: 0.45), startRadius: 0, endRadius: g.size.width * 0.8)
-                    }
-                }
+            TimelineView(.animation(minimumInterval: 0.1, paused: !(drifting || easing))) { ctx in
+                layers(g.size, paint(at: ctx.date), Glow.Drift.at(clock(at: ctx.date), still: still))
             }
-            .animation(.easeInOut(duration: 0.9), value: glow)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: key, initial: true) { _, _ in repaint() }
+        .onChange(of: drifting, initial: true) { _, on in if on { resumedAt = Date() } else { pause() } }
+        // Two minutes of drift on one page, then it comes to rest.
+        .task(id: drifting) {
+            guard drifting else { return }
+            let left = max(0, Glow.clockRest - base)
+            try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            pause()
+            base = Glow.clockRest
+        }
+        .task(id: changedAt) {
+            guard easing else { return }
+            try? await Task.sleep(nanoseconds: UInt64((Self.easeSeconds + 0.05) * 1_000_000_000))
+            if !Task.isCancelled { easing = false }
+        }
+    }
+
+    /// The page's paint for this cover and look: Core's shades and guard. The words it protects are the main text
+    /// and the second text as the page shows them (leaned on iPhone and iPad; Apple TV's words don't lean, so its
+    /// glow is turned down a little more).
+    private func target() -> Glow.Paint {
+        let p = Theme.palette
+        let second = tv ? p.textSecondary : Glow.ink(p.textSecondary, text: p.text)
+        return Glow.Paint.of(bg: p.background, glow: glow?.hexes, dark: p.dark, editorial: editorial,
+                             themeColour: editorial ? Theme.glowTheme : nil, inks: [p.text, second])
+    }
+
+    private func repaint() {
+        let next = target()
+        guard !tv, let shown = to else {
+            from = next; to = next; easing = false
+            return
+        }
+        let now = Date()
+        from = paint(at: now, current: shown)
+        to = next
+        changedAt = now
+        easing = true
+    }
+
+    private func paint(at date: Date, current: Glow.Paint? = nil) -> Glow.Paint {
+        guard let target = current ?? to else {
+            let bg = Theme.palette.background
+            return Glow.Paint(top: bg, bottom: bg, sTop: 0, sBottom: 0)
+        }
+        guard easing, let start = from else { return target }
+        let t = min(1, max(0, date.timeIntervalSince(changedAt) / Self.easeSeconds))
+        return start.toward(target, t * t * (3 - 2 * t))
+    }
+
+    private func clock(at date: Date) -> Double {
+        min(Glow.clockRest, base + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0))
+    }
+
+    private func pause() {
+        if let r = resumedAt { base = min(Glow.clockRest, base + Date().timeIntervalSince(r)) }
+        resumedAt = nil
+    }
+
+    @ViewBuilder private func layers(_ size: CGSize, _ p: Glow.Paint, _ d: Glow.Drift) -> some View {
+        let l = Glow.Layout.of(dark: Theme.isDark, editorial: editorial)
+        let w = Double(max(1, size.width)), full = Double(max(1, size.height))
+        let h = min(full, w * 2.4)
+        let top = Color(hex: p.top), bottom = Color(hex: p.bottom)
+        let a = d.a, b = d.b
+        ZStack {
+            if l.gradTop > 0 || l.gradMid > 0 {
+                LinearGradient(stops: [.init(color: top.opacity(l.gradTop * p.sTop), location: 0),
+                                       .init(color: bottom.opacity(l.gradMid * p.sBottom), location: 0.5),
+                                       .init(color: bottom.opacity(l.gradEnd * p.sBottom), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            pool(top, l.poolA * p.sTop, UnitPoint(x: a.x, y: a.y * h / full), w * d.ra * l.radius)
+            pool(bottom, l.poolB * p.sBottom, UnitPoint(x: b.x, y: b.y * h / full), w * d.rb * l.radius)
+        }
+    }
+
+    /// A clear pool: full colour in the middle, fading softly to nothing at its edge.
+    private func pool(_ c: Color, _ alpha: Double, _ centre: UnitPoint, _ r: Double) -> some View {
+        RadialGradient(stops: [.init(color: c.opacity(alpha), location: 0), .init(color: c.opacity(alpha * 0.75), location: 0.35),
+                               .init(color: c.opacity(alpha * 0.3), location: 0.7), .init(color: c.opacity(0), location: 1)],
+                       center: centre, startRadius: 0, endRadius: CGFloat(r))
     }
 }
 

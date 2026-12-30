@@ -17,7 +17,7 @@ struct JournalLinkLabel: View {
             Text(arrow)
         }
         .font(Theme.ui(14, .medium, relativeTo: .subheadline)).tracking(0.3)
-        .foregroundStyle(Theme.gold)
+        .foregroundStyle(GlowInkStyle.brassInk)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
@@ -42,7 +42,7 @@ struct JournalTitleBlock: View {
             if !genres.isEmpty {
                 Text(genres)
                     .font(Theme.ui(11, .semibold, relativeTo: .caption)).tracking(1.2)
-                    .foregroundStyle(Theme.secondary)
+                    .foregroundStyle(GlowInkStyle.quiet)
                     .lineLimit(1)
                     .padding(.top, 10)
             }
@@ -109,7 +109,7 @@ struct JournalDirector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            JournalKicker("Directed by", color: Theme.secondary)
+            JournalKicker("Directed by", quiet: true)
             if let p = person {
                 NavigationLink(value: p) { names }
                     .buttonStyle(.plain)
@@ -192,7 +192,7 @@ struct JournalEpisodeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Button(action: onPlay) { heading }.buttonStyle(.plain)
                 if hidden {
-                    Text("Hidden until you get here").font(Theme.ui(13)).foregroundStyle(Theme.secondary)
+                    Text("Hidden until you get here").font(Theme.ui(13)).foregroundStyle(GlowInkStyle.quiet)
                 } else if let o = episode.overview, !o.isEmpty {
                     JournalExpandableText(text: o, lines: 2, font: Theme.ui(13), color: Theme.secondary, more: "Full synopsis")
                 }
@@ -221,7 +221,7 @@ struct JournalEpisodeRow: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             if starting {
-                Text("Starting…").font(Theme.ui(12)).foregroundStyle(Theme.gold)
+                Text("Starting…").font(Theme.ui(12)).foregroundStyle(GlowInkStyle.brassInk)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -233,7 +233,7 @@ struct JournalEpisodeRow: View {
             if hidden {
                 // Safe Story Mode: the picture is withheld, not blurred, so nothing leaks.
                 Theme.surfaceHigh
-                Text("E\(episode.number)").font(.headline).foregroundStyle(Theme.secondary)
+                Text("E\(episode.number)").font(.headline).foregroundStyle(GlowInkStyle.quiet)
             } else {
                 Artwork(url: episode.thumbnail, fallback: "E\(episode.number)", requestWidth: 300, maxPixels: 400)
             }
