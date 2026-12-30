@@ -160,7 +160,7 @@ class AppContainer(context: Context) {
     /** Batch F: memory capsules (synced) and the prompt state (this device only). */
     val capsules by lazy { com.dipash.app.core.data.capsules.CapsuleRepository(context.filesDir.resolve("capsules")) }
     val assistant by lazy { com.dipash.app.core.player.AssistantStore(context.filesDir.resolve("assistant/habits.json")) }
-    val settings = SettingsRepository(context)
+    val settings = SettingsRepository(context, com.dipash.app.core.data.settings.FirstStart.of(context))
     /** Chromecast; started on first use (main thread). Progress while casting is saved like local playback. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     val cast by lazy {

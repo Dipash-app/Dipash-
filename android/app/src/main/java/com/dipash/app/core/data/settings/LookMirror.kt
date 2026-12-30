@@ -37,6 +37,21 @@ object LookMirror {
         apply(AppSettings(), FIELDS.associate { it.key to prefs.getString(it.key, null) })
     }.getOrDefault(AppSettings())
 
+    /**
+     * Like [initial], but null when nothing has been copied yet: the first start of a new install (or after Clear
+     * data, or an update from before this copy existed). Then the first frame waits for the settings themselves, which
+     * answer the new-install question first (see [FirstStart]), so a new phone never sees the classic look flash.
+     */
+    fun initialOrNull(context: Context): AppSettings? = runCatching {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val values = FIELDS.associate { it.key to prefs.getString(it.key, null) }
+        if (values.values.all { it == null }) null else apply(AppSettings(), values)
+    }.getOrDefault(AppSettings())
+
+    /** Whether any look value has been copied on this device (a sign of an earlier start; see [FirstStart]). */
+    fun hasAny(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).let { prefs -> FIELDS.any { prefs.getString(it.key, null) != null } }
+
     /** Keeps the copy up to date; writes only when a look value changed. */
     fun remember(context: Context, s: AppSettings) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

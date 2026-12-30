@@ -2,6 +2,31 @@
 
 _Last updated: 2.13.3 (TV side menu from every page). Newest sections are the version headings below; the summary lists further down are older._
 
+## After 2.13.20 (not built yet): Cinema Journal on for new installs (phones and tablets)
+Owner: "Build with the magazine look on for new installs". No version bump yet (the key window makes it 2.13.21 / 78).
+The theme dice stays on Home as in 2.13.20 (the fe05e72 removal was reverted at the owner's choice, eb08d12).
+- **Who gets it**: a genuinely new install on a phone or tablet starts with the Journal on (its Ink colours). Anyone updating keeps
+  exactly what they see: the `?: false` default is unchanged, so an updater who never touched the switch (key missing) stays classic,
+  and on/off stay as they were. TVs are unchanged. Tablets get the key, but MainActivity still draws the Journal only below 600 dp
+  smallest width (not offered on tablets, as before), so a tablet looks classic and a folded foldable shows the Journal.
+- **How it's decided** (`core/data/settings/FirstStart.kt`, `SettingsRepository.decideFirstStart`): once, in the first settings read of
+  the process, before the first value reaches the screen, off the main thread. If the settings store is empty and has no
+  `first_start_decided` marker, and there's no sign of an earlier install (no look copy in `dipash_look`, and not "updated since
+  install with a library database"), the Journal key is written as on (not on TVs). The marker is written on every device the first
+  time, so the question is never asked again; turning the Journal off writes false and sticks across restarts and updates.
+  Clear data counts as a new install. Android's Auto Backup is on (no `allowBackup`/`dataExtractionRules` in the manifest, so the
+  default), so a reinstall it restored has the old settings back and the restored choice wins.
+- **No flash, no slower start**: a returning user's first frame still comes from the look copy at once. With nothing copied yet (a new
+  install's first start), `FirstLookGate` (MainActivity) draws nothing over the dark window background until the settings answer,
+  which is the same first DataStore read Home needed anyway, now with the decision in front of it; no extra read and no disk work on
+  the main thread.
+- **Backups unchanged**: the Journal never travels in a backup, the sync file or Send my setup (this device only), so a restore keeps
+  this device's own value and a file without it doesn't turn it on (tested).
+- Preview: `NewInstallPreviewShotsTest`, the first Home a new phone user sees (no keys, no add-ons, no history, dark, 411x891 dp, real
+  Home view model with sample catalogues) and the rest of the page a screen at a time (pictures only with recordRoborazziDebug).
+- **Untested on a device** (fresh install, Clear data, Auto Backup restore, a foldable): only Robolectric tests.
+- Tests: 1044, all passing (plain run; +12: `NewInstallJournalTest` 11, `NewInstallPreviewShotsTest` 1).
+
 ## 2.13.20 (versionCode 77; owner said "Build when dice is ready"): Theme dice on Home
 Built from ca9fefd by the key window (phone and -noai, permanent certificate), together with the Daily Edition fix and the licence notice: 1032 tests, 0 failures. Not yet tried by the owner on a phone.
 Owner: "Wait, the theme dice like Audioyam can be there on home screen". Phones only; the TV homes don't show it.

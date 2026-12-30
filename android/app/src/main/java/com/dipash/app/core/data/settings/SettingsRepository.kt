@@ -8,6 +8,8 @@ import com.dipash.app.core.design.Accent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.sync.withLock
 
 /** Obsidian (dark, default), Midnight (navy), Lumière (warm light), or follow the system (Obsidian/Lumière). */
 /** Cinema Journal's colours: three of its own, or the app's theme and accent ("Your theme"). */
@@ -197,7 +199,12 @@ data class PlayerPrefs(
 
 private val Context.dataStore by preferencesDataStore("settings")
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(
+    private val context: Context,
+    /** New installs start with Cinema Journal on (see [FirstStart]); null (tests): nothing is decided. */
+    private val firstStart: FirstStart? = null,
+    private val store: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> = context.dataStore,
+) {
     private val themeKey = stringPreferencesKey("theme")
     private val accentKey = stringPreferencesKey("accent")
     private val lookModeKey = stringPreferencesKey("look_mode")
@@ -271,7 +278,39 @@ class SettingsRepository(private val context: Context) {
     private fun speedKey(show: String) = androidx.datastore.preferences.core.floatPreferencesKey("speed_" + show.trim().lowercase().hashCode())
     private fun delayKey(show: String) = androidx.datastore.preferences.core.longPreferencesKey("sub_delay_" + show.trim().lowercase().hashCode())
 
-    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+    /** Written once the new-install question is answered (see [FirstStart]); never in backups. */
+    private val firstStartKey = bool("first_start_decided")
+    @Volatile private var firstStartDone = firstStart == null
+    private val firstStartLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The first settings read of the process answers whether this is a new install, before the first value goes to
+     * the screen, so a new phone's first frame is already the Journal. Off the main thread (DataStore's own, and IO
+     * for the file checks); after the first time it costs one flag check.
+     */
+    private suspend fun decideFirstStart() {
+        val fs = firstStart ?: return
+        if (firstStartDone) return
+        firstStartLock.withLock {
+            if (firstStartDone) return
+            // A failure here (a disk error) leaves things as they were: the settings still answer, nothing is decided.
+            try {
+                val p = store.data.first()
+                if (p[firstStartKey] == null) {
+                    val journal = if (p.asMap().isEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fs.journalIfNewInstall() } else null
+                    store.edit { e ->
+                        if (e[firstStartKey] == null) {
+                            if (journal != null && e[journalKey] == null) e[journalKey] = journal
+                            e[firstStartKey] = true
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
+            firstStartDone = true
+        }
+    }
+
+    val settings: Flow<AppSettings> = kotlinx.coroutines.flow.flow { decideFirstStart(); emitAll(store.data) }.map { p ->
         AppSettings(
             themeMode = ThemeMode.parse(p[themeKey]),
             accent = Accent.parse(p[accentKey]),
@@ -349,7 +388,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setPlayer(pp: PlayerPrefs) {
-        context.dataStore.edit {
+        store.edit {
             it[seekStepKey] = pp.seekStepSec; it[swipeSeekKey] = pp.swipeSeek; it[holdBoostKey] = pp.holdBoost; it[pinchKey] = pp.pinchZoom
             it[twoFingerKey] = pp.twoFingerPause; it[threeFingerKey] = pp.threeFingerSubtitles; it[brightVolKey] = pp.brightnessVolume
             it[rememberSpeedKey] = pp.rememberSpeed; it[softwareKey] = pp.softwareDecoder; it[pictureKey] = pp.pictureMode
@@ -363,49 +402,49 @@ class SettingsRepository(private val context: Context) {
 
     /** Bookmarks the user set in one video (Time Machine), as positions in ms. */
     suspend fun bookmarks(file: String): List<Long> =
-        com.dipash.app.core.player.Bookmarks.decode(context.dataStore.data.first()[bookmarksKey(file)])
+        com.dipash.app.core.player.Bookmarks.decode(store.data.first()[bookmarksKey(file)])
 
     suspend fun setBookmarks(file: String, list: List<Long>) {
-        context.dataStore.edit {
+        store.edit {
             if (list.isEmpty()) it.remove(bookmarksKey(file)) else it[bookmarksKey(file)] = com.dipash.app.core.player.Bookmarks.encode(list)
         }
     }
     /** The age rating last seen for a title (by IMDb id), so resuming from Watch can show it too. "UA 16+|Violence|Language". */
-    suspend fun ageRating(imdbId: String): String? = context.dataStore.data.first()[androidx.datastore.preferences.core.stringPreferencesKey("age_$imdbId")]
+    suspend fun ageRating(imdbId: String): String? = store.data.first()[androidx.datastore.preferences.core.stringPreferencesKey("age_$imdbId")]
     suspend fun setAgeRating(imdbId: String, encoded: String) {
-        context.dataStore.edit { it[androidx.datastore.preferences.core.stringPreferencesKey("age_$imdbId")] = encoded }
+        store.edit { it[androidx.datastore.preferences.core.stringPreferencesKey("age_$imdbId")] = encoded }
     }
-    suspend fun setPictureMode(mode: String) { context.dataStore.edit { it[pictureKey] = mode } }
-    suspend fun setSoftwareDecoder(on: Boolean) { context.dataStore.edit { it[softwareKey] = on } }
+    suspend fun setPictureMode(mode: String) { store.edit { it[pictureKey] = mode } }
+    suspend fun setSoftwareDecoder(on: Boolean) { store.edit { it[softwareKey] = on } }
 
     /** Playback speed remembered per show (or film); 1× when none. */
-    suspend fun speed(show: String): Float = context.dataStore.data.first()[speedKey(show)] ?: 1f
+    suspend fun speed(show: String): Float = store.data.first()[speedKey(show)] ?: 1f
     /** This show's own speed, or null when it has none (1× is stored as none). */
-    suspend fun storedSpeed(show: String): Float? = context.dataStore.data.first()[speedKey(show)]
+    suspend fun storedSpeed(show: String): Float? = store.data.first()[speedKey(show)]
     suspend fun setSpeed(show: String, speed: Float) {
-        context.dataStore.edit { if (speed == 1f) it.remove(speedKey(show)) else it[speedKey(show)] = speed }
+        store.edit { if (speed == 1f) it.remove(speedKey(show)) else it[speedKey(show)] = speed }
     }
 
-    suspend fun setAutoSubtitles(on: Boolean) { context.dataStore.edit { it[autoSubKey] = on } }
-    suspend fun setSafeStory(on: Boolean) { context.dataStore.edit { it[safeStoryKey] = on } }
-    suspend fun setFrameMeter(on: Boolean) { context.dataStore.edit { it[frameMeterKey] = on } }
-    suspend fun setJournal(on: Boolean) { context.dataStore.edit { it[journalKey] = on } }
-    suspend fun setJournalPalette(p: JournalPalette) { context.dataStore.edit { it[journalPaletteKey] = p.name } }
-    suspend fun setSilentTrailer(m: com.dipash.app.feature.trailer.SilentTrailerMode) { context.dataStore.edit { it[silentTrailerKey] = m.name } }
-    suspend fun setZoomedTrailer(on: Boolean) { context.dataStore.edit { it[zoomedTrailerKey] = on } }
+    suspend fun setAutoSubtitles(on: Boolean) { store.edit { it[autoSubKey] = on } }
+    suspend fun setSafeStory(on: Boolean) { store.edit { it[safeStoryKey] = on } }
+    suspend fun setFrameMeter(on: Boolean) { store.edit { it[frameMeterKey] = on } }
+    suspend fun setJournal(on: Boolean) { store.edit { it[journalKey] = on } }
+    suspend fun setJournalPalette(p: JournalPalette) { store.edit { it[journalPaletteKey] = p.name } }
+    suspend fun setSilentTrailer(m: com.dipash.app.feature.trailer.SilentTrailerMode) { store.edit { it[silentTrailerKey] = m.name } }
+    suspend fun setZoomedTrailer(on: Boolean) { store.edit { it[zoomedTrailerKey] = on } }
     /** Step codes in order; an empty list goes back to the default order. */
     suspend fun setOneTapOrder(codes: List<String>) {
-        context.dataStore.edit { if (codes.isEmpty()) it.remove(oneTapOrderKey) else it[oneTapOrderKey] = codes.distinct().joinToString(",") }
+        store.edit { if (codes.isEmpty()) it.remove(oneTapOrderKey) else it[oneTapOrderKey] = codes.distinct().joinToString(",") }
     }
-    suspend fun setOneTapRemux(on: Boolean) { context.dataStore.edit { it[oneTapRemuxKey] = on } }
-    suspend fun setOneTap4K(on: Boolean) { context.dataStore.edit { it[oneTap4KKey] = on } }
+    suspend fun setOneTapRemux(on: Boolean) { store.edit { it[oneTapRemuxKey] = on } }
+    suspend fun setOneTap4K(on: Boolean) { store.edit { it[oneTap4KKey] = on } }
     /** The default layout is stored as nothing, so Reset leaves no trace. */
     suspend fun setHomeLayout(l: com.dipash.app.core.data.home.HomeLayout) {
-        context.dataStore.edit { if (l.isDefault) it.remove(homeLayoutKey) else it[homeLayoutKey] = l.encode() }
+        store.edit { if (l.isDefault) it.remove(homeLayoutKey) else it[homeLayoutKey] = l.encode() }
     }
-    suspend fun setOneTapWebOnRd(on: Boolean) { context.dataStore.edit { it[oneTapWebOnRdKey] = on } }
+    suspend fun setOneTapWebOnRd(on: Boolean) { store.edit { it[oneTapWebOnRdKey] = on } }
     suspend fun setStreamFilter(f: com.dipash.app.feature.streams.StreamFilter) {
-        context.dataStore.edit { p ->
+        store.edit { p ->
             if (f.hide.isEmpty()) p.remove(filterHideKey) else p[filterHideKey] = f.hide.joinToString(", ")
             if (f.prefer.isEmpty()) p.remove(filterPreferKey) else p[filterPreferKey] = f.prefer.joinToString(", ")
             val max = f.maxGb
@@ -414,9 +453,9 @@ class SettingsRepository(private val context: Context) {
     }
 
     /** Subtitle delay remembered per show (or film), in milliseconds. */
-    suspend fun subtitleDelay(show: String): Long = context.dataStore.data.first()[delayKey(show)] ?: 0L
+    suspend fun subtitleDelay(show: String): Long = store.data.first()[delayKey(show)] ?: 0L
     suspend fun setSubtitleDelay(show: String, ms: Long) {
-        context.dataStore.edit { if (ms == 0L) it.remove(delayKey(show)) else it[delayKey(show)] = ms }
+        store.edit { if (ms == 0L) it.remove(delayKey(show)) else it[delayKey(show)] = ms }
     }
 
     private fun lookOf(p: androidx.datastore.preferences.core.Preferences) =
@@ -424,12 +463,12 @@ class SettingsRepository(private val context: Context) {
 
     /** The older single choice (backups from older versions, the iPhone app): becomes the look, keeping the other side's palette. */
     suspend fun setThemeMode(mode: ThemeMode, pick: LookPick = LookPick.Keep) {
-        context.dataStore.edit { writeLook(it, com.dipash.app.core.design.Look.fromLegacy(mode, lookOf(it))); pick.apply(it) }
+        store.edit { writeLook(it, com.dipash.app.core.design.Look.fromLegacy(mode, lookOf(it))); pick.apply(it) }
     }
 
     /** The look, and the accent with it when given (a palette that brings its own accent, the dice, going back). */
     suspend fun setLook(look: com.dipash.app.core.design.Look, accent: Accent? = null, pick: LookPick = LookPick.Keep) {
-        context.dataStore.edit { writeLook(it, look); if (accent != null) it[accentKey] = accent.name; pick.apply(it) }
+        store.edit { writeLook(it, look); if (accent != null) it[accentKey] = accent.name; pick.apply(it) }
     }
 
     /** The user's own pick of a look (Settings, or the theme dice in Settings and on Home): see [LookPick.Chosen]. */
@@ -464,12 +503,12 @@ class SettingsRepository(private val context: Context) {
         // Older versions read only this: the nearest of their four (unknown palettes there fall back to Obsidian).
         p[themeKey] = look.legacy().name
     }
-    suspend fun setAudioLanguages(codes: List<String>) { context.dataStore.edit { it[langKey] = codes.distinct().joinToString(",") } }
-    suspend fun setWatchRegion(code: String) { context.dataStore.edit { it[regionKey] = code } }
-    suspend fun setAccent(accent: Accent, pick: LookPick = LookPick.Keep) { context.dataStore.edit { it[accentKey] = accent.name; pick.apply(it) } }
-    suspend fun setPreferredDebrid(id: String) { context.dataStore.edit { it[debridKey] = id } }
+    suspend fun setAudioLanguages(codes: List<String>) { store.edit { it[langKey] = codes.distinct().joinToString(",") } }
+    suspend fun setWatchRegion(code: String) { store.edit { it[regionKey] = code } }
+    suspend fun setAccent(accent: Accent, pick: LookPick = LookPick.Keep) { store.edit { it[accentKey] = accent.name; pick.apply(it) } }
+    suspend fun setPreferredDebrid(id: String) { store.edit { it[debridKey] = id } }
     suspend fun setSubtitleStyle(s: SubtitleStyle) {
-        context.dataStore.edit {
+        store.edit {
             it[subSizeKey] = s.size.name; it[subColorKey] = s.color.name; it[subEdgeKey] = s.edge.name
             it[subFontKey] = s.font.name; it[subBoxKey] = s.boxOpacity; it[subPosKey] = s.position
             it[subBoldKey] = s.bold; it[subBoxColorKey] = s.box.name; it[subSpacingKey] = s.spacing.name
@@ -477,19 +516,19 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setAudio(a: AudioPrefs) {
-        context.dataStore.edit {
+        store.edit {
             it[eqKey] = a.eq.name; it[bassKey] = a.bass; it[boostKey] = a.boost; it[nightKey] = a.night; it[dialogueKey] = a.dialogue
             it[downmixKey] = a.downmix; it[skipSilenceKey] = a.skipSilence; it[rememberTracksKey] = a.rememberTracks
         }
     }
 
     /** Audio and subtitle choice kept for a series or film. */
-    suspend fun tracks(show: String): TrackChoice? = TrackChoice.decode(context.dataStore.data.first()[tracksKey(show)])
-    suspend fun setTracks(show: String, choice: TrackChoice) { context.dataStore.edit { it[tracksKey(show)] = choice.encode() } }
+    suspend fun tracks(show: String): TrackChoice? = TrackChoice.decode(store.data.first()[tracksKey(show)])
+    suspend fun setTracks(show: String, choice: TrackChoice) { store.edit { it[tracksKey(show)] = choice.encode() } }
 
     /** A subtitle delay set for one file only; null when none (then the series' delay applies). */
-    suspend fun fileSubtitleDelay(file: String): Long? = context.dataStore.data.first()[fileDelayKey(file)]
+    suspend fun fileSubtitleDelay(file: String): Long? = store.data.first()[fileDelayKey(file)]
     suspend fun setFileSubtitleDelay(file: String, ms: Long?) {
-        context.dataStore.edit { if (ms == null) it.remove(fileDelayKey(file)) else it[fileDelayKey(file)] = ms }
+        store.edit { if (ms == null) it.remove(fileDelayKey(file)) else it[fileDelayKey(file)] = ms }
     }
 }

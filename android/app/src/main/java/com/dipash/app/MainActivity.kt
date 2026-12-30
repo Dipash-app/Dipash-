@@ -45,12 +45,14 @@ class MainActivity : ComponentActivity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         setContent {
             // The last known look first (read synchronously), so a Journal or Lumière user doesn't see the default
-            // look flash before DataStore answers; the copy follows every change.
-            val firstLook = remember { com.dipash.app.core.data.settings.LookMirror.initial(this@MainActivity) }
-            val settings by container.settings.settings.collectAsStateWithLifecycle(firstLook)
+            // look flash before DataStore answers; the copy follows every change. Nothing copied yet (a new install's
+            // first start): nothing is drawn over the window's dark background until the settings answer, which
+            // decide first whether this is a new install (Cinema Journal on; see FirstStart).
+            val firstLook = remember { com.dipash.app.core.data.settings.LookMirror.initialOrNull(this@MainActivity) }
             LaunchedEffect(Unit) {
                 container.settings.settings.collect { s -> withContext(Dispatchers.IO) { com.dipash.app.core.data.settings.LookMirror.remember(this@MainActivity, s) } }
             }
+            FirstLookGate(firstLook, container.settings.settings) { settings ->
             val systemDark = isSystemInDarkTheme()
             val dark = settings.look.palette(systemDark).dark
             var route by remember { mutableStateOf<String?>(null) }
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     CrashReport()
                     if (settings.frameMeter) com.dipash.app.core.diagnostics.FrameMeter(window)
                 }
+            }
             }
         }
     }
@@ -125,6 +128,20 @@ class MainActivity : ComponentActivity() {
         /** "Search for … in Dipash" from the Google Assistant. */
         const val ASSISTANT_SEARCH = "com.google.android.gms.actions.SEARCH_ACTION"
     }
+}
+
+/**
+ * Draws [content] with the settings: from [first] (the look copy) at once, or, when nothing was copied yet (a new
+ * install's first start), only once [settings] answer, so the first frame drawn is already the right design.
+ */
+@androidx.compose.runtime.Composable
+internal fun FirstLookGate(
+    first: com.dipash.app.core.data.settings.AppSettings?,
+    settings: kotlinx.coroutines.flow.Flow<com.dipash.app.core.data.settings.AppSettings>,
+    content: @androidx.compose.runtime.Composable (com.dipash.app.core.data.settings.AppSettings) -> Unit,
+) {
+    val current by settings.collectAsStateWithLifecycle(first)
+    current?.let { content(it) }
 }
 
 /** After a crash: what failed and where, large enough to photograph from the sofa; nothing is sent anywhere. */
